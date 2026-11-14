@@ -1,0 +1,13 @@
+node_modules
+.next
+.volt
+samples
+out
+.git
+.env
+.env.*
+!.env.example
+*.log
+tsconfig.tsbuildinfo
+docs
+.claude

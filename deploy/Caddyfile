@@ -1,0 +1,21 @@
+# Automatic HTTPS (Let's Encrypt) for your domain; www redirects to the bare domain.
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+	# Videos upload straight to R2; API requests are small.
+	request_body {
+		max_size 20MB
+	}
+	reverse_proxy web:3100
+}
+
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

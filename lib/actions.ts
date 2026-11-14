@@ -1,0 +1,487 @@
+import path from "node:path";
+import { and, count, eq, inArray, sql as dsql } from "drizzle-orm";
+import { z } from "zod";
+import { db, withUserLock } from "@/db";
+import { assets, messages, projects, versions } from "@/db/schema";
+import { applyPatch, parseInstruction } from "@/engine/plan-revise";
+import { VIBE_PRESETS } from "@/engine/presets";
+import {
+  ANIMATION_LEVELS,
+  ASPECTS,
+  CAPTION_STYLE_IDS,
+  EditOptionsSchema,
+  GRAPHICS_LEVELS,
+  MUSIC_MODES,
+  VIBES,
+  type EditOptions,
+} from "@/engine/types";
+import { HttpError } from "./api";
+import { newId } from "./id";
+import { ImportError, parseVideoLink, platformImportEnabled } from "./importer";
+import { enqueueJob, type Fix } from "./jobs";
+import { activeJob, getOwnedProject } from "./projects";
+import { rawRetentionDays, sourcesPurged } from "./retention";
+import { storage } from "./storage";
+import { charge, quota, userPlan } from "./usage";
+
+/**
+ * Everything a user can do, in one place. Used by the web API routes and the MCP server,
+ * so the website, Claude/Cursor/ChatGPT and future clients behave exactly the same.
+ */
+
+const VIDEO_EXT = new Set([
+  ".mp4",
+  ".mov",
+  ".m4v",
+  ".webm",
+  ".mkv",
+  ".3gp",
+  ".avi",
+]);
+const MAX_FILE_BYTES = 4 * 1024 ** 3;
+
+export async function createProject(userId: string, title?: string) {
+  const id = newId("p");
+  await db
+    .insert(projects)
+    .values({
+      id,
+      userId,
+      title: title?.trim().slice(0, 100) || "Untitled video",
+    });
+  return id;
+}
+
+async function assertEditable(projectId: string, userId: string) {
+  const project = await getOwnedProject(projectId, userId);
+  if (await activeJob(projectId))
+    throw new HttpError(409, "An edit is running for this video.");
+  // Edits reference clips by position, so the clip set is fixed once the first edit exists.
+  if (project.currentVersionId)
+    throw new HttpError(
+      400,
+      "This video is already edited. Start a new video to use different clips.",
+    );
+  return project;
+}
+
+async function assertClipRoom(
+  projectId: string,
+  userId: string,
+  adding: number,
+) {
+  const plan = await userPlan(userId);
+  const [existing] = await db
+    .select({ n: count() })
+    .from(assets)
+    .where(eq(assets.projectId, projectId));
+  const already = existing?.n ?? 0;
+  if (already + adding > plan.maxClips)
+    throw new HttpError(
+      400,
+      `Your plan allows up to ${plan.maxClips} clips per video.`,
+      "limit",
+    );
+  return already;
+}
+
+export const FileSpec = z.object({
+  name: z.string().min(1).max(255),
+  size: z.number().int().positive(),
+  type: z.string().max(100).default("video/mp4"),
+});
+
+/** Register files and return one signed upload URL per file (PUT the bytes with the given Content-Type). */
+export async function addUploads(
+  userId: string,
+  projectId: string,
+  files: Array<z.infer<typeof FileSpec>>,
+) {
+  const project = await assertEditable(projectId, userId);
+  const already = await assertClipRoom(projectId, userId, files.length);
+  const out = [];
+  for (const [i, f] of files.entries()) {
+    const ext = path.extname(f.name).toLowerCase();
+    if (!VIDEO_EXT.has(ext) && !f.type.startsWith("video/"))
+      throw new HttpError(400, `${f.name} is not a video file.`);
+    if (f.size > MAX_FILE_BYTES)
+      throw new HttpError(400, `${f.name} is larger than 4 GB.`);
+    const assetId = newId("a");
+    const key = `u/${userId}/p/${project.id}/src/${assetId}${VIDEO_EXT.has(ext) ? ext : ".mp4"}`;
+    const mime = f.type || "video/mp4";
+    await db
+      .insert(assets)
+      .values({
+        id: assetId,
+        projectId,
+        key,
+        name: f.name,
+        size: f.size,
+        mime,
+        position: already + i,
+      });
+    out.push({
+      assetId,
+      name: f.name,
+      uploadUrl: await storage.presignPut(key, mime, f.size, 3 * 3600),
+      contentType: mime,
+    });
+  }
+  return out;
+}
+
+/** Add video links (direct file links, Google Drive, Dropbox; YouTube etc. when enabled). Downloaded by the worker. */
+export async function addLinks(
+  userId: string,
+  projectId: string,
+  urls: string[],
+) {
+  const project = await assertEditable(projectId, userId);
+  const already = await assertClipRoom(projectId, userId, urls.length);
+  const out = [];
+  for (const [i, raw] of urls.entries()) {
+    let link;
+    try {
+      link = parseVideoLink(raw);
+    } catch (e) {
+      throw new HttpError(
+        400,
+        e instanceof ImportError ? e.message : "Invalid link.",
+      );
+    }
+    if (link.kind === "platform" && !platformImportEnabled()) {
+      throw new HttpError(
+        400,
+        `Links from ${link.host} aren't supported yet — download the video and upload the file, or use a Google Drive, Dropbox or direct video link.`,
+        "platform",
+      );
+    }
+    const assetId = newId("a");
+    const key = `u/${userId}/p/${project.id}/src/${assetId}.mp4`;
+    await db
+      .insert(assets)
+      .values({
+        id: assetId,
+        projectId,
+        key,
+        name: link.name,
+        size: 0,
+        mime: "video/mp4",
+        source: "url",
+        sourceUrl: link.url,
+        position: already + i,
+      });
+    out.push({ assetId, name: link.name, kind: link.kind });
+  }
+  return out;
+}
+
+/** Confirm uploads arrived. With no ids, checks every pending uploaded file of the project. */
+export async function completeUploads(
+  userId: string,
+  projectId: string,
+  assetIds?: string[],
+) {
+  await getOwnedProject(projectId, userId);
+  const rows = await db
+    .select()
+    .from(assets)
+    .where(
+      and(
+        eq(assets.projectId, projectId),
+        eq(assets.source, "upload"),
+        eq(assets.status, "pending"),
+        ...(assetIds?.length ? [inArray(assets.id, assetIds)] : []),
+      ),
+    );
+  const missing: string[] = [];
+  for (const a of rows) {
+    const size = await storage.size(a.key);
+    if (size === null || size === 0) missing.push(a.name);
+    else
+      await db
+        .update(assets)
+        .set({ status: "uploaded", size })
+        .where(eq(assets.id, a.id));
+  }
+  if (missing.length)
+    throw new HttpError(
+      400,
+      `These uploads didn't finish: ${missing.join(", ")}. Please try again.`,
+    );
+  return { confirmed: rows.length };
+}
+
+/* ---------------- generation ---------------- */
+
+export const GenerateInput = z.object({
+  prompt: z.string().trim().max(1000).optional(),
+  vibe: z.enum([...VIBES, "auto"]).default("auto"),
+  length: z
+    .union([z.number().int().min(5).max(180), z.literal("auto")])
+    .default("auto"),
+  animation: z.enum(ANIMATION_LEVELS).default("medium"),
+  captions: z
+    .object({ enabled: z.boolean(), style: z.enum(CAPTION_STYLE_IDS) })
+    .optional(),
+  music: z.enum(MUSIC_MODES).default("auto"),
+  aspect: z.enum([...ASPECTS, "auto"]).default("auto"),
+  graphics: z.enum(GRAPHICS_LEVELS).default("subtle"),
+  sfx: z.boolean().default(true),
+  variations: z.number().int().min(1).max(10).default(1),
+});
+export type GenerateInput = z.input<typeof GenerateInput>;
+
+/** Turn UI choices + the free-text prompt into engine options. Explicit choices win; the prompt fills in "auto" and toggles. */
+function resolveOptions(
+  input: z.infer<typeof GenerateInput>,
+  plan: Awaited<ReturnType<typeof quota>>["plan"],
+): EditOptions {
+  const vibe = input.vibe === "auto" ? "hype" : input.vibe;
+  let options = EditOptionsSchema.parse({
+    vibe,
+    autoVibe: input.vibe === "auto",
+    length: input.length === "auto" ? 30 : input.length,
+    autoLength: input.length === "auto",
+    animation: input.animation,
+    captions: input.captions ?? {
+      enabled: true,
+      style: VIBE_PRESETS[vibe].defaultCaption,
+    },
+    music: input.music,
+    graphics: input.graphics,
+    sfx: input.sfx,
+    aspect: input.aspect === "auto" ? "9:16" : input.aspect,
+    note: input.prompt || undefined,
+    resolution: plan.resolution,
+    watermark: plan.watermark,
+    seed: Math.floor(Math.random() * 1_000_000),
+    musicSeed: 1,
+  });
+  if (input.prompt) {
+    const parsed = parseInstruction(input.prompt, options);
+    if (parsed) {
+      const p = { ...parsed.patch };
+      if (input.vibe !== "auto") delete p.vibe;
+      if (input.length !== "auto") delete p.length;
+      if (input.aspect !== "auto") delete p.aspect;
+      delete p.seed;
+      delete p.musicSeed;
+      options = applyPatch(options, p);
+      if (p.vibe) options.autoVibe = false;
+      if (p.length) options.autoLength = false;
+      if (p.vibe && !input.captions)
+        options.captions = {
+          ...options.captions,
+          style: VIBE_PRESETS[p.vibe].defaultCaption,
+        };
+    }
+  }
+  return options;
+}
+
+function summary(o: EditOptions, variations: number) {
+  return [
+    o.autoVibe ? "Auto style" : VIBE_PRESETS[o.vibe].label,
+    o.autoLength ? "auto length" : `${o.length}s`,
+    o.aspect,
+    o.captions.enabled ? `${o.captions.style} captions` : "no captions",
+    o.graphics !== "off" ? `${o.graphics} motion graphics` : null,
+    variations > 1 ? `${variations} variations` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Start the first edit. Reserves videos from the quota (refunded automatically if the job fails). */
+export async function startGeneration(
+  userId: string,
+  projectId: string,
+  raw: GenerateInput,
+) {
+  const input = GenerateInput.parse(raw);
+  const project = await getOwnedProject(projectId, userId);
+  return withUserLock(userId, async (tx) => {
+    if (await activeJob(projectId, tx))
+      throw new HttpError(409, "This video is already being edited.");
+    const [ready] = await db
+      .select({ n: count() })
+      .from(assets)
+      .where(
+        and(
+          eq(assets.projectId, projectId),
+          dsql`(${assets.status} = 'uploaded' or (${assets.source} = 'url' and ${assets.status} = 'pending'))`,
+        ),
+      );
+    if (!ready?.n)
+      throw new HttpError(400, "Add at least one clip or link first.");
+
+    const q = await quota(userId, tx);
+    if (input.variations > q.plan.maxVariations) {
+      throw new HttpError(
+        403,
+        `Your plan makes up to ${q.plan.maxVariations} variation${q.plan.maxVariations > 1 ? "s" : ""} at once.`,
+        "plan",
+      );
+    }
+    if (q.remaining < input.variations) {
+      throw new HttpError(
+        402,
+        q.remaining === 0
+          ? `You've used all ${q.limit} videos on the ${q.plan.name} plan${q.plan.period === "month" ? " this month" : ""}. Upgrade to keep editing.`
+          : `You have ${q.remaining} video${q.remaining > 1 ? "s" : ""} left — pick fewer variations or upgrade.`,
+        "quota",
+      );
+    }
+
+    const options = resolveOptions(input, q.plan);
+    const jobId = await enqueueJob(
+      {
+        projectId,
+        userId,
+        type: "generate",
+        payload: {
+          options,
+          variations: input.variations,
+          charged: input.variations,
+        },
+        priority: q.plan.priority,
+      },
+      tx,
+    );
+    await charge(userId, projectId, jobId, input.variations, "generate", tx);
+    const s = summary(options, input.variations);
+    await tx
+      .insert(messages)
+      .values({
+        id: newId("m"),
+        projectId,
+        role: "user",
+        text: input.prompt ? `${input.prompt}\n(${s})` : s,
+        jobId,
+      });
+    const title =
+      project.title === "Untitled video" && input.prompt
+        ? input.prompt.slice(0, 60)
+        : project.title;
+    await tx
+      .update(projects)
+      .set({
+        status: "queued",
+        options,
+        title,
+        error: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(projects.id, projectId));
+    return { jobId, options };
+  });
+}
+
+/* ---------------- revisions ---------------- */
+
+export const FIXES = [
+  "shorter",
+  "longer",
+  "more_animation",
+  "less_animation",
+  "new_music",
+  "captions_on",
+  "captions_off",
+  "regenerate",
+] as const;
+const FIX_LABELS: Record<Fix, string> = {
+  shorter: "Make it shorter",
+  longer: "Make it longer",
+  more_animation: "More animation",
+  less_animation: "Less animation",
+  new_music: "Change the music",
+  captions_on: "Turn captions on",
+  captions_off: "Turn captions off",
+  regenerate: "Try a different take",
+};
+
+export const ReviseInput = z
+  .object({
+    instruction: z.string().trim().min(2).max(500).optional(),
+    fix: z.enum(FIXES).optional(),
+    aspect: z.enum(ASPECTS).optional(),
+    versionId: z.string().optional(),
+  })
+  .refine(
+    (b) => b.instruction || b.fix || b.aspect,
+    "Tell Volt what to change.",
+  );
+
+/** Change an edit from the chat, a quick-fix button or the format picker. Each video includes free revisions by plan. */
+export async function startRevision(
+  userId: string,
+  projectId: string,
+  raw: z.input<typeof ReviseInput>,
+) {
+  const body = ReviseInput.parse(raw);
+  return withUserLock(userId, async (tx) => {
+    const project = await getOwnedProject(projectId, userId);
+    if (await activeJob(projectId, tx))
+      throw new HttpError(409, "Volt is still working on the last change.");
+    const baseId = body.versionId ?? project.currentVersionId;
+    if (!baseId)
+      throw new HttpError(
+        400,
+        "Make the first edit before asking for changes.",
+      );
+    if (await sourcesPurged(projectId)) {
+      throw new HttpError(
+        410,
+        `This video's original clips were deleted after ${rawRetentionDays()} days without edits, to protect your privacy. Download it, or start a new video to edit again.`,
+        "expired",
+      );
+    }
+    const [base] = await db
+      .select({ id: versions.id })
+      .from(versions)
+      .where(and(eq(versions.id, baseId), eq(versions.projectId, projectId)));
+    if (!base) throw new HttpError(404, "Version not found.");
+
+    const q = await quota(userId, tx);
+    const free = project.revisionsUsed < q.plan.revisionsPerVideo;
+    if (!free && q.remaining < 1) {
+      throw new HttpError(
+        402,
+        `You've used the ${q.plan.revisionsPerVideo} free changes for this video and have no videos left. Upgrade to keep editing.`,
+        "quota",
+      );
+    }
+    const text =
+      body.instruction ??
+      (body.fix ? FIX_LABELS[body.fix] : `Switch to ${body.aspect}`);
+    const userMessageId = newId("m");
+    const charged = free ? 0 : 1;
+    const jobId = await enqueueJob(
+      {
+        projectId,
+        userId,
+        type: "revise",
+        payload: {
+          baseVersionId: baseId,
+          instruction: body.instruction,
+          fix: body.fix,
+          patch: body.aspect ? { aspect: body.aspect } : undefined,
+          charged,
+          userMessageId,
+        },
+        priority: q.plan.priority + 1,
+      },
+      tx,
+    );
+    await charge(userId, projectId, jobId, charged, "revision", tx);
+    await tx
+      .insert(messages)
+      .values({ id: userMessageId, projectId, role: "user", text, jobId });
+    await tx
+      .update(projects)
+      .set({ status: "queued", updatedAt: new Date() })
+      .where(eq(projects.id, projectId));
+    return { jobId, charged };
+  });
+}

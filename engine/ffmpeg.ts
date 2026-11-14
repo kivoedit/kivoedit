@@ -1,0 +1,124 @@
+import { spawn } from "node:child_process";
+import { config } from "./config";
+
+export class CommandError extends Error {
+  constructor(
+    message: string,
+    public readonly stderr: string,
+    public readonly code: number | null,
+  ) {
+    super(message);
+    this.name = "CommandError";
+  }
+}
+
+export interface RunOptions {
+  cwd?: string;
+  timeoutMs?: number;
+}
+
+/** Run a command without a shell (no quoting/escaping problems on Windows or Linux). */
+export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd: opts.cwd, windowsHide: true });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => {
+      stdout += d;
+    });
+    child.stderr.on("data", (d: string) => {
+      stderr += d;
+      if (stderr.length > 4_000_000) stderr = stderr.slice(-2_000_000);
+    });
+    const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs) : null;
+    child.on("error", (e) => {
+      if (timer) clearTimeout(timer);
+      reject(new CommandError(`${cmd} failed to start: ${e.message}`, "", null));
+    });
+    child.on("close", (code) => {
+      if (timer) clearTimeout(timer);
+      if (code === 0) resolve({ stdout, stderr });
+      else reject(new CommandError(`${cmd} exited with code ${code}:\n${stderr.slice(-2000)}`, stderr, code));
+    });
+  });
+}
+
+export function ffmpeg(args: string[], opts: RunOptions = {}) {
+  return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", ...args], { timeoutMs: 20 * 60_000, ...opts });
+}
+
+/** Quote an FFmpeg filter expression: wrap in single quotes and escape commas (tested on FFmpeg 9). */
+export const expr = (e: string) => `'${e.replace(/,/g, "\\,")}'`;
+
+export interface ProbeResult {
+  duration: number;
+  /** Display width/height (after rotation metadata is applied). */
+  width: number;
+  height: number;
+  fps: number;
+  hasAudio: boolean;
+  rotation: number;
+  /** HLG / PQ footage (e.g. iPhone default) that must be tone-mapped to SDR. */
+  hdr: boolean;
+}
+
+interface FfprobeStream {
+  codec_type?: string;
+  width?: number;
+  height?: number;
+  r_frame_rate?: string;
+  avg_frame_rate?: string;
+  duration?: string;
+  color_transfer?: string;
+  disposition?: { attached_pic?: number };
+  tags?: Record<string, string>;
+  side_data_list?: Array<{ rotation?: number }>;
+}
+
+function parseRate(rate?: string): number {
+  if (!rate) return 0;
+  const [n, d] = rate.split("/").map(Number);
+  if (!n || !d) return Number(rate) || 0;
+  return n / d;
+}
+
+const SAFE_CONTAINERS = new Set(["mov", "mp4", "m4a", "3gp", "3g2", "mj2", "matroska", "webm", "avi", "mpegts", "flv"]);
+
+export async function probe(file: string): Promise<ProbeResult> {
+  const { stdout } = await runCommand(
+    config.ffprobe,
+    ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file],
+    { timeoutMs: 60_000 },
+  );
+  const data = JSON.parse(stdout) as { streams?: FfprobeStream[]; format?: { duration?: string; format_name?: string } };
+  // Only real video containers. Playlist/concat/image formats can make FFmpeg read other files or URLs
+  // (a "video" that is really an HLS playlist pointing at local files), so they are rejected up front.
+  const formats = (data.format?.format_name ?? "").split(",");
+  if (!formats.some((f) => SAFE_CONTAINERS.has(f))) throw new Error(`Unsupported file format (${data.format?.format_name ?? "unknown"})`);
+  const streams = data.streams ?? [];
+  const v = streams.find((s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1);
+  if (!v || !v.width || !v.height) throw new Error("No video stream found");
+  const rotationRaw = v.side_data_list?.find((s) => typeof s.rotation === "number")?.rotation ?? Number(v.tags?.rotate ?? 0);
+  const rotation = Number.isFinite(rotationRaw) ? rotationRaw : 0;
+  const swap = Math.abs(rotation) % 180 === 90;
+  const duration = Number(data.format?.duration ?? v.duration ?? 0);
+  const fps = parseRate(v.avg_frame_rate) || parseRate(v.r_frame_rate) || 30;
+  const transfer = v.color_transfer ?? "";
+  return {
+    duration: Number.isFinite(duration) ? duration : 0,
+    width: swap ? v.height : v.width,
+    height: swap ? v.width : v.height,
+    fps: fps > 0 && fps < 240 ? fps : 30,
+    hasAudio: streams.some((s) => s.codec_type === "audio"),
+    rotation,
+    hdr: transfer === "arib-std-b67" || transfer === "smpte2084",
+  };
+}
+
+/** Filter chain that converts HDR (HLG/PQ) to SDR bt709. Empty string for SDR input. */
+export function hdrToSdr(hdr: boolean): string {
+  if (!hdr) return "";
+  return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
+}

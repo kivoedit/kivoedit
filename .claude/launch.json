@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "volt-web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 3100 },
+    { "name": "volt-worker", "runtimeExecutable": "npm", "runtimeArgs": ["run", "worker"], "port": 3199 }
+  ]
+}

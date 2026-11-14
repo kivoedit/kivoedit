@@ -1,0 +1,175 @@
+@import "tailwindcss";
+
+@theme {
+  /* Light (marketing) */
+  --color-paper: #f6f5ef;
+  --color-card: #ffffff;
+  --color-ink: #0e0f0c;
+  --color-ink-2: #34352f;
+  --color-muted: #6a6b63;
+  --color-line: #e3e2d8;
+  --color-line-2: #d2d1c4;
+
+  /* Brand */
+  --color-volt: #bece16;
+  --color-volt-bright: #d4e33a;
+  --color-volt-deep: #8e9a0b;
+  --color-volt-ink: #4a5203;
+  --color-volt-soft: #eef2c4;
+
+  /* Dark (app) */
+  --color-night: #0a0b09;
+  --color-night-2: #111210;
+  --color-night-3: #181a16;
+  --color-night-4: #20221d;
+  --color-edge: #262821;
+  --color-edge-2: #33362d;
+  --color-fog: #8f9287;
+  --color-snow: #f1f1ea;
+
+  --color-danger: #e5484d;
+
+  --font-sans: var(--ff-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--ff-mono), ui-monospace, monospace;
+  --font-serif: var(--ff-serif), Georgia, serif;
+  --font-poster: var(--ff-poster), Impact, sans-serif;
+
+  --animate-rail: rail 60s linear infinite;
+  --animate-float: float 7s ease-in-out infinite;
+  --animate-blink: blink 1.4s ease-in-out infinite;
+  --animate-rise: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes rail {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+    50% { transform: translateY(-10px) rotate(var(--r, 0deg)); }
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  ::selection { background: var(--color-volt); color: var(--color-ink); }
+  :focus-visible { outline: 2px solid var(--color-volt); outline-offset: 2px; }
+}
+
+/* Film grain overlay — keeps gradients from looking flat. */
+.grain { position: relative; isolation: isolate; }
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0.09;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Soft lime aurora behind the hero. */
+.aurora {
+  background:
+    radial-gradient(55% 60% at 12% 8%, #e6f29a 0%, transparent 62%),
+    radial-gradient(45% 50% at 88% 6%, #cfeedf 0%, transparent 60%),
+    radial-gradient(50% 55% at 70% 65%, #fff1d6 0%, transparent 60%),
+    radial-gradient(45% 50% at 18% 85%, #ffe0cc 0%, transparent 60%),
+    var(--color-paper);
+}
+.aurora-night {
+  background:
+    radial-gradient(45% 55% at 20% 0%, rgb(190 206 22 / 0.22) 0%, transparent 60%),
+    radial-gradient(40% 45% at 90% 10%, rgb(120 200 170 / 0.12) 0%, transparent 60%),
+    var(--color-night);
+}
+
+/* Faux footage: slow camera drift so posters feel like video (transform only = GPU, no repaints). */
+.drift { animation: drift 12s ease-in-out infinite alternate; will-change: transform; }
+@keyframes drift {
+  from { transform: scale(1.14) translate(-3%, -2%); }
+  to { transform: scale(1.14) translate(3%, 2%); }
+}
+
+/* Beat-cut stack: children take turns (each visible for one slot). */
+.cuts > * { position: absolute; inset: 0; opacity: 0; animation: cut 1s steps(1, end) infinite; }
+@keyframes cut {
+  0% { opacity: 1; }
+  33.33% { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+
+/* Count-up number for the motion graphics showcase. */
+@property --num { syntax: "<integer>"; initial-value: 0; inherits: false; }
+.countup { counter-reset: n var(--num); animation: countup 3.6s cubic-bezier(0.2, 0.8, 0.2, 1) infinite; }
+.countup::after { content: counter(n); }
+@keyframes countup {
+  0% { --num: 0; }
+  35%, 100% { --num: 10000; }
+}
+
+.scroll-thin { scrollbar-width: thin; scrollbar-color: var(--color-edge-2) transparent; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
+}
+
+/* ---------------- Marketing: video wall, reels, glow ---------------- */
+@keyframes marquee-y { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+@keyframes marquee-y-rev { from { transform: translateY(-50%); } to { transform: translateY(0); } }
+@keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes pop { 0% { opacity: 0; transform: scale(.7) translateY(6px); } 100% { opacity: 1; transform: scale(1) translateY(0); } }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+@keyframes shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+
+/* Tilted perspective wall behind the hero. */
+.wall-tilt { transform: translateX(-50%) perspective(1600px) rotateX(24deg) rotateZ(-8deg); transform-origin: 50% 0; }
+
+/* Animated conic border glow (used on the hero composer and featured plan). */
+.glow-border { position: relative; isolation: isolate; }
+.glow-border::before {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  z-index: -1;
+  border-radius: inherit;
+  background: conic-gradient(from var(--a, 0deg), transparent 0deg, rgb(190 206 22 / .9) 60deg, transparent 140deg, transparent 220deg, rgb(120 220 180 / .55) 290deg, transparent 360deg);
+  animation: glow-turn 6s linear infinite;
+}
+@property --a { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
+@keyframes glow-turn { to { --a: 360deg; } }
+
+/* Shimmering lime text for one accent word. */
+.text-shine {
+  background: linear-gradient(110deg, #bece16 0%, #e9f57a 30%, #bece16 55%, #8e9a0b 80%, #bece16 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shine 6s linear infinite;
+}
+
+/* Faint grid backdrop for dark sections. */
+.grid-night {
+  background-image: linear-gradient(rgb(255 255 255 / .035) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / .035) 1px, transparent 1px);
+  background-size: 56px 56px;
+}
+.spotlight { background: radial-gradient(50% 60% at 50% 0%, rgb(190 206 22 / .16), transparent 70%); }

@@ -1,0 +1,73 @@
+# Production stack: Caddy (HTTPS) -> web, plus worker(s) and Postgres. Files live in Cloudflare R2.
+#   docker compose -f compose.prod.yml --env-file .env.production up -d --build
+# (deploy/deploy.sh does this for you.)
+name: volt
+
+services:
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.production}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
+  web:
+    build: .
+    image: volt-app:latest
+    restart: unless-stopped
+    env_file: .env.production
+    # Apply database migrations, then serve.
+    command: ["sh", "-c", "npx tsx scripts/migrate.ts && npx next start -p 3100"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3100/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+  worker:
+    image: volt-app:latest
+    restart: unless-stopped
+    env_file: .env.production
+    command: ["npx", "tsx", "worker/index.ts"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      web:
+        condition: service_started
+    volumes:
+      - worker_data:/app/.volt
+    # Let a running edit finish before the container stops (deploys/restarts).
+    stop_grace_period: 10m
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: volt
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
+      POSTGRES_DB: volt
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U volt"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:
+  worker_data:
+  caddy_data:
+  caddy_config:

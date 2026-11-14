@@ -1,0 +1,32 @@
+import type { SVGProps } from "react";
+
+type P = SVGProps<SVGSVGElement>;
+const base = (d: React.ReactNode, props: P, vb = "0 0 24 24") => (
+  <svg viewBox={vb} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...props}>
+    {d}
+  </svg>
+);
+
+export const IconHome = (p: P) => base(<path d="M4 11.5 12 5l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5h-5v5H5a1 1 0 0 1-1-1v-7.5Z" />, p);
+export const IconFolder = (p: P) => base(<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.5Z" />, p);
+export const IconPlug = (p: P) => base(<><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5" /></>, p);
+export const IconCard = (p: P) => base(<><rect x="3" y="5.5" width="18" height="13" rx="2" /><path d="M3 10h18M7 15h4" /></>, p);
+export const IconPlus = (p: P) => base(<path d="M12 5v14M5 12h14" />, p);
+export const IconUpload = (p: P) => base(<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V15" />, p);
+export const IconLink = (p: P) => base(<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1" />, p);
+export const IconSliders = (p: P) => base(<path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6" />, p);
+export const IconArrowUp = (p: P) => base(<path d="M12 19V5M6 11l6-6 6 6" />, p);
+export const IconArrowRight = (p: P) => base(<path d="M5 12h14M13 6l6 6-6 6" />, p);
+export const IconDownload = (p: P) => base(<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" />, p);
+export const IconSpark = (p: P) => base(<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6" />, p);
+export const IconX = (p: P) => base(<path d="M6 6l12 12M18 6 6 18" />, p);
+export const IconCheck = (p: P) => base(<path d="m5 12.5 4.5 4.5L19 7.5" />, p);
+export const IconCopy = (p: P) => base(<><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8" /></>, p);
+export const IconMenu = (p: P) => base(<path d="M4 7h16M4 12h16M4 17h16" />, p);
+export const IconLogout = (p: P) => base(<path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10" />, p);
+export const IconFilm = (p: P) => base(<><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" /></>, p);
+export const IconWave = (p: P) => base(<path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0" />, p);
+export const IconChat = (p: P) => base(<path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v7a2.5 2.5 0 0 1-2.5 2.5H8.5L5 18.5Z" />, p);
+export const IconTrash = (p: P) => base(<path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7" />, p);
+export const IconKey = (p: P) => base(<><circle cx="8" cy="15" r="4" /><path d="m11 12 8-8M16 7l2 2M14 9l2 2" /></>, p);
+export const IconTerminal = (p: P) => base(<><rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17" /></>, p);

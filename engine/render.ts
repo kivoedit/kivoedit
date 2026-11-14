@@ -1,0 +1,262 @@
+import { existsSync, readdirSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { buildAss } from "./captions";
+import { sfxEvents, writeSfxTrack } from "./sfx";
+import { config } from "./config";
+import { expr, ffmpeg, hdrToSdr } from "./ffmpeg";
+import { shotDuration, type Asset, type EDL, type Shot, type Word } from "./types";
+import { clamp, limiter } from "./util";
+
+const n3 = (v: number) => v.toFixed(3);
+
+/**
+ * Video filter chain for one shot, on a frame already cropped/scaled to W x H.
+ * Zoom is done with a per-frame `scale` (eval=frame) + `crop`, which is smooth (no zoompan jitter).
+ */
+function effectChain(shot: Shot, W: number, H: number, D: number): string {
+  const s = shot.strength;
+  let staticZoom = 1;
+  let zoom: string | null = null;
+  let x = "(in_w-out_w)/2";
+  let y = "(in_h-out_h)/2";
+
+  switch (shot.effect) {
+    case "zoom_in":
+      zoom = `1+${n3(0.06 + 0.12 * s)}*t/${n3(D)}`;
+      break;
+    case "zoom_out":
+      zoom = `1+${n3(0.06 + 0.12 * s)}*(1-t/${n3(D)})`;
+      break;
+    case "punch_in":
+      staticZoom = 1.1 + 0.1 * s;
+      break;
+    case "shake":
+      staticZoom = 1.06 + 0.04 * s;
+      x = `(in_w-out_w)/2*(1+0.9*sin(t*41)*exp(-1.8*t))`;
+      y = `(in_h-out_h)/2*(1+0.9*cos(t*33)*exp(-1.8*t))`;
+      break;
+    case "pan_left":
+      staticZoom = 1.12 + 0.06 * s;
+      x = `(in_w-out_w)*(1-t/${n3(D)})`;
+      break;
+    case "pan_right":
+      staticZoom = 1.12 + 0.06 * s;
+      x = `(in_w-out_w)*t/${n3(D)}`;
+      break;
+    case "none":
+      break;
+  }
+
+  // Transitions are applied to the start of the incoming shot, so cuts stay exact (no overlap math).
+  let trans: string | null = null;
+  const post: string[] = [];
+  switch (shot.transitionIn) {
+    case "zoom":
+      trans = "(1+0.35*max(0,1-t/0.3))";
+      break;
+    case "whip":
+      trans = "(1+0.2*max(0,1-t/0.2))";
+      x = `${x}+(in_w-out_w)/2*max(0,1-t/0.2)`;
+      post.push(`gblur=sigma=28:sigmaV=0.01:enable=${expr("lt(t,0.14)")}`);
+      break;
+    case "flash":
+      post.push("fade=t=in:st=0:d=0.18:color=white");
+      break;
+    case "dip":
+      post.push("fade=t=in:st=0:d=0.35:color=black");
+      break;
+    case "cut":
+      break;
+  }
+
+  const chain: string[] = [];
+  const dynamic = zoom !== null || trans !== null;
+  if (dynamic) {
+    const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}`;
+    chain.push(`scale=w=${expr(`trunc(${W}*${Z}/2)*2`)}:h=${expr(`trunc(${H}*${Z}/2)*2`)}:eval=frame`);
+  } else if (staticZoom > 1) {
+    chain.push(`scale=${Math.round((W * staticZoom) / 2) * 2}:${Math.round((H * staticZoom) / 2) * 2}`);
+  }
+  if (dynamic || staticZoom > 1) {
+    chain.push(`crop=${W}:${H}:x=${expr(`clip(${x},0,in_w-out_w)`)}:y=${expr(`clip(${y},0,in_h-out_h)`)}`);
+  }
+  chain.push(...post);
+  return chain.length ? "," + chain.join(",") : "";
+}
+
+/** Render one shot to a normalized clip: W x H, 30 fps, yuv420p, 48 kHz stereo audio (silence if muted). */
+async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string): Promise<void> {
+  const { width: W, height: H, fps } = edl;
+  const srcLen = shot.out - shot.in;
+  const D = shotDuration(shot);
+
+  // Static crop to 9:16 around the subject, then scale to the output size.
+  const r = W / H;
+  const sw = asset.width;
+  const sh = asset.height;
+  let cw: number, ch: number, cx: number, cy: number;
+  if (sw / sh > r) {
+    ch = sh;
+    cw = Math.min(sw, Math.round(sh * r));
+    cx = clamp(Math.round(shot.cx * sw - cw / 2), 0, sw - cw);
+    cy = 0;
+  } else {
+    cw = sw;
+    ch = Math.min(sh, Math.round(sw / r));
+    cx = 0;
+    cy = clamp(Math.round(shot.cy * sh - ch / 2), 0, sh - ch);
+  }
+
+  const v =
+    `[0:v]${hdrToSdr(asset.hdr)}setpts=(PTS-STARTPTS)/${n3(shot.speed)},fps=${fps},` +
+    `crop=${cw}:${ch}:${cx}:${cy},scale=${W}:${H}:flags=bicubic,setsar=1` +
+    effectChain(shot, W, H, D) +
+    // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
+    `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
+
+  const a =
+    shot.keepAudio && asset.hasAudio
+      ? `[0:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,` +
+        `afade=t=in:st=0:d=0.03,afade=t=out:st=${n3(Math.max(0, D - 0.04))}:d=0.04,apad,atrim=end=${n3(D)}[a]`
+      : `anullsrc=r=48000:cl=stereo,atrim=end=${n3(D)}[a]`;
+
+  await ffmpeg([
+    "-ss",
+    n3(shot.in),
+    "-t",
+    n3(srcLen + 0.1),
+    "-i",
+    asset.path,
+    "-filter_complex",
+    `${v};${a}`,
+    "-map",
+    "[v]",
+    "-map",
+    "[a]",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "ultrafast",
+    "-crf",
+    "17",
+    "-g",
+    "30",
+    "-c:a",
+    "aac",
+    "-b:a",
+    "192k",
+    "-ar",
+    "48000",
+    "-ac",
+    "2",
+    "-t",
+    n3(D),
+    out,
+  ]);
+}
+
+export interface RenderResult {
+  output: string;
+  duration: number;
+}
+
+/** Render an EDL: every shot in parallel, then one final pass for concat + captions + music mix. */
+export async function renderEdl(
+  edl: EDL,
+  assets: Asset[],
+  words: Word[],
+  jobDir: string,
+  output: string,
+  onProgress?: (done: number, total: number) => void,
+): Promise<RenderResult> {
+  const dir = path.join(jobDir, "render");
+  await mkdir(dir, { recursive: true });
+  await mkdir(path.dirname(path.resolve(output)), { recursive: true });
+  const byId = new Map(assets.map((a) => [a.id, a]));
+  const run = limiter(config.concurrency);
+  let done = 0;
+
+  const segFiles = await Promise.all(
+    edl.shots.map((shot, i) =>
+      run(async () => {
+        const file = path.join(dir, `seg_${String(i).padStart(3, "0")}.mp4`);
+        await renderShot(shot, byId.get(shot.assetId)!, edl, file);
+        onProgress?.(++done, edl.shots.length + 1);
+        return file;
+      }),
+    ),
+  );
+
+  await writeFile(path.join(dir, "overlay.ass"), buildAss(edl, words), "utf8");
+
+  const n = segFiles.length;
+  const T = edl.duration;
+  const hasSfx = edl.sfx !== false && (await writeSfxTrack(sfxEvents(edl), T, path.join(dir, "sfx.wav")));
+  const args: string[] = [];
+  for (const f of segFiles) args.push("-i", path.basename(f));
+  if (edl.music) args.push("-stream_loop", "-1", "-ss", n3(edl.music.start), "-i", edl.music.file);
+  const sfxIndex = n + (edl.music ? 1 : 0);
+  if (hasSfx) args.push("-i", "sfx.wav");
+
+  const fontsDir = config.fontsDir;
+  const hasFonts = existsSync(fontsDir) && readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
+  const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
+
+  const graph: string[] = [];
+  graph.push(`${segFiles.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${n}:v=1:a=1[cv][ca]`);
+  graph.push(`[cv]ass=overlay.ass${fontsOpt}[vout]`);
+  graph.push(`[ca]volume=${n3(edl.originalAudioVolume)}[base]`);
+  if (edl.music) {
+    const m = edl.music;
+    graph.push(
+      `[${n}:a]atrim=end=${n3(T)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,` +
+        `volume=${n3(m.volume)},afade=t=out:st=${n3(Math.max(0, T - 1.5))}:d=1.5[m]`,
+    );
+    if (m.duck) {
+      graph.push(`[base]asplit=2[b1][b2]`);
+      graph.push(`[m][b2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[md]`);
+      graph.push(`[b1][md]amix=inputs=2:duration=first:normalize=0[mixed]`);
+    } else {
+      graph.push(`[base][m]amix=inputs=2:duration=first:normalize=0[mixed]`);
+    }
+  } else {
+    graph.push(`[base]anull[mixed]`);
+  }
+  if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
+  else graph.push(`[mixed]alimiter=limit=0.95[aout]`);
+
+  await ffmpeg(
+    [
+      ...args,
+      "-filter_complex",
+      graph.join(";"),
+      "-map",
+      "[vout]",
+      "-map",
+      "[aout]",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "21",
+      "-pix_fmt",
+      "yuv420p",
+      "-r",
+      String(edl.fps),
+      "-c:a",
+      "aac",
+      "-b:a",
+      "160k",
+      "-movflags",
+      "+faststart",
+      "-t",
+      n3(T),
+      path.resolve(output),
+    ],
+    { cwd: dir },
+  );
+  onProgress?.(edl.shots.length + 1, edl.shots.length + 1);
+  return { output: path.resolve(output), duration: T };
+}

@@ -1,0 +1,309 @@
+import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
+import { config } from "./config";
+import { candidates, keepAudioFor, type DraftPlan, type PlanContext } from "./plan-common";
+import { allowedEffects, allowedTransitions, VIBE_PRESETS } from "./presets";
+import { GRAPHICS_GUIDE, GRAPHICS_JSON_SCHEMA, toGraphics } from "./plan-ai";
+import {
+  ANIMATION_LEVELS,
+  ASPECTS,
+  CAPTION_STYLE_IDS,
+  GRAPHICS_LEVELS,
+  GraphicSchema,
+  VIBES,
+  type AnimationLevel,
+  type EDL,
+  type EditOptions,
+  type Segment,
+  type Shot,
+  type Usage,
+} from "./types";
+import { clamp, overlap } from "./util";
+
+export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics">> & {
+  captions?: Partial<EditOptions["captions"]>;
+};
+
+export type Fix = "shorter" | "longer" | "more_animation" | "less_animation" | "new_music" | "captions_on" | "captions_off" | "regenerate";
+
+/** Thrown when an instruction can't be understood (no AI available, or nothing actionable). Nothing is charged. */
+export class RevisionNotUnderstood extends Error {}
+
+const LENGTH_STEPS = [10, 15, 20, 30, 45, 60, 90];
+
+export function applyPatch(options: EditOptions, patch: OptionsPatch): EditOptions {
+  const { captions, ...rest } = patch;
+  return { ...options, ...rest, captions: { ...options.captions, ...captions } };
+}
+
+const stepLevel = (level: AnimationLevel, dir: 1 | -1): AnimationLevel =>
+  ANIMATION_LEVELS[clamp(ANIMATION_LEVELS.indexOf(level) + dir, 0, ANIMATION_LEVELS.length - 1)]!;
+
+/** One-tap fix buttons: deterministic option changes, no AI needed. */
+export function patchForFix(fix: Fix, o: EditOptions): { patch: OptionsPatch; reply: string } {
+  switch (fix) {
+    case "shorter": {
+      const length = [...LENGTH_STEPS].reverse().find((s) => s < o.length) ?? Math.max(5, Math.round(o.length * 0.7));
+      return { patch: { length }, reply: `Made it shorter: ${length}s.` };
+    }
+    case "longer": {
+      const length = LENGTH_STEPS.find((s) => s > o.length) ?? Math.min(180, Math.round(o.length * 1.3));
+      return { patch: { length }, reply: `Made it longer: ${length}s (if there's enough footage).` };
+    }
+    case "more_animation": {
+      const animation = stepLevel(o.animation, 1);
+      return { patch: { animation, seed: o.seed + 1 }, reply: animation === o.animation ? "Already at max animation — gave you a fresh take." : `More animation: ${animation}.` };
+    }
+    case "less_animation": {
+      const animation = stepLevel(o.animation, -1);
+      return { patch: { animation, seed: o.seed + 1 }, reply: animation === o.animation ? "Already at minimal animation — gave you a fresh take." : `Calmer edit: ${animation} animation.` };
+    }
+    case "new_music":
+      return { patch: { musicSeed: o.musicSeed + 1, music: "auto" }, reply: "Swapped the music and re-cut to the new beat." };
+    case "captions_on":
+      return { patch: { captions: { enabled: true } }, reply: "Captions are on." };
+    case "captions_off":
+      return { patch: { captions: { enabled: false } }, reply: "Captions are off." };
+    case "regenerate":
+      return { patch: { seed: o.seed + 1 }, reply: "Here's a fresh take on the same footage." };
+  }
+}
+
+/** Fallback when no AI key is set: understand common requests with simple rules. */
+export function parseInstruction(text: string, o: EditOptions): { patch: OptionsPatch; reply: string } | null {
+  const t = text.toLowerCase();
+  const patch: OptionsPatch = {};
+  const done: string[] = [];
+
+  const secs = t.match(/(\d{1,3})\s*(s|sec|secs|second|seconds)\b/);
+  if (secs) {
+    patch.length = clamp(Number(secs[1]), 5, 180);
+    done.push(`length ${patch.length}s`);
+  } else if (/\b(shorter|shorten|cut it down|too long)\b/.test(t)) {
+    patch.length = patchForFix("shorter", o).patch.length!;
+    done.push(`shorter (${patch.length}s)`);
+  } else if (/\b(longer|extend|too short)\b/.test(t)) {
+    patch.length = patchForFix("longer", o).patch.length!;
+    done.push(`longer (${patch.length}s)`);
+  }
+
+  if (/\b(more|add|extra|crazier|wilder)\b.*\b(zoom|zooms|animation|effects|energy|motion|transitions)\b|\bmore energetic\b/.test(t)) {
+    patch.animation = stepLevel(o.animation, 1);
+    done.push(`${patch.animation} animation`);
+  } else if (/\b(less|fewer|no|calmer|simpler|subtle)\b.*\b(zoom|zooms|animation|effects|motion|transitions)\b|\bcalmer\b|\bsimpler\b/.test(t)) {
+    patch.animation = stepLevel(o.animation, -1);
+    done.push(`${patch.animation} animation`);
+  }
+
+  if (/\b(no|remove|without|turn off|hide)\b.*\b(caption|captions|subtitles|text)\b/.test(t)) {
+    patch.captions = { enabled: false };
+    done.push("captions off");
+  } else if (/\b(add|turn on|show|with)\b.*\b(caption|captions|subtitles)\b/.test(t)) {
+    patch.captions = { enabled: true };
+    done.push("captions on");
+  }
+  for (const style of CAPTION_STYLE_IDS) {
+    if (new RegExp(`\\b${style}\\b.*\\b(caption|captions|style)\\b|\\b(caption|captions)\\b.*\\b${style}\\b`).test(t)) {
+      patch.captions = { ...patch.captions, enabled: true, style };
+      done.push(`${style} captions`);
+    }
+  }
+
+  for (const vibe of VIBES) {
+    if (new RegExp(`\\b(make it|more|go|switch to)\\b.*\\b${vibe}\\b|\\b${vibe}\\b\\s+(vibe|style|edit)`).test(t)) {
+      patch.vibe = vibe;
+      done.push(`${VIBE_PRESETS[vibe].label} vibe`);
+      break;
+    }
+  }
+
+  if (/\b(square|1:1)\b/.test(t)) patch.aspect = "1:1";
+  else if (/\b(horizontal|landscape|16:9|youtube)\b/.test(t)) patch.aspect = "16:9";
+  else if (/\b(vertical|portrait|9:16|reel|tiktok)\b/.test(t)) patch.aspect = "9:16";
+  if (patch.aspect && patch.aspect !== o.aspect) done.push(`${patch.aspect} format`);
+  else delete patch.aspect;
+
+  if (/\b(different|another|new|change|swap)\b.*\b(music|song|track|beat)\b/.test(t)) {
+    patch.musicSeed = o.musicSeed + 1;
+    patch.music = "auto";
+    done.push("new music");
+  } else if (/\b(no music|remove (the )?music|without music)\b/.test(t)) {
+    patch.music = "none";
+    done.push("no music");
+  }
+
+  if (/\b(no|remove|without|turn off|hide)\b.*\b(motion graphics|graphics|text overlays?)\b/.test(t)) {
+    patch.graphics = "off";
+    done.push("motion graphics off");
+  } else if (/\b(more|add|rich|lots of)\b.*\b(motion graphics|graphics|text animations?|overlays?)\b/.test(t)) {
+    patch.graphics = o.graphics === "off" ? "subtle" : "rich";
+    done.push(`${patch.graphics} motion graphics`);
+  }
+
+  if (/\b(regenerate|try again|redo|different (take|version|edit)|start over)\b/.test(t)) {
+    patch.seed = o.seed + 1;
+    done.push("a fresh take");
+  }
+
+  if (!done.length) return null;
+  return { patch, reply: `Done: ${done.join(", ")}.` };
+}
+
+/* ---------------- AI revision ---------------- */
+
+const KEEP = "unchanged";
+const AiRevisionSchema = z.object({
+  reply: z.string(),
+  changes: z.object({
+    length: z.number(),
+    vibe: z.string(),
+    animation: z.string(),
+    aspect: z.string(),
+    captions: z.string(),
+    captionStyle: z.string(),
+    music: z.string(),
+    graphics: z.string().default("unchanged"),
+  }),
+  shots: z.array(z.object({ moment: z.string(), in: z.number(), out: z.number(), effect: z.string(), transitionIn: z.string() })),
+  texts: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).default([]),
+  graphics: z.array(GraphicSchema.extend({ type: z.string() })).default([]),
+});
+
+function schema(effects: string[], transitions: string[]) {
+  const shotItem = {
+    type: "object",
+    properties: {
+      moment: { type: "string" },
+      in: { type: "number" },
+      out: { type: "number" },
+      effect: { type: "string", enum: effects },
+      transitionIn: { type: "string", enum: transitions },
+    },
+    required: ["moment", "in", "out", "effect", "transitionIn"],
+  };
+  return {
+    type: "object",
+    properties: {
+      reply: { type: "string", description: "One or two friendly sentences to the user saying what you changed. Be honest if something isn't possible." },
+      changes: {
+        type: "object",
+        description: `Settings to change. Use "${KEEP}" (or 0 for length) to keep a setting as it is.`,
+        properties: {
+          length: { type: "number", description: "New target length in seconds, or 0 = unchanged." },
+          vibe: { type: "string", enum: [KEEP, ...VIBES] },
+          animation: { type: "string", enum: [KEEP, ...ANIMATION_LEVELS] },
+          aspect: { type: "string", enum: [KEEP, ...ASPECTS] },
+          captions: { type: "string", enum: [KEEP, "on", "off"] },
+          captionStyle: { type: "string", enum: [KEEP, ...CAPTION_STYLE_IDS] },
+          music: { type: "string", enum: [KEEP, "new", "none", "original"] },
+          graphics: { type: "string", enum: [KEEP, ...GRAPHICS_LEVELS], description: "Motion graphics amount." },
+        },
+        required: ["length", "vibe", "animation", "aspect", "captions", "captionStyle", "music", "graphics"],
+      },
+      shots: { type: "array", description: "The complete new edit in playback order (not just the changed shots).", items: shotItem },
+      graphics: { ...GRAPHICS_JSON_SCHEMA, description: "Complete list of motion graphics for the new edit (keep the current ones unless asked)." },
+    },
+    required: ["reply", "changes", "shots", "graphics"],
+  };
+}
+
+/** The AI reads the current edit + the user's instruction and returns the complete revised edit plus setting changes. */
+export async function planRevision(ctx: PlanContext, previous: EDL, instruction: string, usage: Usage): Promise<{ reply: string; patch: OptionsPatch; draft: DraftPlan }> {
+  const { options, preset } = ctx;
+  const effects = allowedEffects(VIBE_PRESETS[options.vibe], "max");
+  const transitions = allowedTransitions(VIBE_PRESETS[options.vibe], "max");
+
+  const segs = candidates(ctx)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 120)
+    .map((c) => c.seg)
+    .sort((a, b) => a.assetId.localeCompare(b.assetId, undefined, { numeric: true }) || a.start - b.start);
+  const ids = new Map<string, Segment>();
+  const moments = segs.map((s, i) => {
+    ids.set(`m${i + 1}`, s);
+    return { id: `m${i + 1}`, clip: s.assetId, start: +s.start.toFixed(2), end: +s.end.toFixed(2), what: s.description, interest: +s.interest.toFixed(2), speech: s.hasSpeech };
+  });
+  const momentOf = (shot: Shot) => {
+    let best: string | null = null;
+    let bestOv = 0;
+    for (const [id, s] of ids) {
+      const ov = s.assetId === shot.assetId ? overlap(s.start, s.end, shot.in, shot.out) : 0;
+      if (ov > bestOv) [best, bestOv] = [id, ov];
+    }
+    return best;
+  };
+  const current = previous.shots.map((s) => ({ moment: momentOf(s), in: s.in, out: s.out, effect: s.effect, transitionIn: s.transitionIn }));
+
+  const brief = {
+    instruction,
+    currentSettings: {
+      length: options.length,
+      vibe: options.vibe,
+      animation: options.animation,
+      aspect: options.aspect,
+      captions: options.captions.enabled ? options.captions.style : "off",
+      music: options.music,
+      motionGraphics: options.graphics,
+    },
+    currentEdit: { shots: current, graphics: previous.graphics ?? [] },
+    moments,
+  };
+  const prompt = [
+    "You are Volt, an AI video editor. The user wants to change their current edit.",
+    "Apply the instruction with the smallest sensible change: keep everything they didn't ask to change.",
+    "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions and music.",
+    "If the request is impossible (e.g. footage that doesn't exist), keep the edit and say so in the reply.",
+    GRAPHICS_GUIDE,
+    "",
+    JSON.stringify(brief),
+  ].join("\n");
+
+  const ai = new GoogleGenAI({ apiKey: config.geminiKey });
+  const res = await ai.models.generateContent({
+    model: config.plannerModel,
+    contents: prompt,
+    config: { responseMimeType: "application/json", responseJsonSchema: schema(effects, transitions), temperature: 0.4, seed: options.seed },
+  });
+  usage.geminiInputTokens += res.usageMetadata?.promptTokenCount ?? 0;
+  usage.geminiOutputTokens += (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+  if (!res.text) throw new Error("Empty AI response");
+  const out = AiRevisionSchema.parse(JSON.parse(res.text));
+
+  const c = out.changes;
+  const patch: OptionsPatch = {};
+  if (c.length > 0) patch.length = clamp(Math.round(c.length), 5, 180);
+  if ((VIBES as readonly string[]).includes(c.vibe)) patch.vibe = c.vibe as EditOptions["vibe"];
+  if ((ANIMATION_LEVELS as readonly string[]).includes(c.animation)) patch.animation = c.animation as AnimationLevel;
+  if ((ASPECTS as readonly string[]).includes(c.aspect)) patch.aspect = c.aspect as EditOptions["aspect"];
+  if (c.captions === "on" || c.captions === "off") patch.captions = { enabled: c.captions === "on" };
+  if ((CAPTION_STYLE_IDS as readonly string[]).includes(c.captionStyle)) patch.captions = { ...patch.captions, enabled: true, style: c.captionStyle as EditOptions["captions"]["style"] };
+  if (c.music === "new") Object.assign(patch, { musicSeed: options.musicSeed + 1, music: "auto" });
+  else if (c.music === "none" || c.music === "original") patch.music = c.music;
+  if ((GRAPHICS_LEVELS as readonly string[]).includes(c.graphics)) patch.graphics = c.graphics as EditOptions["graphics"];
+
+  const level = patch.animation ?? options.animation;
+  const strength = { minimal: 0.3, medium: 0.6, max: 0.9 }[level];
+  const shots: Shot[] = [];
+  for (const s of out.shots) {
+    const seg = ids.get(s.moment);
+    if (!seg) continue;
+    const asset = ctx.assets.find((a) => a.id === seg.assetId)!;
+    const a = clamp(Math.min(s.in, s.out), Math.max(0, seg.start - 0.5), asset.duration);
+    const b = clamp(Math.max(s.in, s.out), 0, Math.min(asset.duration, seg.end + 0.5));
+    if (b - a < 0.35) continue;
+    shots.push({
+      assetId: seg.assetId,
+      in: a,
+      out: b,
+      speed: 1,
+      cx: seg.subjectX,
+      cy: seg.subjectY,
+      effect: (effects as string[]).includes(s.effect) ? (s.effect as Shot["effect"]) : "none",
+      strength,
+      transitionIn: (transitions as string[]).includes(s.transitionIn) ? (s.transitionIn as Shot["transitionIn"]) : "cut",
+      keepAudio: keepAudioFor(ctx, seg),
+    });
+  }
+  if (!shots.length) throw new Error("AI revision produced no valid shots");
+  return { reply: out.reply.slice(0, 400), patch, draft: { shots, texts: out.texts, graphics: toGraphics(out.graphics), title: previous.title || `${preset.label} edit` } };
+}
