@@ -1,5 +1,5 @@
 import { and, eq, gte, sql as dsql } from "drizzle-orm";
-import { db, type Exec } from "@/db";
+import { db, withUserLock, type Exec } from "@/db";
 import { usage, user } from "@/db/schema";
 import { newId } from "./id";
 import { planOf, type Plan } from "./plans";
@@ -41,7 +41,14 @@ export async function charge(userId: string, projectId: string, jobId: string, v
   await exec.insert(usage).values({ id: newId("u"), userId, projectId, jobId, delta: videos, reason, period: currentPeriod() });
 }
 
-export async function refund(userId: string, projectId: string, jobId: string, videos: number, reason: string) {
-  if (videos <= 0) return;
-  await db.insert(usage).values({ id: newId("u"), userId, projectId, jobId, delta: -videos, reason, period: currentPeriod() });
+/**
+ * Settle a job: keep `delivered` videos charged and refund the rest of what it reserved. Computed from the job's own
+ * ledger rows, so calling it again (worker retry, crash recovery, a second failure path) never refunds twice.
+ */
+export async function settleJob(userId: string, projectId: string, jobId: string, delivered: number, reason: string) {
+  await withUserLock(userId, async (tx) => {
+    const [row] = await tx.select({ n: dsql<number>`coalesce(sum(${usage.delta}), 0)::int` }).from(usage).where(eq(usage.jobId, jobId));
+    const extra = (row?.n ?? 0) - Math.max(0, delivered);
+    if (extra > 0) await tx.insert(usage).values({ id: newId("u"), userId, projectId, jobId, delta: -extra, reason, period: currentPeriod() });
+  });
 }

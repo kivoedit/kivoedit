@@ -11,7 +11,7 @@ import type { EDL, EditOptions } from "@/engine/types";
 import { newId } from "@/lib/id";
 import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
-import { refund, userPlan } from "@/lib/usage";
+import { settleJob, userPlan } from "@/lib/usage";
 
 /** An error whose message is safe and useful to show the user. */
 class UserError extends Error {}
@@ -149,15 +149,25 @@ async function runGenerate(job: Job) {
   let firstThumb: string | null = null;
   let shortNote: string | null = null;
 
+  let failedTakes = 0;
   for (let i = 0; i < payload.variations; i++) {
     const options: EditOptions = { ...payload.options, seed: payload.options.seed + i * 101 };
     const span: [number, number] = [i / payload.variations, (i + 1) / payload.variations];
-    const result = await runEdit({
-      files,
-      options,
-      jobDir: path.join(workRoot(), job.projectId, "jobs", `${job.id}-${i}`),
-      onProgress: progressWriter(job.id, span),
-    });
+    let result: EditJobResult;
+    try {
+      result = await runEdit({
+        files,
+        options,
+        jobDir: path.join(workRoot(), job.projectId, "jobs", `${job.id}-${i}`),
+        onProgress: progressWriter(job.id, span),
+      });
+    } catch (e) {
+      // The first take failing fails the job; a later take failing keeps the finished ones (and refunds the rest).
+      if (!created.length) throw e;
+      console.error(`[job ${job.id}] take ${i + 1} failed: ${e instanceof Error ? e.message : e}`);
+      failedTakes = payload.variations - i;
+      break;
+    }
     logResult(job, result);
     if (result.edl.duration < result.options.length - 1) {
       shortNote = `There was only enough usable footage for ${Math.round(result.edl.duration)}s (you asked for ${result.options.length}s) — add more clips for a longer video.`;
@@ -167,6 +177,7 @@ async function runGenerate(job: Job) {
     firstThumb ??= thumbKey;
   }
 
+  if (failedTakes) await settleJob(job.userId, job.projectId, job.id, created.length, "takes failed");
   await db
     .update(projects)
     .set({ status: "ready", currentVersionId: created[0], thumbKey: firstThumb, error: null, updatedAt: new Date() })
@@ -177,6 +188,7 @@ async function runGenerate(job: Job) {
       ? `Your ${created.length} versions are ready. Pick one, then ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
       (shortNote ? `\n\n${shortNote}` : "") +
+      (failedTakes ? `\n\n${failedTakes} take${failedTakes > 1 ? "s" : ""} didn't finish — you weren't charged for ${failedTakes > 1 ? "them" : "it"}.` : "") +
       (notes.length ? `\n\nHeads up — I skipped: ${notes.join("; ")}` : ""),
     { versionId: created[0], jobId: job.id },
   );
@@ -187,12 +199,15 @@ async function runRevise(job: Job) {
   const [base] = await db.select().from(versions).where(eq(versions.id, payload.baseVersionId));
   if (!base) throw new UserError("The version you were editing no longer exists.");
   const { files } = await sourceFiles(job);
+  // Output follows the plan the user has now (upgraded → 1080p, no watermark on the next change).
+  const plan = await userPlan(job.userId);
+  const baseOptions: EditOptions = { ...(base.options as EditOptions), resolution: plan.resolution, watermark: plan.watermark };
 
   let result: EditJobResult;
   try {
     result = await runEdit({
       files,
-      options: base.options as EditOptions,
+      options: baseOptions,
       revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
       jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
       onProgress: progressWriter(job.id, [0, 1]),
@@ -200,7 +215,7 @@ async function runRevise(job: Job) {
   } catch (e) {
     if (e instanceof RevisionNotUnderstood) {
       // Not a failure: answer in the chat, charge nothing.
-      await refund(job.userId, job.projectId, job.id, payload.charged, "not understood");
+      await settleJob(job.userId, job.projectId, job.id, 0, "not understood");
       await say(job.projectId, e.message, { jobId: job.id });
       await db.update(projects).set({ status: "ready", updatedAt: new Date() }).where(eq(projects.id, job.projectId));
       return;
@@ -245,9 +260,8 @@ export async function processJob(job: Job) {
 
 /** Mark a job failed, refund what it reserved and tell the user in the chat. */
 export async function failAndRefund(job: Pick<Job, "id" | "projectId" | "userId" | "payload">, userMessage: string, internal?: string) {
-  const charged = (job.payload as { charged?: number }).charged ?? 0;
   await finishJob(job.id, "failed", internal ?? userMessage);
-  await refund(job.userId, job.projectId, job.id, charged, "job failed");
+  await settleJob(job.userId, job.projectId, job.id, 0, "job failed");
   const [p] = await db.select({ currentVersionId: projects.currentVersionId }).from(projects).where(eq(projects.id, job.projectId));
   await db
     .update(projects)

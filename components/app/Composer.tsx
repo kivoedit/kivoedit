@@ -6,6 +6,8 @@ import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { CAPTION_STYLE_IDS, VIBES, type AnimationLevel, type CaptionStyleId, type GraphicsLevel, type MusicMode, type Vibe } from "@/engine/types";
 import { api, ApiError, uploadFile } from "@/lib/client-api";
+import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
+import { enterToSubmit } from "@/lib/keys";
 import { IconArrowUp, IconFilm, IconLink, IconSliders, IconSpark, IconUpload, IconX } from "../icons";
 import { Progress, Spinner, cx } from "../ui";
 import { Menu, Popover, Seg, Toggle } from "../ui-client";
@@ -47,8 +49,11 @@ type Length = "auto" | "15" | "30" | "45" | "60" | "90";
 type Aspect = "auto" | "9:16" | "1:1" | "16:9";
 
 /** The composer: clips + links + prompt + style/format/length + advanced options -> a new edit. */
-export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initialPrompt?: string; initialStyle?: Vibe | "auto"; initialLink?: string }>(function Composer(
-  { plan, initialPrompt = "", initialStyle = "auto", initialLink },
+export const Composer = forwardRef<
+  ComposerHandle,
+  { plan: ComposerPlan; initialPrompt?: string; initialStyle?: Vibe | "auto"; initialLink?: string; initialCaption?: CaptionStyleId; initialMode?: "edit" | "enhance" }
+>(function Composer(
+  { plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit" },
   ref,
 ) {
   const router = useRouter();
@@ -68,7 +73,8 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
   const [animation, setAnimation] = useState<AnimationLevel>("medium");
   const [graphics, setGraphics] = useState<GraphicsLevel>("subtle");
   const [captionsOn, setCaptionsOn] = useState(true);
-  const [captionStyle, setCaptionStyle] = useState<CaptionStyleId | "auto">("auto");
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyleId | "auto">(initialCaption ?? "auto");
+  const [mode, setMode] = useState<"edit" | "enhance">(initialMode);
   const [music, setMusic] = useState<MusicMode>("auto");
   const [sfx, setSfx] = useState(true);
   const [variations, setVariations] = useState(1);
@@ -162,6 +168,7 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
           music,
           sfx,
           variations,
+          mode,
           captions: captionStyle === "auto" && captionsOn ? undefined : { enabled: captionsOn, style: captionStyle === "auto" ? "bold" : captionStyle },
         },
       });
@@ -169,12 +176,35 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
       router.refresh();
     } catch (e) {
       setPhase("idle");
-      setError({ message: e instanceof Error ? e.message : "Something went wrong.", upgrade: e instanceof ApiError && ["quota", "plan", "limit"].includes(e.code ?? "") });
+      setError({ message: e instanceof Error ? e.message : "Something went wrong.", upgrade: e instanceof ApiError && ["quota", "plan", "limit", "app_editor"].includes(e.code ?? "") });
+      if (isPaywallError(e)) openPaywall({ reason: e.code as PaywallReason, message: e.message });
     }
   };
 
   return (
     <div className="w-full">
+      <div role="tablist" aria-label="What are you starting from" className="mx-auto mb-3 flex w-fit max-w-full gap-1 rounded-2xl border border-edge bg-night-2 p-1">
+        {(
+          [
+            { id: "edit", label: "Edit raw clips", icon: IconFilm },
+            { id: "enhance", label: "Enhance a finished video", icon: IconSpark },
+          ] as const
+        ).map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={mode === t.id}
+            onClick={() => setMode(t.id)}
+            className={cx("flex h-9 min-w-0 items-center gap-2 rounded-xl px-3.5 text-[13px] font-semibold transition", mode === t.id ? "bg-snow text-ink" : "text-snow/70 hover:text-snow")}
+          >
+            <t.icon className="size-4 shrink-0" /> <span className="truncate">{t.label}</span>
+          </button>
+        ))}
+      </div>
+      {mode === "enhance" && (
+        <p className="mx-auto mb-3 max-w-xl text-center text-xs text-fog">Upload a video that is already edited. Volt keeps your cut and audio exactly, and adds captions, punch-in zooms and motion graphics.</p>
+      )}
       <div
         className={cx(
           "relative rounded-[26px] border bg-night-2 p-2 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.9)] transition",
@@ -255,14 +285,9 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
               autoFocus
               value={linkDraft}
               onChange={(e) => setLinkDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addLink();
-                }
-              }}
+              onKeyDown={enterToSubmit(addLink)}
               placeholder="Paste a Google Drive, Dropbox or direct video link"
-              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-snow outline-none placeholder:text-fog/70"
+              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-snow outline-none placeholder:text-fog"
             />
             <button type="button" onClick={addLink} className="h-7 rounded-lg bg-snow px-3 text-xs font-medium text-ink">
               Add
@@ -274,12 +299,7 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
           ref={textRef}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
+          onKeyDown={enterToSubmit(() => void submit(), { modifier: true })}
           rows={3}
           maxLength={1000}
           placeholder={hasMedia ? "How should Volt edit it? e.g. “30s gym reel, cut to the beat, big captions”" : "Describe your video, or drop footage…"}
@@ -343,7 +363,13 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
               {captionsOn && (
                 <div className="flex flex-wrap gap-1.5">
                   {(["auto", ...CAPTION_STYLE_IDS] as const).map((id) => (
-                    <button key={id} type="button" onClick={() => setCaptionStyle(id)} className={cx("rounded-full border px-2.5 py-1 text-xs transition", captionStyle === id ? "border-volt bg-volt text-ink" : "border-edge-2 text-snow/75 hover:text-snow")}>
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setCaptionStyle(id)}
+                      style={id !== "auto" && CAPTION_STYLES[id].family ? { fontFamily: `"${CAPTION_STYLES[id].family}"` } : undefined}
+                      className={cx("rounded-full border px-2.5 py-1 text-xs transition", captionStyle === id ? "border-volt bg-volt text-ink" : "border-edge-2 text-snow/75 hover:text-snow")}
+                    >
                       {id === "auto" ? "Match style" : CAPTION_STYLES[id].label}
                     </button>
                   ))}
@@ -389,9 +415,9 @@ export const Composer = forwardRef<ComposerHandle, { plan: ComposerPlan; initial
           <p className="text-[#ff8a8e]">
             {error.message}{" "}
             {error.upgrade && (
-              <Link href="/app/billing" className="font-semibold text-volt underline">
+              <button type="button" onClick={() => openPaywall({ reason: "upgrade" })} className="font-semibold text-volt underline">
                 See plans
-              </Link>
+              </button>
             )}
           </p>
         ) : tooMuch ? (

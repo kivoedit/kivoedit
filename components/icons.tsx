@@ -30,3 +30,7 @@ export const IconChat = (p: P) => base(<path d="M5 18.5V6.5A2.5 2.5 0 0 1 7.5 4h
 export const IconTrash = (p: P) => base(<path d="M5 7h14M9 7V5h6v2M7 7l.8 12h8.4L17 7" />, p);
 export const IconKey = (p: P) => base(<><circle cx="8" cy="15" r="4" /><path d="m11 12 8-8M16 7l2 2M14 9l2 2" /></>, p);
 export const IconTerminal = (p: P) => base(<><rect x="3" y="4.5" width="18" height="15" rx="2" /><path d="m7 9.5 3 2.5-3 2.5M12.5 15H17" /></>, p);
+export const IconPause = (p: P) => base(<><rect x="6.5" y="5" width="3.5" height="14" rx="1" /><rect x="14" y="5" width="3.5" height="14" rx="1" /></>, p);
+export const IconPlay = (p: P) => base(<path d="M8 5.5v13a.8.8 0 0 0 1.2.7l10.4-6.5a.8.8 0 0 0 0-1.4L9.2 4.8A.8.8 0 0 0 8 5.5Z" />, p);
+export const IconPin = (p: P) => base(<><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></>, p);
+export const IconMail = (p: P) => base(<><rect x="3.5" y="5.5" width="17" height="13" rx="2" /><path d="m4.5 7 7.5 6 7.5-6" /></>, p);

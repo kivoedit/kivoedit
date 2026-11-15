@@ -69,7 +69,7 @@ In Cloudflare → your domain → **DNS**:
 - Groq: console.groq.com/keys.
 
 ## Step 8 — Payments (Whop, production)
-1. In your Whop company (production, not sandbox): finish payout verification, create the **Volt** product with the Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
+1. In your Whop company (production, not sandbox): finish payout verification, create the **Volt** product with the Agent/Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
 2. **Developer → Webhooks → Create**: `https://volt.example.com/api/webhooks/whop` with the `membership.*` events. Copy the signing secret → `WHOP_WEBHOOK_SECRET`.
 3. **Developer → API keys → Create** → `WHOP_API_KEY`. Put the plan ids in `WHOP_PLAN_*` and set `WHOP_ENVIRONMENT=production`.
 

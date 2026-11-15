@@ -19,7 +19,7 @@ export function Logo({ href = "/", dark, className }: { href?: string; dark?: bo
   return (
     <Link href={href} className={cx("inline-flex items-center gap-2", className)} aria-label="Volt home">
       <LogoMark dark={dark} />
-      <span className={cx("font-serif text-[26px] leading-none tracking-tight", dark ? "text-snow" : "text-ink")}>Volt</span>
+      <span className={cx("font-display text-[23px] font-extrabold leading-none tracking-[-0.04em]", dark ? "text-snow" : "text-ink")}>volt</span>
     </Link>
   );
 }
@@ -208,10 +208,11 @@ function PosterArt({ vibe }: { vibe: Vibe }) {
 
 export function CaptionSample({ styleId, words, active = 1, size = 1, className }: { styleId: CaptionStyleId; words: string[]; active?: number; size?: number; className?: string }) {
   const s = CAPTION_STYLES[styleId];
-  const family = s.font === "serif" ? "var(--font-serif)" : "var(--font-sans)";
+  const family = s.family ? `"${s.family}", var(--font-display)` : s.font === "serif" ? "var(--font-serif)" : "var(--font-display)";
   const base: CSSProperties = {
     fontFamily: family,
-    fontWeight: s.bold && s.font !== "serif" ? 850 : 400,
+    fontWeight: s.family ? 400 : s.bold ? 800 : 400,
+    letterSpacing: s.spacing ? `${s.spacing / 60}em` : undefined,
     fontStyle: s.italic ? "italic" : "normal",
     fontSize: `${(s.size / 104) * 22 * size}px`,
     lineHeight: 1.1,

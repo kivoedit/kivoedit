@@ -9,14 +9,14 @@ export default function FaqPage() {
   const groups = [...new Set(FAQ.map((f) => f.group))];
   return (
     <div className="spotlight">
-      <div className="mx-auto max-w-3xl px-5 pb-24 pt-40 sm:px-6">
+      <div className="mx-auto max-w-3xl px-5 pb-24 pt-14 sm:pt-20 sm:px-6">
         <Eyebrow>Help</Eyebrow>
-        <h1 className="mt-5 text-[clamp(44px,7vw,84px)] font-semibold leading-[0.92] tracking-[-0.045em]">
-          Questions, <em className="font-serif font-normal italic text-volt">answered.</em>
+        <h1 className="mt-5 font-display text-[clamp(40px,6.5vw,76px)] font-extrabold leading-[1.02] tracking-[-0.045em]">
+          Questions, <span className="text-volt">answered.</span>
         </h1>
         {groups.map((g) => (
           <section key={g} className="mt-14">
-            <h2 className="mb-5 text-2xl font-semibold tracking-tight">{g}</h2>
+            <h2 className="mb-5 font-display text-2xl font-bold tracking-tight">{g}</h2>
             <FaqList groups={[g]} />
           </section>
         ))}

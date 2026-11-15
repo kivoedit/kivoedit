@@ -40,7 +40,10 @@ export const config = {
     return path.resolve(/*turbopackIgnore: true*/ process.env.VOLT_WORK_DIR || ".volt");
   },
   get fontsDir() {
-    return path.resolve(/*turbopackIgnore: true*/ process.env.FONTS_DIR || "assets/fonts");
+    // Bundled open-license fonts live in public/fonts (also served to the browser for exact previews).
+    if (process.env.FONTS_DIR) return path.resolve(/*turbopackIgnore: true*/ process.env.FONTS_DIR);
+    const pub = path.resolve(/*turbopackIgnore: true*/ "public/fonts");
+    return existsSync(pub) ? pub : path.resolve(/*turbopackIgnore: true*/ "assets/fonts");
   },
   get musicDir() {
     return path.resolve(/*turbopackIgnore: true*/ process.env.MUSIC_DIR || "assets/music");

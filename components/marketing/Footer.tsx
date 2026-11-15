@@ -1,28 +1,28 @@
 import Link from "next/link";
 import { Logo } from "../art";
 
-const COLS = [
-  { title: "Product", links: [{ href: "/styles", label: "Styles" }, { href: "/pricing", label: "Pricing" }, { href: "/#connect", label: "Connect your AI (MCP)" }, { href: "/app", label: "Open the editor" }] },
-  { title: "Help", links: [{ href: "/faq", label: "FAQ" }, { href: "mailto:support@example.com", label: "Contact support" }] },
-  { title: "Legal", links: [{ href: "/terms", label: "Terms" }, { href: "/privacy", label: "Privacy" }] },
+const COLS: Array<[string, Array<[string, string]>]> = [
+  ["Product", [["/#how", "How it works"], ["/#captions", "Caption fonts"], ["/styles", "Styles"], ["/pricing", "Pricing"]]],
+  ["Build with it", [["/#agents", "AI agents (MCP)"], ["/skills/volt/SKILL.md", "Agent skill"], ["/app/connections", "API keys"]]],
+  ["Company", [["/faq", "FAQ"], ["mailto:support@example.com", "Contact"], ["/privacy", "Privacy"], ["/terms", "Terms"]]],
 ];
 
 export function Footer() {
   return (
-    <footer className="border-t border-white/[0.06] bg-night text-snow">
-      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 md:grid-cols-[1.5fr_repeat(3,1fr)]">
-        <div className="space-y-4">
+    <footer className="relative overflow-hidden border-t border-edge/70">
+      <div className="mx-auto grid max-w-6xl gap-10 px-5 py-14 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1fr]">
+        <div>
           <Logo dark />
-          <p className="max-w-xs text-sm text-fog">The AI video editor for your camera roll. Cuts, captions, motion graphics and beat sync — then edit by chatting.</p>
+          <p className="mt-3 max-w-xs text-[13.5px] leading-relaxed text-fog">The AI video editor for your camera roll. Cuts, captions, motion graphics and beat sync — then edit by chatting.</p>
         </div>
-        {COLS.map((c) => (
-          <div key={c.title}>
-            <p className="mb-3 font-mono text-[11px] uppercase tracking-[0.16em] text-fog">{c.title}</p>
-            <ul className="space-y-2.5 text-sm">
-              {c.links.map((l) => (
-                <li key={l.href}>
-                  <Link href={l.href} className="text-snow/70 transition hover:text-snow">
-                    {l.label}
+        {COLS.map(([h, links]) => (
+          <div key={h}>
+            <p className="text-[13px] font-semibold text-snow">{h}</p>
+            <ul className="mt-3 space-y-2 text-[13.5px] text-fog">
+              {links.map(([href, l]) => (
+                <li key={href}>
+                  <Link href={href} className="transition hover:text-snow">
+                    {l}
                   </Link>
                 </li>
               ))}
@@ -30,10 +30,13 @@ export function Footer() {
           </div>
         ))}
       </div>
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] px-5 py-6 text-xs text-fog">
-        <span>© {new Date().getFullYear()} Volt · Example footage from Pexels creators (free license)</span>
-        <span className="font-serif text-base italic text-snow/70">Edit less. Post more.</span>
+      <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2 px-5 pb-6 text-xs text-faint">
+        <p>© {new Date().getFullYear()} Volt</p>
+        <p>Edit less. Post more.</p>
       </div>
+      <p aria-hidden className="pointer-events-none select-none text-center font-display text-[24vw] font-extrabold leading-[0.74] tracking-[-0.06em] text-volt/[0.06]">
+        volt
+      </p>
     </footer>
   );
 }

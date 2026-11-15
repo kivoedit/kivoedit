@@ -1,139 +1,196 @@
 "use client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { IconArrowRight, IconLink, IconSpark, IconUpload } from "../icons";
+import type { Vibe } from "@/engine/types";
+import { enterToSubmit } from "@/lib/keys";
+import { useMotionPaused } from "@/lib/motion";
+import { IconArrowRight, IconFilm, IconLink, IconSpark, IconUpload } from "../icons";
 import { cx } from "../ui";
 
-const CHIPS = [
-  { label: "Cut it to the beat", text: "Cut my clips to the beat with punchy zooms" },
-  { label: "Big captions", text: "Add bold word-by-word captions" },
-  { label: "Remove the pauses", text: "Talking head: remove the pauses and filler words, add a hook" },
-  { label: "Motion graphics", text: "Add a hook at the start and rich motion graphics" },
-  { label: "Travel vlog", text: "Turn my clips into a 45 second travel vlog, keep my voice" },
+type Mode = "edit" | "enhance";
+
+const EXAMPLES: Record<Mode, string[]> = {
+  edit: [
+    "30s gym reel, hard cuts on the beat, start with my heaviest set",
+    "Turn my trip clips into a 45s vlog, keep my voice, add place labels",
+    "Hype edit of my skate clips with flashes and whip transitions",
+    "Clean up my podcast clip, remove the ums, big yellow captions",
+  ],
+  enhance: ["Add bold word-by-word captions and a hook in the first second", "Keep my cut, add zooms on the punchlines and Comic captions", "Add captions in Hindi and a follow end card"],
+};
+
+const STYLES: Array<{ id: Vibe | "auto"; label: string; dot: string }> = [
+  { id: "auto", label: "Auto", dot: "bg-volt" },
+  { id: "hype", label: "Hype", dot: "bg-[#ff5c39]" },
+  { id: "talking", label: "Talking head", dot: "bg-[#ffd60a]" },
+  { id: "vlog", label: "Vlog", dot: "bg-[#3dff8b]" },
+  { id: "cinematic", label: "Cinematic", dot: "bg-[#7cd3ff]" },
+  { id: "aesthetic", label: "Aesthetic", dot: "bg-[#ffb4d0]" },
+  { id: "fitness", label: "Fitness", dot: "bg-[#ff2d7a]" },
+  { id: "funny", label: "Funny", dot: "bg-[#ff9f1a]" },
 ];
 
-const EXAMPLES = [
-  "30s gym reel, hard cuts on the beat, start with my heaviest set…",
-  "Clean up my podcast clip, remove the ums, big yellow captions…",
-  "Aesthetic day-in-my-life, slow and dreamy, minimal captions…",
-  "Hype edit of my skate clips, flashes and whip transitions…",
-];
-
-/** Landing-page composer: whatever you type travels into the editor after sign-in. */
+/** Landing-page composer: everything you choose travels into the editor after sign-in. */
 export function HeroComposer({ signedIn }: { signedIn: boolean }) {
   const router = useRouter();
+  const [mode, setMode] = useState<Mode>("edit");
   const [text, setText] = useState("");
   const [link, setLink] = useState("");
   const [showLink, setShowLink] = useState(false);
+  const [style, setStyle] = useState<Vibe | "auto">("auto");
   const [hint, setHint] = useState("");
+  const paused = useMotionPaused();
 
   // Typewriter placeholder cycling through example prompts.
   useEffect(() => {
-    if (text || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (text || paused) {
+      setHint(EXAMPLES[mode][0]!);
+      return;
+    }
+    const list = EXAMPLES[mode];
     let ex = 0;
     let n = 0;
     let dir = 1;
     const t = setInterval(() => {
-      const full = EXAMPLES[ex]!;
+      const full = list[ex]!;
       n += dir;
-      if (n > full.length + 24) dir = -2;
+      if (n > full.length + 28) dir = -2;
       if (n <= 0) {
         dir = 1;
-        ex = (ex + 1) % EXAMPLES.length;
+        ex = (ex + 1) % list.length;
       }
       setHint(full.slice(0, Math.max(0, Math.min(n, full.length))));
-    }, 45);
+    }, 42);
     return () => clearInterval(t);
-  }, [text]);
+  }, [text, paused, mode]);
 
   const go = () => {
     const params = new URLSearchParams();
     if (text.trim()) params.set("prompt", text.trim());
     if (link.trim()) params.set("link", link.trim());
+    if (style !== "auto") params.set("style", style);
+    if (mode === "enhance") params.set("mode", "enhance");
     const next = `/app${params.size ? `?${params}` : ""}`;
     router.push(signedIn ? next : `/login?next=${encodeURIComponent(next)}`);
   };
 
   return (
     <div className="mx-auto w-full max-w-[720px] text-left">
-      <div className="glow-border rounded-[28px] shadow-[0_40px_120px_-40px_rgb(190_206_22/0.35)]">
-        <div className="rounded-[28px] border border-white/10 bg-[#0d0e0b]/85 p-2 backdrop-blur-2xl">
-          <div className="flex items-stretch gap-2">
+      <div className="rounded-[22px] border border-edge-2 bg-night-2 p-2 shadow-[0_30px_90px_-40px_rgb(0_0_0/0.9)]">
+        <div role="tablist" aria-label="What are you starting from" className="flex gap-1 rounded-[14px] bg-night p-1">
+          {(
+            [
+              { id: "edit", label: "Edit raw clips", short: "Raw clips", icon: IconFilm },
+              { id: "enhance", label: "Enhance a finished video", short: "Finished video", icon: IconSpark },
+            ] as const
+          ).map((t) => (
             <button
+              key={t.id}
               type="button"
-              onClick={go}
-              className="group flex shrink-0 flex-col items-center justify-center gap-1.5 rounded-[22px] border border-dashed border-white/15 bg-white/[0.03] px-5 text-center transition hover:border-volt/60 hover:bg-volt/[0.06]"
-              aria-label="Add your clips"
+              role="tab"
+              aria-selected={mode === t.id}
+              onClick={() => setMode(t.id)}
+              className={cx(
+                "flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] px-2 text-[13px] font-semibold transition",
+                mode === t.id ? "bg-night-4 text-snow shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]" : "text-fog hover:text-snow",
+              )}
             >
-              <span className="flex size-10 items-center justify-center rounded-2xl bg-volt text-ink shadow-[0_8px_24px_-8px_rgb(190_206_22/0.8)] transition group-hover:scale-105">
-                <IconUpload className="size-5" />
-              </span>
-              <span className="text-[12px] font-medium text-snow/85">Add clips</span>
+              <t.icon className="size-4 shrink-0" />
+              <span className="truncate sm:hidden">{t.short}</span>
+              <span className="hidden truncate sm:inline">{t.label}</span>
             </button>
-            <div className="min-w-0 flex-1">
-              <textarea
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    go();
-                  }
-                }}
-                rows={3}
-                placeholder={hint || "Describe your edit…"}
-                aria-label="Describe your edit"
-                className="block w-full resize-none bg-transparent px-3 pt-3 text-[16px] text-snow outline-none placeholder:text-fog"
-              />
-            </div>
+          ))}
+        </div>
+
+        <div className="flex items-start gap-2 px-2 pt-2">
+          <label htmlFor="hero-prompt" className="sr-only">
+            Describe your edit
+          </label>
+          <textarea
+            id="hero-prompt"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={enterToSubmit(go)}
+            rows={3}
+            placeholder={hint || "Describe your edit…"}
+            className="block min-h-[92px] w-full resize-none bg-transparent px-1 pt-1.5 text-[16px] leading-relaxed text-snow outline-none placeholder:text-faint"
+          />
+        </div>
+
+        {showLink && (
+          <div className="mx-2 mb-1 flex items-center gap-2 rounded-xl border border-edge bg-night px-3">
+            <IconLink className="size-4 text-fog" />
+            <input
+              autoFocus
+              value={link}
+              onChange={(e) => setLink(e.target.value)}
+              onKeyDown={enterToSubmit(go)}
+              aria-label="Video link"
+              placeholder="Paste a Google Drive, Dropbox or .mp4 link"
+              className="h-10 flex-1 bg-transparent text-sm text-snow outline-none placeholder:text-faint"
+            />
           </div>
-          {showLink && (
-            <div className="mx-1 mt-2 flex items-center gap-2 rounded-2xl border border-white/10 bg-black/40 px-3">
-              <IconLink className="size-4 text-fog" />
-              <input
-                autoFocus
-                value={link}
-                onChange={(e) => setLink(e.target.value)}
-                placeholder="Paste a Google Drive, Dropbox or .mp4 link"
-                className="h-11 flex-1 bg-transparent text-sm text-snow outline-none placeholder:text-fog"
-              />
-            </div>
-          )}
-          <div className="mt-2 flex items-center justify-between gap-2 px-1 pb-0.5">
-            <div className="flex items-center gap-1.5">
+        )}
+
+        {mode === "edit" && (
+          <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-2 py-1.5" role="radiogroup" aria-label="Editing style">
+            {STYLES.map((s) => (
               <button
+                key={s.id}
                 type="button"
-                onClick={() => setShowLink(!showLink)}
-                aria-label="Paste a link"
-                className={cx("inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs transition", showLink ? "border-volt bg-volt text-ink" : "border-white/10 text-snow/75 hover:border-white/30")}
+                role="radio"
+                aria-checked={style === s.id}
+                onClick={() => setStyle(s.id)}
+                className={cx(
+                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium transition",
+                  style === s.id ? "border-volt/70 bg-volt/10 text-snow" : "border-edge text-fog hover:border-edge-2 hover:text-snow",
+                )}
               >
-                <IconLink className="size-3.5" /> <span className="hidden sm:inline">Link</span>
+                {s.id === "auto" ? <IconSpark className="size-3.5 text-volt" /> : <span className={cx("size-2 rounded-full", s.dot)} />}
+                {s.label}
               </button>
-              <span className="hidden h-9 items-center gap-1.5 rounded-full border border-white/10 px-3 text-xs text-snow/75 sm:inline-flex">
-                <IconSpark className="size-3.5 text-volt" /> Auto style
-              </span>
-              <span className="hidden h-9 items-center rounded-full border border-white/10 px-3 text-xs text-snow/75 sm:inline-flex">9:16</span>
-            </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-edge px-1.5 pt-2">
+          <div className="flex items-center gap-1">
+            <button type="button" onClick={go} className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-snow transition hover:bg-white/[0.05]">
+              <IconUpload className="size-4 text-volt" />
+              <span className="sm:hidden">Upload</span>
+              <span className="hidden sm:inline">{mode === "enhance" ? "Upload video" : "Add clips"}</span>
+            </button>
             <button
               type="button"
-              onClick={go}
-              className="inline-flex h-11 items-center gap-2 rounded-full bg-volt px-5 text-[15px] font-semibold text-ink shadow-[inset_0_-2px_0_rgb(0_0_0/0.14),0_10px_30px_-10px_rgb(190_206_22/0.8)] transition hover:bg-volt-bright active:scale-[0.98]"
+              onClick={() => setShowLink(!showLink)}
+              aria-pressed={showLink}
+              className={cx("inline-flex h-10 items-center gap-2 rounded-xl px-3 text-[13px] font-semibold transition", showLink ? "bg-white/[0.07] text-snow" : "text-snow hover:bg-white/[0.05]")}
             >
-              Create video <IconArrowRight className="size-4" />
+              <IconLink className="size-4 text-volt" /> <span className="sm:hidden">Link</span>
+              <span className="hidden sm:inline">Paste link</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={go}
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-volt px-4 text-[14px] font-bold text-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_3px_0_var(--color-volt-shadow)] transition hover:-translate-y-px hover:bg-volt-bright active:translate-y-0.5 active:shadow-none"
+          >
+            <span className="sm:hidden">Create</span>
+            <span className="hidden sm:inline">Create video</span> <IconArrowRight className="size-4" />
+          </button>
         </div>
       </div>
-      <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:justify-center">
-        {CHIPS.map((c) => (
-          <button
-            key={c.label}
-            type="button"
-            onClick={() => setText(c.text)}
-            className="shrink-0 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-[13px] text-snow/75 backdrop-blur transition hover:border-volt/50 hover:text-snow"
-          >
-            {c.label}
-          </button>
+
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2 text-[13px] text-fog">
+        <span>or edit from</span>
+        {["Claude", "ChatGPT", "Cursor", "Codex"].map((a, i) => (
+          <span key={a}>
+            <Link href="/#agents" className="font-medium text-snow/90 underline decoration-edge-2 underline-offset-4 transition hover:text-volt hover:decoration-volt">
+              {a}
+            </Link>
+            {i < 3 && <span className="text-faint">,</span>}
+          </span>
         ))}
       </div>
     </div>

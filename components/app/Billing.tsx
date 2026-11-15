@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Me } from "@/lib/client-api";
-import { PLANS, type Plan, type PlanId } from "@/lib/plans";
+import { PLAN_RANK, PLANS, orderedPlans, type Plan, type PlanId } from "@/lib/plans";
 import { IconCheck } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
 import { Seg } from "../ui-client";
@@ -31,7 +31,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
   drafted: { label: "Pending", cls: "bg-white/10 text-snow/70" },
 };
 const LIVE = ["active", "trialing", "past_due", "canceling"];
-const RANK: Record<string, number> = { free: 0, creator: 1, pro: 2 };
+const RANK: Record<string, number> = PLAN_RANK;
 const planName = (id: string) => PLANS[id as PlanId]?.name ?? id;
 
 export function Billing({ initial }: { initial: { checkout?: string; plan?: string; interval?: string; currency?: string } }) {
@@ -223,8 +223,8 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         </div>
       </div>
 
-      <div className="mt-5 grid gap-4 md:grid-cols-3">
-        {Object.values(PLANS).map((p) => {
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {orderedPlans().map((p) => {
           const current = p.id === me.plan.id;
           const upgrade = (RANK[p.id] ?? 0) > (RANK[me.plan.id] ?? 0);
           return (
@@ -263,7 +263,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
                   </Button>
                 )
               ) : me.billing.enabled ? (
-                <Button variant={p.id === "creator" || upgrade ? "volt" : "outline-dark"} className="mt-6" onClick={() => checkout(p.id as "creator" | "pro")} disabled={busy !== null}>
+                <Button variant={p.id === "creator" || upgrade ? "volt" : "outline-dark"} className="mt-6" onClick={() => checkout(p.id as Exclude<PlanId, "free">)} disabled={busy !== null}>
                   {busy === p.id && <Spinner />}
                   {live ? `Switch to ${p.name}` : `Upgrade to ${p.name}`}
                 </Button>

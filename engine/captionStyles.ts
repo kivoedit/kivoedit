@@ -2,13 +2,18 @@ import type { FontRole } from "./fonts";
 import type { CaptionStyleId } from "./types";
 
 /**
- * Caption looks. Shared by the renderer (ASS) and, later, the web preview — keep one source of truth.
- * Sizes are for a 1080x1920 canvas; libass scales them for 720p.
- * `font` is a role (display / sans / serif) resolved per platform in engine/fonts.ts.
+ * Caption looks. One source of truth for the renderer (ASS) and the web previews.
+ * Sizes are for a 1080x1920 canvas; libass scales them for other sizes.
+ * `family` is a bundled open-license font (public/fonts, see engine/fonts.ts); `font` is the fallback role used when
+ * the bundled file is missing. `weight` is the CSS weight of that family file (used by the web preview).
  */
 export interface CaptionStyle {
   id: CaptionStyleId;
   label: string;
+  /** One-line description for pickers. */
+  blurb: string;
+  family?: string;
+  weight: number;
   font: FontRole;
   size: number;
   bold: boolean;
@@ -30,121 +35,23 @@ export interface CaptionStyle {
   pop: boolean;
   /** Soft glow (libass \blur). */
   glow: number;
+  /** Extra letter spacing (ASS units). */
+  spacing?: number;
 }
 
+const base = { italic: false, shadow: 0, boxed: false, uppercase: false, marginV: 600, pop: false, glow: 0 } as const;
+
 export const CAPTION_STYLES: Record<CaptionStyleId, CaptionStyle> = {
-  bold: {
-    id: "bold",
-    label: "Bold Pop",
-    font: "display",
-    size: 104,
-    bold: true,
-    italic: false,
-    color: "#FFFFFF",
-    highlight: "#FFD60A",
-    outlineColor: "#000000",
-    outline: 8,
-    shadow: 3,
-    boxed: false,
-    uppercase: true,
-    wordsPerChunk: 3,
-    marginV: 600,
-    pop: true,
-    glow: 0,
-  },
-  karaoke: {
-    id: "karaoke",
-    label: "Karaoke",
-    font: "display",
-    size: 96,
-    bold: true,
-    italic: false,
-    color: "#FFFFFF",
-    highlight: "#3DFF8B",
-    outlineColor: "#000000",
-    outline: 7,
-    shadow: 2,
-    boxed: false,
-    uppercase: false,
-    wordsPerChunk: 4,
-    marginV: 600,
-    pop: false,
-    glow: 0,
-  },
-  minimal: {
-    id: "minimal",
-    label: "Minimal",
-    font: "sans",
-    size: 72,
-    bold: true,
-    italic: false,
-    color: "#FFFFFF",
-    highlight: "#FFFFFF",
-    outlineColor: "#000000",
-    outline: 0,
-    shadow: 4,
-    boxed: false,
-    uppercase: false,
-    wordsPerChunk: 5,
-    marginV: 560,
-    pop: false,
-    glow: 2,
-  },
-  boxed: {
-    id: "boxed",
-    label: "Boxed",
-    font: "display",
-    size: 80,
-    bold: true,
-    italic: false,
-    color: "#111111",
-    highlight: "#FF2D55",
-    outlineColor: "#FFFFFF",
-    outline: 16,
-    shadow: 0,
-    boxed: true,
-    uppercase: false,
-    wordsPerChunk: 3,
-    marginV: 600,
-    pop: true,
-    glow: 0,
-  },
-  neon: {
-    id: "neon",
-    label: "Neon",
-    font: "display",
-    size: 96,
-    bold: true,
-    italic: false,
-    color: "#FFFFFF",
-    highlight: "#00E5FF",
-    outlineColor: "#00B8D4",
-    outline: 4,
-    shadow: 0,
-    boxed: false,
-    uppercase: true,
-    wordsPerChunk: 3,
-    marginV: 600,
-    pop: true,
-    glow: 6,
-  },
-  classic: {
-    id: "classic",
-    label: "Classic",
-    font: "serif",
-    size: 74,
-    bold: true,
-    italic: true,
-    color: "#FFFFFF",
-    highlight: "#FFFFFF",
-    outlineColor: "#000000",
-    outline: 3,
-    shadow: 2,
-    boxed: false,
-    uppercase: false,
-    wordsPerChunk: 6,
-    marginV: 520,
-    pop: false,
-    glow: 0,
-  },
+  bold: { ...base, id: "bold", label: "Bold Pop", blurb: "Heavy, yellow word highlight", family: "Poppins Black", weight: 900, font: "display", size: 104, bold: true, color: "#FFFFFF", highlight: "#FFD60A", outlineColor: "#000000", outline: 8, shadow: 3, uppercase: true, wordsPerChunk: 3, pop: true },
+  karaoke: { ...base, id: "karaoke", label: "Karaoke", blurb: "Green follows every word", family: "Poppins ExtraBold", weight: 800, font: "display", size: 96, bold: true, color: "#FFFFFF", highlight: "#3DFF8B", outlineColor: "#000000", outline: 7, shadow: 2, wordsPerChunk: 4 },
+  minimal: { ...base, id: "minimal", label: "Minimal", blurb: "Clean and quiet", family: "Poppins SemiBold", weight: 600, font: "sans", size: 72, bold: true, color: "#FFFFFF", highlight: "#FFFFFF", outlineColor: "#000000", outline: 0, shadow: 4, wordsPerChunk: 5, marginV: 560, glow: 2 },
+  boxed: { ...base, id: "boxed", label: "Boxed", blurb: "Text on white cards", family: "Poppins ExtraBold", weight: 800, font: "display", size: 80, bold: true, color: "#111111", highlight: "#FF2D55", outlineColor: "#FFFFFF", outline: 16, boxed: true, wordsPerChunk: 3, pop: true },
+  neon: { ...base, id: "neon", label: "Neon", blurb: "Glowing cyan, night energy", family: "Archivo Black", weight: 400, font: "display", size: 92, bold: true, color: "#FFFFFF", highlight: "#00E5FF", outlineColor: "#00B8D4", outline: 4, uppercase: true, wordsPerChunk: 3, pop: true, glow: 6 },
+  classic: { ...base, id: "classic", label: "Classic", blurb: "Elegant italic serif", font: "serif", weight: 700, size: 74, bold: true, italic: true, color: "#FFFFFF", highlight: "#FFFFFF", outlineColor: "#000000", outline: 3, shadow: 2, wordsPerChunk: 6, marginV: 520 },
+  impact: { ...base, id: "impact", label: "Impact", blurb: "Tall, loud, two words at a time", family: "Anton", weight: 400, font: "display", size: 124, bold: false, color: "#FFFFFF", highlight: "#FFE100", outlineColor: "#000000", outline: 7, shadow: 4, uppercase: true, wordsPerChunk: 2, pop: true },
+  cinema: { ...base, id: "cinema", label: "Cinema", blurb: "Spaced titles, film look", family: "Bebas Neue", weight: 400, font: "display", size: 118, bold: false, color: "#FFFFFF", highlight: "#FFFFFF", outlineColor: "#000000", outline: 0, shadow: 5, uppercase: true, wordsPerChunk: 4, marginV: 540, spacing: 4 },
+  comic: { ...base, id: "comic", label: "Comic", blurb: "Yellow comic-book punch", family: "Bangers", weight: 400, font: "display", size: 116, bold: false, color: "#FFE500", highlight: "#FFFFFF", outlineColor: "#000000", outline: 9, shadow: 5, uppercase: true, wordsPerChunk: 3, pop: true, spacing: 2 },
+  bubble: { ...base, id: "bubble", label: "Bubble", blurb: "Playful, pink highlight", family: "Luckiest Guy", weight: 400, font: "display", size: 100, bold: false, color: "#FFFFFF", highlight: "#FF4FB4", outlineColor: "#000000", outline: 9, shadow: 4, wordsPerChunk: 3, pop: true },
+  marker: { ...base, id: "marker", label: "Marker", blurb: "Hand-written, personal", family: "Permanent Marker", weight: 400, font: "display", size: 96, bold: false, color: "#FFFFFF", highlight: "#D4E33A", outlineColor: "#000000", outline: 6, shadow: 3, wordsPerChunk: 4 },
+  retro: { ...base, id: "retro", label: "Retro", blurb: "Warm 70s, orange pop", family: "Titan One", weight: 400, font: "display", size: 98, bold: false, color: "#FFF4D6", highlight: "#FF7A1A", outlineColor: "#2B1600", outline: 8, shadow: 4, wordsPerChunk: 3, pop: true },
 };

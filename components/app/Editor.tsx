@@ -1,9 +1,11 @@
 "use client";
+import { enterToSubmit } from "@/lib/keys";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Aspect, EditOptions } from "@/engine/types";
 import { api, ApiError, type Me } from "@/lib/client-api";
+import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import type { ProjectDetail } from "@/lib/projects";
 import { IconArrowUp, IconDownload, IconPlug, IconSpark } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
@@ -91,6 +93,7 @@ export function Editor({ initial }: { initial: Detail }) {
       return true;
     } catch (e) {
       setError({ message: e instanceof Error ? e.message : "Couldn't send that.", upgrade: e instanceof ApiError && e.code === "quota" });
+      if (isPaywallError(e)) openPaywall({ reason: e.code as PaywallReason, message: e.message });
       return false;
     } finally {
       setSending(false);
@@ -104,11 +107,13 @@ export function Editor({ initial }: { initial: Detail }) {
     setSending(true);
     try {
       await api(`/api/projects/${d.id}/generate`, {
-        body: { prompt: o.note, vibe: o.autoVibe ? "auto" : o.vibe, length: o.autoLength ? "auto" : o.length, animation: o.animation, captions: o.captions, music: o.music, aspect: o.aspect, graphics: o.graphics, sfx: o.sfx, variations: 1 },
+        // Same settings as the failed attempt, including enhance mode (keep the user's cut).
+        body: { prompt: o.note, vibe: o.autoVibe ? "auto" : o.vibe, length: o.autoLength ? "auto" : o.length, animation: o.animation, captions: o.captions, music: o.music, aspect: o.aspect, graphics: o.graphics, sfx: o.sfx, variations: 1, mode: o.keepCut ? "enhance" : "edit" },
       });
       await refresh();
     } catch (e) {
       setError({ message: e instanceof Error ? e.message : "Couldn't start.", upgrade: e instanceof ApiError && e.code === "quota" });
+      if (isPaywallError(e)) openPaywall({ reason: e.code as PaywallReason, message: e.message });
     } finally {
       setSending(false);
     }
@@ -136,6 +141,11 @@ export function Editor({ initial }: { initial: Detail }) {
         {version && (
           <div className="ml-auto flex items-center gap-2">
             <Seg<Aspect> value={aspect} onChange={(a) => a !== aspect && !disabled && revise({ aspect: a })} options={[{ value: "9:16", label: "9:16" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
+            {plan?.watermark && (
+              <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="hidden h-8 items-center rounded-full border border-volt/50 px-3 text-xs font-semibold text-volt transition hover:bg-volt/10 sm:inline-flex">
+                Remove watermark
+              </button>
+            )}
             <a href={version.downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-snow px-3.5 text-xs font-semibold text-ink transition hover:bg-white">
               <IconDownload className="size-3.5" /> Download
             </a>
@@ -312,10 +322,8 @@ export function Editor({ initial }: { initial: Detail }) {
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    (e.currentTarget.form as HTMLFormElement).requestSubmit();
-                  }
+                  const form = e.currentTarget.form;
+                  enterToSubmit(() => form?.requestSubmit())(e);
                 }}
                 rows={1}
                 maxLength={500}
@@ -376,7 +384,7 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
             >
               {s.transition !== "cut" && <span className="absolute inset-y-0 left-0 w-[3px] bg-volt" />}
               {s.effect !== "none" && <span className="absolute bottom-1 right-1 size-1.5 rounded-full bg-white/60" />}
-              {s.speech && <span className="absolute left-1.5 top-1 text-[8px] font-medium uppercase tracking-wide text-white/60">voice</span>}
+              {s.speech && <span className="absolute left-1.5 top-1 text-[9px] font-medium uppercase tracking-wide text-white/80">voice</span>}
             </div>
           ))}
         </div>
@@ -421,7 +429,7 @@ function FirstEdit({ job }: { job: NonNullable<Detail["job"]> }) {
       <Progress dark value={job.progress ?? 0} className="mt-5" />
       <ol className="mt-6 space-y-2.5 text-sm">
         {STAGES.map((s, i) => (
-          <li key={s.key} className={cx("flex items-center gap-3", i < current ? "text-snow/70" : i === current ? "text-snow" : "text-fog/60")}>
+          <li key={s.key} className={cx("flex items-center gap-3", i < current ? "text-snow/70" : i === current ? "text-snow" : "text-fog")}>
             <span className={cx("flex size-5 items-center justify-center rounded-full text-[10px]", i < current ? "bg-volt text-ink" : i === current ? "border border-volt text-volt" : "border border-edge-2")}>{i < current ? "✓" : i + 1}</span>
             {s.label}
             {i === current && <Spinner className="ml-auto size-3 text-volt" />}

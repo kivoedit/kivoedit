@@ -12,10 +12,10 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
       <div className="absolute top-6 left-6 z-10">
         <Logo dark />
       </div>
-      <h1 className="relative z-10 font-serif text-4xl tracking-tight sm:text-5xl">Something glitched.</h1>
+      <h1 className="relative z-10 text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">Something glitched.</h1>
       <p className="relative z-10 mt-3 max-w-md text-fog">
         That one&apos;s on us. Try again — your videos and uploads are safe.
-        {error.digest && <span className="mt-2 block font-mono text-xs text-fog/70">Reference: {error.digest}</span>}
+        {error.digest && <span className="mt-2 block font-mono text-xs text-fog">Reference: {error.digest}</span>}
       </p>
       <div className="relative z-10 mt-8 flex flex-wrap justify-center gap-3">
         <Button size="lg" onClick={reset}>

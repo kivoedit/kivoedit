@@ -43,7 +43,7 @@ function ProjectCard({ p }: { p: ProjectCardData }) {
         <div className="relative aspect-[9/14] overflow-hidden rounded-2xl border border-edge bg-night-3 transition group-hover:border-edge-2">
           {p.thumbUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.thumbUrl} alt="" className="size-full object-cover transition duration-500 group-hover:scale-[1.04]" />
+            <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" className="size-full object-cover transition duration-500 group-hover:scale-[1.04]" />
           ) : (
             <div className="flex size-full flex-col items-center justify-center gap-2 bg-[radial-gradient(70%_50%_at_50%_35%,rgb(190_206_22/0.12),transparent_70%),linear-gradient(160deg,#16180f,#0b0c09)] text-center">
               <span className="flex size-10 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-volt">

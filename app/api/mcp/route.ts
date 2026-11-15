@@ -1,10 +1,11 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
+import { z, ZodError } from "zod";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { ASPECTS, CAPTION_STYLE_IDS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
-import { addLinks, addUploads, completeUploads, createProject, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
+import { addLinks, addUploads, completeUploads, createProject, FileSpec, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
 import { HttpError } from "@/lib/api";
 import { userFromApiKey } from "@/lib/apikeys";
 import { clientIp, rateLimit } from "@/lib/ratelimit";
@@ -38,6 +39,7 @@ const editOptionsProps = {
   motion_graphics: { type: "string", enum: [...GRAPHICS_LEVELS], description: "Kinetic hooks, number reveals, callouts (default subtle)." },
   music: { type: "string", enum: ["auto", "original", "none"], description: "auto = Volt picks a track; original = keep clip audio." },
   variations: { type: "integer", minimum: 1, maximum: 5, description: "How many different takes to make (each counts as a video)." },
+  mode: { type: "string", enum: ["edit", "enhance"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics." },
 };
 
 const TOOLS = [
@@ -101,10 +103,11 @@ function generateInput(a: Json): GenerateInput {
     vibe: (a.style as GenerateInput["vibe"]) ?? "auto",
     length: typeof a.length_seconds === "number" ? Math.round(a.length_seconds) : "auto",
     aspect: (a.format as GenerateInput["aspect"]) ?? "auto",
-    captions: captionsOn === undefined && !a.caption_style ? undefined : { enabled: captionsOn ?? true, style: (a.caption_style as "bold") ?? "bold" },
+    captions: captionsOn === false ? { enabled: false, style: "bold" } : a.caption_style ? { enabled: true, style: a.caption_style as "bold" } : undefined,
     graphics: (a.motion_graphics as GenerateInput["graphics"]) ?? "subtle",
     music: (a.music as GenerateInput["music"]) ?? "auto",
     variations: typeof a.variations === "number" ? Math.round(a.variations) : 1,
+    mode: a.mode === "enhance" ? "enhance" : "edit",
   };
 }
 
@@ -129,22 +132,30 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
       );
 
     case "volt_create_video": {
-      const urls = Array.isArray(a.video_urls) ? a.video_urls.filter((u): u is string => typeof u === "string") : [];
-      if (!urls.length) throw new HttpError(400, "Provide at least one video link in video_urls.");
+      const urls = z.array(z.string().url().max(2000)).min(1, "Provide at least one video link in video_urls.").max(10, "Up to 10 links per video.").parse(a.video_urls);
+      const input = generateInput(a);
       const id = await createProject(user.id, typeof a.prompt === "string" ? a.prompt.slice(0, 60) : undefined);
-      await addLinks(user.id, id, urls);
-      await startGeneration(user.id, id, generateInput(a));
+      try {
+        await addLinks(user.id, id, urls);
+        await startGeneration(user.id, id, input, "agent");
+      } catch (e) {
+        await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
+        throw e;
+      }
       return text(`Started. Volt is downloading and editing the video (usually 1-3 minutes).\nproject_id: ${id}\nCheck progress with volt_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
     }
 
     case "volt_upload_files": {
-      const files = (Array.isArray(a.files) ? a.files : []) as Array<{ name?: string; size_bytes?: number }>;
+      const raw = z.array(z.object({ name: z.string().min(1).max(255), size_bytes: z.number().int().positive("size_bytes must be the file's exact size in bytes") })).min(1).max(30).parse(a.files);
+      const files = raw.map((x) => FileSpec.parse({ name: x.name, size: x.size_bytes, type: x.name.toLowerCase().endsWith(".mov") ? "video/quicktime" : "video/mp4" }));
       const id = await createProject(user.id);
-      const uploads = await addUploads(
-        user.id,
-        id,
-        files.map((f) => ({ name: String(f.name ?? "clip.mp4"), size: Number(f.size_bytes ?? 0), type: String(f.name ?? "").toLowerCase().endsWith(".mov") ? "video/quicktime" : "video/mp4" })),
-      );
+      let uploads: Awaited<ReturnType<typeof addUploads>>;
+      try {
+        uploads = await addUploads(user.id, id, files);
+      } catch (e) {
+        await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
+        throw e;
+      }
       const lines = uploads.map((u) => `- ${u.name}:\n  curl -X PUT -H "Content-Type: ${u.contentType}" --upload-file "<path to ${u.name}>" "${u.uploadUrl}"`);
       return text(`project_id: ${id}\nUpload each file with an HTTP PUT (links expire in 3 hours):\n${lines.join("\n")}\nThen call volt_start_video with project_id "${id}".`, {
         project_id: id,
@@ -155,7 +166,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
     case "volt_start_video": {
       const id = str("project_id");
       await completeUploads(user.id, id);
-      await startGeneration(user.id, id, generateInput(a));
+      await startGeneration(user.id, id, generateInput(a), "agent");
       return text(`Editing started for ${id} (usually 1-3 minutes). Check progress with volt_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
     }
 
@@ -185,7 +196,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
 
     case "volt_edit_video": {
       const id = str("project_id");
-      const { charged } = await startRevision(user.id, id, { instruction: str("instruction") });
+      const { charged } = await startRevision(user.id, id, { instruction: str("instruction") }, "agent");
       return text(`Volt is making that change${charged ? " (this used 1 video from the plan)" : ""}. Call volt_get_video in a minute to get the new version.`, { project_id: id, status: "queued" });
     }
 
@@ -226,8 +237,13 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
       try {
         return ok(await callTool(name, args, user, origin));
       } catch (e) {
-        const message = e instanceof HttpError ? e.message : "Something went wrong. Please try again.";
-        if (!(e instanceof HttpError)) console.error("[mcp]", e);
+        const message =
+          e instanceof HttpError
+            ? e.message
+            : e instanceof ZodError
+              ? `Invalid arguments: ${e.issues.map((i) => `${i.path.join(".") || "input"}: ${i.message}`).join("; ")}`
+              : "Something went wrong. Please try again.";
+        if (!(e instanceof HttpError) && !(e instanceof ZodError)) console.error("[mcp]", e);
         return ok({ content: [{ type: "text", text: message }], isError: true });
       }
     }

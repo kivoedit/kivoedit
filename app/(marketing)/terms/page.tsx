@@ -5,7 +5,7 @@ export const metadata: Metadata = { title: "Terms of Service" };
 // DRAFT — must be reviewed by a lawyer before launch.
 export default function TermsPage() {
   return (
-    <article className="mx-auto max-w-3xl space-y-4 px-5 pb-24 pt-40 text-snow/70 sm:px-6 [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-snow">
+    <article className="mx-auto max-w-3xl space-y-4 px-5 pb-24 pt-14 sm:pt-20 text-snow/70 sm:px-6 [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-snow">
       <h1 className="text-5xl font-semibold tracking-tight text-snow sm:text-6xl">Terms of Service</h1>
       <p className="rounded-xl border border-volt/30 bg-volt/10 px-4 py-3 text-sm text-volt">Draft — these terms will be finalized before public launch.</p>
       <h2>Your content</h2>

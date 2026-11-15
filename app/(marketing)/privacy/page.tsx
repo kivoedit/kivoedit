@@ -5,7 +5,7 @@ export const metadata: Metadata = { title: "Privacy Policy" };
 // DRAFT — must be reviewed by a lawyer before launch.
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-3xl space-y-4 px-5 pb-24 pt-40 text-snow/70 sm:px-6 [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-snow">
+    <article className="mx-auto max-w-3xl space-y-4 px-5 pb-24 pt-14 sm:pt-20 text-snow/70 sm:px-6 [&_h2]:mt-10 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-snow">
       <h1 className="text-5xl font-semibold tracking-tight text-snow sm:text-6xl">Privacy Policy</h1>
       <p className="rounded-xl border border-volt/30 bg-volt/10 px-4 py-3 text-sm text-volt">Draft — this policy will be finalized before public launch.</p>
       <h2>What we collect</h2>

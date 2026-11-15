@@ -6,6 +6,7 @@ import { authClient } from "@/lib/auth-client";
 import { Logo } from "../art";
 import { IconCard, IconFolder, IconHome, IconLogout, IconMenu, IconPlug, IconPlus, IconSpark, IconX } from "../icons";
 import { Progress, cx } from "../ui";
+import { openPaywall, PaywallHost } from "./Paywall";
 
 const NAV = [
   { href: "/app", label: "Home", icon: IconHome, exact: true },
@@ -42,8 +43,11 @@ export function Shell({ user, children }: { user: ShellUser; children: React.Rea
             <IconPlus className="size-4" />
           </Link>
         </div>
-        <main className="min-w-0 flex-1">{children}</main>
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
+          {children}
+        </main>
       </div>
+      <PaywallHost />
     </div>
   );
 }
@@ -70,7 +74,8 @@ function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; on
               key={n.href}
               href={n.href}
               onClick={onNavigate}
-              className={cx("flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition", active ? "bg-white/[0.07] text-snow" : "text-snow/60 hover:bg-white/[0.04] hover:text-snow")}
+              aria-current={active ? "page" : undefined}
+              className={cx("flex h-10 items-center gap-3 rounded-xl px-3 text-sm transition", active ? "bg-white/[0.07] text-snow" : "text-snow/70 hover:bg-white/[0.04] hover:text-snow")}
             >
               <n.icon className="size-[18px]" />
               {n.label}
@@ -96,8 +101,20 @@ function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; on
           <Progress dark value={user.limit ? (user.limit - user.remaining) / user.limit : 0} className="mt-2.5" />
           <p className="mt-2 text-[11px] text-fog">{user.period === "month" ? "Videos this month" : "Free videos"}</p>
         </Link>
+        {user.plan !== "Pro" && (
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate?.();
+              openPaywall({ reason: "upgrade" });
+            }}
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-volt text-sm font-bold text-ink shadow-[0_3px_0_var(--color-volt-shadow)] transition hover:bg-volt-bright"
+          >
+            <IconSpark className="size-4" /> Upgrade
+          </button>
+        )}
         <div className="flex items-center gap-2.5 rounded-2xl px-2 py-1.5">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-volt font-serif text-base text-ink">{initial}</span>
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-volt font-display text-sm font-bold text-ink">{initial}</span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px]">{user.name || "You"}</p>
             <p className="truncate text-[11px] text-fog">{user.email}</p>

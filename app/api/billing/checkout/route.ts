@@ -7,6 +7,6 @@ import { startCheckout } from "@/lib/billing";
 export const POST = route(async (req: Request) => {
   const user = await requireUser();
   rateLimit("account", user.id);
-  const body = await parseBody(req, z.object({ plan: z.enum(["creator", "pro"]), interval: z.enum(["month", "year"]).default("month"), currency: z.enum(["usd", "inr"]).default("usd") }));
+  const body = await parseBody(req, z.object({ plan: z.enum(["agent", "creator", "pro"]), interval: z.enum(["month", "year"]).default("month"), currency: z.enum(["usd", "inr"]).default("usd") }));
   return json(await startCheckout(user, body.plan, body.interval, body.currency));
 });

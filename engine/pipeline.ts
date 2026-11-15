@@ -262,7 +262,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     const ratio = total ? speech / total : 0;
     if (options.autoVibe) {
       const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : "hype";
-      options = { ...options, vibe, autoVibe: false };
+      options = { ...options, vibe, autoVibe: false, ...(options.captionsAuto ? { captions: { ...options.captions, style: VIBE_PRESETS[vibe].defaultCaption } } : {}) };
       preset = VIBE_PRESETS[vibe];
     }
     if (options.autoLength) {
@@ -271,6 +271,12 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       const length = preset.jumpCuts && talkTime > 0 ? Math.min(180, Math.max(10, Math.round(talkTime))) : Math.min(45, Math.max(10, Math.round((usable * 0.5) / 5) * 5));
       options = { ...options, length, autoLength: false };
     }
+  }
+
+  // Enhance mode keeps the whole cut: the target length is the footage itself (engine max 180 s).
+  if (options.keepCut && !input.revision) {
+    const total = assets.reduce((s, a) => s + a.duration, 0);
+    options = { ...options, length: Math.min(180, Math.max(5, Math.ceil(total))), autoLength: false };
   }
 
   // 4. Revision: work out what the user wants changed (fix button, setting change or chat instruction)
@@ -312,7 +318,11 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       }
     }
     if (!reply && r.patch) reply = r.patch.aspect ? `Switched to ${r.patch.aspect}.` : "Updated your edit.";
+    const captionsWereAuto = options.captionsAuto;
     options = EditOptionsSchema.parse(applyPatch(options, patch));
+    // A new style brings its own captions unless the user chose a caption style.
+    if (patch.captions?.style) options = { ...options, captionsAuto: false };
+    else if (patch.vibe && captionsWereAuto) options = { ...options, captions: { ...options.captions, style: VIBE_PRESETS[options.vibe].defaultCaption } };
     preset = VIBE_PRESETS[options.vibe];
   }
 

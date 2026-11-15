@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { IconArrowRight } from "@/components/icons";
+import { IconArrowRight, IconMail } from "@/components/icons";
 import { Button, Spinner } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
@@ -33,12 +33,14 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
   if (state === "sent") {
     return (
       <div className="mt-8 rounded-2xl border border-edge bg-night-3 p-5 text-center">
-        <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-volt text-ink">✉</div>
+        <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-volt text-ink">
+          <IconMail className="size-5" />
+        </div>
         <p className="font-medium">Check your inbox</p>
         <p className="mt-1 text-sm text-fog">
           We sent a sign-in link to <span className="text-snow">{email}</span>. It expires in 10 minutes.
         </p>
-        <button className="mt-4 text-sm text-volt underline" onClick={() => setState("idle")}>
+        <button type="button" className="mt-4 text-sm text-volt underline" onClick={() => setState("idle")}>
           Use a different email
         </button>
       </div>
@@ -56,22 +58,31 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
         <span className="h-px flex-1 bg-edge" /> or <span className="h-px flex-1 bg-edge" />
       </div>
       <form onSubmit={sendLink} className="space-y-3">
+        <label htmlFor="login-email" className="block text-left text-sm font-medium text-snow/85">
+          Email address
+        </label>
         <input
+          id="login-email"
           type="email"
           required
           autoComplete="email"
-          aria-label="Email"
+          inputMode="email"
+          aria-describedby={error ? "login-error" : undefined}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="h-12 w-full rounded-2xl border border-edge-2 bg-night-3 px-4 text-snow outline-none placeholder:text-fog/70 focus:border-volt/60"
+          className="h-12 w-full rounded-2xl border border-edge-2 bg-night-3 px-4 text-snow outline-none placeholder:text-fog focus:border-volt/60"
         />
         <Button type="submit" size="lg" className="w-full" disabled={state !== "idle"}>
           {state === "sending" ? <Spinner /> : null}
           Email me a sign-in link <IconArrowRight className="size-4" />
         </Button>
       </form>
-      {error && <p className="rounded-xl bg-danger/15 px-3 py-2 text-sm text-[#ff8a8e]">{error}</p>}
+      {error && (
+        <p id="login-error" role="alert" className="rounded-xl bg-danger/15 px-3 py-2 text-sm text-[#ff8a8e]">
+          {error}
+        </p>
+      )}
     </div>
   );
 }

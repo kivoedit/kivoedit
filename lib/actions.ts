@@ -229,6 +229,8 @@ export const GenerateInput = z.object({
   graphics: z.enum(GRAPHICS_LEVELS).default("subtle"),
   sfx: z.boolean().default(true),
   variations: z.number().int().min(1).max(10).default(1),
+  /** edit = cut raw clips into a new video; enhance = keep the user's finished cut, add captions, zooms, graphics. */
+  mode: z.enum(["edit", "enhance"]).default("edit"),
 });
 export type GenerateInput = z.input<typeof GenerateInput>;
 
@@ -248,9 +250,12 @@ function resolveOptions(
       enabled: true,
       style: VIBE_PRESETS[vibe].defaultCaption,
     },
-    music: input.music,
+    // Enhancing a finished video keeps its own audio unless music was asked for explicitly.
+    music: input.mode === "enhance" && input.music === "auto" ? "original" : input.music,
+    keepCut: input.mode === "enhance",
+    captionsAuto: !input.captions,
     graphics: input.graphics,
-    sfx: input.sfx,
+    sfx: input.mode === "enhance" ? false : input.sfx,
     aspect: input.aspect === "auto" ? "9:16" : input.aspect,
     note: input.prompt || undefined,
     resolution: plan.resolution,
@@ -282,8 +287,9 @@ function resolveOptions(
 
 function summary(o: EditOptions, variations: number) {
   return [
+    o.keepCut ? "Enhance (keeps your cut)" : null,
     o.autoVibe ? "Auto style" : VIBE_PRESETS[o.vibe].label,
-    o.autoLength ? "auto length" : `${o.length}s`,
+    o.keepCut ? null : o.autoLength ? "auto length" : `${o.length}s`,
     o.aspect,
     o.captions.enabled ? `${o.captions.style} captions` : "no captions",
     o.graphics !== "off" ? `${o.graphics} motion graphics` : null,
@@ -294,12 +300,29 @@ function summary(o: EditOptions, variations: number) {
 }
 
 /** Start the first edit. Reserves videos from the quota (refunded automatically if the job fails). */
+/** Where an edit request comes from: the Volt app, or the user's own AI over MCP / the agent skill. */
+export type EditChannel = "app" | "agent";
+
+async function assertChannel(userId: string, via: EditChannel) {
+  if (via === "agent") return;
+  const plan = await userPlan(userId);
+  if (!plan.appEditor) {
+    throw new HttpError(
+      403,
+      `Your ${plan.name} plan edits through your AI agent (Claude, Codex, Cursor or ChatGPT). Connect it in Connections, or upgrade to Creator to edit right here in Volt.`,
+      "app_editor",
+    );
+  }
+}
+
 export async function startGeneration(
   userId: string,
   projectId: string,
   raw: GenerateInput,
+  via: EditChannel = "app",
 ) {
   const input = GenerateInput.parse(raw);
+  await assertChannel(userId, via);
   const project = await getOwnedProject(projectId, userId);
   return withUserLock(userId, async (tx) => {
     if (await activeJob(projectId, tx))
@@ -418,8 +441,10 @@ export async function startRevision(
   userId: string,
   projectId: string,
   raw: z.input<typeof ReviseInput>,
+  via: EditChannel = "app",
 ) {
   const body = ReviseInput.parse(raw);
+  await assertChannel(userId, via);
   return withUserLock(userId, async (tx) => {
     const project = await getOwnedProject(projectId, userId);
     if (await activeJob(projectId, tx))

@@ -12,7 +12,7 @@ export const user = pgTable("user", {
   image: text("image"),
   createdAt: now("created_at"),
   updatedAt: now("updated_at"),
-  /** free | creator | pro — derived from the active subscription by billing webhooks (or the dev plan switch). */
+  /** free | agent | creator | pro — derived from the active subscription by billing webhooks (or the dev plan switch). */
   plan: text("plan").notNull().default("free"),
   planRenewsAt: timestamp("plan_renews_at", { withTimezone: true }),
   /** Start of the current billing period: paid-plan video quotas count from here. */

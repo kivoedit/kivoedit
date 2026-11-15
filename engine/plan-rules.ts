@@ -72,10 +72,62 @@ function planJumpCuts(ctx: PlanContext): DraftPlan | null {
 }
 
 /**
+ * Enhance mode ("keep my cut"): the footage plays in order at its original timing. Long takes are split at natural
+ * pauses into ~2.5–4.5 s beats so subtle punch-ins can alternate (that's what makes a finished video feel edited);
+ * captions, graphics and audio polish are added later in the pipeline. Nothing is reordered or cut out, except
+ * ranges the user explicitly removed.
+ */
+function planKeep(ctx: PlanContext): DraftPlan | null {
+  const level = ctx.options.animation;
+  const shots: Shot[] = [];
+  for (const asset of ctx.assets) {
+    const words = wordsFor(ctx, asset.id);
+    // Split points: gaps between words, else every ~3.5 s.
+    const cuts: number[] = [0];
+    let last = 0;
+    for (let i = 1; i < words.length; i++) {
+      const gap = words[i]!.start - words[i - 1]!.end;
+      const at = (words[i - 1]!.end + words[i]!.start) / 2;
+      if (gap > 0.18 && at - last >= 2.5) {
+        cuts.push(at);
+        last = at;
+      }
+    }
+    if (!words.length) for (let t = 3.5; t < asset.duration - 1.5; t += 3.5) cuts.push(t);
+    cuts.push(asset.duration);
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const a = cuts[i]!;
+      const b = cuts[i + 1]!;
+      if (b - a < 0.3) continue;
+      if (ctx.options.exclude.some((x) => x.assetId === asset.id && overlap(x.start, x.end, a, b) > 0.5 * (b - a))) continue;
+      const { cx, cy } = subjectAt(ctx, asset.id, (a + b) / 2);
+      const odd = shots.length % 2 === 1;
+      shots.push({
+        assetId: asset.id,
+        in: a,
+        out: b,
+        speed: 1,
+        cx,
+        cy,
+        effect: level === "minimal" ? "none" : odd ? "punch_in" : level === "max" ? "zoom_in" : "none",
+        strength: level === "max" ? 0.45 : 0.25,
+        transitionIn: "cut",
+        keepAudio: true,
+      });
+    }
+  }
+  return shots.length ? { shots, texts: [], title: "Enhanced video", jumpCut: true } : null;
+}
+
+/**
  * Rule-based editor. Deterministic for a given seed. Used when there is no AI key, when the AI fails,
  * and as a source of filler shots when the AI plan comes out too short.
  */
 export function planRules(ctx: PlanContext): DraftPlan {
+  if (ctx.options.keepCut) {
+    const keep = planKeep(ctx);
+    if (keep) return keep;
+  }
   if (ctx.preset.jumpCuts) {
     const jc = planJumpCuts(ctx);
     if (jc) return jc;

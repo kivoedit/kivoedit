@@ -11,7 +11,7 @@ import { HttpError, json, parseBody, requireUser, route } from "@/lib/api";
 export const POST = route(async (req: Request) => {
   if (process.env.ALLOW_DEV_PLAN_SWITCH !== "true" || process.env.NODE_ENV === "production") throw new HttpError(404, "Not found.");
   const user = await requireUser();
-  const { plan } = await parseBody(req, z.object({ plan: z.enum(["free", "creator", "pro"]) }));
+  const { plan } = await parseBody(req, z.object({ plan: z.enum(["free", "agent", "creator", "pro"]) }));
   await db.update(userTable).set({ plan, updatedAt: new Date() }).where(eq(userTable.id, user.id));
   return json({ ok: true, plan });
 });

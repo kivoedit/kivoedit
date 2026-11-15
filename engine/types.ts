@@ -3,7 +3,7 @@ import { z } from "zod";
 export const VIBES = ["hype", "aesthetic", "cinematic", "funny", "vlog", "fitness", "talking"] as const;
 export const ANIMATION_LEVELS = ["minimal", "medium", "max"] as const;
 export const LENGTHS = [15, 30, 45, 60, 90] as const;
-export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic"] as const;
+export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip"] as const;
@@ -44,6 +44,10 @@ export const EditOptionsSchema = z.object({
   seed: z.number().int().default(1),
   /** Separate seed for the music pick, so "new music" doesn't reshuffle the whole edit. */
   musicSeed: z.number().int().default(1),
+  /** The user didn't pick a caption style: it follows the style (vibe), including one Volt picks automatically. */
+  captionsAuto: z.boolean().default(false),
+  /** Enhance mode: keep the user's cut (order and timing) and only add captions, zooms, graphics and audio polish. */
+  keepCut: z.boolean().default(false),
   /** Footage ranges the user removed. */
   exclude: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number() })).default([]),
 });

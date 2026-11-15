@@ -63,7 +63,7 @@ Storage (dev: .volt/storage · prod: R2) ◄─ Worker (npm run worker) ── e
 Whop runs checkout (cards, Apple Pay, Google Pay and local methods depending on the buyer's country), renewals, receipts and payouts. Volt never touches card data; it only reacts to Whop's signed webhooks.
 
 1. Create a Whop account and a company at whop.com. Work in **sandbox** first (`WHOP_ENVIRONMENT=sandbox`, sandbox.whop.com).
-2. Create a product **Volt** with recurring plans: Creator ($19/mo, optionally $190/yr) and Pro ($39/mo, optionally $390/yr). Optional INR-priced copies for India. Set the plans to **hidden** so people buy through Volt (that's how the purchase is linked to their Volt account).
+2. Create a product **Volt** with recurring plans: Agent ($9/mo, optionally $90/yr), Creator ($19/mo, optionally $190/yr) and Pro ($39/mo, optionally $390/yr). Optional INR-priced copies for India. Agent = edits through the customer’s own AI (MCP + agent skill); Creator/Pro add the in-app editor. Set the plans to **hidden** so people buy through Volt (that's how the purchase is linked to their Volt account).
 3. Developer → **API keys** → create a company key → `WHOP_API_KEY`.
 4. Developer → **Webhooks** → add `<APP_URL>/api/webhooks/whop` with the `membership.*` events (activated, deactivated, updated, cancel_at_period_end_changed) → copy the signing secret → `WHOP_WEBHOOK_SECRET`.
 5. Paste each plan id (`plan_…`) into `WHOP_PLAN_*` in `.env`, restart, and buy a plan with a test card on **Plan & billing**.
@@ -88,12 +88,21 @@ The Connections page has copy-paste setup for Claude Desktop, Cursor and ChatGPT
 - `npm run smoke:mcp` (with `VOLT_API_KEY=volt_sk_…`) — end-to-end test through the MCP API: signed uploads, an edit and a chat change.
 - `.env` dev-only switches: `ALLOW_DEV_PLAN_SWITCH`, `ALLOW_PRIVATE_URLS` (link import from localhost), `MUSIC_DIR=samples/music` (generated test beat). Remove them in production.
 
-### Marketing footage
+### Design
 
-The landing page shows real vertical clips (free-license Pexels videos listed in `lib/showcase.ts`) with Volt-style captions drawn on top. Until you build them locally the site streams the clips from Pexels.
+Tokens, components, states and the accessibility checks that were run are in [docs/DESIGN.md](docs/DESIGN.md).
 
-- `npm run showcase` — download each clip once and publish small, self-hosted web copies + posters to `public/showcase` (no hotlinking).
-- `npm run showcase -- --render` — same, but run every clip through the real Volt engine first (needs `GEMINI_API_KEY` and `GROQ_API_KEY`), so the site shows genuine Volt edits.
+### Costs
+
+See [docs/COSTS.md](docs/COSTS.md) for every API price, the AI cost per video and the margin per plan.
+
+### Caption fonts
+
+Twelve caption styles use open-license Google Fonts (OFL / Apache) bundled in `public/fonts`. The renderer (libass) and the website load the same files, so previews match exports on every machine. `npx tsx scripts/caption-fonts-check.ts` renders one frame per style to `out/caption-fonts/sheet.png`.
+
+### Agent skill
+
+`public/skills/volt/SKILL.md` teaches Claude Code, Codex and Cursor to edit with Volt over MCP. It is downloadable from the landing page and Connections.
 
 ## Engine quick start (CLI) (Windows / macOS / Linux)
 

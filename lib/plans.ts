@@ -1,5 +1,5 @@
 /** Plans are shared by the pricing page, the API (limits) and the worker. Count videos, not credits. */
-export type PlanId = "free" | "creator" | "pro";
+export type PlanId = "free" | "agent" | "creator" | "pro";
 
 export interface Plan {
   id: PlanId;
@@ -7,7 +7,7 @@ export interface Plan {
   tagline: string;
   usd: { monthly: number; yearlyPerMonth: number };
   inr: { monthly: number; yearlyPerMonth: number };
-  /** Videos included. Free = lifetime total, paid = per calendar month. */
+  /** Videos included. Free = lifetime total, paid = per billing period. */
   videos: number;
   period: "lifetime" | "month";
   maxFootageMinutes: number;
@@ -18,8 +18,17 @@ export interface Plan {
   /** Prompt edits / fix buttons included per video before they count as a new video. */
   revisionsPerVideo: number;
   priority: number;
+  /**
+   * Start and change edits inside Volt (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
+   * (Claude, Codex, Cursor, ChatGPT) over MCP / the agent skill — cheaper for us, so cheaper for them.
+   */
+  appEditor: boolean;
   features: string[];
 }
+
+/** Display order. */
+export const PLAN_ORDER: PlanId[] = ["free", "agent", "creator", "pro"];
+export const PLAN_RANK: Record<PlanId, number> = { free: 0, agent: 1, creator: 2, pro: 3 };
 
 export const PLANS: Record<PlanId, Plan> = {
   free: {
@@ -37,12 +46,31 @@ export const PLANS: Record<PlanId, Plan> = {
     maxVariations: 1,
     revisionsPerVideo: 3,
     priority: 0,
-    features: ["2 videos to try", "Up to 3 min of footage per video", "720p export with watermark", "3 prompt edits per video", "All vibes and caption styles"],
+    appEditor: true,
+    features: ["2 videos to try", "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", "All 12 caption styles"],
+  },
+  agent: {
+    id: "agent",
+    name: "Agent",
+    tagline: "Edit from Claude, Codex, Cursor or ChatGPT",
+    usd: { monthly: 9, yearlyPerMonth: 7.5 },
+    inr: { monthly: 249, yearlyPerMonth: 208 },
+    videos: 30,
+    period: "month",
+    maxFootageMinutes: 10,
+    maxClips: 30,
+    resolution: "1080p",
+    watermark: false,
+    maxVariations: 3,
+    revisionsPerVideo: 5,
+    priority: 1,
+    appEditor: false,
+    features: ["30 videos every month", "Your AI drives Volt via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 agent edits per video", "View & download in Volt (no in-app editor)"],
   },
   creator: {
     id: "creator",
     name: "Creator",
-    tagline: "For creators posting every week",
+    tagline: "The full Volt editor, plus your AI agents",
     usd: { monthly: 19, yearlyPerMonth: 15.83 },
     inr: { monthly: 499, yearlyPerMonth: 416 },
     videos: 30,
@@ -53,8 +81,9 @@ export const PLANS: Record<PlanId, Plan> = {
     watermark: false,
     maxVariations: 3,
     revisionsPerVideo: 5,
-    priority: 1,
-    features: ["30 videos every month", "Up to 15 min of footage per video", "1080p, no watermark", "3 variations at once", "5 prompt edits per video", "Captions in any language"],
+    priority: 2,
+    appEditor: true,
+    features: ["30 videos every month", "Edit directly in Volt: chat, timeline, fixes", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", "Captions in any language"],
   },
   pro: {
     id: "pro",
@@ -70,9 +99,11 @@ export const PLANS: Record<PlanId, Plan> = {
     watermark: false,
     maxVariations: 5,
     revisionsPerVideo: 10,
-    priority: 2,
-    features: ["100 videos every month", "Up to 30 min of footage per video", "1080p, no watermark", "5 variations at once", "10 prompt edits per video", "Priority rendering"],
+    priority: 3,
+    appEditor: true,
+    features: ["100 videos every month", "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 prompt edits per video", "Priority rendering"],
   },
 };
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];
+export const orderedPlans = () => PLAN_ORDER.map((id) => PLANS[id]);

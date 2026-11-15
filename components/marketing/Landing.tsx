@@ -1,544 +1,450 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { VIBE_PRESETS } from "@/engine/presets";
-import type { Vibe } from "@/engine/types";
 import { PLANS } from "@/lib/plans";
-import { clip, CLIPS } from "@/lib/showcase";
-import { IconArrowRight, IconChat, IconCheck, IconFilm, IconLink, IconSpark, IconTerminal, IconWave } from "../icons";
+import { IconArrowRight, IconChat, IconCheck, IconDownload, IconFilm, IconLink, IconPin, IconSpark, IconTerminal, IconUpload, IconWave } from "../icons";
 import { ButtonLink, cx } from "../ui";
+import { CaptionStudio } from "./CaptionStudio";
+import { EditorMock } from "./EditorMock";
 import { HeroComposer } from "./HeroComposer";
-import { BeforeAfter, ChatDemo, Reel, StyleCard, VideoWall } from "./media";
+import { ChatDemo, PhoneMock, StyleSwitcher } from "./mock";
 
 const login = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 
+/* ---------------- type ---------------- */
+
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <p className={cx("inline-flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.2em] text-volt", className)}>
-      <span className="h-px w-6 bg-volt/60" />
-      {children}
-    </p>
-  );
+  return <p className={cx("text-[13px] font-semibold uppercase tracking-[0.08em] text-volt", className)}>{children}</p>;
 }
 
 export function H2({ children, className }: { children: ReactNode; className?: string }) {
-  return <h2 className={cx("text-[clamp(38px,5.2vw,68px)] font-semibold leading-[0.95] tracking-[-0.04em] text-snow [&_em]:font-serif [&_em]:font-normal [&_em]:italic [&_em]:tracking-[-0.02em] [&_em]:text-volt", className)}>{children}</h2>;
+  return (
+    <h2 className={cx("text-balance font-display text-[clamp(32px,4.2vw,52px)] font-extrabold leading-[1.06] tracking-[-0.035em] text-snow [&_em]:not-italic [&_em]:text-volt", className)}>
+      {children}
+    </h2>
+  );
 }
 
-/* ---------------- Hero ---------------- */
+function Lead({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cx("text-pretty text-[17px] leading-relaxed text-fog", className)}>{children}</p>;
+}
+
+/** Lime highlight pill — the one loud word on the page. */
+function Pill({ children }: { children: ReactNode }) {
+  return <span className="relative mx-1 inline-block -rotate-[1.5deg] rounded-[18px] bg-volt px-4 pb-1.5 text-ink shadow-[0_18px_50px_-16px_rgb(190_206_22/0.55)]">{children}</span>;
+}
+
+function Section({ id, title, sub, center, children, className }: { id?: string; title: ReactNode; sub?: ReactNode; center?: boolean; children: ReactNode; className?: string }) {
+  return (
+    <section id={id} className={cx("scroll-mt-24 border-t border-edge/70", className)}>
+      <div className="mx-auto max-w-6xl px-5 py-24 sm:py-28">
+        <div className={cx("max-w-2xl", center && "mx-auto text-center")}>
+          <H2>{title}</H2>
+          {sub && <Lead className="mt-4">{sub}</Lead>}
+        </div>
+        <div className="mt-12 sm:mt-14">{children}</div>
+      </div>
+    </section>
+  );
+}
+
+function Card({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("rounded-[22px] border border-edge bg-night-2", className)}>{children}</div>;
+}
+
+/* ---------------- 1. Hero + editor ---------------- */
 
 export function Hero({ signedIn }: { signedIn: boolean }) {
-  const ids = [
-    ["talk1", "beach", "fitness1", "coffee"],
-    ["skate", "podcast", "fashion", "dog"],
-    ["dance", "mountain", "cooking", "talk2"],
-    ["fitness2", "makeup", "friends", "citynight"],
-    ["beach", "car", "skate", "podcast"],
-    ["coffee", "talk2", "dance", "fitness1"],
-    ["mountain", "friends", "makeup", "talk1"],
-  ];
-  const columns = ids.map((col) => col.map(clip));
   return (
-    <section className="relative isolate min-h-[100svh] overflow-hidden bg-night">
-      <VideoWall columns={columns} />
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_55%_at_50%_42%,rgb(10_11_9/0.95),rgb(10_11_9/0.78)_55%,rgb(10_11_9/0.3)_100%)]" />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-48 bg-gradient-to-b from-transparent to-night" />
-      <div className="relative z-10 mx-auto max-w-5xl px-5 pb-24 pt-32 text-center sm:pt-40">
-        <Link href="/#connect" className="inline-flex animate-rise items-center gap-2 rounded-full border border-white/10 bg-white/[0.05] py-1 pl-1 pr-3 text-xs text-snow/80 backdrop-blur transition hover:border-volt/40">
-          <span className="rounded-full bg-volt px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink">New</span>
-          Edit from Claude, Cursor &amp; ChatGPT
-          <IconArrowRight className="size-3" />
-        </Link>
-        <h1 className="mx-auto mt-7 max-w-4xl animate-rise text-[clamp(46px,8.4vw,112px)] font-semibold leading-[0.9] tracking-[-0.05em] text-snow [animation-delay:60ms]">
-          Raw clips in.
-          <br />
-          <span className="text-shine pr-2 font-serif font-normal italic tracking-[-0.03em]">Scroll-stopping</span> edits out.
+    <section className="relative isolate overflow-hidden">
+      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[680px] bg-[radial-gradient(50%_55%_at_50%_0%,rgb(190_206_22/0.13),transparent_72%)]" />
+      <div className="mx-auto max-w-5xl px-5 pt-14 text-center sm:pt-20">
+        <h1 className="mx-auto max-w-4xl animate-rise text-balance font-display text-[clamp(34px,6.6vw,84px)] font-extrabold leading-[1.06] tracking-[-0.045em] text-snow">
+          Turn raw clips into <Pill>scroll-stopping</Pill> videos
         </h1>
-        <p className="mx-auto mt-6 max-w-2xl animate-rise text-[17px] leading-relaxed text-snow/70 [animation-delay:120ms] sm:text-lg">
-          Drop your footage, say how you want it. Volt cuts, captions, adds motion graphics and syncs it all to the beat — in about two minutes. Then change anything by chatting.
-        </p>
-        <div className="mt-9 animate-rise [animation-delay:180ms]">
+        <Lead className="mx-auto mt-6 max-w-2xl animate-rise [animation-delay:80ms] sm:text-lg">
+          Drop your footage or paste a link and say what you want. Volt cuts it, captions it, adds motion graphics and syncs it to the beat — then you change anything by chatting.
+        </Lead>
+        <div className="mt-9 animate-rise [animation-delay:160ms]">
           <HeroComposer signedIn={signedIn} />
         </div>
-        <ul className="mt-7 flex animate-rise flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-snow/60 [animation-delay:240ms]">
-          {["2 free videos — no card", "Captions in your language", "1080p, no watermark on paid plans"].map((t) => (
+        <ul className="mt-6 flex animate-rise flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[13px] text-fog [animation-delay:220ms]">
+          {["2 free videos — no card", "12 caption fonts", "1080p, no watermark on paid plans"].map((t) => (
             <li key={t} className="inline-flex items-center gap-1.5">
               <IconCheck className="size-3.5 text-volt" /> {t}
             </li>
           ))}
         </ul>
       </div>
-    </section>
-  );
-}
-
-/* ---------------- Platforms ---------------- */
-
-export function Platforms() {
-  const items = ["TikTok", "Instagram Reels", "YouTube Shorts", "YouTube", "LinkedIn", "Snapchat Spotlight"];
-  return (
-    <section className="border-y border-white/[0.06] bg-night">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-10 gap-y-3 px-5 py-7 text-[15px] font-medium text-snow/35 sm:justify-between">
-        <span className="font-mono text-[11px] uppercase tracking-[0.2em] text-fog">Ready to post on</span>
-        {items.map((i) => (
-          <span key={i} className="tracking-tight transition hover:text-snow/80">
-            {i}
-          </span>
-        ))}
+      <div className="mx-auto mt-16 max-w-6xl animate-rise px-5 pb-20 [animation-delay:280ms] sm:mt-20">
+        <EditorMock />
+        <p className="mt-4 text-center text-[13px] text-faint">The Volt editor: chat, preview, caption fonts and timeline in one window.</p>
       </div>
     </section>
   );
 }
 
-/* ---------------- Before / after ---------------- */
+/* ---------------- 2. What it does ---------------- */
 
-export function Transformation() {
-  const did = [
-    { icon: IconWave, t: "Cut 14 pauses and “um”s", d: "Sentences stay whole — never cut mid-word." },
-    { icon: IconFilm, t: "Punch-in zooms", d: "Hide the jump cuts and keep the energy up." },
-    { icon: IconChat, t: "Word-by-word captions", d: "Big, readable, highlighted as you speak." },
-    { icon: IconSpark, t: "A hook in the first second", d: "Motion graphics that match what you say." },
+export function Capabilities() {
+  const items = [
+    { icon: IconWave, t: "Cuts on the beat", d: "Every cut lands on the music. Zooms and shakes hit with the rhythm, not at random." },
+    { icon: IconChat, t: "Captions in 12 fonts", d: "Word-by-word, in the language you speak. The preview matches the export." },
+    { icon: IconSpark, t: "Motion graphics", d: "Hooks, number reveals, callouts and end cards, placed where they fit." },
+    { icon: IconFilm, t: "Edit by chatting", d: "“Make it shorter”, “more zooms”, “new music”. Every change is a new version." },
   ];
   return (
-    <section className="relative overflow-hidden bg-night">
-      <div className="spotlight pointer-events-none absolute inset-0" />
-      <div className="relative mx-auto grid max-w-6xl items-center gap-14 px-5 py-28 lg:grid-cols-[1fr_380px]">
-        <div>
-          <Eyebrow>Before / after</Eyebrow>
-          <H2 className="mt-5">
-            Same clip.
-            <br />
-            <em>Two minutes later.</em>
-          </H2>
-          <p className="mt-6 max-w-lg text-[17px] text-snow/65">Drag the slider. On the left, what your phone recorded. On the right, what Volt hands back — without you touching a timeline.</p>
-          <div className="mt-10 grid grid-cols-2 gap-3">
-            {did.map(({ icon: Icon, t, d }) => (
-              <div key={t} className="rounded-2xl border border-white/[0.07] bg-white/[0.025] p-4 transition hover:border-volt/30 hover:bg-volt/[0.04]">
-                <Icon className="size-5 text-volt" />
-                <p className="mt-3 font-medium text-snow">{t}</p>
-                <p className="mt-1 text-sm text-fog">{d}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="relative mx-auto w-full max-w-[360px]">
-          <div className="absolute -inset-10 rounded-full bg-volt/15 blur-3xl" />
-          <div className="relative rounded-[38px] border-[6px] border-[#1b1d18] bg-black p-0 shadow-[0_50px_120px_-40px_rgb(0_0_0/1)]">
-            <BeforeAfter clip={clip("talk1")} />
-          </div>
-          <p className="mt-4 text-center text-xs text-fog">← drag to compare →</p>
-        </div>
-      </div>
+    <section aria-label="What Volt does" className="mx-auto grid max-w-6xl gap-3 px-5 pb-24 sm:grid-cols-2 lg:grid-cols-4">
+      {items.map(({ icon: Icon, t, d }) => (
+        <Card key={t} className="p-5 transition hover:border-edge-2">
+          <span className="flex size-9 items-center justify-center rounded-xl bg-volt/[0.12] text-volt">
+            <Icon className="size-[18px]" />
+          </span>
+          <p className="mt-4 font-semibold text-snow">{t}</p>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-fog">{d}</p>
+        </Card>
+      ))}
     </section>
   );
 }
 
-/* ---------------- How it works ---------------- */
+/* ---------------- 3. Styles ---------------- */
 
-export function HowItWorks() {
-  const thumbs = [clip("beach"), clip("coffee"), clip("mountain")];
+export function Styles() {
   return (
-    <section id="how" className="grid-night relative scroll-mt-24 bg-night">
-      <div className="mx-auto max-w-6xl px-5 py-28">
-        <div className="max-w-2xl">
-          <Eyebrow>How it works</Eyebrow>
-          <H2 className="mt-5">
-            Brief it like an editor. <em>Get it back in minutes.</em>
-          </H2>
-        </div>
-        <div className="mt-14 grid gap-4 lg:grid-cols-3">
-          <Step n="01" title="Drop your clips" body="Upload from your phone or paste a Drive, Dropbox or video link. Volt watches every second — faces, moments, speech and the beat.">
-            <div className="relative h-full">
-              {thumbs.map((c, i) => (
-                <div key={c.id} className={cx("absolute w-[30%]", ["left-[8%] top-[8%] -rotate-[9deg]", "left-[35%] top-0 rotate-[4deg]", "left-[61%] top-[12%] -rotate-[2deg]"][i])}>
-                  <Reel clip={c} captions={false} className="aspect-[9/16] rounded-xl ring-1 ring-white/15 shadow-2xl" />
-                  <span className="absolute -bottom-2 left-1.5 rounded-full bg-volt px-1.5 py-0.5 text-[9px] font-semibold text-ink">✓ analyzed</span>
-                </div>
+    <Section id="styles" title={<>Same footage. <em>Any style.</em></>} sub="A style sets the pacing, the moves, the captions and the music. Pick one — or leave it on Auto and Volt chooses from what it sees.">
+      <StyleSwitcher />
+    </Section>
+  );
+}
+
+/* ---------------- 4. Caption fonts ---------------- */
+
+export function CaptionFonts() {
+  return (
+    <Section id="captions" title={<>12 caption fonts. <em>See them live.</em></>} sub="Each style has its own font, colors and animation. Tap one — the preview uses the exact font file that ends up in your export.">
+      <CaptionStudio />
+    </Section>
+  );
+}
+
+/* ---------------- 5. How it works ---------------- */
+
+export function HowItWorks({ signedIn }: { signedIn: boolean }) {
+  return (
+    <Section id="how" center title="From camera roll to posted in four steps">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Step n={1} title="Add clips or a link" body="Upload from your phone or computer, or paste a Google Drive, Dropbox or video link.">
+          <div className="flex h-full flex-col justify-center gap-2">
+            <div className="grid flex-1 place-items-center rounded-xl border-2 border-dashed border-edge-2 bg-night/60">
+              <div className="text-center">
+                <IconUpload className="mx-auto size-6 text-volt" />
+                <p className="mt-1.5 text-[11.5px] font-semibold text-snow/85">Drop clips here</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 rounded-lg border border-edge bg-night px-2 py-1.5 text-[11px] text-fog">
+              <IconLink className="size-3.5 shrink-0 text-volt" />
+              <span className="truncate">drive.google.com/file/d/1a2B…</span>
+            </div>
+          </div>
+        </Step>
+        <Step n={2} title="Say what you want" body="Plain words, like you'd text an editor. Pick a style and caption font, or leave it on Auto.">
+          <div className="flex h-full flex-col justify-center gap-2">
+            <p className="ml-auto w-fit max-w-[95%] rounded-2xl rounded-br-md bg-snow px-3 py-1.5 text-[12px] leading-snug text-ink">30s gym reel, Impact captions, start with the deadlift</p>
+            <div className="flex flex-wrap gap-1">
+              {["Hype", "Impact", "9:16", "30s"].map((c, i) => (
+                <span key={c} className={cx("rounded-md px-2 py-0.5 text-[11px] font-medium", i === 0 ? "bg-volt text-ink" : "border border-edge text-fog")}>
+                  {c}
+                </span>
               ))}
-              <div className="absolute inset-x-[6%] bottom-[2%] rounded-xl border border-white/10 bg-night-2/95 p-2.5 backdrop-blur">
-                <div className="flex justify-between text-[11px]">
-                  <span className="font-medium text-snow">IMG_4821.MOV</span>
-                  <span className="text-fog">uploading · 68%</span>
-                </div>
-                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full w-[68%] rounded-full bg-volt" />
-                </div>
-              </div>
             </div>
-          </Step>
-          <Step n="02" title="Say what you want" body="Plain words, like you'd text an editor. Pick a style or let Volt choose from your footage.">
-            <div className="flex h-full flex-col justify-center gap-2.5">
-              <div className="ml-auto max-w-[88%] rounded-2xl rounded-br-md bg-snow px-3.5 py-2 text-[13px] text-ink">30s gym reel, big captions, start with the deadlift</div>
-              <div className="max-w-[88%] space-y-1 rounded-2xl rounded-bl-md border border-white/10 bg-night-3 px-3.5 py-2 text-[13px] text-snow/85">
-                <p>Found 14 strong moments across 9 clips.</p>
-                <p className="flex items-center gap-1.5 text-fog">
-                  <span className="size-1.5 animate-blink rounded-full bg-volt" /> Cutting on the beat · adding captions…
-                </p>
-              </div>
-              <div className="mt-1 flex items-center gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-[12px] text-fog">
-                <span className="flex-1">Tell Volt what to change…</span>
-                <span className="flex size-6 items-center justify-center rounded-lg bg-volt text-ink">↑</span>
-              </div>
+          </div>
+        </Step>
+        <Step n={3} title="Volt edits it" body="It watches every second, finds the moments, cuts to the beat and adds captions and graphics. About two minutes.">
+          <div className="relative flex h-full items-end justify-center pb-1">
+            <PhoneMock scene="street" caption="impact" words={["send", "it"]} progress={false} className="w-[68px] -rotate-6" />
+            <PhoneMock scene="gym" grade="hype" caption="bold" words={["day", "47"]} progress={false} className="z-10 -mx-3 w-[80px]" />
+            <PhoneMock scene="sunset" grade="cinematic" caption="cinema" words={["golden", "hour"]} progress={false} className="w-[68px] rotate-6" />
+            <span className="absolute left-1/2 top-0 z-20 -translate-x-1/2 rounded-full bg-volt px-2 py-0.5 text-[10px] font-bold text-ink">Ready</span>
+          </div>
+        </Step>
+        <Step n={4} title="Change it, then post" body="Ask for changes in the chat, switch to 1:1 or 16:9, then download in 1080p.">
+          <div className="flex h-full items-center justify-center gap-3">
+            <div className="rounded-xl border border-edge bg-night p-3 text-center">
+              <svg viewBox="0 0 64 64" className="mx-auto size-11 -rotate-90" aria-hidden>
+                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--color-night-4)" strokeWidth="6" />
+                <circle cx="32" cy="32" r="26" fill="none" stroke="var(--color-volt)" strokeWidth="6" strokeLinecap="round" strokeDasharray="163" strokeDashoffset="46" />
+              </svg>
+              <p className="mt-1 text-[10px] font-semibold text-snow/85">Rendering…</p>
             </div>
-          </Step>
-          <Step n="03" title="Post everywhere" body="Vertical, square or wide in 1080p. Download, or keep tweaking by chat — every change is a new version.">
-            <div className="relative flex h-full items-center justify-center">
-              <Reel clip={clip("fitness1")} className="aspect-[9/16] w-[34%] rounded-xl ring-1 ring-white/15" captionSize={0.5} hook progress />
-              <div className="absolute right-[6%] top-[10%] flex flex-col gap-1.5">
-                {["9:16", "1:1", "16:9"].map((a, i) => (
-                  <span key={a} className={cx("rounded-full px-2.5 py-1 text-center font-mono text-[10px]", i === 0 ? "bg-volt text-ink" : "border border-white/10 text-fog")}>
-                    {a}
-                  </span>
-                ))}
-              </div>
-              <span className="absolute bottom-[4%] left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border border-white/10 bg-night-2 px-3 py-1 text-[11px] text-snow/80">
-                <span className="text-volt">✓ Ready</span> · Download 1080p
-              </span>
+            <div className="space-y-1.5">
+              {["9:16", "1:1", "16:9"].map((a, i) => (
+                <span key={a} className={cx("block rounded-md px-2 py-0.5 text-center font-mono text-[10.5px]", i === 0 ? "bg-volt font-semibold text-ink" : "border border-edge text-fog")}>
+                  {a}
+                </span>
+              ))}
             </div>
-          </Step>
-        </div>
+          </div>
+        </Step>
       </div>
-    </section>
+      <div className="mt-10 text-center">
+        <ButtonLink href={signedIn ? "/app" : login("/app")} size="lg">
+          Make my first video <IconArrowRight className="size-4" />
+        </ButtonLink>
+      </div>
+    </Section>
   );
 }
 
-function Step({ n, title, body, children }: { n: string; title: string; body: string; children: ReactNode }) {
+function Step({ n, title, body, children }: { n: number; title: string; body: string; children: ReactNode }) {
   return (
-    <div className="group overflow-hidden rounded-[28px] border border-white/[0.07] bg-[linear-gradient(180deg,rgb(255_255_255/0.035),rgb(255_255_255/0.01))] p-6 transition hover:border-white/15">
-      <div className="flex items-baseline gap-3">
-        <span className="font-mono text-sm text-volt">{n}</span>
-        <p className="text-2xl font-semibold tracking-tight text-snow">{title}</p>
+    <Card className="flex flex-col overflow-hidden text-left transition hover:-translate-y-0.5 hover:border-edge-2">
+      <div className="h-44 bg-[radial-gradient(80%_70%_at_50%_0%,rgb(190_206_22/0.06),transparent)] p-4">{children}</div>
+      <div className="border-t border-edge p-5">
+        <h3 className="flex items-center gap-2.5 font-semibold text-snow">
+          <span className="grid size-6 place-items-center rounded-full bg-volt text-xs font-bold text-ink">{n}</span>
+          {title}
+        </h3>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-fog">{body}</p>
       </div>
-      <div className="my-6 h-60">{children}</div>
-      <p className="text-[15px] leading-relaxed text-fog">{body}</p>
+    </Card>
+  );
+}
+
+/* ---------------- 6. Editing depth (bento) ---------------- */
+
+export function Depth() {
+  return (
+    <Section title={<>The boring part of editing, <em>gone.</em></>} sub="Volt reads every word and watches every frame, so the fiddly work is done before you see the first cut.">
+      <div className="grid gap-3 lg:grid-cols-2">
+        <Card className="p-6 sm:p-7">
+          <h3 className="font-display text-xl font-bold text-snow">Cuts the dead air</h3>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-fog">Pauses, “um”s, false starts and retakes come out. Jump cuts get a subtle punch-in so nobody notices.</p>
+          <div className="mt-6">
+            <TranscriptMock />
+          </div>
+        </Card>
+
+        <Card className="p-6 sm:p-7">
+          <h3 className="font-display text-xl font-bold text-snow">Already edited? Enhance it.</h3>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-fog">Upload a finished video and Volt keeps your cut and audio exactly — then adds captions, zooms and graphics.</p>
+          <div className="mt-6 flex items-center justify-center gap-4 rounded-2xl border border-edge bg-night p-5 sm:gap-6">
+            <div className="w-[120px] sm:w-[140px]">
+              <PhoneMock scene="podcast" grade="raw" progress={false} />
+              <p className="mt-2 text-center text-[11.5px] font-medium text-faint">Your video</p>
+            </div>
+            <IconArrowRight className="size-5 shrink-0 text-volt" />
+            <div className="w-[120px] sm:w-[140px]">
+              <PhoneMock scene="podcast" grade="vlog" caption="comic" words={["she", "did", "NOT", "just", "say", "that"]} zoom hook="WAIT FOR IT" progress={false} />
+              <p className="mt-2 text-center text-[11.5px] font-medium text-volt">Enhanced by Volt</p>
+            </div>
+          </div>
+        </Card>
+
+        <Card className="p-6 sm:p-7">
+          <h3 className="font-display text-xl font-bold text-snow">Change anything by chatting</h3>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-fog">No timeline wrangling. Ask in plain words; Volt re-edits and keeps what you liked. Every change is a version you can go back to.</p>
+          <div className="mt-6">
+            <ChatDemo />
+          </div>
+        </Card>
+
+        <Card className="flex flex-col p-6 sm:p-7">
+          <h3 className="font-display text-xl font-bold text-snow">Motion graphics that know the moment</h3>
+          <p className="mt-2 text-[14.5px] leading-relaxed text-fog">Say “10,000 steps” and the number counts up. Mention a place and a label slides in. Designed for that exact second.</p>
+          <GraphicsShowcase />
+        </Card>
+      </div>
+    </Section>
+  );
+}
+
+function TranscriptMock() {
+  const lines: Array<{ t: string; parts: Array<[string, "keep" | "cut" | "retake"]> }> = [
+    { t: "0:00", parts: [["So, ", "keep"], ["um, ", "cut"], ["here's the thing about starting.", "keep"]] },
+    { t: "0:04", parts: [["Everyone tells you to ", "keep"], ["like, ", "cut"], ["wait for the right moment.", "keep"]] },
+    { t: "0:09", parts: [["You should— uh, let me redo that.", "retake"]] },
+    { t: "0:13", parts: [["You should just start.", "keep"]] },
+  ];
+  return (
+    <div className="rounded-2xl border border-edge bg-night p-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[12px] font-semibold text-snow/85">Transcript</p>
+        <span className="rounded-md bg-volt px-2 py-0.5 text-[11px] font-bold text-ink">−6.4s dead air</span>
+      </div>
+      <div className="mt-3 space-y-2.5 text-[14px] leading-relaxed">
+        {lines.map((l) => (
+          <p key={l.t} className="flex gap-3">
+            <span className="w-8 shrink-0 font-mono text-[11px] leading-6 text-faint">{l.t}</span>
+            <span>
+              {l.parts.map(([w, k], i) =>
+                k === "keep" ? (
+                  <span key={i} className="text-snow/90">
+                    {w}
+                  </span>
+                ) : (
+                  <span key={i} className="rounded bg-danger/15 px-0.5 text-[#ff8a8e] line-through decoration-[#ff8a8e]/70">
+                    {w}
+                    {k === "retake" && <span className="ml-1.5 rounded bg-danger/25 px-1 text-[10px] font-semibold uppercase no-underline">retake</span>}
+                  </span>
+                ),
+              )}
+            </span>
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
 
-/* ---------------- Styles gallery ---------------- */
-
-const STYLE_CLIP: Record<Vibe, string> = { hype: "skate", fitness: "fitness1", talking: "podcast", vlog: "talk2", aesthetic: "beach", cinematic: "mountain", funny: "friends" };
-
-export function StyleGallery() {
-  const vibes = Object.keys(STYLE_CLIP) as Vibe[];
+function GraphicsShowcase() {
   return (
-    <section className="relative overflow-hidden bg-night py-28">
-      <div className="mx-auto flex max-w-6xl flex-wrap items-end justify-between gap-6 px-5">
-        <div className="max-w-2xl">
-          <Eyebrow>Styles</Eyebrow>
-          <H2 className="mt-5">
-            Seven styles. <em>Or let Volt pick.</em>
-          </H2>
-          <p className="mt-5 max-w-lg text-[17px] text-snow/65">Each style sets the pacing, the moves, the captions and the music mood. Change anything afterwards by chatting.</p>
-        </div>
-        <ButtonLink href="/styles" variant="outline-dark" size="lg">
-          See all styles <IconArrowRight className="size-4" />
-        </ButtonLink>
+    <div className="mt-6 grid flex-1 grid-cols-2 gap-2.5 rounded-2xl border border-edge bg-night p-4" aria-hidden>
+      <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(90%_90%_at_30%_10%,#2a3322,#0e110b)] p-3">
+        <span className="-rotate-2 bg-volt px-2 py-1 text-center font-display text-[13px] font-black uppercase leading-tight text-ink shadow-[0_4px_0_rgb(0_0_0/0.4)]">
+          I walked every day
+          <br />
+          for 30 days
+        </span>
       </div>
-      <div className="no-scrollbar mt-14 flex snap-x gap-5 overflow-x-auto px-5 pb-4 [mask-image:linear-gradient(90deg,transparent,black_4%,black_96%,transparent)] sm:px-[max(1.25rem,calc((100vw-72rem)/2+1.25rem))]">
-        {vibes.map((v) => (
-          <div key={v} className="snap-start">
-            <StyleCard clip={{ ...clip(STYLE_CLIP[v]!), vibe: v, caption: VIBE_PRESETS[v].defaultCaption }} href={login(`/app?style=${v}`)} />
-          </div>
-        ))}
+      <div className="flex flex-col items-center justify-center rounded-xl bg-[radial-gradient(90%_90%_at_70%_10%,#2a3322,#0e110b)] p-3">
+        <span className="countup font-display text-[34px] font-black leading-none text-volt tabular-nums [paint-order:stroke_fill] [-webkit-text-stroke:3px_#000]" />
+        <span className="mt-1 bg-black px-1.5 text-[10px] font-black uppercase tracking-wide text-white">steps a day</span>
       </div>
-    </section>
+      <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(90%_90%_at_30%_90%,#2a3322,#0e110b)] p-3">
+        <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[12px] font-bold text-ink shadow-lg">
+          <IconPin className="size-3.5 text-[#e5484d]" /> Day 1 · Bali
+        </span>
+      </div>
+      <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(90%_90%_at_70%_90%,#2a3322,#0e110b)] p-3">
+        <span className="font-poster text-[30px] uppercase leading-none text-white [paint-order:stroke_fill] [-webkit-text-stroke:2px_#000]">
+          WAIT<span className="text-hot">.</span>
+        </span>
+      </div>
+    </div>
   );
 }
 
-/* ---------------- Motion graphics ---------------- */
+/* ---------------- 7. Agents ---------------- */
 
-const MG = [
-  { t: "Kinetic hooks", d: "A punchy line pops in word by word in the first second." },
-  { t: "Number reveals", d: "Say “10,000 steps” and the number counts up on screen." },
-  { t: "Callouts", d: "Labels slide in for places, people and steps — “Day 1 · Bali”." },
-  { t: "Impact words", d: "One giant word with a shake at the peak moment." },
-  { t: "Lists", d: "Tips and steps appear one by one, numbered." },
-  { t: "End cards & progress bar", d: "A follow prompt at the end and a bar that keeps people watching." },
-];
-
-export function MotionGraphics() {
+export function Agents({ appUrl }: { appUrl: string }) {
   return (
-    <section className="relative overflow-hidden bg-[#070806]">
-      <div className="pointer-events-none absolute -left-40 top-20 size-[520px] rounded-full bg-volt/10 blur-[120px]" />
-      <div className="relative mx-auto grid max-w-6xl items-center gap-16 px-5 py-28 lg:grid-cols-[1.1fr_1fr]">
-        <div>
-          <Eyebrow>Motion graphics</Eyebrow>
-          <H2 className="mt-5">
-            Graphics that know <em>the moment.</em>
-          </H2>
-          <p className="mt-6 max-w-lg text-[17px] text-snow/65">Volt reads what&apos;s said and shown, then designs the graphic for that exact second — not pulled from a template shelf.</p>
-          <div className="mt-10 grid gap-x-8 gap-y-6 sm:grid-cols-2">
-            {MG.map((m) => (
-              <div key={m.t} className="border-t border-white/10 pt-4">
-                <p className="font-medium text-snow">{m.t}</p>
-                <p className="mt-1 text-sm text-fog">{m.d}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="relative mx-auto w-full max-w-[330px]">
-          <div className="absolute -inset-12 rounded-full bg-volt/15 blur-3xl" />
-          <div className="relative rounded-[38px] border-[6px] border-[#1b1d18] bg-black shadow-[0_50px_120px_-40px_rgb(0_0_0/1)]">
-            <Reel clip={clip("beach")} captions={false} className="aspect-[9/16] w-full rounded-[32px]" progress videoClassName="[filter:saturate(1.2)_contrast(1.05)]">
-              <div className="absolute left-1/2 top-[12%] z-[4] -translate-x-1/2 -rotate-2 whitespace-nowrap bg-volt px-2.5 py-1 text-center text-[15px] font-black uppercase leading-tight text-ink shadow-[0_6px_0_rgb(0_0_0/0.35)]">
-                I walked every day
-                <br />
-                for 30 days
-              </div>
-              <div className="absolute inset-x-0 top-[38%] z-[4] text-center">
-                <div className="countup text-[58px] font-black leading-none text-volt tabular-nums [paint-order:stroke_fill] [-webkit-text-stroke:5px_#000]" />
-                <span className="mt-2 inline-block bg-black px-2 py-0.5 text-[12px] font-black uppercase tracking-wide text-white">steps a day</span>
-              </div>
-              <div className="absolute bottom-[18%] left-4 z-[4] animate-[pop_.6s_both] rounded-lg bg-white px-2.5 py-1 text-[12px] font-bold text-ink shadow-lg [animation-delay:1.2s]">📍 Day 1 · Bali</div>
-            </Reel>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------- Chat editing ---------------- */
-
-export function ChatEditing() {
-  return (
-    <section className="relative overflow-hidden bg-night">
-      <div className="mx-auto grid max-w-6xl items-center gap-14 px-5 py-28 lg:grid-cols-[0.9fr_1.1fr]">
-        <div>
-          <Eyebrow>Edit by chatting</Eyebrow>
-          <H2 className="mt-5">
-            Don&apos;t like it? <em>Just say so.</em>
-          </H2>
-          <p className="mt-6 max-w-md text-[17px] text-snow/65">No timeline, no keyframes. Ask for changes in plain words and Volt re-edits — keeping everything you liked. Every change is a new version you can go back to.</p>
-          <ul className="mt-8 space-y-3 text-[15px] text-snow/80">
-            {["“make it shorter” · “more zooms” · “new music”", "Switch to 1:1 or 16:9 in one tap", "Up to five different takes at once"].map((t) => (
-              <li key={t} className="flex items-center gap-3">
-                <span className="flex size-6 items-center justify-center rounded-full bg-volt/15">
-                  <IconCheck className="size-3.5 text-volt" />
-                </span>
-                {t}
-              </li>
-            ))}
-          </ul>
-        </div>
-        <ChatDemo clip={clip("talk2")} />
-      </div>
-    </section>
-  );
-}
-
-/* ---------------- Bring your own AI ---------------- */
-
-export function ConnectAI({ appUrl }: { appUrl: string }) {
-  return (
-    <section id="connect" className="relative scroll-mt-24 overflow-hidden bg-[#070806]">
-      <div className="mx-auto max-w-6xl px-5 py-28">
-        <div className="max-w-2xl">
-          <Eyebrow>Two ways to drive it</Eyebrow>
-          <H2 className="mt-5">
-            Chat in Volt, or <em>bring your own AI.</em>
-          </H2>
-          <p className="mt-6 text-[17px] text-snow/65">Same editor, same results. Use the built-in chat, or connect Claude, Cursor, ChatGPT and any MCP client to make videos from where you already work.</p>
-        </div>
-        <div className="mt-14 grid gap-4 lg:grid-cols-2">
-          <div className="flex flex-col rounded-[28px] border border-white/[0.08] bg-white/[0.025] p-7">
+    <Section id="agents" title={<>Your AI agent can <em>edit videos now.</em></>} sub="Connect Volt to Claude, Codex, Cursor or ChatGPT and just ask for the video. Your agent uploads, edits and hands you the file. Or do it all right here in Volt.">
+      <div className="grid gap-3 lg:grid-cols-[1.15fr_1fr]">
+        <AgentTerminal />
+        <div className="grid gap-3">
+          <Card className="p-6">
             <div className="flex items-center gap-2.5">
-              <span className="flex size-10 items-center justify-center rounded-xl bg-volt text-lg font-black text-ink">V</span>
-              <p className="text-lg font-semibold text-snow">Volt AI</p>
-              <span className="ml-auto rounded-full bg-volt/15 px-2.5 py-0.5 text-xs text-volt">Built in</span>
+              <span className="flex size-9 items-center justify-center rounded-xl bg-night-4">
+                <IconTerminal className="size-[18px] text-volt" />
+              </span>
+              <p className="font-display text-lg font-bold text-snow">MCP server</p>
             </div>
-            <p className="mt-4 text-snow/65">Chat with the editor right inside Volt. Nothing to install — start in seconds.</p>
-            <ul className="mt-6 space-y-2.5 text-sm text-snow/85">
-              {["Chat edits and one-tap fixes", "Live progress and version history", "Included on every plan"].map((x) => (
-                <li key={x} className="flex items-center gap-2.5">
-                  <IconCheck className="size-4 text-volt" /> {x}
-                </li>
-              ))}
-            </ul>
-            <ButtonLink href={login("/app")} className="mt-8 w-fit" size="lg">
-              Start editing <IconArrowRight className="size-4" />
-            </ButtonLink>
-          </div>
-          <div className="glow-border flex flex-col rounded-[28px]">
-            <div className="flex h-full flex-col rounded-[28px] bg-[#0c0d0a] p-7">
-              <div className="flex items-center gap-2.5">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-night-4">
-                  <IconTerminal className="size-5 text-volt" />
-                </span>
-                <p className="text-lg font-semibold text-snow">Your own AI · MCP</p>
-              </div>
-              <p className="mt-4 text-snow/65">Connect once with a personal key. Then ask your assistant to “turn these clips into a 30-second reel” — it drives Volt for you.</p>
-              <div className="mt-6 flex flex-wrap gap-2 text-xs">
-                {["Claude", "Claude Code", "Cursor", "ChatGPT", "Any MCP client"].map((c) => (
-                  <span key={c} className="rounded-full border border-white/10 px-2.5 py-1 text-snow/75">
-                    {c}
-                  </span>
-                ))}
-              </div>
-              <pre className="scroll-thin mt-6 overflow-x-auto rounded-2xl border border-white/10 bg-black/60 p-4 font-mono text-[12px] leading-relaxed text-snow/80">
-                <span className="text-fog">$</span> claude mcp add --transport http volt {appUrl}/api/mcp \{"\n"}    --header <span className="text-volt">&quot;Authorization: Bearer volt_sk_…&quot;</span>
-              </pre>
-              <ButtonLink href={login("/app/connections")} variant="snow" className="mt-6 w-fit" size="lg">
-                Connect your AI <IconArrowRight className="size-4" />
-              </ButtonLink>
+            <p className="mt-2 text-sm text-fog">Works with Claude, ChatGPT, Cursor, Codex and any MCP client. One key from Connections.</p>
+            <pre className="scroll-thin mt-4 overflow-x-auto rounded-xl border border-edge bg-night p-3.5 font-mono text-[12px] leading-relaxed text-snow/80">
+              <span className="text-faint">$</span> claude mcp add --transport http volt {appUrl}/api/mcp \{"\n"}    --header <span className="text-volt">&quot;Authorization: Bearer volt_sk_…&quot;</span>
+            </pre>
+          </Card>
+          <Card className="p-6">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-night-4">
+                <IconSpark className="size-[18px] text-volt" />
+              </span>
+              <p className="font-display text-lg font-bold text-snow">Agent skill</p>
             </div>
+            <p className="mt-2 text-sm text-fog">A ready-made SKILL.md that teaches Claude Code, Codex and Cursor to edit with Volt — styles, caption fonts, enhance mode and follow-up changes.</p>
+            <a href="/skills/volt/SKILL.md" download className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl border border-edge-2 bg-night px-4 text-sm font-semibold text-snow transition hover:border-volt/60">
+              <IconDownload className="size-4 text-volt" /> Download SKILL.md
+            </a>
+          </Card>
+          <div className="flex flex-col justify-between gap-4 rounded-[22px] bg-volt p-6 text-ink sm:flex-row sm:items-center">
+            <div>
+              <p className="font-display text-lg font-extrabold">Agent plan · ${PLANS.agent.usd.monthly}/mo</p>
+              <p className="mt-1 text-sm text-ink/75">
+                {PLANS.agent.videos} videos a month through your AI. Editing inside Volt starts at ${PLANS.creator.usd.monthly}.
+              </p>
+            </div>
+            <Link href={login("/app/connections")} className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl bg-ink px-4 text-sm font-semibold text-volt transition hover:bg-black">
+              Connect your AI
+            </Link>
           </div>
         </div>
       </div>
-    </section>
+    </Section>
   );
 }
 
-/* ---------------- Cost comparison ---------------- */
-
-export function Compare() {
-  const perVideo = (PLANS.creator.usd.monthly / PLANS.creator.videos).toFixed(2);
-  const cols = [
-    { name: "Hire an editor", price: "$30–150", unit: "per short video", time: "1–3 days", points: ["Back-and-forth over revisions", "Wait again for every change", "Costs add up fast at 3+ posts a week"], bad: true },
-    { name: "Do it yourself", price: "1–5 hrs", unit: "of your time per video", time: "Every. Single. Time.", points: ["Hunting for the good moments", "Typing captions by hand", "Lining cuts up with the beat"], bad: true },
-    { name: "Volt", price: `$${perVideo}`, unit: "per video on Creator", time: "About 2 minutes", points: ["Cuts, captions, graphics and music", `${PLANS.creator.revisionsPerVideo} chat edits included per video`, "Failed edits never count"], bad: false },
+function AgentTerminal() {
+  const steps = [
+    { tool: "volt_upload_files", detail: "3 clips · 214 MB", done: true },
+    { tool: "volt_start_video", detail: "fitness · 30s · Impact captions", done: true },
+    { tool: "volt_get_video", detail: "editing… 64%", done: false },
+    { tool: "volt_get_video", detail: "ready · 30.0s · 1080p", done: true },
   ];
   return (
-    <section className="relative overflow-hidden bg-night">
-      <div className="spotlight pointer-events-none absolute inset-0" />
-      <div className="relative mx-auto max-w-6xl px-5 py-28">
-        <div className="mx-auto max-w-3xl text-center">
-          <Eyebrow className="justify-center">The math</Eyebrow>
-          <H2 className="mt-5">
-            Post every day <em>without an editor.</em>
-          </H2>
-        </div>
-        <div className="mt-14 grid gap-4 lg:grid-cols-3">
-          {cols.map((c) => (
-            <div key={c.name} className={cx("rounded-[28px]", c.bad ? "border border-white/[0.07] bg-white/[0.02]" : "glow-border shadow-[0_40px_100px_-40px_rgb(190_206_22/0.35)]")}>
-              <div className={cx("h-full rounded-[28px] p-7", !c.bad && "bg-[#0c0d0a]")}>
-                <p className={cx("text-sm font-medium", c.bad ? "text-fog" : "text-volt")}>{c.name}</p>
-                <p className={cx("mt-4 text-5xl font-semibold tracking-tight", c.bad ? "text-snow/70" : "text-snow")}>{c.price}</p>
-                <p className="mt-1 text-sm text-fog">{c.unit}</p>
-                <p className={cx("mt-5 inline-flex rounded-full px-3 py-1 text-xs", c.bad ? "bg-white/5 text-snow/60" : "bg-volt text-ink")}>{c.time}</p>
-                <ul className="mt-6 space-y-2.5 text-[14px]">
-                  {c.points.map((p) => (
-                    <li key={p} className={cx("flex gap-2.5", c.bad ? "text-snow/50" : "text-snow/85")}>
-                      {c.bad ? <span className="mt-[7px] h-px w-3 shrink-0 bg-snow/30" /> : <IconCheck className="mt-0.5 size-4 shrink-0 text-volt" />}
-                      {p}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
+    <div className="overflow-hidden rounded-[22px] border border-edge bg-[#0a0b09]">
+      <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
+        <span className="size-2.5 rounded-full bg-[#ff5f57]" />
+        <span className="size-2.5 rounded-full bg-[#febc2e]" />
+        <span className="size-2.5 rounded-full bg-[#28c840]" />
+        <div className="ml-3 flex gap-1 text-[11px]">
+          {["Claude Code", "Codex", "Cursor"].map((t, i) => (
+            <span key={t} className={cx("rounded-md px-2 py-0.5", i === 0 ? "bg-white/10 text-snow" : "text-faint")}>
+              {t}
+            </span>
           ))}
         </div>
-        <p className="mt-6 text-center text-xs text-fog/70">Editor prices are typical freelance rates for a 30–60 second short. DIY time varies with experience.</p>
       </div>
-    </section>
-  );
-}
-
-/* ---------------- Use cases ---------------- */
-
-const CASES: Array<{ id: string; label: string; prompt: string; span?: string }> = [
-  { id: "fitness2", label: "Gym & fitness", prompt: "20s gym reel, aggressive cuts, start with my heaviest set", span: "md:row-span-2" },
-  { id: "podcast", label: "Podcast clips", prompt: "Turn my podcast into a 40s clip, remove the ums, karaoke captions" },
-  { id: "beach", label: "Travel vlogs", prompt: "45s travel vlog, keep my voice, add place labels" },
-  { id: "cooking", label: "Food & recipes", prompt: "Recipe reel, quick cuts, list the steps on screen", span: "md:row-span-2" },
-  { id: "makeup", label: "Beauty & GRWM", prompt: "Get ready with me, soft and aesthetic, minimal captions" },
-  { id: "dog", label: "Pets & funny", prompt: "Funny pet compilation, snappy cuts, boxed captions" },
-  { id: "car", label: "Cinematic", prompt: "Cinematic night drive edit, slow push-ins, letterbox", span: "col-span-2" },
-  { id: "fashion", label: "Fashion", prompt: "Outfit reel cut to the beat, flashes on every change", span: "col-span-2" },
-];
-
-export function UseCases() {
-  return (
-    <section className="bg-night">
-      <div className="mx-auto max-w-6xl px-5 py-28">
-        <div className="max-w-2xl">
-          <Eyebrow>Use cases</Eyebrow>
-          <H2 className="mt-5">
-            Made for the videos <em>you actually post.</em>
-          </H2>
-        </div>
-        <div className="mt-14 grid auto-rows-[220px] grid-cols-2 gap-3 sm:auto-rows-[260px] md:grid-cols-4">
-          {CASES.map((c) => {
-            const cl = clip(c.id);
-            return (
-              <Link key={c.id} href={login(`/app?style=${cl.vibe}&prompt=${encodeURIComponent(c.prompt)}`)} className={cx("group relative overflow-hidden rounded-[22px] ring-1 ring-white/10", c.span)}>
-                <Reel clip={cl} captions={false} className="absolute inset-0" videoClassName="transition duration-700 group-hover:scale-[1.06]" />
-                <div className="absolute inset-0 z-[4] flex flex-col justify-end bg-gradient-to-t from-black/80 via-black/10 to-transparent p-4">
-                  <p className="font-semibold text-white">{c.label}</p>
-                  <p className="mt-1 line-clamp-2 max-h-0 text-[12px] text-white/70 opacity-0 transition-all duration-300 group-hover:max-h-10 group-hover:opacity-100">“{c.prompt}”</p>
-                </div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------- Pricing teaser ---------------- */
-
-export function PricingTeaser() {
-  return (
-    <section className="bg-[#070806]">
-      <div className="mx-auto grid max-w-6xl gap-12 px-5 py-28 lg:grid-cols-[1fr_1.45fr] lg:items-center">
-        <div>
-          <Eyebrow>Pricing</Eyebrow>
-          <H2 className="mt-5">
-            Count videos, <em>not credits.</em>
-          </H2>
-          <p className="mt-6 max-w-md text-[17px] text-snow/65">Every plan is simply a number of finished videos. Failed edits never count. Cancel in one click.</p>
-          <ButtonLink href="/pricing" variant="snow" size="lg" className="mt-8">
-            Compare plans <IconArrowRight className="size-4" />
-          </ButtonLink>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {Object.values(PLANS).map((p) => {
-            const featured = p.id === "creator";
-            return (
-              <div key={p.id} className={cx("rounded-[24px]", featured ? "glow-border" : "")}>
-                <div className={cx("h-full rounded-[24px] p-6", featured ? "bg-[#0f110b]" : "border border-white/[0.08] bg-white/[0.02]")}>
-                  <div className="flex items-center justify-between">
-                    <p className="font-medium text-snow">{p.name}</p>
-                    {featured && <span className="rounded-full bg-volt px-2 py-0.5 text-[10px] font-semibold text-ink">Popular</span>}
-                  </div>
-                  <p className="mt-4 text-5xl font-semibold tracking-tight text-snow">${p.usd.monthly}</p>
-                  <p className="mt-2 text-sm text-fog">{p.period === "lifetime" ? `${p.videos} videos to try` : `${p.videos} videos / month`}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-/* ---------------- Final CTA ---------------- */
-
-export function FinalCta({ signedIn }: { signedIn: boolean }) {
-  const row = CLIPS.slice(0, 8);
-  return (
-    <section className="bg-night px-3 pb-24 sm:px-6">
-      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[40px] border border-white/10 bg-[#0c0d0a]">
-        <div className="absolute inset-0 flex items-center gap-3 opacity-40 [mask-image:radial-gradient(70%_70%_at_50%_50%,transparent_20%,black_75%)]" aria-hidden>
-          <div className="flex w-max animate-rail gap-3">
-            {[...row, ...row].map((c, i) => (
-              <Reel key={`${c.id}-${i}`} clip={c} captions={false} className="aspect-[9/16] w-[150px] shrink-0 rounded-2xl" />
-            ))}
-          </div>
-        </div>
-        <div className="relative z-10 px-6 py-28 text-center sm:px-12">
-          <h2 className="mx-auto max-w-3xl text-[clamp(40px,6vw,80px)] font-semibold leading-[0.92] tracking-[-0.045em] text-snow">
-            Your camera roll is full of videos. <span className="text-shine font-serif font-normal italic">Post them.</span>
-          </h2>
-          <p className="mx-auto mt-6 max-w-md text-snow/70">Two free videos, no card. See what Volt does with your own footage.</p>
-          <ButtonLink href={signedIn ? "/app" : login("/app")} size="lg" className="mt-10 h-14 px-8 text-base">
-            Make your first video <IconArrowRight className="size-4" />
-          </ButtonLink>
-          <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-fog">
-            <IconLink className="size-3.5" /> Works with uploads, Google Drive and Dropbox links
+      <div className="space-y-3 p-5 font-mono text-[12.5px] leading-relaxed">
+        <p className="text-snow">
+          <span className="text-volt">›</span> Use Volt to turn ./gym-clips into a 30s reel with Impact captions. Start with the deadlift.
+        </p>
+        {steps.map((s, i) => (
+          <p key={i} className="flex items-center gap-2 text-snow/80">
+            <span className={cx("size-2 shrink-0 rounded-full", s.done ? "bg-volt" : "animate-blink bg-[#febc2e]")} />
+            <span className="text-[#9ecbff]">{s.tool}</span>
+            <span className="truncate text-faint">{s.detail}</span>
+            {s.done && <IconCheck className="ml-auto size-3.5 shrink-0 text-volt" />}
           </p>
+        ))}
+        <div className="flex items-center gap-3 rounded-xl border border-edge bg-night-2 p-2.5 font-sans">
+          <div className="w-12 shrink-0">
+            <PhoneMock scene="gym" grade="hype" bezel={false} progress={false} />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-snow">gym-reel-v1.mp4</p>
+            <p className="text-xs text-fog">30.0s · 1080p · 9:16</p>
+          </div>
+          <span className="ml-auto inline-flex items-center gap-1 rounded-lg bg-volt px-2.5 py-1 text-xs font-bold text-ink">
+            <IconDownload className="size-3.5" /> Download
+          </span>
+        </div>
+        <p className="text-snow/80">Done — your reel is ready. Want a second take with Comic captions?</p>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- 8. Closing CTA ---------------- */
+
+export function ClosingCta({ signedIn }: { signedIn: boolean }) {
+  return (
+    <section className="px-5 pb-20 pt-6">
+      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-[28px] bg-volt px-6 py-16 text-center text-ink sm:py-20">
+        <svg className="pointer-events-none absolute inset-0 size-full opacity-25" viewBox="0 0 800 300" preserveAspectRatio="none" aria-hidden>
+          <path d="M0 220 C 200 120, 320 280, 520 170 S 760 60, 800 120" fill="none" stroke="#0e0f0c" strokeWidth="1.5" />
+          <path d="M0 250 C 220 160, 340 300, 540 200 S 770 90, 800 150" fill="none" stroke="#0e0f0c" strokeWidth="1" />
+        </svg>
+        <div className="relative">
+          <h2 className="mx-auto max-w-3xl text-balance font-display text-[clamp(32px,4.8vw,60px)] font-extrabold leading-[1.04] tracking-[-0.04em]">Your camera roll is full of videos. Post them.</h2>
+          <p className="mx-auto mt-4 max-w-md text-[16px] text-ink/75">Two free videos, no card. See what Volt does with your own footage.</p>
+          <div className="mt-8 flex flex-wrap justify-center gap-3">
+            <Link href={signedIn ? "/app" : login("/app")} className="inline-flex h-12 items-center gap-2 rounded-xl bg-ink px-6 text-[15px] font-semibold text-volt transition hover:bg-black">
+              Start editing free <IconArrowRight className="size-4" />
+            </Link>
+            <Link href="/pricing" className="inline-flex h-12 items-center rounded-xl border-2 border-ink px-6 text-[15px] font-semibold transition hover:bg-ink/10">
+              See pricing
+            </Link>
+          </div>
         </div>
       </div>
     </section>

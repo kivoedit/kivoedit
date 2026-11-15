@@ -1,6 +1,6 @@
 import { canvasFor, dialogue, escapeText, EVENT_FORMAT, inlineColor, STYLE_FORMAT, styleLine } from "./ass";
 import { CAPTION_STYLES } from "./captionStyles";
-import { fontName } from "./fonts";
+import { fontName, hasBundledFont, styleFont } from "./fonts";
 import { graphicsEvents, graphicsStyles } from "./graphics";
 import { shotDuration, type ClipAnalysis, type EDL, type Word } from "./types";
 
@@ -69,11 +69,13 @@ export function buildAss(edl: EDL, words: Word[]): string {
     STYLE_FORMAT,
     styleLine({
       name: "Caption",
-      font: fontName(cap.font),
+      font: styleFont(cap.family, cap.font),
       size: cap.size * cv.text,
       color: cap.color,
       outlineColor: cap.outlineColor,
-      bold: cap.bold,
+      // Bundled families are already the right weight; asking libass for bold would fake-embolden them.
+      bold: hasBundledFont(cap.family) ? false : cap.bold,
+      spacing: cap.spacing,
       italic: cap.italic,
       box: cap.boxed,
       outline: cap.outline,

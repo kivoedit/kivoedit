@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { json, parseBody, requireUser, route } from "@/lib/api";
 import { rateLimit } from "@/lib/ratelimit";
-import { newId } from "@/lib/id";
+import { createProject } from "@/lib/actions";
 import { storage } from "@/lib/storage";
 
 /** GET /api/projects — the signed-in user's projects, newest first. */
@@ -28,7 +28,5 @@ export const POST = route(async (req: Request) => {
   const user = await requireUser();
   rateLimit("write", user.id);
   const body = await parseBody(req, z.object({ title: z.string().trim().min(1).max(100).optional() }));
-  const id = newId("p");
-  await db.insert(projects).values({ id, userId: user.id, title: body.title ?? "Untitled video" });
-  return json({ id }, 201);
+  return json({ id: await createProject(user.id, body.title) }, 201);
 });

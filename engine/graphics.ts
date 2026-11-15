@@ -1,4 +1,4 @@
-import { fontName } from "./fonts";
+import { fontName, styleFont } from "./fonts";
 import { canvasFor, dialogue, escapeText, inlineColor, styleLine, wrap, type Canvas } from "./ass";
 import type { EDL, Graphic, GraphicsLevel, Word } from "./types";
 import { clamp } from "./util";
@@ -12,9 +12,10 @@ import { clamp } from "./util";
  *  emphasis  one giant word with an impact shake ("WAIT", "BOOM")
  *  cta       end card ("Follow for part 2")
  *  progress  retention bar across the top for the whole video
- * Fonts come from engine/fonts.ts (Arial Black on Windows, Montserrat Black on the Linux server).
+ * Fonts come from engine/fonts.ts (bundled Poppins Black; platform display font as a fallback).
  */
-const FONT = fontName("display");
+/** Motion-graphics font: bundled Poppins Black (same on every machine), else the platform display font. */
+const graphicsFont = () => styleFont("Poppins Black", "display");
 const INK = "#111111";
 const WHITE = "#FFFFFF";
 
@@ -113,17 +114,18 @@ const easeOut = (x: number) => 1 - Math.pow(1 - x, 3);
 const ms = (s: number) => Math.round(s * 1000);
 
 export function graphicsStyles(cv: Canvas, accent: string): string[] {
+  const FONT_NAME = graphicsFont();
   const t = cv.text;
   return [
-    styleLine({ name: "GHook", font: FONT, size: 82 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 8 }),
-    styleLine({ name: "GCallout", font: FONT, size: 62 * t, color: INK, outlineColor: WHITE, box: true, outline: 16 * t, shadow: 0, alignment: 7 }),
-    styleLine({ name: "GNumber", font: FONT, size: 230 * t, color: accent, outlineColor: "#000000", outline: 9 * t, shadow: 6 * t, backColor: "#000000", backAlpha: 0x60, alignment: 5 }),
-    styleLine({ name: "GLabel", font: FONT, size: 56 * t, color: WHITE, outlineColor: "#000000", outlineAlpha: 0x30, box: true, outline: 14 * t, shadow: 0, alignment: 5 }),
-    styleLine({ name: "GList", font: FONT, size: 52 * t, color: INK, outlineColor: WHITE, box: true, outline: 15 * t, shadow: 0, alignment: 7 }),
-    styleLine({ name: "GListNum", font: FONT, size: 52 * t, color: INK, outlineColor: accent, box: true, outline: 15 * t, shadow: 0, alignment: 7 }),
-    styleLine({ name: "GTitle", font: FONT, size: 60 * t, color: WHITE, outlineColor: "#000000", outline: 7 * t, shadow: 3 * t, alignment: 7 }),
-    styleLine({ name: "GEmph", font: FONT, size: 210 * t, color: WHITE, outlineColor: accent, outline: 12 * t, shadow: 8 * t, backColor: "#000000", backAlpha: 0x50, alignment: 5 }),
-    styleLine({ name: "GCta", font: FONT, size: 70 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 2 }),
+    styleLine({ name: "GHook", font: FONT_NAME, size: 82 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 8 }),
+    styleLine({ name: "GCallout", font: FONT_NAME, size: 62 * t, color: INK, outlineColor: WHITE, box: true, outline: 16 * t, shadow: 0, alignment: 7 }),
+    styleLine({ name: "GNumber", font: FONT_NAME, size: 230 * t, color: accent, outlineColor: "#000000", outline: 9 * t, shadow: 6 * t, backColor: "#000000", backAlpha: 0x60, alignment: 5 }),
+    styleLine({ name: "GLabel", font: FONT_NAME, size: 56 * t, color: WHITE, outlineColor: "#000000", outlineAlpha: 0x30, box: true, outline: 14 * t, shadow: 0, alignment: 5 }),
+    styleLine({ name: "GList", font: FONT_NAME, size: 52 * t, color: INK, outlineColor: WHITE, box: true, outline: 15 * t, shadow: 0, alignment: 7 }),
+    styleLine({ name: "GListNum", font: FONT_NAME, size: 52 * t, color: INK, outlineColor: accent, box: true, outline: 15 * t, shadow: 0, alignment: 7 }),
+    styleLine({ name: "GTitle", font: FONT_NAME, size: 60 * t, color: WHITE, outlineColor: "#000000", outline: 7 * t, shadow: 3 * t, alignment: 7 }),
+    styleLine({ name: "GEmph", font: FONT_NAME, size: 210 * t, color: WHITE, outlineColor: accent, outline: 12 * t, shadow: 8 * t, backColor: "#000000", backAlpha: 0x50, alignment: 5 }),
+    styleLine({ name: "GCta", font: FONT_NAME, size: 70 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 2 }),
     styleLine({ name: "GBar", font: fontName("sans"), size: 20, color: accent, outlineColor: "#000000", outline: 0, shadow: 0, alignment: 7, marginL: 0, marginR: 0 }),
   ];
 }

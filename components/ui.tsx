@@ -5,19 +5,19 @@ export const cx = (...c: Array<string | false | null | undefined>) => c.filter(B
 
 type Variant = "volt" | "ink" | "snow" | "ghost" | "outline" | "outline-dark" | "ghost-dark";
 const variants: Record<Variant, string> = {
-  volt: "bg-volt text-ink hover:bg-volt-bright shadow-[inset_0_-2px_0_rgb(0_0_0/0.14),0_8px_24px_-12px_rgb(190_206_22/0.7)]",
+  volt: "bg-volt font-semibold text-ink hover:-translate-y-px hover:bg-volt-bright active:translate-y-0.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_4px_0_#7c870a,0_14px_30px_-12px_rgb(190_206_22/0.6)] active:shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_1px_0_#7c870a]",
   ink: "bg-ink text-paper hover:bg-ink-2",
   snow: "bg-snow text-ink hover:bg-white",
   ghost: "text-ink hover:bg-ink/5",
   outline: "border border-line-2 bg-card text-ink hover:border-ink/40",
-  "outline-dark": "border border-edge-2 bg-night-3 text-snow hover:border-fog/60",
+  "outline-dark": "border border-edge-2 bg-night-3 text-snow hover:-translate-y-px hover:border-fog/60 shadow-[0_3px_0_#050604]",
   "ghost-dark": "text-snow/80 hover:bg-white/5 hover:text-snow",
 };
 const sizes = { xs: "h-7 px-2.5 text-xs", sm: "h-8 px-3 text-sm", md: "h-10 px-4 text-sm", lg: "h-12 px-6 text-[15px]" };
 
 export function buttonClass(variant: Variant = "volt", size: keyof typeof sizes = "md", extra?: string) {
   return cx(
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full font-medium transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition duration-150 disabled:pointer-events-none disabled:opacity-45",
     variants[variant],
     sizes[size],
     extra,

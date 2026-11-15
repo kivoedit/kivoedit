@@ -230,6 +230,22 @@ export function Connections({ endpoint }: { endpoint: string }) {
       </section>
 
       <section className="mt-12">
+        <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">3 · Add the agent skill (optional)</h2>
+        <div className="mt-4 rounded-[20px] border border-edge bg-night-2 p-5">
+          <p className="text-sm text-snow/80">
+            A ready-made <span className="font-mono text-volt">SKILL.md</span> that teaches Claude Code, Codex and Cursor how to edit with Volt: uploads, styles, the 12 caption fonts, enhance mode and follow-up changes. Your AI picks it up
+            automatically when you ask for a video.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <a href="/skills/volt/SKILL.md" download className="inline-flex h-10 items-center gap-2 rounded-xl bg-volt px-4 text-sm font-semibold text-ink shadow-[0_3px_0_#7c870a]">
+              Download SKILL.md
+            </a>
+            <span className="text-xs text-fog">Claude Code: save to ~/.claude/skills/volt/SKILL.md · Codex: add to your skills folder or AGENTS.md · Cursor: add as a project rule</span>
+          </div>
+        </div>
+      </section>
+
+      <section className="mt-12">
         <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">What your AI can do</h2>
         <div className="mt-4 grid gap-2 sm:grid-cols-2">
           {TOOLS.map(([t, d]) => (

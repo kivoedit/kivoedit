@@ -3,14 +3,14 @@ import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { Home } from "@/components/app/Home";
-import { VIBES, type Vibe } from "@/engine/types";
+import { CAPTION_STYLE_IDS, VIBES, type CaptionStyleId, type Vibe } from "@/engine/types";
 import { requireSession } from "@/lib/page-auth";
 import { storage } from "@/lib/storage";
 import { quota } from "@/lib/usage";
 
 export const metadata: Metadata = { title: "Home" };
 
-export default async function AppHome({ searchParams }: { searchParams: Promise<{ prompt?: string; style?: string; link?: string }> }) {
+export default async function AppHome({ searchParams }: { searchParams: Promise<{ prompt?: string; style?: string; link?: string; caption?: string; mode?: string }> }) {
   const sp = await searchParams;
   const session = await requireSession("/app");
   const [q, rows] = await Promise.all([
@@ -27,11 +27,13 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
     })),
   );
   const style = (VIBES as readonly string[]).includes(sp.style ?? "") ? (sp.style as Vibe) : "auto";
+  const caption = (CAPTION_STYLE_IDS as readonly string[]).includes(sp.caption ?? "") ? (sp.caption as CaptionStyleId) : undefined;
   return (
     <Home
       name={session.user.name || ""}
       plan={{ name: q.plan.name, maxVariations: q.plan.maxVariations, maxFootageMinutes: q.plan.maxFootageMinutes, maxClips: q.plan.maxClips, remaining: q.remaining }}
-      initial={{ prompt: sp.prompt?.slice(0, 1000), style, link: sp.link?.slice(0, 2000) }}
+      appEditor={q.plan.appEditor}
+      initial={{ prompt: sp.prompt?.slice(0, 1000), style, link: sp.link?.slice(0, 2000), caption, mode: sp.mode === "enhance" ? "enhance" : "edit" }}
       recent={recent}
     />
   );

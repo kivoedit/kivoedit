@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { subscriptions, user as userTable, webhookEvents } from "@/db/schema";
 import { HttpError } from "./api";
 import { newId } from "./id";
-import type { PlanId } from "./plans";
+import { PLAN_RANK, type PlanId } from "./plans";
 
 /**
  * Billing with Whop. Plans ("variants", plan_…) are created in the Whop dashboard; their ids come from env vars,
@@ -16,9 +16,9 @@ export type PaidPlan = Exclude<PlanId, "free">;
 export type Interval = "month" | "year";
 export type Currency = "usd" | "inr";
 
-const PAID: PaidPlan[] = ["creator", "pro"];
+const PAID: PaidPlan[] = ["agent", "creator", "pro"];
 const INTERVALS: Interval[] = ["month", "year"];
-const RANK: Record<string, number> = { free: 0, creator: 1, pro: 2 };
+const RANK: Record<string, number> = PLAN_RANK;
 /** Membership statuses that keep paid features on. `canceling` = cancelled at period end, still paid up. */
 export const ENTITLED = ["active", "trialing", "past_due", "canceling"];
 

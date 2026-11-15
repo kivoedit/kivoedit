@@ -1,11 +1,8 @@
 import type { Metadata, Viewport } from "next";
-import { Anton, Geist, Geist_Mono, Instrument_Serif } from "next/font/google";
+import { Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-const sans = Geist({ subsets: ["latin"], variable: "--ff-sans" });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--ff-mono" });
-const serif = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--ff-serif" });
-const poster = Anton({ subsets: ["latin"], weight: "400", variable: "--ff-poster" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3100"),
@@ -18,7 +15,7 @@ export const viewport: Viewport = { themeColor: "#0a0b09", width: "device-width"
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} ${serif.variable} ${poster.variable}`}>
+    <html lang="en" className={mono.variable}>
       <body className="min-h-dvh">{children}</body>
     </html>
   );
