@@ -1,4 +1,4 @@
-import { bigint, boolean, index, integer, jsonb, pgTable, real, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 const now = (name: string) => timestamp(name, { withTimezone: true }).notNull().defaultNow();
 
@@ -69,7 +69,7 @@ export const verification = pgTable("verification", {
   updatedAt: now("updated_at"),
 });
 
-/* ---------------- Volt ---------------- */
+/* ---------------- EditMax ---------------- */
 
 export const projects = pgTable(
   "projects",
@@ -264,8 +264,42 @@ export const usage = pgTable(
   (t) => [index("usage_user_period_idx").on(t.userId, t.period)],
 );
 
+/**
+ * Reviews people leave in the app (one per person; a new one replaces the old and goes back to pending).
+ * Only reviews with consent AND approved by an admin (ADMIN_EMAILS) are ever shown on the website.
+ */
+export const reviews = pgTable(
+  "reviews",
+  {
+    id: text("id").primaryKey(),
+    /** The EditMax user who wrote it in the app (null for a real review an admin added from elsewhere). */
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    projectId: text("project_id"),
+    /** Where it came from: "app" (written in EditMax) or where the admin received it ("WhatsApp", "Email", "X"…). */
+    source: text("source").notNull().default("app"),
+    /** Link to the original post or message, when there is one. */
+    sourceUrl: text("source_url"),
+    /** The reviewer's own photo (their Google account picture, or one they allowed us to show). */
+    avatarUrl: text("avatar_url"),
+    rating: integer("rating").notNull(),
+    body: text("body").notNull(),
+    /** The name they chose to show, e.g. "Priya S." */
+    displayName: text("display_name").notNull(),
+    /** Optional: what they make, e.g. "Fitness creator". */
+    role: text("role"),
+    /** They agreed to show this review on the website. */
+    consent: boolean("consent").notNull().default(false),
+    /** pending | approved | hidden */
+    status: text("status").notNull().default("pending"),
+    createdAt: now("created_at"),
+    updatedAt: now("updated_at"),
+  },
+  (t) => [uniqueIndex("reviews_user_uq").on(t.userId), index("reviews_status_idx").on(t.status, t.createdAt)],
+);
+
 export type Project = typeof projects.$inferSelect;
 export type AssetRow = typeof assets.$inferSelect;
 export type Version = typeof versions.$inferSelect;
 export type Job = typeof jobs.$inferSelect;
 export type Message = typeof messages.$inferSelect;
+export type ReviewRow = typeof reviews.$inferSelect;

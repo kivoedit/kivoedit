@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { IconArrowRight, IconMail } from "@/components/icons";
+import { IconArrowRight, IconCheck, IconMail } from "@/components/icons";
 import { Button, Spinner } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
@@ -32,15 +32,15 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
 
   if (state === "sent") {
     return (
-      <div className="mt-8 rounded-2xl border border-edge bg-night-3 p-5 text-center">
-        <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-full bg-volt text-ink">
+      <div className="mt-8 rounded-[20px] border border-edge bg-surface p-6 text-center">
+        <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-deep text-white">
           <IconMail className="size-5" />
         </div>
-        <p className="font-medium">Check your inbox</p>
+        <p className="text-[17px] font-semibold">Check your inbox</p>
         <p className="mt-1 text-sm text-fog">
           We sent a sign-in link to <span className="text-snow">{email}</span>. It expires in 10 minutes.
         </p>
-        <button type="button" className="mt-4 text-sm text-volt underline" onClick={() => setState("idle")}>
+        <button type="button" className="mt-4 min-h-11 text-sm font-medium text-snow underline underline-offset-4" onClick={() => setState("idle")}>
           Use a different email
         </button>
       </div>
@@ -48,18 +48,24 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
   }
 
   return (
-    <div className="mt-8 space-y-4">
-      <Button type="button" variant="outline-dark" size="lg" className="w-full" onClick={google} disabled={!googleEnabled || state !== "idle"} title={googleEnabled ? undefined : "Google sign-in isn't configured yet"}>
+    <div className="mt-7 space-y-4">
+      <button
+        type="button"
+        onClick={google}
+        disabled={!googleEnabled || state !== "idle"}
+        title={googleEnabled ? undefined : "Google sign-in isn't configured yet"}
+        className="btn btn-white h-14 w-full text-[16px] disabled:pointer-events-none disabled:opacity-50"
+      >
         {state === "google" ? <Spinner /> : <GoogleIcon />}
         Continue with Google
-      </Button>
-      {!googleEnabled && <p className="-mt-1.5 text-center text-[11px] text-fog">Google sign-in turns on once it's configured — use email for now.</p>}
-      <div className="flex items-center gap-3 font-mono text-[10px] uppercase tracking-[0.16em] text-fog">
-        <span className="h-px flex-1 bg-edge" /> or <span className="h-px flex-1 bg-edge" />
+      </button>
+      {!googleEnabled && <p className="-mt-1.5 text-center text-[11.5px] text-faint">Google sign-in turns on once it's configured. Use your email for now.</p>}
+      <div className="flex items-center gap-3 text-[12.5px] text-faint">
+        <span className="h-px flex-1 bg-edge" /> or with email <span className="h-px flex-1 bg-edge" />
       </div>
       <form onSubmit={sendLink} className="space-y-3">
-        <label htmlFor="login-email" className="block text-left text-sm font-medium text-snow/85">
-          Email address
+        <label htmlFor="login-email" className="block text-[14px] font-semibold text-snow">
+          Email
         </label>
         <input
           id="login-email"
@@ -71,18 +77,26 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="h-12 w-full rounded-2xl border border-edge-2 bg-night-3 px-4 text-snow outline-none placeholder:text-fog focus:border-volt/60"
+          className="h-14 w-full rounded-[14px] border border-edge-2 bg-white px-4 text-[16px] text-snow outline-none transition placeholder:text-faint focus:border-snow/50 focus:ring-4 focus:ring-black/[0.06]"
         />
-        <Button type="submit" size="lg" className="w-full" disabled={state !== "idle"}>
+        <Button type="submit" size="lg" className="h-14 w-full text-[16px] font-semibold" disabled={state !== "idle"}>
           {state === "sending" ? <Spinner /> : null}
-          Email me a sign-in link <IconArrowRight className="size-4" />
+          Continue with email <IconArrowRight className="size-4" />
         </Button>
+        <p className="text-center text-[12px] text-faint">We'll email you a sign-in link. No password to remember.</p>
       </form>
       {error && (
-        <p id="login-error" role="alert" className="rounded-xl bg-danger/15 px-3 py-2 text-sm text-[#ff8a8e]">
+        <p id="login-error" role="alert" className="rounded-[14px] border-l-4 border-danger bg-danger/[0.06] px-3.5 py-2.5 text-sm text-snow">
           {error}
         </p>
       )}
+      <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-fog">
+        {["No editing skills needed", "Ready in minutes", "Cancel anytime"].map((t) => (
+          <li key={t} className="inline-flex items-center gap-1">
+            <IconCheck className="size-3.5 text-snow" /> {t}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

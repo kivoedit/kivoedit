@@ -1,6 +1,6 @@
-# Volt
+# EditMax
 
-**Raw footage in, scroll-stopping video out.** Drop clips or paste a link, describe the edit, and Volt cuts, captions, adds motion graphics and sound effects, and syncs everything to the beat. Keep editing by chatting — in Volt, or from Claude, Cursor and ChatGPT over MCP.
+**Raw footage in, scroll-stopping video out.** Drop clips or paste a link, describe the edit, and EditMax cuts, captions, adds motion graphics and sound effects, and syncs everything to the beat. Keep editing by chatting — in EditMax, or from Claude, Cursor and ChatGPT over MCP.
 
 Full product spec: [docs/SPEC.md](docs/SPEC.md).
 
@@ -8,16 +8,19 @@ Full product spec: [docs/SPEC.md](docs/SPEC.md).
 
 | Area | What works |
 |---|---|
+| Formats | Pick what you want — Viral reel, Talking head, Podcast clip, Gym montage, Travel vlog, Cinematic, Aesthetic/GRWM, Recipe, Polish my edit — and EditMax sets everything; typing is optional |
+| Voice | Say your edit instead of typing (browser speech recognition, Groq fallback) in the composer and the editor chat |
 | Input | Upload up to 30 clips (drag & drop) · paste Google Drive / Dropbox / direct video links (SSRF-safe download) · YouTube/TikTok/Instagram only if `YTDLP_PATH` is set (off by default) |
-| Editing | 7 styles (Hype, Aesthetic, Cinematic, Funny, Vlog, Fitness, Talking head) or **Auto** · beat-synced cuts · zooms/shakes/pans · flash/zoom/whip/dip transitions · subject-aware reframing · 9:16, 1:1, 16:9 |
-| Talking head | Removes pauses and filler words ("um", "uh"), punch-in jump cuts, sentences never cut mid-word |
-| Motion graphics | Kinetic hook titles · number count-ups · slide-in callouts · numbered lists · impact words · end cards · progress bar (Off / Subtle / Rich) |
+| Editing | 7 styles (Hype, Aesthetic, Cinematic, Funny, Vlog, Fitness, Talking head) or **Auto** · beat-synced cuts with zoom hits on the beat · slow-motion highlights on 50/60 fps footage · zooms/shakes/pans · flash/zoom/whip/dip transitions · per-style colour grade · subject-aware reframing · 9:16, 1:1, 16:9 |
+| Talking head | Removes pauses and filler words ("um", "uh"), punch-in jump cuts, sentences never cut mid-word. Without a transcript, speech is found from the audio and cut at pauses (never chopped or buried under music) |
+| Motion graphics | Kinetic hook titles in four looks (boxed, cinematic, handwritten, comic) · number count-ups · slide-in callouts · numbered lists · impact words · end cards · progress bar (Off / Subtle / Rich) |
 | Audio | Music matched to the style with ducking under speech · synthesized sound effects (whoosh, pop, tick, impact) |
-| Captions | 6 styles, word-by-word highlight, any language (Whisper) |
+| Captions | 12 styles on bundled fonts, word-by-word highlight, any language (Whisper), position (top/middle/bottom) and size, per-word corrections that stick across versions |
 | Chat edits | Plain-language changes ("make it 20s", "switch to square", "remove the motion graphics") + one-tap fixes; every change is a new version |
+| Timeline editor | After the AI's cut: real frame thumbnails, drag to reorder, trim, split at the playhead, speed, motion, transitions, framing, per-shot sound, add shots from any clip, caption style/position/size, transcript fixes, text overlays, music/clip volume, SFX. Rendered exactly as arranged (no AI), free |
 | AI | Gemini watches footage and plans the edit; rule-based fallback when no key or the AI fails |
-| MCP | `/api/mcp` (Streamable HTTP) with personal API keys — tools: create from links, upload files, start, status, edit, list |
-| Plans | Free / Creator / Pro, counted in videos; reserve on start, refund on failure; free chat edits per video |
+| MCP | `/api/mcp` (Streamable HTTP) with personal API keys — tools: create from links, upload files, start, status, plain-words edit, **read timeline**, **exact timeline edits** (delete/move/trim/split/add shots, captions, caption fixes, text, audio), list |
+| Plans | Free / Agent / Creator / Pro, counted in videos; reserve on start, refund on failure; free AI changes per video; hand edits always free |
 
 ## Status
 
@@ -42,6 +45,9 @@ npm run dev              # web app → http://localhost:3100
 npm run worker           # in a second terminal: runs the edit jobs
 ```
 
+> Both must run. The worker reads `.env` once at start — restart it after adding keys. In development the app shows a
+> "Dev setup" banner listing any missing keys.
+
 Sign in with email: in development the sign-in link is printed in the `npm run dev` terminal (set `RESEND_API_KEY` to send real emails). On **Plan & billing** you can switch plans to test limits (dev only, `ALLOW_DEV_PLAN_SWITCH=true`).
 
 ### How the app fits together
@@ -60,24 +66,24 @@ Storage (dev: .volt/storage · prod: R2) ◄─ Worker (npm run worker) ── e
 
 ### Payments (Whop)
 
-Whop runs checkout (cards, Apple Pay, Google Pay and local methods depending on the buyer's country), renewals, receipts and payouts. Volt never touches card data; it only reacts to Whop's signed webhooks.
+Whop runs checkout (cards, Apple Pay, Google Pay and local methods depending on the buyer's country), renewals, receipts and payouts. EditMax never touches card data; it only reacts to Whop's signed webhooks.
 
 1. Create a Whop account and a company at whop.com. Work in **sandbox** first (`WHOP_ENVIRONMENT=sandbox`, sandbox.whop.com).
-2. Create a product **Volt** with recurring plans: Agent ($9/mo, optionally $90/yr), Creator ($19/mo, optionally $190/yr) and Pro ($39/mo, optionally $390/yr). Optional INR-priced copies for India. Agent = edits through the customer’s own AI (MCP + agent skill); Creator/Pro add the in-app editor. Set the plans to **hidden** so people buy through Volt (that's how the purchase is linked to their Volt account).
+2. Create a product **EditMax** with recurring plans: Agent ($9/mo, optionally $90/yr), Creator ($19/mo, optionally $190/yr) and Pro ($39/mo, optionally $390/yr). Optional INR-priced copies for India. Agent = edits through the customer’s own AI (MCP + agent skill); Creator/Pro add the in-app editor. Set the plans to **hidden** so people buy through EditMax (that's how the purchase is linked to their EditMax account).
 3. Developer → **API keys** → create a company key → `WHOP_API_KEY`.
 4. Developer → **Webhooks** → add `<APP_URL>/api/webhooks/whop` with the `membership.*` events (activated, deactivated, updated, cancel_at_period_end_changed) → copy the signing secret → `WHOP_WEBHOOK_SECRET`.
 5. Paste each plan id (`plan_…`) into `WHOP_PLAN_*` in `.env`, restart, and buy a plan with a test card on **Plan & billing**.
 6. For local webhook testing, expose port 3100 with a tunnel (e.g. `cloudflared tunnel --url http://localhost:3100`) and use that URL in step 4.
 7. Go live: `WHOP_ENVIRONMENT=production` with production keys and plan ids, and `ALLOW_DEV_PLAN_SWITCH=false`.
 
-How it works: Volt creates a Whop checkout with the user's id in its metadata. `membership.*` webhooks (signature-verified, idempotent by webhook-id, out-of-order safe) update `subscriptions` and the user's plan. Cancel keeps the plan until the period ends ("Keep my plan" undoes it). Switching plans starts the new plan right away and the old one stops renewing but runs out the days already paid for. Paid quotas count from the start of the billing period.
+How it works: EditMax creates a Whop checkout with the user's id in its metadata. `membership.*` webhooks (signature-verified, idempotent by webhook-id, out-of-order safe) update `subscriptions` and the user's plan. Cancel keeps the plan until the period ends ("Keep my plan" undoes it). Switching plans starts the new plan right away and the old one stops renewing but runs out the days already paid for. Paid quotas count from the start of the billing period.
 
 ### Connect an AI assistant (MCP)
 
 Create a key in **Connections**, then e.g. for Claude Code:
 
 ```bash
-claude mcp add --transport http volt http://localhost:3100/api/mcp --header "Authorization: Bearer volt_sk_…"
+claude mcp add --transport http editmax http://localhost:3100/api/mcp --header "Authorization: Bearer em_sk_…"
 ```
 
 The Connections page has copy-paste setup for Claude Desktop, Cursor and ChatGPT. ChatGPT needs a public https URL (works after deploy).
@@ -85,7 +91,7 @@ The Connections page has copy-paste setup for Claude Desktop, Cursor and ChatGPT
 ### Dev tools
 
 - `npx tsx scripts/dev-graphics.ts <jobDir> out/graphics.mp4` — render every motion-graphic type over an existing edit.
-- `npm run smoke:mcp` (with `VOLT_API_KEY=volt_sk_…`) — end-to-end test through the MCP API: signed uploads, an edit and a chat change.
+- `npm run smoke:mcp` (with `VOLT_API_KEY=em_sk_…`) — end-to-end test through the MCP API: signed uploads, an edit and a chat change.
 - `.env` dev-only switches: `ALLOW_DEV_PLAN_SWITCH`, `ALLOW_PRIVATE_URLS` (link import from localhost), `MUSIC_DIR=samples/music` (generated test beat). Remove them in production.
 
 ### Design
@@ -102,7 +108,7 @@ Twelve caption styles use open-license Google Fonts (OFL / Apache) bundled in `p
 
 ### Agent skill
 
-`public/skills/volt/SKILL.md` teaches Claude Code, Codex and Cursor to edit with Volt over MCP. It is downloadable from the landing page and Connections.
+`lib/skills/SKILL.md` is the source for the agent skills on Connections → "Add the EditMax skill": a zip for Claude (claude.ai and Desktop), `SKILL.md` for Claude Code, `editmax.mdc` for Cursor and an `AGENTS.md` section for Codex, each with the deployment address filled in. Downloads (`/api/skills/:tool`) are a paid-plan perk.
 
 ## Engine quick start (CLI) (Windows / macOS / Linux)
 
@@ -125,10 +131,12 @@ Options: `--vibe aesthetic|hype|cinematic|funny|vlog|fitness` · `--length 15|30
 ### Turn on the AI
 
 1. `cp .env.example .env`
-2. Add `GEMINI_API_KEY` (Google AI Studio) and `GROQ_API_KEY` (Groq console).
-3. Run `npm run models` and set `GEMINI_MODEL` to a current Flash model from the list.
+2. Add `GROQ_API_KEY` (console.groq.com/keys → captions) and `GEMINI_API_KEY` (aistudio.google.com/apikey → AI editing). Both have free tiers.
+3. Restart the worker. Optional: `npm run models` lists the Gemini models your key can use (default `gemini-3.8-flash`).
 
-Without keys, Volt still works: it uses basic footage analysis (motion, color, brightness) and a rule-based editor. That's the fallback if the AI is down.
+Full setup and prices: [docs/COSTS.md](docs/COSTS.md).
+
+Without keys, EditMax still works: it uses basic footage analysis (motion, color, brightness) and a rule-based editor. That's the fallback if the AI is down.
 
 ## How the engine works
 

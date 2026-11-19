@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeGemini } from "./analyze-gemini";
@@ -5,29 +6,45 @@ import { analyzeHeuristic } from "./analyze-heuristic";
 import { timelineWords } from "./captions";
 import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
+import { AiUnavailable } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
 import { beatGrid, chooseMusicStart, loadTracks, pickTrack } from "./music";
 import { planWithAi } from "./plan-ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { planRules } from "./plan-rules";
+import { planSpeechWithAi } from "./plan-speech";
 import { applyPatch, parseInstruction, patchForFix, planRevision, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
 import { VIBE_PRESETS, type VibePreset } from "./presets";
+import { inspectRender } from "./qc";
 import { renderEdl } from "./render";
+import { sanitizeGraphics } from "./graphics";
+import { outputSize } from "./finalize";
 import { transcribe } from "./transcribe";
 import {
   EditOptionsSchema,
   newUsage,
+  shotDuration,
   VIBES,
   type Asset,
+  type CaptionEdit,
   type ClipAnalysis,
   type EDL,
   type EditOptions,
   type EditOptionsInput,
+  type ManualEdit,
   type MusicChoice,
+  type Shot,
   type Usage,
   type Word,
 } from "./types";
-import { errorMessage, limiter, seededRandom } from "./util";
+import { clamp, errorMessage, limiter, overlap, round3, seededRandom } from "./util";
+import { detectVoice, type VoiceResult } from "./voice";
+
+/**
+ * Things the user should know about how a video was made. The worker turns these into chat notes
+ * (with setup hints in development). Kept as codes so the wording lives in one place.
+ */
+export type Notice = "no_asr" | "asr_failed" | "no_ai" | "ai_failed" | "ai_quota" | "no_music_library" | "speech_from_audio";
 
 export { RevisionNotUnderstood, type Fix, type OptionsPatch };
 
@@ -86,6 +103,7 @@ export interface EditJobResult {
   usage: Usage;
   costUsd: number;
   warnings: string[];
+  notices: Notice[];
   /** Options actually used (after a revision's changes). */
   options: EditOptions;
   /** Short message for the chat (revisions only). */
@@ -133,8 +151,20 @@ export function estimateCost(usage: Usage): number {
   return (
     (usage.geminiInputTokens / 1e6) * p.geminiInput +
     (usage.geminiOutputTokens / 1e6) * p.geminiOutput +
+    ((usage.groqInputTokens ?? 0) / 1e6) * p.groqInput +
+    ((usage.groqOutputTokens ?? 0) / 1e6) * p.groqOutput +
     (usage.whisperSeconds / 3600) * p.whisperPerHour
   );
+}
+
+/** Looks over the finished file. A problem is reported with the version, never fatal: the video still reaches the user. */
+async function qualityCheck(edl: EDL, output: string, warnings: string[]): Promise<void> {
+  try {
+    edl.qc = await inspectRender(output, { width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    for (const c of edl.qc.checks) if (c.status !== "pass") warnings.push(`Quality check, ${c.label.toLowerCase()}: ${c.detail}`);
+  } catch (e) {
+    warnings.push(`Quality check could not run: ${errorMessage(e).slice(0, 200)}`);
+  }
 }
 
 /**
@@ -175,11 +205,13 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   // 2. Understand each clip (cached by content hash)
   report("analyze", "Watching your clips", 0.08);
   let analyzed = 0;
+  let quotaHit = false;
   const analyses = await timed("analyze", () =>
     Promise.all(
       assets.map((asset) =>
         run(async () => {
-          const geminiCache = path.join(cacheDir, `analysis-gemini-${asset.sha256}.json`);
+          // v2: medium-detail viewing + hook scores. Older cache files are simply re-watched once.
+          const geminiCache = path.join(cacheDir, `analysis-gemini-v2-${asset.sha256}.json`);
           const heuristicCache = path.join(cacheDir, `analysis-heuristic-${asset.sha256}.json`);
           const cached = (await readJson<CachedAnalysis>(geminiCache)) ?? (useGemini ? null : await readJson<CachedAnalysis>(heuristicCache));
           let result: ClipAnalysis;
@@ -193,6 +225,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
                 result = await analyzeGemini(asset, proxy, usage);
                 await writeFile(geminiCache, JSON.stringify(toCache(result)));
               } catch (e) {
+                if (e instanceof AiUnavailable && e.quota) quotaHit = true;
                 warnings.push(`AI analysis failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
                 result = await analyzeHeuristic(asset, proxy);
               }
@@ -207,58 +240,58 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       ),
     ),
   );
-  if (!useGemini) warnings.push("No GEMINI_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
+  const notices = new Set<Notice>();
+  if (!useGemini) {
+    warnings.push("No GEMINI_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
+    notices.add("no_ai");
+  } else if (analyses.some((a) => a.source === "heuristic")) notices.add(quotaHit ? "ai_quota" : "ai_failed");
 
-  // 3. Transcribe speech (for captions and for keeping sentences whole)
-  const speechAssets = assets.filter((a) => a.hasAudio && analyses.find((x) => x.assetId === a.id)?.hasSpeech);
-  /** Assets with a successful transcript (possibly empty = no speech). Failed transcriptions are not included. */
-  const transcribedIds = new Set<string>();
-  // Always transcribe speech when a key is set: it's cheap (~$0.04/hour) and helps planning even with captions off.
-  if (speechAssets.length) {
-    if (!config.groqKey) {
-      if (options.captions.enabled) warnings.push("No GROQ_API_KEY: captions were skipped.");
-    } else {
-      report("transcribe", "Listening for speech", 0.47);
-      await timed("transcribe", () =>
-        Promise.all(
-          speechAssets.map((asset) =>
-            run(async () => {
-              const cacheFile = path.join(cacheDir, `words-${asset.sha256}.json`);
-              let words = await readJson<Word[]>(cacheFile);
-              if (!words) {
-                try {
-                  words = await transcribe(asset, path.join(jobDir, "audio", `${asset.id}.flac`), usage);
-                  await writeFile(cacheFile, JSON.stringify(words));
-                } catch (e) {
-                  warnings.push(`Transcription failed for ${asset.name}: ${errorMessage(e).slice(0, 200)}`);
-                  return;
-                }
-              }
-              transcribedIds.add(asset.id);
-              analyses.find((x) => x.assetId === asset.id)!.words = words;
-            }),
-          ),
-        ),
-      );
-    }
-  }
+  // 3. Speech, from the audio first (no API, cached): decides which clips to transcribe when the footage analysis
+  //    is basic, and keeps talking footage whole (cut at pauses) when there's no transcript.
+  report("transcribe", "Listening for speech", 0.46);
+  const voice = await timed("voice", () => detectVoiceAll(assets, cacheDir, run));
+  const speechAssets = assets.filter((a) => {
+    if (!a.hasAudio) return false;
+    const an = analyses.find((x) => x.assetId === a.id)!;
+    return voice.get(a.id)?.speechLike || (an.source === "gemini" && an.hasSpeech);
+  });
+  const { transcribed: transcribedIds, failed } = await timed("transcribe", () => transcribeAll(speechAssets, analyses, cacheDir, jobDir, usage, warnings, run));
 
-  // Speech flags from the analyzer are guesses; the transcript is the truth.
-  // - Transcript found no words -> no speech.
-  // - Basic (heuristic) analysis with no transcript -> can't tell speech from noise, so don't treat it as speech.
+  // Speech flags from the analyzer are guesses; the transcript is the truth, and the audio is the next best thing.
   for (const a of analyses) {
-    const transcribed = transcribedIds.has(a.assetId);
-    if ((transcribed && a.words.length === 0) || (!transcribed && a.source === "heuristic")) {
+    const v = voice.get(a.assetId);
+    if (transcribedIds.has(a.assetId)) {
+      if (a.words.length === 0) {
+        a.hasSpeech = false;
+        for (const s of a.segments) s.hasSpeech = false;
+      }
+      continue;
+    }
+    if (v?.speechLike && v.phrases.length) {
+      a.phrases = v.phrases;
+      a.breaths = v.breaths ?? [];
+      a.hasSpeech = true;
+      for (const s of a.segments) s.hasSpeech = v.phrases.some((p) => overlap(p.start, p.end, s.start, s.end) >= 0.4 * (s.end - s.start));
+      notices.add("speech_from_audio");
+    } else if (a.source === "heuristic") {
       a.hasSpeech = false;
       for (const s of a.segments) s.hasSpeech = false;
     }
+  }
+  const spokeWithoutWords = analyses.some((a) => !transcribedIds.has(a.assetId) && (a.phrases?.length || (a.source === "gemini" && a.hasSpeech)));
+  if (options.captions.enabled && spokeWithoutWords) {
+    if (!config.groqKey) {
+      warnings.push("No GROQ_API_KEY: captions were skipped.");
+      notices.add("no_asr");
+    } else if (failed.size) notices.add("asr_failed");
   }
 
   // Auto style / length (first edit only): decide from how much talking and usable footage there is.
   if (!input.revision && (options.autoVibe || options.autoLength)) {
     const total = assets.reduce((s, a) => s + a.duration, 0);
     const speech = analyses.reduce((s, a) => s + a.segments.filter((x) => x.hasSpeech).reduce((q, x) => q + (x.end - x.start), 0), 0);
-    const spokenWords = analyses.reduce((s, a) => s + a.words.length, 0);
+    // Without a transcript, each spoken phrase counts as a few words.
+    const spokenWords = analyses.reduce((s, a) => s + (a.words.length || (a.phrases?.length ?? 0) * 4), 0);
     const ratio = total ? speech / total : 0;
     if (options.autoVibe) {
       const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : "hype";
@@ -267,7 +300,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     }
     if (options.autoLength) {
       const usable = analyses.reduce((s, a) => s + a.segments.filter((x) => x.quality >= 0.25).reduce((q, x) => q + (x.end - x.start), 0), 0);
-      const talkTime = analyses.reduce((s, a) => s + a.words.reduce((q, w) => q + (w.end - w.start), 0), 0) * 1.2;
+      const talkTime = analyses.reduce(
+        (s, a) => s + (a.words.length ? a.words.reduce((q, w) => q + (w.end - w.start), 0) * 1.2 : (a.phrases ?? []).reduce((q, p) => q + (p.end - p.start), 0)),
+        0,
+      );
       const length = preset.jumpCuts && talkTime > 0 ? Math.min(180, Math.max(10, Math.round(talkTime))) : Math.min(45, Math.max(10, Math.round((usable * 0.5) / 5) * 5));
       options = { ...options, length, autoLength: false };
     }
@@ -292,6 +328,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       reply = f.reply;
     }
     if (r.instruction) {
+      let aiError: string | null = null;
       if (useGemini) {
         try {
           const m = await chooseMusic(options, preset);
@@ -301,16 +338,21 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
           reply = res.reply;
           revisionDraft = res.draft;
         } catch (e) {
-          warnings.push(`AI couldn't apply the request, used simple rules instead: ${errorMessage(e).slice(0, 200)}`);
+          aiError = errorMessage(e);
+          warnings.push(`AI couldn't apply the request, used simple rules instead: ${aiError.slice(0, 200)}`);
+          notices.add(e instanceof AiUnavailable && e.quota ? "ai_quota" : "ai_failed");
         }
       }
       if (!revisionDraft) {
         const parsed = parseInstruction(r.instruction, options);
         if (!parsed) {
           throw new RevisionNotUnderstood(
-            useGemini
-              ? "Sorry, I couldn't work out what to change. Try something like “make it 20 seconds”, “more zooms”, “no captions” or “start with the beach shot”."
-              : "Without the AI connected I understand simple requests: “shorter”, “30 seconds”, “more zoom”, “calmer”, “no captions”, “square”, “new music” or “try again”.",
+            aiError
+              ? "The AI editor isn't available right now, so I couldn't make that change. Try again in a few minutes, or use a quick button like “Shorter” or “More motion”."
+              : useGemini
+                ? "Sorry, I couldn't work out what to change. Try something like “make it 20 seconds”, “more zooms”, “no captions” or “start with the beach shot”."
+                : "Without the AI connected I understand simple requests: “shorter”, “30 seconds”, “more zoom”, “calmer”, “no captions”, “square”, “new music” or “try again”.",
+            aiError,
           );
         }
         patch = mergePatch(patch, parsed.patch);
@@ -331,6 +373,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   const chosen = await chooseMusic(options, preset);
   if (options.music === "auto" && !chosen) {
     warnings.push("Music library is empty (assets/music/manifest.json): kept the clips' original audio instead.");
+    notices.add("no_music_library");
     options = { ...options, music: "none" };
   }
   const music: MusicChoice | null = chosen?.music ?? null;
@@ -342,23 +385,47 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     const rules = planRules(ctx);
     let draft: DraftPlan = rules;
     let planner: EDL["planner"] = "rules";
+    let fillers = rules.shots;
+    // Talking videos with a transcript: the AI picks the story sentence by sentence; cuts stay word-exact.
+    const speechPlan = rules.jumpCut && useGemini && analyses.some((a) => a.words.length > 0);
+    const planSpeech = async () => {
+      const revise = input.revision ? { previous: input.revision.previous, instruction: input.revision.instruction ?? reply ?? "Apply the new settings." } : undefined;
+      const d = await planSpeechWithAi(ctx, usage, options.keepCut ? rules.shots : null, revise);
+      fillers = []; // the AI chose what to leave out; never pad it back with other sentences
+      return d;
+    };
     if (revisionDraft) {
-      // A chat revision already produced the full new edit.
+      // A chat revision already produced the full new edit (talking videos re-plan the story with the request).
       draft = rules.jumpCut ? { ...revisionDraft, shots: rules.shots, jumpCut: true } : revisionDraft;
+      if (speechPlan) {
+        try {
+          draft = await planSpeech();
+        } catch (e) {
+          warnings.push(`AI couldn't re-plan the talking edit, kept the simple cut: ${errorMessage(e).slice(0, 200)}`);
+        }
+      }
       planner = "ai";
     } else if (useGemini) {
       try {
-        draft = await planWithAi(ctx, usage);
-        // Talking heads keep the word-exact jump cuts; the AI contributes hooks and graphics.
-        if (rules.jumpCut) draft = { ...draft, shots: rules.shots, jumpCut: true };
+        if (speechPlan) draft = await planSpeech();
+        else {
+          draft = await planWithAi(ctx, usage);
+          // Talking footage without a transcript keeps the cuts at pauses. The AI's graphic timings were for its own
+          // shots, so only its opening hook still fits.
+          if (rules.jumpCut) draft = { ...draft, shots: rules.shots, jumpCut: true, graphics: (draft.graphics ?? []).filter((g) => g.type === "hook" && g.start < 3) };
+        }
         planner = "ai";
       } catch (e) {
         warnings.push(`AI planner failed, used the rule-based editor: ${errorMessage(e).slice(0, 200)}`);
+        notices.add(e instanceof AiUnavailable && e.quota ? "ai_quota" : "ai_failed");
       }
     }
-    return finalizeEdl(draft, ctx, planner, rules.shots, music);
+    return finalizeEdl(draft, ctx, planner, fillers, music);
   });
-  if (edl.duration < options.length - 1) {
+  edl.words = timelineWords(edl, analyses, options.captionEdits);
+  edl.sources = sourcesOf(assets);
+  // Talking edits are as long as what's said (pauses and fillers removed), so a shorter result is expected there.
+  if (edl.duration < options.length - 1 && !edl.talking) {
     warnings.push(`Not enough usable footage for ${options.length}s: the video is ${edl.duration.toFixed(1)}s.`);
   }
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
@@ -368,17 +435,242 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.55);
   await timed("render", () =>
-    renderEdl(edl, assets, timelineWords(edl, analyses), jobDir, output, (done, total) =>
-      report("render", `Rendering ${done}/${total}`, 0.55 + 0.44 * (done / total)),
+    renderEdl(edl, assets, edl.words ?? [], jobDir, output, (done, total) =>
+      report("render", `Rendering ${done}/${total}`, 0.55 + 0.43 * (done / total)),
     ),
   );
+  report("render", "Checking the video", 0.99);
+  await timed("qc", () => qualityCheck(edl, output, warnings));
 
   const costUsd = estimateCost(usage);
-  const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, options, reply };
+  const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply };
   await writeFile(
     path.join(jobDir, "report.json"),
     JSON.stringify({ output, options, timingsMs, usage, costUsd, warnings, planner: edl.planner, shots: edl.shots.length }, null, 2),
   );
   report("done", "Done", 1);
   return result;
+}
+
+/* ---------------- shared steps ---------------- */
+
+type Run = <T>(fn: () => Promise<T>) => Promise<T>;
+
+export const sourcesOf = (assets: Asset[]): NonNullable<EDL["sources"]> =>
+  assets.map((a) => ({ id: a.id, name: a.name, duration: round3(a.duration), width: a.width, height: a.height, hasAudio: a.hasAudio }));
+
+/** Speech found from the audio of every clip that has sound (cached by file hash). */
+async function detectVoiceAll(assets: Asset[], cacheDir: string, run: Run): Promise<Map<string, VoiceResult>> {
+  const out = new Map<string, VoiceResult>();
+  await Promise.all(
+    assets
+      .filter((a) => a.hasAudio)
+      .map((asset) =>
+        run(async () => {
+          const cacheFile = path.join(cacheDir, `voice-v2-${asset.sha256}.json`);
+          let v = await readJson<VoiceResult>(cacheFile);
+          if (!v) {
+            v = await detectVoice(asset).catch(() => null);
+            if (v) await writeFile(cacheFile, JSON.stringify(v));
+          }
+          if (v) out.set(asset.id, v);
+        }),
+      ),
+  );
+  return out;
+}
+
+/**
+ * Word-level transcripts (Groq Whisper, cached by file hash) for the given clips. Fills `words` in place.
+ * Returns which clips got a transcript (possibly empty = no speech) and which failed.
+ */
+async function transcribeAll(
+  speechAssets: Asset[],
+  analyses: Array<Pick<ClipAnalysis, "assetId" | "words">>,
+  cacheDir: string,
+  jobDir: string,
+  usage: Usage,
+  warnings: string[],
+  run: Run,
+): Promise<{ transcribed: Set<string>; failed: Set<string> }> {
+  const transcribed = new Set<string>();
+  const failed = new Set<string>();
+  await Promise.all(
+    speechAssets.map((asset) =>
+      run(async () => {
+        const cacheFile = path.join(cacheDir, `words-${asset.sha256}.json`);
+        let words = await readJson<Word[]>(cacheFile);
+        if (!words) {
+          if (!config.groqKey) return;
+          try {
+            words = await transcribe(asset, path.join(jobDir, "audio", `${asset.id}.flac`), usage);
+            await writeFile(cacheFile, JSON.stringify(words));
+          } catch (e) {
+            warnings.push(`Transcription failed for ${asset.name}: ${errorMessage(e).slice(0, 200)}`);
+            failed.add(asset.id);
+            return;
+          }
+        }
+        transcribed.add(asset.id);
+        const a = analyses.find((x) => x.assetId === asset.id);
+        if (a) a.words = words;
+      }),
+    ),
+  );
+  return { transcribed, failed };
+}
+
+/** Later corrections of the same word replace earlier ones. */
+function mergeCaptionEdits(base: CaptionEdit[], next: CaptionEdit[]): CaptionEdit[] {
+  const key = (e: CaptionEdit) => `${e.assetId}@${Math.round(e.start * 100)}`;
+  const map = new Map(base.map((e) => [key(e), e]));
+  for (const e of next) map.set(key(e), { ...e, text: e.text.trim().slice(0, 60) });
+  return [...map.values()].slice(-3000);
+}
+
+/* ---------------- hand edits (timeline editor / agent timeline ops) ---------------- */
+
+export interface ManualEditInput {
+  files: string[];
+  /** The version being changed. */
+  previous: EDL;
+  options: EditOptionsInput;
+  edit: ManualEdit;
+  output?: string;
+  jobDir?: string;
+  onProgress?: (p: Progress) => void;
+}
+
+/**
+ * Apply a hand edit to an existing version and render it. No AI and no re-planning: shots, text and captions come
+ * out exactly as arranged, only clamped to what can be rendered. Transcripts come from the cache, or are made once
+ * when captions need them.
+ */
+export async function runManualEdit(input: ManualEditInput): Promise<EditJobResult> {
+  loadEnv();
+  const prev = input.previous;
+  const edit = input.edit;
+  let options = EditOptionsSchema.parse(input.options);
+  const jobDir = path.resolve(input.jobDir ?? path.join(config.workDir, "jobs", `manual-${Date.now()}`));
+  const cacheDir = path.join(config.workDir, "cache");
+  await mkdir(path.join(jobDir, "audio"), { recursive: true });
+  await mkdir(cacheDir, { recursive: true });
+  const usage = newUsage();
+  const warnings: string[] = [];
+  const notices = new Set<Notice>();
+  const timingsMs: Record<string, number> = {};
+  const report = (stage: Stage, message: string, pct: number) => input.onProgress?.({ stage, message, pct });
+  const run = limiter(config.concurrency);
+
+  report("ingest", "Reading your clips", 0.03);
+  let t0 = performance.now();
+  const { assets } = await ingestFiles(input.files, config.concurrency);
+  timingsMs.ingest = Math.round(performance.now() - t0);
+  const byId = new Map(assets.map((a) => [a.id, a]));
+
+  if (edit.captions) options = { ...options, captions: { ...options.captions, ...edit.captions }, captionsAuto: edit.captions.style ? false : options.captionsAuto };
+  if (edit.captionEdits?.length) options = { ...options, captionEdits: mergeCaptionEdits(options.captionEdits, edit.captionEdits) };
+  if (edit.aspect) options = { ...options, aspect: edit.aspect };
+  if (edit.sfx !== undefined) options = { ...options, sfx: edit.sfx };
+
+  // Music first, because turning it off brings back the sound of every clip.
+  let music = prev.music;
+  let originalAudioVolume = prev.originalAudioVolume;
+  if (edit.music?.enabled === false && music) {
+    music = null;
+    originalAudioVolume = 1;
+    options = { ...options, music: "original" };
+  } else if (edit.music?.reroll || (edit.music?.enabled && !music)) {
+    if (edit.music.reroll) options = { ...options, musicSeed: options.musicSeed + 1 };
+    const total = (edit.shots ?? prev.shots).reduce((s, x) => s + shotDuration(x), 0);
+    const m = await chooseMusic({ ...options, music: "auto", length: clamp(Math.round(total), 5, 180) }, VIBE_PRESETS[options.vibe]);
+    if (m) {
+      music = { ...m.music, volume: music?.volume ?? m.music.volume };
+      options = { ...options, music: "auto" };
+      originalAudioVolume = VIBE_PRESETS[options.vibe].originalAudioVolume;
+    } else {
+      notices.add("no_music_library");
+      warnings.push("Music library is empty: no track to add.");
+    }
+  }
+  if (music && edit.music?.volume !== undefined) music = { ...music, volume: edit.music.volume };
+  if (edit.originalAudioVolume !== undefined) originalAudioVolume = edit.originalAudioVolume;
+
+  // Shots exactly as arranged, clamped to the source clips.
+  const shots: Shot[] = [];
+  for (const raw of edit.shots ?? prev.shots) {
+    const asset = byId.get(raw.assetId);
+    if (!asset) continue;
+    const s: Shot = { ...raw, speed: clamp(raw.speed || 1, 0.5, 2) };
+    s.in = round3(clamp(Math.min(raw.in, raw.out), 0, asset.duration));
+    s.out = round3(clamp(Math.max(raw.in, raw.out), 0, asset.duration));
+    if (shotDuration(s) < 0.2) continue;
+    // No music any more: every clip plays its own sound (unless this edit set sound per shot).
+    if (!music && !edit.shots) s.keepAudio = true;
+    if (!asset.hasAudio) s.keepAudio = false;
+    shots.push(s);
+  }
+  if (!shots.length) throw new Error("The timeline has no clips left. Add at least one clip.");
+  shots[0]!.transitionIn = "cut";
+  const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
+
+  // Transcripts for the clips whose sound is heard (cache first; transcribed once if captions are on).
+  report("transcribe", "Loading captions", 0.12);
+  const analyses: Array<Pick<ClipAnalysis, "assetId" | "words">> = assets.map((a) => ({ assetId: a.id, words: [] }));
+  const heard = assets.filter((a) => a.hasAudio && shots.some((s) => s.assetId === a.id && s.keepAudio));
+  t0 = performance.now();
+  const voice = options.captions.enabled ? await detectVoiceAll(heard, cacheDir, run) : new Map<string, VoiceResult>();
+  const needWords = heard.filter((a) => existsSync(path.join(cacheDir, `words-${a.sha256}.json`)) || (options.captions.enabled && voice.get(a.id)?.speechLike));
+  const { transcribed } = await transcribeAll(needWords, analyses, cacheDir, jobDir, usage, warnings, run);
+  timingsMs.transcribe = Math.round(performance.now() - t0);
+  if (options.captions.enabled && heard.some((a) => voice.get(a.id)?.speechLike && !transcribed.has(a.id))) {
+    notices.add(config.groqKey ? "asr_failed" : "no_asr");
+  }
+
+  const size = outputSize(options.aspect, options.resolution);
+  // Text that now runs past the end (the video got shorter) slides back to end with the video instead of vanishing.
+  const fitted = (edit.graphics ?? prev.graphics ?? []).map((g) => {
+    const len = Math.max(0.5, g.end - g.start);
+    return g.end > duration && g.type !== "progress" ? { ...g, start: Math.max(0, duration - len), end: duration } : g;
+  });
+  const graphics = sanitizeGraphics(fitted, duration, "rich", prev.talking ?? false);
+  const edl: EDL = {
+    ...prev,
+    ...size,
+    duration,
+    shots,
+    texts: [],
+    graphics,
+    sfx: options.sfx,
+    music,
+    originalAudioVolume,
+    captions: options.captions,
+    watermark: options.watermark,
+    sources: sourcesOf(assets),
+    strip: undefined,
+    manual: true,
+  };
+  edl.words = timelineWords(edl, analyses, options.captionEdits);
+
+  const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
+  report("render", "Rendering", 0.2);
+  t0 = performance.now();
+  await renderEdl(edl, assets, edl.words, jobDir, output, (done, total) => report("render", `Rendering ${done}/${total}`, 0.2 + 0.79 * (done / total)));
+  timingsMs.render = Math.round(performance.now() - t0);
+  await qualityCheck(edl, output, warnings);
+  await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
+  report("done", "Done", 1);
+  return {
+    output,
+    jobDir,
+    edl,
+    analyses: [],
+    timingsMs,
+    usage,
+    costUsd: estimateCost(usage),
+    warnings,
+    notices: [...notices],
+    options,
+    reply: edit.summary ? `Done: ${edit.summary}` : "Applied your changes.",
+  };
 }

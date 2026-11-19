@@ -1,48 +1,60 @@
-import { Agents, Capabilities, CaptionFonts, ClosingCta, Depth, H2, Hero, HowItWorks, Styles } from "@/components/marketing/Landing";
+import Link from "next/link";
+import { IconArrowRight } from "@/components/icons";
+import { Footer } from "@/components/marketing/Footer";
+import { Head, Hero } from "@/components/marketing/Landing";
+import { Showcase, Steps, TrialCard } from "@/components/marketing/LandingSections";
+import { legal } from "@/components/marketing/Legal";
 import { PricingTable } from "@/components/marketing/PricingTable";
-import { FaqList } from "@/components/marketing/Sections";
+import { ReviewWall } from "@/components/marketing/Reviews";
+import { FaqTop } from "@/components/marketing/Sections";
 import { getSession } from "@/lib/api";
-import { PLANS } from "@/lib/plans";
 
+/**
+ * Landing, in the order the founder set (CutAI structure, clippfy.pro build, dropmax.io colours): hero (try it free /
+ * see it in action) → reviews → videos edited by EditMax → how it works in 3 steps → subscription plans → FAQ →
+ * try it for $1 → footer. Reviews and numbers only ever show real data.
+ */
 export default async function HomePage() {
-  const session = await getSession().catch(() => null);
-  const appUrl = (process.env.APP_URL || "https://volt.app").replace(/\/$/, "");
-  const signedIn = Boolean(session);
-  const perVideo = (PLANS.agent.usd.monthly / PLANS.agent.videos).toFixed(2);
+  const signedIn = Boolean(await getSession().catch(() => null));
+  const start = signedIn ? "/app" : "/login?next=%2Fapp";
   return (
     <>
       <Hero signedIn={signedIn} />
-      <Capabilities />
-      <Styles />
-      <CaptionFonts />
-      <HowItWorks signedIn={signedIn} />
-      <Depth />
-      <Agents appUrl={appUrl} />
-      <section id="pricing" className="scroll-mt-24 border-t border-edge/70">
-        <div className="mx-auto max-w-6xl px-5 py-24 sm:py-28">
-          <div className="mx-auto mb-12 max-w-2xl text-center">
-            <H2>
-              Count videos, <em>not credits.</em>
-            </H2>
-            <p className="mt-4 text-[17px] text-fog">Edit through your own AI for less, or get the full Volt editor. Failed edits never count. Cancel in one click.</p>
-            <div className="mt-6 flex flex-wrap justify-center gap-2 text-[13px]">
-              {[`From $${perVideo} a video`, "vs $30–150 for a freelance editor", "~2 minutes vs 1–5 hours by hand"].map((t, i) => (
-                <span key={t} className={i === 0 ? "rounded-lg bg-volt px-2.5 py-1 font-semibold text-ink" : "rounded-lg border border-edge px-2.5 py-1 text-fog"}>
-                  {t}
-                </span>
-              ))}
-            </div>
-          </div>
+      <ReviewWall />
+      <Showcase />
+      <Steps signedIn={signedIn} />
+      <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
+        <div className="mx-auto max-w-[1180px]">
+          <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
           <PricingTable />
         </div>
       </section>
-      <section className="border-t border-edge/70">
-        <div className="mx-auto max-w-3xl px-5 py-24 sm:py-28">
-          <H2 className="mb-10 text-center">Questions, answered.</H2>
-          <FaqList limit={8} />
+      <section id="faq" aria-labelledby="faq-h" className="scroll-mt-28 px-5 py-24 sm:py-28">
+        <div className="mx-auto max-w-[760px]">
+          <Head id="faq-h" title="Got questions? We've got answers." className="mb-10 sm:mb-12" />
+          <FaqTop
+            footer={
+              <div className="flex flex-col items-start justify-between gap-4 rounded-[16px] border border-edge bg-white px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+                <div>
+                  <p className="text-[16px] font-semibold text-snow">Ready to make your first video?</p>
+                  <p className="mt-0.5 text-[14px] text-faint">
+                    Stop editing by hand. Something else?{" "}
+                    <a href={`mailto:${legal().email}`} className="underline decoration-edge-2 underline-offset-4 hover:text-snow">
+                      Write to us
+                    </a>
+                    .
+                  </p>
+                </div>
+                <Link href={start} className="btn btn-primary btn-sm w-full sm:w-auto">
+                  Make my first video <IconArrowRight className="size-4" />
+                </Link>
+              </div>
+            }
+          />
         </div>
       </section>
-      <ClosingCta signedIn={signedIn} />
+      <TrialCard signedIn={signedIn} />
+      <Footer />
     </>
   );
 }

@@ -6,8 +6,9 @@ import { db } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
-import { RevisionNotUnderstood, runEdit, type EditJobResult, type Progress } from "@/engine/pipeline";
-import type { EDL, EditOptions } from "@/engine/types";
+import { RevisionNotUnderstood, runEdit, runManualEdit, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
+import { qcNote } from "@/engine/qc";
+import { shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
 import { newId } from "@/lib/id";
 import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
@@ -15,6 +16,61 @@ import { settleJob, userPlan } from "@/lib/usage";
 
 /** An error whose message is safe and useful to show the user. */
 class UserError extends Error {}
+
+const DEV = process.env.NODE_ENV !== "production";
+
+/**
+ * What the user should know about how this version was made, in plain words. In development the notes also say
+ * which key or library is missing, so a missing setup never looks like a broken editor.
+ */
+export function noticeText(notices: Notice[]): string {
+  const has = (n: Notice) => notices.includes(n);
+  const out: string[] = [];
+  if (has("no_asr"))
+    out.push(
+      "No captions this time: speech recognition isn't connected yet." +
+        (DEV ? " (Setup: add GROQ_API_KEY to .env — free key at console.groq.com/keys — and restart the worker.)" : ""),
+    );
+  else if (has("asr_failed")) out.push("I couldn't transcribe the speech this time, so there are no captions. Tap “Captions on” to try again.");
+  if (has("no_ai"))
+    out.push(
+      DEV
+        ? "The AI editor isn't connected, so this edit used EditMax's basic rules (no AI hooks or smart shot picks). (Setup: add GEMINI_API_KEY to .env — free key at aistudio.google.com/apikey — and restart the worker.)"
+        : "This version was made with EditMax's basic editor.",
+    );
+  else if (has("ai_quota"))
+    out.push(
+      DEV
+        ? "The AI hit its usage limit, so this edit used EditMax's basic editor. (Setup: the free Gemini tier allows about 20 requests per model per day — turn on billing for the key in Google AI Studio.)"
+        : "The AI is very busy right now, so I used EditMax's basic editor for this one. Ask for a new take in a few minutes.",
+    );
+  else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used EditMax's basic editor. Ask for a new take to try again.");
+  if (has("speech_from_audio") && (has("no_asr") || has("asr_failed"))) out.push("I kept your speech whole and cut out the pauses.");
+  if (has("no_music_library") && DEV) out.push("(Setup: the music library is empty, so your clips keep their own sound. Add licensed tracks to assets/music — see docs/COSTS.md.)");
+  return out.join("\n\n");
+}
+
+/** One small frame per shot, side by side, so the timeline shows real thumbnails. */
+async function makeStrip(edl: EDL, video: string, out: string): Promise<{ count: number; w: number; h: number } | null> {
+  const count = edl.shots.length;
+  if (!count || count > 150) return null;
+  const h = 96;
+  const w = Math.max(2, Math.round((h * edl.width) / edl.height / 2) * 2);
+  let t = 0;
+  const frames: number[] = [];
+  for (const s of edl.shots) {
+    const d = shotDuration(s);
+    frames.push(Math.round((t + Math.min(d / 2, 0.6)) * 10));
+    t += d;
+  }
+  const select = [...new Set(frames)].map((n) => `eq(n,${n})`).join("+");
+  try {
+    await ffmpeg(["-i", video, "-an", "-vf", `fps=10,select='${select}',scale=${w}:${h},tile=${new Set(frames).size}x1`, "-frames:v", "1", "-q:v", "5", "-update", "1", out]);
+    return { count: new Set(frames).size === count ? count : 0, w, h };
+  } catch {
+    return null;
+  }
+}
 
 const workRoot = () => path.join(engineConfig.workDir, "work");
 
@@ -109,6 +165,12 @@ async function saveVersion(job: Job, result: EditJobResult, kind: string, parent
   await ffmpeg(["-ss", String(Math.min(1, result.edl.duration / 3)), "-i", result.output, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", "-update", "1", thumb]);
   await storage.putFile(`${base}.mp4`, result.output, "video/mp4");
   await storage.putFile(`${base}.jpg`, thumb, "image/jpeg");
+  const stripFile = path.join(path.dirname(result.output), `${versionId}.strip.jpg`);
+  const strip = await makeStrip(result.edl, result.output, stripFile);
+  if (strip?.count) {
+    await storage.putFile(`${base}.strip.jpg`, stripFile, "image/jpeg");
+    result.edl.strip = { key: `${base}.strip.jpg`, ...strip };
+  }
 
   const [{ n } = { n: 0 }] = await db
     .select({ n: dsql<number>`coalesce(max(${versions.number}), 0)::int` })
@@ -148,8 +210,10 @@ async function runGenerate(job: Job) {
   const created: string[] = [];
   let firstThumb: string | null = null;
   let shortNote: string | null = null;
+  let qcLine: string | null = null;
 
   let failedTakes = 0;
+  const notices = new Set<Notice>();
   for (let i = 0; i < payload.variations; i++) {
     const options: EditOptions = { ...payload.options, seed: payload.options.seed + i * 101 };
     const span: [number, number] = [i / payload.variations, (i + 1) / payload.variations];
@@ -169,9 +233,11 @@ async function runGenerate(job: Job) {
       break;
     }
     logResult(job, result);
-    if (result.edl.duration < result.options.length - 1) {
+    for (const n of result.notices) notices.add(n);
+    if (result.edl.duration < result.options.length - 1 && !result.edl.talking) {
       shortNote = `There was only enough usable footage for ${Math.round(result.edl.duration)}s (you asked for ${result.options.length}s) — add more clips for a longer video.`;
     }
+    if (i === 0) qcLine = qcNote(result.edl.qc);
     const { versionId, thumbKey } = await saveVersion(job, result, i === 0 ? "generate" : "variation", null, null);
     created.push(versionId);
     firstThumb ??= thumbKey;
@@ -188,10 +254,28 @@ async function runGenerate(job: Job) {
       ? `Your ${created.length} versions are ready. Pick one, then ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
       (shortNote ? `\n\n${shortNote}` : "") +
+      (qcLine ? `\n\n${qcLine}` : "") +
       (failedTakes ? `\n\n${failedTakes} take${failedTakes > 1 ? "s" : ""} didn't finish — you weren't charged for ${failedTakes > 1 ? "them" : "it"}.` : "") +
-      (notes.length ? `\n\nHeads up — I skipped: ${notes.join("; ")}` : ""),
+      (notes.length ? `\n\nHeads up — I skipped: ${notes.join("; ")}` : "") +
+      (notices.size ? `\n\n${noticeText([...notices])}` : ""),
     { versionId: created[0], jobId: job.id },
   );
+}
+
+/**
+ * Quick changes that don't need a new cut (captions on/off, a new format) are applied to the version as it is,
+ * so anything the user arranged by hand in the timeline survives.
+ */
+function asHandEdit(payload: RevisePayload): { edit: ManualEdit; reply: string } | null {
+  if (payload.edit) return { edit: payload.edit, reply: "" };
+  if (payload.instruction) return null;
+  if (payload.fix === "captions_on" || payload.fix === "captions_off") {
+    const on = payload.fix === "captions_on";
+    return { edit: { captions: { enabled: on } }, reply: on ? "Captions are on." : "Captions are off." };
+  }
+  const p = payload.patch;
+  if (!payload.fix && p?.aspect && Object.keys(p).length === 1) return { edit: { aspect: p.aspect }, reply: `Switched to ${p.aspect}.` };
+  return null;
 }
 
 async function runRevise(job: Job) {
@@ -204,17 +288,29 @@ async function runRevise(job: Job) {
   const baseOptions: EditOptions = { ...(base.options as EditOptions), resolution: plan.resolution, watermark: plan.watermark };
 
   let result: EditJobResult;
+  const hand = asHandEdit(payload);
   try {
-    result = await runEdit({
-      files,
-      options: baseOptions,
-      revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
-      jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
-      onProgress: progressWriter(job.id, [0, 1]),
-    });
+    result = hand
+      ? await runManualEdit({
+          files,
+          previous: base.edl as EDL,
+          options: baseOptions,
+          edit: hand.edit,
+          jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
+          onProgress: progressWriter(job.id, [0, 1]),
+        })
+      : await runEdit({
+          files,
+          options: baseOptions,
+          revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
+          jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
+          onProgress: progressWriter(job.id, [0, 1]),
+        });
+    if (hand?.reply) result.reply = hand.reply;
   } catch (e) {
     if (e instanceof RevisionNotUnderstood) {
-      // Not a failure: answer in the chat, charge nothing.
+      // Not a failure: answer in the chat, charge nothing. (If the AI broke, that's worth knowing in the logs.)
+      if (e.detail) console.warn(`[job ${job.id}] AI revision failed: ${e.detail.slice(0, 500)}`);
       await settleJob(job.userId, job.projectId, job.id, 0, "not understood");
       await say(job.projectId, e.message, { jobId: job.id });
       await db.update(projects).set({ status: "ready", updatedAt: new Date() }).where(eq(projects.id, job.projectId));
@@ -223,21 +319,26 @@ async function runRevise(job: Job) {
     throw e;
   }
   logResult(job, result);
-  const kind = payload.instruction ? "prompt" : "fix";
-  const { versionId } = await saveVersion(job, result, kind, base.id, payload.instruction ?? payload.fix ?? (payload.patch?.aspect ? `format ${payload.patch.aspect}` : null));
+  const manual = Boolean(payload.edit);
+  const kind = manual ? "manual" : payload.instruction ? "prompt" : "fix";
+  const label = manual ? (payload.edit?.summary ?? "Timeline edit") : (payload.instruction ?? payload.fix ?? (payload.patch?.aspect ? `format ${payload.patch.aspect}` : null));
+  const { versionId } = await saveVersion(job, result, kind, base.id, label);
   await db
     .update(projects)
     .set({
       status: "ready",
       currentVersionId: versionId,
       options: result.options,
-      revisionsUsed: dsql`${projects.revisionsUsed} + 1`,
+      // Hand edits in the timeline are free and unlimited; AI changes and quick fixes count.
+      ...(manual ? {} : { revisionsUsed: dsql`${projects.revisionsUsed} + 1` }),
       error: null,
       updatedAt: new Date(),
     })
     .where(eq(projects.id, job.projectId));
-  const short = result.edl.duration < result.options.length - 1 ? ` (There's only enough usable footage for ${Math.round(result.edl.duration)}s.)` : "";
-  await say(job.projectId, (result.reply ?? "Done.") + short, { versionId, jobId: job.id });
+  const short = !hand && !result.edl.talking && result.edl.duration < result.options.length - 1 ? ` (There's only enough usable footage for ${Math.round(result.edl.duration)}s.)` : "";
+  const notes = result.notices.length ? `\n\n${noticeText(result.notices)}` : "";
+  const qcLine = qcNote(result.edl.qc);
+  await say(job.projectId, (result.reply ?? "Done.") + short + (qcLine ? `\n\n${qcLine}` : "") + notes, { versionId, jobId: job.id });
 }
 
 export async function processJob(job: Job) {

@@ -1,4 +1,5 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { config } from "./config";
 
 /**
@@ -51,4 +52,34 @@ export function hasBundledFont(family: string | undefined): boolean {
 /** The bundled family when available, otherwise the platform font for the role. */
 export function styleFont(family: string | undefined, role: FontRole): string {
   return hasBundledFont(family) ? family! : fontName(role);
+}
+
+const lineHeights = new Map<string, number>();
+
+/**
+ * libass sizes text by the font's full line height (ascent + descent), CSS by its em box. Multiplying an ASS font
+ * size by this makes the export match the browser preview: Poppins (1.4) otherwise renders about 30% smaller.
+ * Read from the bundled file's hhea table; 1.2 when the font isn't bundled (typical for system fonts).
+ */
+export function assSizeFactor(family: string | undefined): number {
+  if (!family || !hasBundledFont(family)) return 1.2;
+  const cached = lineHeights.get(family);
+  if (cached) return cached;
+  let factor = 1.2;
+  try {
+    const b = readFileSync(path.join(config.fontsDir, BUNDLED_FONTS[family]!));
+    const tables = new Map<string, number>();
+    for (let i = 0, n = b.readUInt16BE(4); i < n; i++) tables.set(b.toString("ascii", 12 + i * 16, 16 + i * 16), b.readUInt32BE(20 + i * 16));
+    const head = tables.get("head");
+    const hhea = tables.get("hhea");
+    if (head !== undefined && hhea !== undefined) {
+      const upm = b.readUInt16BE(head + 18);
+      const ratio = (b.readInt16BE(hhea + 4) - b.readInt16BE(hhea + 6)) / upm;
+      if (ratio > 0.8 && ratio < 2.2) factor = ratio;
+    }
+  } catch {
+    /* unreadable file: keep the default */
+  }
+  lineHeights.set(family, factor);
+  return factor;
 }

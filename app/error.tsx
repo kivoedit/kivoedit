@@ -1,29 +1,33 @@
 "use client";
+import Link from "next/link";
 import { useEffect } from "react";
-import { Logo } from "@/components/art";
-import { Button, ButtonLink } from "@/components/ui";
+import { LogoMark } from "@/components/art";
 
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error(error);
   }, [error]);
   return (
-    <main className="aurora-night grain relative flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center text-snow">
-      <div className="absolute top-6 left-6 z-10">
-        <Logo dark />
-      </div>
-      <h1 className="relative z-10 text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">Something glitched.</h1>
-      <p className="relative z-10 mt-3 max-w-md text-fog">
-        That one&apos;s on us. Try again — your videos and uploads are safe.
-        {error.digest && <span className="mt-2 block font-mono text-xs text-fog">Reference: {error.digest}</span>}
+    <main className="relative isolate flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center text-snow">
+      <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-[640px]" />
+      <Link href="/" aria-label="EditMax home" className="anim-header absolute left-1/2 top-[var(--nav-pad)] z-10 grid size-12 -translate-x-1/2 place-items-center rounded-full bg-white shadow-nav">
+        <LogoMark className="size-[72%]" />
+      </Link>
+      <p aria-hidden className="font-pixel anim mb-6 text-[clamp(56px,9vw,112px)] leading-none text-snow/10">Error</p>
+      <h1 className="anim text-[clamp(36px,5vw,60px)] font-medium leading-[1.05] tracking-[-0.035em]">
+        Something <span className="accent">glitched.</span>
+      </h1>
+      <p className="anim mt-4 max-w-md text-[17px] text-fog" style={{ ["--d" as string]: "120ms" }}>
+        That one&apos;s on us. Try again: your videos and uploads are safe.
+        {error.digest && <span className="mt-2 block font-mono text-xs text-faint">Reference: {error.digest}</span>}
       </p>
-      <div className="relative z-10 mt-8 flex flex-wrap justify-center gap-3">
-        <Button size="lg" onClick={reset}>
+      <div className="anim mt-8 flex flex-wrap justify-center gap-3" style={{ ["--d" as string]: "220ms" }}>
+        <button type="button" onClick={reset} className="btn btn-primary btn-md">
           Try again
-        </Button>
-        <ButtonLink href="/" size="lg" variant="outline-dark">
+        </button>
+        <Link href="/" className="btn btn-white btn-md">
           Go home
-        </ButtonLink>
+        </Link>
       </div>
     </main>
   );

@@ -49,6 +49,6 @@ export interface Me {
     cancelAtPeriodEnd: boolean;
     currentPeriodEnd: string | null;
   } | null;
-  billing: { enabled: boolean; provider: "whop"; inr: boolean; yearly: boolean; testMode: boolean };
+  billing: { enabled: boolean; provider: "whop"; inr: boolean; yearly: boolean; testMode: boolean; trial: { available: boolean; price: number; days: number } };
   devPlanSwitch: boolean;
 }

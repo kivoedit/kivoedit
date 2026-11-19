@@ -1,7 +1,7 @@
 /**
  * End-to-end smoke test through the public MCP API: upload two clips with signed URLs, start an edit, wait for the
  * render, then request a chat change. Needs the web server and worker running.
- *   VOLT_API_KEY=volt_sk_… npx tsx scripts/smoke-mcp.ts [baseUrl]
+ *   VOLT_API_KEY=em_sk_… npx tsx scripts/smoke-mcp.ts [baseUrl]
  */
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -24,7 +24,7 @@ async function tool(name: string, args: Record<string, unknown>) {
 
 const clips = ["samples/clips/02_vertical_mandelbrot.mp4", "samples/clips/06_vertical_hue.mp4"];
 const files = await Promise.all(clips.map(async (c) => ({ name: path.basename(c), size_bytes: (await stat(c)).size })));
-const up = await tool("volt_upload_files", { files });
+const up = await tool("editmax_upload_files", { files });
 console.log("project", up.project_id);
 
 // Signed URLs reject a body that doesn't match the declared size.
@@ -39,12 +39,12 @@ for (const [i, u] of up.uploads.entries()) {
 }
 console.log("PASS uploads");
 
-await tool("volt_start_video", { project_id: up.project_id, prompt: "8 second hype edit, big captions", style: "hype", length_seconds: 8, format: "9:16" });
+await tool("editmax_start_video", { project_id: up.project_id, prompt: "8 second hype edit, big captions", style: "hype", length_seconds: 8, format: "9:16" });
 const t0 = Date.now();
 let v: Record<string, any> = {};
 while (Date.now() - t0 < 6 * 60_000) {
   await new Promise((r) => setTimeout(r, 4000));
-  v = await tool("volt_get_video", { project_id: up.project_id });
+  v = await tool("editmax_get_video", { project_id: up.project_id });
   process.stdout.write(`\r${v.status} ${v.progress ?? ""} ${v.stage ?? ""}            `);
   if (v.status === "ready" || v.status === "failed") break;
 }
@@ -52,11 +52,11 @@ console.log();
 if (v.status !== "ready") throw new Error(`edit did not finish: ${JSON.stringify(v).slice(0, 400)}`);
 console.log(`PASS edit ready in ${Math.round((Date.now() - t0) / 1000)}s`);
 
-await tool("volt_edit_video", { project_id: up.project_id, instruction: "make it shorter" });
+await tool("editmax_edit_video", { project_id: up.project_id, instruction: "make it shorter" });
 const t1 = Date.now();
 while (Date.now() - t1 < 6 * 60_000) {
   await new Promise((r) => setTimeout(r, 4000));
-  v = await tool("volt_get_video", { project_id: up.project_id });
+  v = await tool("editmax_get_video", { project_id: up.project_id });
   if (v.status === "ready" && (v.versions ?? 0) >= 2) break;
   if (v.status === "failed") break;
 }

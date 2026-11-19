@@ -1,20 +1,23 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import { z, ZodError } from "zod";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { VIBE_PRESETS } from "@/engine/presets";
+import { SKILLS } from "@/engine/skills/registry";
+import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
 import { ASPECTS, CAPTION_STYLE_IDS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
 import { addLinks, addUploads, completeUploads, createProject, FileSpec, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
 import { HttpError } from "@/lib/api";
 import { userFromApiKey } from "@/lib/apikeys";
 import { clientIp, rateLimit } from "@/lib/ratelimit";
-import { projectDetail } from "@/lib/projects";
+import { editableTimeline, projectDetail } from "@/lib/projects";
+import { applyOps, describeTimeline, TimelineOpsSchema } from "@/lib/timeline-ops";
 
 /**
- * Volt MCP server (Model Context Protocol, Streamable HTTP, stateless JSON responses).
- * Lets Claude, Cursor, ChatGPT or any MCP client create and edit Volt videos with a personal API key:
- *   Authorization: Bearer volt_sk_…   (or ?key=volt_sk_… for clients that can't send headers)
+ * EditMax MCP server (Model Context Protocol, Streamable HTTP, stateless JSON responses).
+ * Lets Claude, Cursor, ChatGPT or any MCP client create and edit EditMax videos with a personal API key:
+ *   Authorization: Bearer em_sk_…   (or ?key=em_sk_… for clients that can't send headers)
  */
 export const runtime = "nodejs";
 
@@ -31,68 +34,222 @@ type User = { id: string; name: string; email: string };
 
 const editOptionsProps = {
   prompt: { type: "string", description: "How to edit it, in plain words, e.g. '30s gym reel cut to the beat, big captions, start with the deadlift'." },
-  style: { type: "string", enum: [...VIBES, "auto"], description: "Editing style. 'auto' lets Volt choose from the footage." },
-  length_seconds: { type: "integer", minimum: 5, maximum: 180, description: "Target length. Omit to let Volt choose." },
+  style: { type: "string", enum: [...VIBES, "auto"], description: "Editing style. 'auto' lets EditMax choose from the footage." },
+  length_seconds: { type: "integer", minimum: 5, maximum: 180, description: "Target length. Omit to let EditMax choose." },
   format: { type: "string", enum: [...ASPECTS, "auto"], description: "9:16 for Reels/TikTok/Shorts, 1:1 square, 16:9 YouTube." },
   captions: { type: "boolean", description: "Burn in word-by-word captions (default true)." },
   caption_style: { type: "string", enum: [...CAPTION_STYLE_IDS] },
   motion_graphics: { type: "string", enum: [...GRAPHICS_LEVELS], description: "Kinetic hooks, number reveals, callouts (default subtle)." },
-  music: { type: "string", enum: ["auto", "original", "none"], description: "auto = Volt picks a track; original = keep clip audio." },
+  music: { type: "string", enum: ["auto", "original", "none"], description: "auto = EditMax picks a track; original = keep clip audio." },
   variations: { type: "integer", minimum: 1, maximum: 5, description: "How many different takes to make (each counts as a video)." },
   mode: { type: "string", enum: ["edit", "enhance"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics." },
 };
 
+const projectId = { type: "string", description: "The project_id returned by editmax_create_video, editmax_upload_files or editmax_list_videos, e.g. 'p_4zKizvXLASL4'." };
+const queued = { type: "object", properties: { project_id: { type: "string" }, status: { type: "string" } }, required: ["project_id", "status"] };
+/** Annotation shorthands (hints for clients, not security guarantees). */
+const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
+
 const TOOLS = [
   {
-    name: "volt_list_styles",
-    title: "List Volt styles",
-    description: "List the editing styles, caption styles, formats and motion-graphics levels Volt supports.",
+    name: "editmax_list_styles",
+    title: "List EditMax styles",
+    description: "List the editing styles, caption styles, formats and motion-graphics levels EditMax supports. Use the ids in editmax_create_video / editmax_start_video.",
     inputSchema: { type: "object", properties: {} },
-    annotations: { readOnlyHint: true },
+    outputSchema: {
+      type: "object",
+      properties: {
+        styles: { type: "array", items: { type: "object", properties: { id: { type: "string" }, description: { type: "string" } }, required: ["id", "description"] } },
+        caption_styles: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } },
+        formats: { type: "array", items: { type: "string" } },
+        motion_graphics: { type: "array", items: { type: "string" } },
+      },
+      required: ["styles", "caption_styles", "formats", "motion_graphics"],
+    },
+    annotations: READ,
   },
   {
-    name: "volt_create_video",
+    name: "editmax_list_skills",
+    title: "List EditMax editing skills",
+    description:
+      "List what the EditMax editor does on every video, grouped by area: cutting, captions, motion graphics, audio, visual, short-form and export quality control. Use it to answer 'can EditMax do X?' and to learn which option controls a skill.",
+    inputSchema: { type: "object", properties: {} },
+    outputSchema: {
+      type: "object",
+      properties: {
+        skills: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: { id: { type: "string" }, name: { type: "string" }, category: { type: "string" }, description: { type: "string" }, options: { type: "object" } },
+            required: ["id", "name", "category", "description", "options"],
+          },
+        },
+      },
+      required: ["skills"],
+    },
+    annotations: READ,
+  },
+  {
+    name: "editmax_create_video",
     title: "Create a video from links",
     description:
-      "Create an edited video from 1-10 video links (direct .mp4/.mov links, Google Drive or Dropbox share links). Volt downloads, watches, cuts, captions and renders it, usually in 1-3 minutes. Returns a project_id — then call volt_get_video to check progress and get the download link.",
-    inputSchema: { type: "object", properties: { video_urls: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 10 }, ...editOptionsProps }, required: ["video_urls"] },
-  },
-  {
-    name: "volt_upload_files",
-    title: "Upload local video files",
-    description:
-      "For videos on the user's computer: creates a project and returns one upload URL per file. Upload each file with an HTTP PUT (e.g. curl), then call volt_start_video with the project_id.",
+      "Create an edited video from 1-10 video links (direct .mp4/.mov links, Google Drive or Dropbox share links). EditMax downloads, watches, cuts, captions and renders it, usually in 1-3 minutes. Uses 1 video from the user's plan. Returns a project_id — then call editmax_get_video to check progress and get the download link.",
     inputSchema: {
       type: "object",
-      properties: { files: { type: "array", items: { type: "object", properties: { name: { type: "string" }, size_bytes: { type: "integer" } }, required: ["name", "size_bytes"] }, minItems: 1, maxItems: 30 } },
+      properties: { video_urls: { type: "array", items: { type: "string", description: "e.g. https://drive.google.com/file/d/…/view" }, minItems: 1, maxItems: 10, description: "Links to the raw clips, in story order." }, ...editOptionsProps },
+      required: ["video_urls"],
+    },
+    outputSchema: { type: "object", properties: { project_id: { type: "string" }, status: { type: "string" }, editor_url: { type: "string" } }, required: ["project_id", "status", "editor_url"] },
+    annotations: { ...WRITE, openWorldHint: true },
+  },
+  {
+    name: "editmax_upload_files",
+    title: "Upload local video files",
+    description:
+      "For videos on the user's computer: creates a project and returns one upload URL per file. Upload each file with an HTTP PUT (e.g. curl), then call editmax_start_video with the project_id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        files: {
+          type: "array",
+          items: { type: "object", properties: { name: { type: "string", description: "File name, e.g. 'clip1.mp4'." }, size_bytes: { type: "integer", description: "Exact file size in bytes." } }, required: ["name", "size_bytes"] },
+          minItems: 1,
+          maxItems: 30,
+        },
+      },
       required: ["files"],
     },
+    outputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        uploads: { type: "array", items: { type: "object", properties: { name: { type: "string" }, upload_url: { type: "string" }, content_type: { type: "string" } }, required: ["name", "upload_url", "content_type"] } },
+      },
+      required: ["project_id", "uploads"],
+    },
+    annotations: WRITE,
   },
   {
-    name: "volt_start_video",
+    name: "editmax_start_video",
     title: "Start editing uploaded files",
-    description: "Start the edit after the files from volt_upload_files have been uploaded.",
-    inputSchema: { type: "object", properties: { project_id: { type: "string" }, ...editOptionsProps }, required: ["project_id"] },
+    description: "Start the edit after every file from editmax_upload_files has been uploaded. Uses 1 video from the user's plan.",
+    inputSchema: { type: "object", properties: { project_id: projectId, ...editOptionsProps }, required: ["project_id"] },
+    outputSchema: queued,
+    annotations: WRITE,
   },
   {
-    name: "volt_get_video",
+    name: "editmax_get_video",
     title: "Get video status",
-    description: "Get the status/progress of a video and, when ready, its download link and versions.",
-    inputSchema: { type: "object", properties: { project_id: { type: "string" } }, required: ["project_id"] },
-    annotations: { readOnlyHint: true },
+    description: "Get the status/progress of a video and, when ready, its download link and versions. Poll every ~20 seconds while status is queued or running.",
+    inputSchema: { type: "object", properties: { project_id: projectId }, required: ["project_id"] },
+    outputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        status: { type: "string", description: "queued, running, ready, failed or draft." },
+        progress: { type: "number", description: "0-1." },
+        download_url: { anyOf: [{ type: "string" }, { type: "null" }] },
+        duration: { anyOf: [{ type: "number" }, { type: "null" }] },
+        versions: { type: "integer" },
+        quality: {
+          anyOf: [
+            {
+              type: "object",
+              description: "Automatic check of the rendered file: black or frozen frames, loudness, peaks, silence, size and length.",
+              properties: { status: { type: "string", description: "pass, warn or fail." }, issues: { type: "array", items: { type: "string" } }, fits: { type: "array", items: { type: "string" }, description: "Platforms the file can be posted to as-is." } },
+              required: ["status", "issues", "fits"],
+            },
+            { type: "null" },
+          ],
+        },
+      },
+      required: ["project_id", "status", "progress", "download_url", "duration", "versions"],
+    },
+    annotations: READ,
   },
   {
-    name: "volt_edit_video",
+    name: "editmax_edit_video",
     title: "Change an edited video",
-    description: "Ask Volt to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'no captions', 'switch to 1:1'.",
-    inputSchema: { type: "object", properties: { project_id: { type: "string" }, instruction: { type: "string" } }, required: ["project_id", "instruction"] },
+    description: "Ask EditMax to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'no captions', 'switch to 1:1'. Makes a new version; earlier versions are kept.",
+    inputSchema: {
+      type: "object",
+      properties: { project_id: projectId, instruction: { type: "string", description: "What to change, in plain words, e.g. 'start with the sunset shot and make it 20 seconds'." } },
+      required: ["project_id", "instruction"],
+    },
+    outputSchema: queued,
+    annotations: WRITE,
   },
   {
-    name: "volt_list_videos",
+    name: "editmax_get_timeline",
+    title: "Read the timeline",
+    description:
+      "Get the exact edit of the latest version: numbered shots (timeline time, source clip and range, motion, transition, sound), numbered text overlays, caption settings and numbered caption words. Use it before editmax_edit_timeline.",
+    inputSchema: { type: "object", properties: { project_id: projectId }, required: ["project_id"] },
+    outputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        version_id: { type: "string" },
+        duration: { type: "number" },
+        shots: { type: "array", items: { type: "object" } },
+        text: { type: "array", items: { type: "object" } },
+        captions: { type: "object" },
+        clips: { type: "array", items: { type: "object" } },
+      },
+      required: ["project_id", "version_id", "duration", "shots", "text", "captions", "clips"],
+    },
+    annotations: READ,
+  },
+  {
+    name: "editmax_edit_timeline",
+    title: "Edit the timeline precisely",
+    description:
+      "Make exact edits to the latest version, like a video editor would: delete/move/trim/split shots, add a shot from a source clip, change motion/transition/speed/sound, set caption style/position/size, fix a misheard caption word, add/edit/remove text overlays (hook, callout, number, list, emphasis, cta), and set music/clip volume. Numbers refer to editmax_get_timeline's list. Rendered exactly as asked (no AI), free, usually under a minute. Then call editmax_get_video for the new version.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: projectId,
+        summary: { type: "string", description: "What you changed, in a few words (shown to the user)." },
+        operations: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          description:
+            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"EditMax"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2}',
+          items: { type: "object", properties: { op: { type: "string", enum: ["delete_shot", "move_shot", "trim_shot", "set_shot", "split_shot", "add_shot", "set_captions", "fix_caption", "add_text", "edit_text", "remove_text", "set_audio"] } }, required: ["op"] },
+        },
+      },
+      required: ["project_id", "operations"],
+    },
+    outputSchema: { type: "object", properties: { project_id: { type: "string" }, status: { type: "string" }, base_version: { type: "string" } }, required: ["project_id", "status", "base_version"] },
+    annotations: WRITE,
+  },
+  {
+    name: "editmax_list_videos",
     title: "List my videos",
-    description: "List the user's recent Volt videos with their status.",
-    inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 50 } } },
-    annotations: { readOnlyHint: true },
+    description: "List the user's EditMax videos, newest first, with their status. Paginated: pass offset = next_offset to get the next page.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Videos per page (default 20)." },
+        offset: { type: "integer", minimum: 0, description: "How many to skip (default 0)." },
+      },
+    },
+    outputSchema: {
+      type: "object",
+      properties: {
+        total: { type: "integer" },
+        count: { type: "integer" },
+        offset: { type: "integer" },
+        has_more: { type: "boolean" },
+        next_offset: { anyOf: [{ type: "integer" }, { type: "null" }] },
+        videos: { type: "array", items: { type: "object", properties: { project_id: { type: "string" }, title: { type: "string" }, status: { type: "string" }, updated_at: { type: "string" } }, required: ["project_id", "title", "status", "updated_at"] } },
+      },
+      required: ["total", "count", "offset", "has_more", "next_offset", "videos"],
+    },
+    annotations: READ,
   },
 ];
 
@@ -122,16 +279,29 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
   };
 
   switch (name) {
-    case "volt_list_styles":
+    case "editmax_list_styles":
       return text(
         [
-          "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (Volt decides).",
+          "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (EditMax decides).",
           "Caption styles: " + CAPTION_STYLE_IDS.map((c) => `${c} (${CAPTION_STYLES[c].label})`).join(", "),
           "Formats: 9:16, 1:1, 16:9. Motion graphics: off, subtle, rich.",
         ].join("\n"),
+        {
+          styles: [...VIBES.map((v) => ({ id: v, description: VIBE_PRESETS[v].description })), { id: "auto", description: "EditMax decides from the footage." }],
+          caption_styles: CAPTION_STYLE_IDS.map((c) => ({ id: c, label: CAPTION_STYLES[c].label })),
+          formats: [...ASPECTS],
+          motion_graphics: [...GRAPHICS_LEVELS],
+        },
       );
 
-    case "volt_create_video": {
+    case "editmax_list_skills": {
+      // Only skills that run today; planned ones are never offered to an agent.
+      const live = SKILLS.filter((s) => s.status === "live");
+      const lines = (Object.keys(SKILL_CATEGORIES) as SkillCategory[]).map((c) => `${SKILL_CATEGORIES[c]}: ${live.filter((s) => s.category === c).map((s) => s.name).join(", ")}.`);
+      return text(lines.join("\n"), { skills: live.map((s) => ({ id: s.id, name: s.name, category: SKILL_CATEGORIES[s.category], description: s.description, options: s.config })) });
+    }
+
+    case "editmax_create_video": {
       const urls = z.array(z.string().url().max(2000)).min(1, "Provide at least one video link in video_urls.").max(10, "Up to 10 links per video.").parse(a.video_urls);
       const input = generateInput(a);
       const id = await createProject(user.id, typeof a.prompt === "string" ? a.prompt.slice(0, 60) : undefined);
@@ -142,10 +312,10 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
         throw e;
       }
-      return text(`Started. Volt is downloading and editing the video (usually 1-3 minutes).\nproject_id: ${id}\nCheck progress with volt_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
+      return text(`Started. EditMax is downloading and editing the video (usually 1-3 minutes).\nproject_id: ${id}\nCheck progress with editmax_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
     }
 
-    case "volt_upload_files": {
+    case "editmax_upload_files": {
       const raw = z.array(z.object({ name: z.string().min(1).max(255), size_bytes: z.number().int().positive("size_bytes must be the file's exact size in bytes") })).min(1).max(30).parse(a.files);
       const files = raw.map((x) => FileSpec.parse({ name: x.name, size: x.size_bytes, type: x.name.toLowerCase().endsWith(".mov") ? "video/quicktime" : "video/mp4" }));
       const id = await createProject(user.id);
@@ -157,20 +327,20 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         throw e;
       }
       const lines = uploads.map((u) => `- ${u.name}:\n  curl -X PUT -H "Content-Type: ${u.contentType}" --upload-file "<path to ${u.name}>" "${u.uploadUrl}"`);
-      return text(`project_id: ${id}\nUpload each file with an HTTP PUT (links expire in 3 hours):\n${lines.join("\n")}\nThen call volt_start_video with project_id "${id}".`, {
+      return text(`project_id: ${id}\nUpload each file with an HTTP PUT (links expire in 3 hours):\n${lines.join("\n")}\nThen call editmax_start_video with project_id "${id}".`, {
         project_id: id,
         uploads: uploads.map((u) => ({ name: u.name, upload_url: u.uploadUrl, content_type: u.contentType })),
       });
     }
 
-    case "volt_start_video": {
+    case "editmax_start_video": {
       const id = str("project_id");
       await completeUploads(user.id, id);
       await startGeneration(user.id, id, generateInput(a), "agent");
-      return text(`Editing started for ${id} (usually 1-3 minutes). Check progress with volt_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
+      return text(`Editing started for ${id} (usually 1-3 minutes). Check progress with editmax_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
     }
 
-    case "volt_get_video": {
+    case "editmax_get_video": {
       const id = str("project_id");
       const d = await projectDetail(id, user.id);
       const latest = d.versions.find((v) => v.id === d.currentVersionId) ?? d.versions[0];
@@ -179,8 +349,11 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
       const lines = [
         `Video "${d.title}" — status: ${job ? `${job.status} (${Math.round((job.progress ?? 0) * 100)}%: ${job.message ?? ""})` : d.status}`,
         latest ? `Latest version v${latest.number}: ${latest.duration.toFixed(1)}s. Download (link valid ~6h): ${latest.videoUrl}` : "No finished version yet.",
+        latest?.quality
+          ? `Quality check: ${latest.quality.status === "pass" ? "passed" : latest.quality.checks.filter((c) => c.status !== "pass").map((c) => `${c.label}: ${c.detail}`).join("; ")}.${latest.quality.fits.length ? ` Ready for ${latest.quality.fits.join(", ")}.` : ""}`
+          : "",
         d.versions.length > 1 ? `Versions: ${d.versions.map((v) => `v${v.number}${v.instruction ? ` (${v.instruction})` : ""}`).join(", ")}` : "",
-        lastReply ? `Volt: ${lastReply}` : "",
+        lastReply ? `EditMax: ${lastReply}` : "",
         d.error ? `Last error: ${d.error}` : "",
         `Editor: ${editor(id)}`,
       ].filter(Boolean);
@@ -191,20 +364,70 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         download_url: latest?.videoUrl ?? null,
         duration: latest?.duration ?? null,
         versions: d.versions.length,
+        quality: latest?.quality ? { status: latest.quality.status, issues: latest.quality.checks.filter((c) => c.status !== "pass").map((c) => `${c.label}: ${c.detail}`), fits: latest.quality.fits } : null,
       });
     }
 
-    case "volt_edit_video": {
+    case "editmax_edit_video": {
       const id = str("project_id");
       const { charged } = await startRevision(user.id, id, { instruction: str("instruction") }, "agent");
-      return text(`Volt is making that change${charged ? " (this used 1 video from the plan)" : ""}. Call volt_get_video in a minute to get the new version.`, { project_id: id, status: "queued" });
+      return text(`EditMax is making that change${charged ? " (this used 1 video from the plan)" : ""}. Call editmax_get_video in a minute to get the new version.`, { project_id: id, status: "queued" });
     }
 
-    case "volt_list_videos": {
-      const limit = Math.min(50, Math.max(1, Number(a.limit ?? 10)));
-      const rows = await db.select({ id: projects.id, title: projects.title, status: projects.status, updatedAt: projects.updatedAt }).from(projects).where(eq(projects.userId, user.id)).orderBy(desc(projects.updatedAt)).limit(limit);
-      if (!rows.length) return text("No videos yet.", { videos: [] });
-      return text(rows.map((r) => `- ${r.id}: "${r.title}" — ${r.status}`).join("\n"), { videos: rows.map((r) => ({ project_id: r.id, title: r.title, status: r.status })) });
+    case "editmax_get_timeline": {
+      const id = str("project_id");
+      const d = await projectDetail(id, user.id);
+      const versionId = d.currentVersionId ?? d.versions[0]?.id;
+      if (!versionId) throw new HttpError(400, "This video has no finished version yet. Check editmax_get_video.");
+      const tl = await editableTimeline(versionId, user.id);
+      return text(describeTimeline(tl), {
+        project_id: id,
+        version_id: tl.versionId,
+        duration: tl.duration,
+        shots: tl.shots.map((s, i) => ({ shot: i + 1, clip: s.assetId, start: s.in, end: s.out, speed: s.speed, effect: s.effect, transition: s.transitionIn, sound: s.keepAudio })),
+        text: tl.graphics.map((g, i) => ({ text_index: i + 1, type: g.type, text: g.text, start: g.start, end: g.end })),
+        captions: tl.captions,
+        clips: tl.sources.map((s) => ({ clip: s.id, name: s.name, duration: s.duration })),
+      });
+    }
+
+    case "editmax_edit_timeline": {
+      const id = str("project_id");
+      const ops = TimelineOpsSchema.parse(a.operations);
+      const d = await projectDetail(id, user.id);
+      const versionId = d.currentVersionId ?? d.versions[0]?.id;
+      if (!versionId) throw new HttpError(400, "This video has no finished version yet. Check editmax_get_video.");
+      const tl = await editableTimeline(versionId, user.id);
+      const edit = applyOps(tl, ops);
+      const summary = typeof a.summary === "string" && a.summary.trim() ? a.summary.trim().slice(0, 200) : `${ops.length} timeline change${ops.length === 1 ? "" : "s"} from your AI`;
+      await startRevision(user.id, id, { versionId, edit: { ...edit, summary } }, "agent");
+      return text(`Rendering your ${ops.length} change${ops.length === 1 ? "" : "s"} (no AI, free — usually under a minute). Call editmax_get_video for the new version.`, { project_id: id, status: "queued", base_version: versionId });
+    }
+
+    case "editmax_list_videos": {
+      const limit = Math.min(50, Math.max(1, Math.round(Number(a.limit ?? 20)) || 20));
+      const offset = Math.max(0, Math.round(Number(a.offset ?? 0)) || 0);
+      const [counted] = await db.select({ total: count() }).from(projects).where(eq(projects.userId, user.id));
+      const total = counted?.total ?? 0;
+      const rows = await db
+        .select({ id: projects.id, title: projects.title, status: projects.status, updatedAt: projects.updatedAt })
+        .from(projects)
+        .where(eq(projects.userId, user.id))
+        .orderBy(desc(projects.updatedAt))
+        .limit(limit)
+        .offset(offset);
+      const hasMore = offset + rows.length < total;
+      const page = {
+        total,
+        count: rows.length,
+        offset,
+        has_more: hasMore,
+        next_offset: hasMore ? offset + rows.length : null,
+        videos: rows.map((r) => ({ project_id: r.id, title: r.title, status: r.status, updated_at: r.updatedAt.toISOString() })),
+      };
+      if (!rows.length) return text(offset ? "No more videos." : "No videos yet.", page);
+      const lines = rows.map((r) => `- ${r.id}: "${r.title}" — ${r.status} (updated ${r.updatedAt.toISOString().slice(0, 16).replace("T", " ")} UTC)`);
+      return text(`${lines.join("\n")}${hasMore ? `\n${total - offset - rows.length} more — call again with offset ${offset + rows.length}.` : ""}`, page);
     }
   }
   throw new HttpError(404, `Unknown tool: ${name}`);
@@ -222,9 +445,9 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
       return ok({
         protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "volt", title: "Volt — AI video editor", version: "1.0.0" },
+        serverInfo: { name: "editmax-mcp-server", title: "EditMax — AI video editor", version: "1.1.0" },
         instructions:
-          "Volt turns raw video clips into finished, captioned, beat-synced videos with motion graphics. Use volt_create_video for links, or volt_upload_files + volt_start_video for local files. Editing takes 1-3 minutes: poll volt_get_video every ~20 seconds, then share the download link. Use volt_edit_video for changes.",
+          "EditMax turns raw video clips into finished, captioned, beat-synced videos with motion graphics. Use editmax_create_video for links, or editmax_upload_files + editmax_start_video for local files. Editing takes 1-3 minutes: poll editmax_get_video every ~20 seconds, then share the download link. For changes, use editmax_edit_video with plain words (the AI re-edits), or editmax_get_timeline + editmax_edit_timeline for exact cuts, caption fixes and text (rendered as asked, free).",
       });
     }
     case "ping":
@@ -232,7 +455,8 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
     case "tools/list":
       return ok({ tools: TOOLS });
     case "tools/call": {
-      const name = String(msg.params?.name ?? "");
+      // Tools were named volt_* before the EditMax rename; older agent configs keep working.
+      const name = String(msg.params?.name ?? "").replace(/^volt_/, "editmax_");
       const args = (msg.params?.arguments ?? {}) as Json;
       try {
         return ok(await callTool(name, args, user, origin));
@@ -264,8 +488,8 @@ export async function POST(req: Request) {
   }
   if (!user) {
     return Response.json(
-      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized. Create an API key in Volt → Connections and send it as 'Authorization: Bearer volt_sk_…'." } },
-      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="volt"' } },
+      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized. Create an API key in EditMax → Connections and send it as 'Authorization: Bearer em_sk_…'." } },
+      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="editmax"' } },
     );
   }
   let body: unknown;
@@ -287,7 +511,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
-  return new Response("Volt MCP endpoint. Use POST (Streamable HTTP).", { status: 405, headers: { Allow: "POST" } });
+  return new Response("EditMax MCP endpoint. Use POST (Streamable HTTP).", { status: 405, headers: { Allow: "POST" } });
 }
 
 export async function DELETE() {

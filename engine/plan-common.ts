@@ -38,12 +38,59 @@ export function wordsFor(ctx: PlanContext, assetId: string): Word[] {
   return ctx.analyses.find((a) => a.assetId === assetId)?.words ?? [];
 }
 
+/**
+ * Where someone is talking in a clip: transcript words when there are any, else phrases found from the audio
+ * (text ""), so talking footage is cut at pauses even without speech recognition.
+ */
+export function speechSpans(ctx: PlanContext, assetId: string): Word[] {
+  const a = ctx.analyses.find((x) => x.assetId === assetId);
+  if (!a) return [];
+  if (a.words.length) return a.words;
+  // Each phrase is split at its breath points into back-to-back pieces, so long takes can be cut without clipping words.
+  const out: Word[] = [];
+  for (const p of a.phrases ?? []) {
+    let from = p.start;
+    for (const b of (a.breaths ?? []).filter((t) => t > p.start + 0.6 && t < p.end - 0.6)) {
+      if (b - from < 0.6) continue;
+      out.push({ text: "", start: from, end: b });
+      from = b;
+    }
+    out.push({ text: "", start: from, end: p.end });
+  }
+  return out;
+}
+
+/**
+ * Long analysed moments (some models answer in plain 6 s chunks) are split into ~3.5 s pieces so the planners can
+ * cut inside them. The piece holding the moment's best frame keeps its hook score; the others rank a little lower.
+ */
+export function refineSegment(seg: Segment): Segment[] {
+  const len = seg.end - seg.start;
+  if (len <= 6) return [seg];
+  const n = Math.ceil(len / 3.5);
+  const step = len / n;
+  return Array.from({ length: n }, (_, i) => {
+    const start = seg.start + i * step;
+    const end = start + step;
+    const best = seg.bestMoment >= start && seg.bestMoment <= end;
+    return {
+      ...seg,
+      id: `${seg.id}.${i + 1}`,
+      start,
+      end,
+      bestMoment: best ? seg.bestMoment : (start + end) / 2,
+      ...(seg.hookScore !== undefined ? { hookScore: best ? seg.hookScore : seg.hookScore * 0.85 } : {}),
+      description: `${seg.description} (part ${i + 1} of ${n})`,
+    };
+  });
+}
+
 /** All usable moments, scored. Low-quality and user-excluded footage is removed here. */
 export function candidates(ctx: PlanContext): Candidate[] {
   const out: Candidate[] = [];
   ctx.analyses.forEach((analysis) => {
     const assetIndex = ctx.assets.findIndex((a) => a.id === analysis.assetId);
-    for (const seg of analysis.segments) {
+    for (const seg of analysis.segments.flatMap(refineSegment)) {
       const len = seg.end - seg.start;
       if (len < 0.4 || seg.quality < 0.25) continue;
       const excluded = ctx.options.exclude.some(
@@ -98,7 +145,13 @@ function sentenceWindow(words: Word[], seg: Segment, assetDuration: number): [nu
 export function windowFor(ctx: PlanContext, seg: Segment, len: number): [number, number] {
   if (ctx.preset.keepSpeech && seg.hasSpeech) {
     const asset = ctx.assets.find((a) => a.id === seg.assetId);
-    const win = asset ? sentenceWindow(wordsFor(ctx, seg.assetId), seg, asset.duration) : null;
+    const words = wordsFor(ctx, seg.assetId);
+    let win = asset && words.length ? sentenceWindow(words, seg, asset.duration) : null;
+    // No transcript: keep the whole spoken phrase (found from the audio), up to 8 s.
+    if (!win && asset) {
+      const p = speechSpans(ctx, seg.assetId).find((x) => x.end > seg.start && x.start < seg.end);
+      if (p) win = [Math.max(0, p.start), Math.min(asset.duration, p.end, p.start + MAX_SPEECH_SHOT)];
+    }
     if (win && win[1] - win[0] >= 0.4) return win;
   }
   const segLen = seg.end - seg.start;

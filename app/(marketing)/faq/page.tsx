@@ -1,26 +1,39 @@
 import type { Metadata } from "next";
 import { FAQ } from "@/components/marketing/faq";
+import { PageHero, TopLight } from "@/components/marketing/Landing";
 import { FaqList } from "@/components/marketing/Sections";
-import { Eyebrow } from "@/components/marketing/Landing";
+import { Footer } from "@/components/marketing/Footer";
 
-export const metadata: Metadata = { title: "FAQ", description: "Answers about Volt: footage, editing time, chat edits, motion graphics, MCP, plans and privacy." };
+export const metadata: Metadata = { title: "FAQ", description: "Answers about EditMax: footage, editing time, chat edits, motion graphics, MCP, plans and privacy." };
 
 export default function FaqPage() {
   const groups = [...new Set(FAQ.map((f) => f.group))];
   return (
-    <div className="spotlight">
-      <div className="mx-auto max-w-3xl px-5 pb-24 pt-14 sm:pt-20 sm:px-6">
-        <Eyebrow>Help</Eyebrow>
-        <h1 className="mt-5 font-display text-[clamp(40px,6.5vw,76px)] font-extrabold leading-[1.02] tracking-[-0.045em]">
-          Questions, <span className="text-volt">answered.</span>
-        </h1>
-        {groups.map((g) => (
-          <section key={g} className="mt-14">
-            <h2 className="mb-5 font-display text-2xl font-bold tracking-tight">{g}</h2>
-            <FaqList groups={[g]} />
-          </section>
-        ))}
+    <>
+      <div className="relative isolate overflow-hidden">
+        <TopLight />
+        <div className="mx-auto max-w-3xl px-5 pb-24 pt-16 sm:px-6 sm:pt-24">
+          <PageHero
+            eyebrow="Help"
+            title={
+              <>
+                Questions, <span className="accent">answered.</span>
+              </>
+            }
+            sub="Footage, editing time, chat edits, your AI, plans and privacy."
+          />
+          {groups.map((g) => (
+            <section key={g} data-reveal className="mt-16">
+              <h2 className="eyebrow mb-3 flex items-center gap-2 text-fog">
+                <span aria-hidden className="size-1.5 rounded-full bg-snow" />
+                {g}
+              </h2>
+              <FaqList groups={[g]} />
+            </section>
+          ))}
+        </div>
       </div>
-    </div>
+      <Footer />
+    </>
   );
 }

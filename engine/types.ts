@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QcReport } from "./qc";
 
 export const VIBES = ["hype", "aesthetic", "cinematic", "funny", "vlog", "fitness", "talking"] as const;
 export const ANIMATION_LEVELS = ["minimal", "medium", "max"] as const;
@@ -10,6 +11,20 @@ export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 export const GRAPHICS_LEVELS = ["off", "subtle", "rich"] as const;
 export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"] as const;
+export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
+export type CaptionPosition = (typeof CAPTION_POSITIONS)[number];
+
+/** A caption word the user corrected (or removed with text ""), keyed by where it is spoken in the source clip. */
+export const CaptionEditSchema = z.object({ assetId: z.string().max(16), start: z.number().min(0), text: z.string().max(60) });
+export type CaptionEdit = z.infer<typeof CaptionEditSchema>;
+
+export const CaptionsSchema = z.object({
+  enabled: z.boolean(),
+  style: z.enum(CAPTION_STYLE_IDS),
+  position: z.enum(CAPTION_POSITIONS).default("bottom"),
+  /** Size multiplier on the style's own size. */
+  size: z.number().min(0.6).max(1.6).default(1),
+});
 
 export type Vibe = (typeof VIBES)[number];
 export type AnimationLevel = (typeof ANIMATION_LEVELS)[number];
@@ -24,17 +39,21 @@ export type GraphicType = (typeof GRAPHIC_TYPES)[number];
 /** What the user picks (or what the prompt implies). */
 export const EditOptionsSchema = z.object({
   vibe: z.enum(VIBES),
-  /** Let Volt pick the vibe after watching the footage (speech-heavy -> vlog/talking, else hype). */
+  /** Let EditMax pick the vibe after watching the footage (speech-heavy -> vlog/talking, else hype). */
   autoVibe: z.boolean().default(false),
   /** Target length in seconds. */
   length: z.number().min(5).max(180),
-  /** Let Volt pick the length from the amount of usable footage. */
+  /** Let EditMax pick the length from the amount of usable footage. */
   autoLength: z.boolean().default(false),
   animation: z.enum(ANIMATION_LEVELS),
-  captions: z.object({ enabled: z.boolean(), style: z.enum(CAPTION_STYLE_IDS) }),
+  captions: CaptionsSchema,
+  /** Caption words the user fixed by hand; they survive later changes to the edit. */
+  captionEdits: z.array(CaptionEditSchema).max(3000).default([]),
   /** auto = library track matched to the vibe, none = silence + speech, original = keep clip audio. */
   music: z.enum(MUSIC_MODES),
   graphics: z.enum(GRAPHICS_LEVELS).default("subtle"),
+  /** Apply the style's colour grade (vivid, cinematic, soft…). */
+  colorGrade: z.boolean().default(true),
   sfx: z.boolean().default(true),
   note: z.string().max(1000).optional(),
   resolution: z.enum(["720p", "1080p"]).default("1080p"),
@@ -44,10 +63,12 @@ export const EditOptionsSchema = z.object({
   seed: z.number().int().default(1),
   /** Separate seed for the music pick, so "new music" doesn't reshuffle the whole edit. */
   musicSeed: z.number().int().default(1),
-  /** The user didn't pick a caption style: it follows the style (vibe), including one Volt picks automatically. */
+  /** The user didn't pick a caption style: it follows the style (vibe), including one EditMax picks automatically. */
   captionsAuto: z.boolean().default(false),
   /** Enhance mode: keep the user's cut (order and timing) and only add captions, zooms, graphics and audio polish. */
   keepCut: z.boolean().default(false),
+  /** Title style override (otherwise the style's own look decides). */
+  hookStyle: z.enum(["box", "poster", "cinema", "marker", "comic"]).optional(),
   /** Footage ranges the user removed. */
   exclude: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number() })).default([]),
 });
@@ -86,6 +107,8 @@ export const SegmentSchema = z.object({
   subjectY: z.number().min(0).max(1),
   hasSpeech: z.boolean(),
   bestMoment: z.number(),
+  /** How well this moment works as the opening shot (clear subject + action from the first frame). Older analyses lack it. */
+  hookScore: z.number().min(0).max(1).optional(),
 });
 export type SegmentData = z.infer<typeof SegmentSchema>;
 export interface Segment extends SegmentData {
@@ -101,6 +124,17 @@ export interface ClipAnalysis {
   hasSpeech: boolean;
   segments: Segment[];
   words: Word[];
+  /** Spoken phrases found from the audio alone, used when there is no transcript (keeps speech whole). */
+  phrases?: Array<{ start: number; end: number }>;
+  /** Breath points inside those phrases (safe cut points for long takes). */
+  breaths?: number[];
+}
+
+/** A caption word on the output timeline, with where it came from (so the user can correct it). */
+export interface TimelineWord extends Word {
+  assetId: string;
+  /** Start time of the word in the source clip. */
+  src: number;
 }
 
 /** A shot on the output timeline. Duration on the timeline = (out - in) / speed. */
@@ -165,18 +199,57 @@ export interface EDL {
   sfx: boolean;
   music: MusicChoice | null;
   originalAudioVolume: number;
-  captions: { enabled: boolean; style: CaptionStyleId };
+  captions: { enabled: boolean; style: CaptionStyleId; position?: CaptionPosition; size?: number };
   watermark: boolean;
   planner: "ai" | "rules";
   title: string;
+  /** A talking edit (someone speaking to camera): centre graphics move off the face. */
+  talking?: boolean;
+  /** Caption words as rendered (output timeline), for the transcript editor. */
+  words?: TimelineWord[];
+  /** The source clips this edit was cut from (engine ids a1, a2… in upload order). */
+  sources?: Array<{ id: string; name: string; duration: number; width: number; height: number; hasAudio: boolean }>;
+  /** One frame per shot, side by side, for the timeline (storage key; set by the worker). */
+  strip?: { key: string; count: number; w: number; h: number };
+  /** Last change was made by hand in the timeline editor. */
+  manual?: boolean;
+  /** FFmpeg colour-grade filters for the whole edit ("" = none). */
+  grade?: string;
+  /** How the hook graphic is drawn. */
+  hookStyle?: "box" | "poster" | "cinema" | "marker" | "comic";
+  /** Beat times on the output timeline (music only) and how hard the picture pulses on them (0 = off). */
+  beats?: number[];
+  beatPulse?: number;
+  /** What the quality check found in the rendered file (set after the render). */
+  qc?: QcReport;
 }
+
+/** A change made by hand in the timeline editor (or by an agent over MCP). Every field is optional. */
+export const ManualEditSchema = z.object({
+  /** The full new shot list, in playback order. */
+  shots: z.array(ShotSchema).min(1).max(300).optional(),
+  /** The full new list of motion graphics / text. */
+  graphics: z.array(GraphicSchema).max(40).optional(),
+  captions: CaptionsSchema.partial().optional(),
+  captionEdits: z.array(CaptionEditSchema).max(3000).optional(),
+  music: z.object({ enabled: z.boolean().optional(), volume: z.number().min(0).max(1.5).optional(), reroll: z.boolean().optional() }).optional(),
+  originalAudioVolume: z.number().min(0).max(2).optional(),
+  sfx: z.boolean().optional(),
+  aspect: z.enum(ASPECTS).optional(),
+  /** What changed, in a few words (shown in the chat and version list). */
+  summary: z.string().max(200).optional(),
+});
+export type ManualEdit = z.infer<typeof ManualEditSchema>;
 
 export interface Usage {
   geminiInputTokens: number;
   geminiOutputTokens: number;
+  /** Text planning on Groq (gpt-oss), when it answered instead of Gemini. */
+  groqInputTokens: number;
+  groqOutputTokens: number;
   whisperSeconds: number;
 }
 
-export const newUsage = (): Usage => ({ geminiInputTokens: 0, geminiOutputTokens: 0, whisperSeconds: 0 });
+export const newUsage = (): Usage => ({ geminiInputTokens: 0, geminiOutputTokens: 0, groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
 
 export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed">) => (s.out - s.in) / s.speed;

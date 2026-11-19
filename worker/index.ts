@@ -1,5 +1,5 @@
 /**
- * Volt worker: takes edit jobs from the Postgres queue and runs the engine.
+ * EditMax worker: takes edit jobs from the Postgres queue and runs the engine.
  * One job at a time per process (the engine already renders shots in parallel).
  * Scale by running more worker processes or servers against the same database.
  *

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, sql, type Exec } from "@/db";
 import { jobs, type Job } from "@/db/schema";
-import type { EditOptions } from "@/engine/types";
+import type { EditOptions, ManualEdit } from "@/engine/types";
 import { newId } from "./id";
 
 /**
@@ -23,6 +23,8 @@ export interface RevisePayload {
   fix?: Fix;
   /** Direct option changes (e.g. aspect ratio picker). */
   patch?: Partial<Pick<EditOptions, "aspect" | "vibe" | "animation" | "length">>;
+  /** A hand edit from the timeline editor or an agent's timeline ops (rendered as arranged, no AI). */
+  edit?: ManualEdit;
   charged: number;
   userMessageId?: string;
 }

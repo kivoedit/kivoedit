@@ -1,9 +1,24 @@
+/** What's not connected yet, for the development banner in the app (never shown in production). */
+export function devSetupGaps(): Array<{ key: string; what: string; fix: string; href?: string }> {
+  if (process.env.NODE_ENV === "production") return [];
+  const e = process.env;
+  const gaps: Array<{ key: string; what: string; fix: string; href?: string }> = [];
+  if (!e.GROQ_API_KEY) gaps.push({ key: "groq", what: "Captions are off", fix: "add GROQ_API_KEY (free key)", href: "https://console.groq.com/keys" });
+  if (!e.GEMINI_API_KEY) gaps.push({ key: "gemini", what: "AI editing is off (basic rules only)", fix: "add GEMINI_API_KEY (free key)", href: "https://aistudio.google.com/apikey" });
+  if (!e.MUSIC_DIR || e.MUSIC_DIR.includes("samples")) gaps.push({ key: "music", what: "No music library", fix: "add licensed tracks to assets/music (see docs/COSTS.md)" });
+  return gaps;
+}
+
 /**
  * Fail fast in production when required settings are missing, and warn about optional ones.
  * Called at server start (instrumentation.ts) and worker start.
  */
 export function checkEnv(service: "web" | "worker"): void {
-  if (process.env.NODE_ENV !== "production") return;
+  if (process.env.NODE_ENV !== "production") {
+    // Development: say it loudly at start-up instead of producing edits that look broken.
+    for (const g of devSetupGaps()) console.warn(`[${service}] setup: ${g.what} — ${g.fix}${g.href ? ` (${g.href})` : ""}`);
+    return;
+  }
   const e = process.env;
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -20,18 +35,21 @@ export function checkEnv(service: "web" | "worker"): void {
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
   if (!e.GEMINI_API_KEY) warnings.push("GEMINI_API_KEY missing — edits use the basic rule-based editor");
-  if (!e.GROQ_API_KEY) warnings.push("GROQ_API_KEY missing — no captions or talking-head jump cuts");
+  if (!e.GROQ_API_KEY) warnings.push("GROQ_API_KEY missing — no captions (talking clips are still cut at pauses found in the audio)");
   if (service === "web" && !(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET)) warnings.push("Google sign-in not configured — email links only");
   if (service === "web" && !(e.WHOP_API_KEY && e.WHOP_PLAN_CREATOR_MONTHLY)) warnings.push("Whop not configured (WHOP_API_KEY / WHOP_PLAN_*) — upgrades disabled");
   if (service === "web" && e.WHOP_API_KEY && !e.WHOP_WEBHOOK_SECRET) errors.push("WHOP_WEBHOOK_SECRET — required when Whop is configured, or paid plans never activate");
   if (e.WHOP_API_KEY && e.WHOP_ENVIRONMENT === "sandbox") warnings.push("WHOP_ENVIRONMENT=sandbox — checkout uses test payments");
   if (e.ALLOW_DEV_PLAN_SWITCH === "true") warnings.push("ALLOW_DEV_PLAN_SWITCH=true is ignored in production");
   if (e.ALLOW_PRIVATE_URLS === "true") errors.push("ALLOW_PRIVATE_URLS — must be false in production (SSRF protection)");
+  if (service === "web" && !e.SUPPORT_EMAIL) warnings.push("SUPPORT_EMAIL missing — the footer Contact link shows a placeholder");
+  if (service === "web" && (!e.LEGAL_ENTITY || !e.LEGAL_ADDRESS || !e.LEGAL_JURISDICTION))
+    warnings.push("LEGAL_ENTITY / LEGAL_ADDRESS / LEGAL_JURISDICTION missing — Terms and Privacy show placeholders instead of who runs EditMax");
   if (e.MUSIC_DIR?.includes("samples")) warnings.push("MUSIC_DIR points at the dev test beat — add licensed tracks to assets/music");
 
   for (const w of warnings) console.warn(`[env] warning: ${w}`);
   if (errors.length) {
-    console.error(`[env] Volt ${service} cannot start — missing or invalid settings:\n  - ${errors.join("\n  - ")}`);
+    console.error(`[env] EditMax ${service} cannot start — missing or invalid settings:\n  - ${errors.join("\n  - ")}`);
     throw new Error("Invalid production environment (see messages above)");
   }
 }

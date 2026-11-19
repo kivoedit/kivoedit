@@ -1,0 +1,42 @@
+<evaluation>
+  <qa_pair>
+    <question>Using Volt's tools, how many caption styles can a Volt video use? Answer with a number.</question>
+    <answer>12</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How many editing styles does Volt list, not counting 'auto'? Answer with a number.</question>
+    <answer>7</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>In Volt, what is the display label of the caption style whose id is 'boxed'?</question>
+    <answer>Boxed</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which Volt caption style id has the label 'Cinema'?</question>
+    <answer>cinema</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Volt can render three output formats. Which one is meant for YouTube (landscape)? Answer with the format string.</question>
+    <answer>16:9</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What are Volt's motion-graphics levels, in the order the tool lists them? Answer comma-separated, no spaces.</question>
+    <answer>off,subtle,rich</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which Volt editing style is described as: "Keeps your story in order, speech stays clear"? Answer with the style id.</question>
+    <answer>vlog</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which Volt editing style is described as: "Cuts pauses and filler words, punch-in jump cuts"? Answer with the style id.</question>
+    <answer>talking</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>How many caption style ids start with the letter 'b'? Answer with a number.</question>
+    <answer>3</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>What is the first output format Volt lists (the one for Reels, TikTok and Shorts)?</question>
+    <answer>9:16</answer>
+  </qa_pair>
+</evaluation>

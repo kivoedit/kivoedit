@@ -1,0 +1,194 @@
+"use client";
+import Link from "next/link";
+import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, useTransform, type MotionValue } from "motion/react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
+import { useMotionPaused } from "@/lib/motion";
+import { IconArrowRight, IconMute, IconPlay, IconVolume, IconX } from "../icons";
+import { cx } from "../ui";
+import { ShowcaseVideo } from "./media";
+import { clipById } from "./showcase-data";
+
+/* ---------------- Real edits floating at the hero's sides (dropmax.io's fanned cards) ---------------- */
+
+type Float = { id: string; className: string; rotate: number; depth: number; bob: number };
+
+const SIDES: Float[] = [
+  { id: "party", className: "left-[3%] top-[10%] w-[clamp(150px,13vw,200px)]", rotate: -6, depth: 22, bob: 0 },
+  { id: "travel", className: "left-[9%] top-[57%] w-[clamp(120px,10vw,156px)]", rotate: 4, depth: 12, bob: 1.6 },
+  { id: "gym", className: "right-[3%] top-[9%] w-[clamp(150px,13vw,200px)]", rotate: 6, depth: 20, bob: 0.8 },
+  { id: "cooking", className: "right-[9%] top-[56%] w-[clamp(120px,10vw,156px)]", rotate: -4, depth: 10, bob: 2.2 },
+];
+
+function FloatingCard({ f, px, py }: { f: Float; px: MotionValue<number>; py: MotionValue<number> }) {
+  const clip = clipById(f.id);
+  const x = useTransform(px, (v) => v * f.depth);
+  const y = useTransform(py, (v) => v * f.depth);
+  if (!clip) return null;
+  return (
+    <motion.div style={{ x, y, rotate: f.rotate }} className={cx("absolute z-[5]", f.className)}>
+      <div className="animate-[bob_8s_ease-in-out_infinite]" style={{ animationDelay: `-${f.bob}s` }}>
+        <div className="relative aspect-[9/16] overflow-hidden rounded-[20px] border-[5px] border-white bg-night-4 shadow-[0_24px_50px_-24px_rgb(12_12_12/0.35),0_0_0_1px_rgb(12_12_12/0.05)]">
+          <ShowcaseVideo clip={clip} />
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+/**
+ * Four real EditMax edits at the hero's sides on large screens, each at its own depth: they lean toward the pointer
+ * (spring-smoothed) and bob slowly. `compact` is the phone version: three edits fanned under the buttons.
+ */
+export function HeroPhones({ compact }: { compact?: boolean }) {
+  const reduce = useReducedMotion();
+  const paused = useMotionPaused();
+  const rawX = useMotionValue(0);
+  const rawY = useMotionValue(0);
+  const px = useSpring(rawX, { stiffness: 60, damping: 20, mass: 0.6 });
+  const py = useSpring(rawY, { stiffness: 60, damping: 20, mass: 0.6 });
+
+  useEffect(() => {
+    if (compact || reduce || paused) return;
+    const onMove = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      rawX.set((e.clientX / window.innerWidth - 0.5) * 2);
+      rawY.set((e.clientY / window.innerHeight - 0.5) * 2);
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => window.removeEventListener("pointermove", onMove);
+  }, [compact, reduce, paused, rawX, rawY]);
+
+  if (compact) {
+    return (
+      <div aria-hidden className="relative z-10 -mb-20 flex justify-center px-6 pb-2 lg:hidden">
+        {(["travel", "gym", "cooking"] as const).map((id, k) => {
+          const clip = clipById(id);
+          const i = k - 1;
+          return clip ? (
+            <div
+              key={id}
+              className="relative -mx-2.5 aspect-[9/16] w-[30vw] max-w-[150px] overflow-hidden rounded-[18px] border-4 border-white bg-night-4 shadow-[0_20px_40px_-20px_rgb(12_12_12/0.35)]"
+              style={{ transform: `translateY(${Math.abs(i) * 18}px) rotate(${i * 6}deg)`, zIndex: 10 - Math.abs(i) }}
+            >
+              <ShowcaseVideo clip={clip} />
+            </div>
+          ) : null;
+        })}
+      </div>
+    );
+  }
+
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 hidden lg:block">
+      {SIDES.map((f) => (
+        <FloatingCard key={f.id} f={f} px={px} py={py} />
+      ))}
+    </div>
+  );
+}
+
+/* ---------------- "See it in action": one raw clip, and what EditMax made of it ---------------- */
+
+export function SeeItInAction({ className, style }: { className?: string; style?: CSSProperties }) {
+  const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => {
+    setOpen(false);
+    trigger.current?.focus();
+  }, []);
+  return (
+    <>
+      <button ref={trigger} type="button" onClick={() => setOpen(true)} className={cx("btn btn-white btn-hero group gap-3 pl-3", className)} style={style} aria-haspopup="dialog">
+        <span className="flex size-9 items-center justify-center rounded-full bg-deep text-white transition-transform duration-300 group-hover:scale-110">
+          <IconPlay className="ml-0.5 size-3.5" fill="currentColor" />
+        </span>
+        See it in action
+      </button>
+      {/* Portalled to <body>, so no transformed ancestor can trap it under the header. */}
+      {mounted && createPortal(<AnimatePresence>{open && <DemoModal onClose={close} />}</AnimatePresence>, document.body)}
+    </>
+  );
+}
+
+function DemoModal({ onClose }: { onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [sound, setSound] = useState(false);
+  const raw = clipById("raw-gym");
+  const cut = clipById("gym");
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    box.current?.querySelector<HTMLElement>("button")?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-[95] flex items-end justify-center bg-white/70 p-0 backdrop-blur-md sm:items-center sm:p-6"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.25 }}
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <motion.div
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="demo-title"
+        className="relative w-full max-w-[820px] overflow-hidden rounded-t-[24px] border border-edge bg-white p-5 shadow-lift sm:rounded-[24px] sm:p-8"
+        initial={{ y: 40, scale: 0.97, opacity: 0 }}
+        animate={{ y: 0, scale: 1, opacity: 1 }}
+        exit={{ y: 24, scale: 0.98, opacity: 0 }}
+        transition={{ type: "spring", stiffness: 260, damping: 28 }}
+      >
+        <button type="button" onClick={onClose} aria-label="Close" className="absolute right-4 top-4 z-10 flex size-10 items-center justify-center rounded-full bg-surface text-fog transition hover:bg-night-4 hover:text-snow">
+          <IconX className="size-4" />
+        </button>
+        <p className="text-[14px] font-semibold text-faint">See it in action</p>
+        <h2 id="demo-title" className="mt-2 max-w-lg text-[clamp(24px,2.8vw,32px)] font-semibold leading-[1.15] tracking-[-0.03em] text-snow">
+          One raw clip in. A finished reel out.
+        </h2>
+        <div className="mt-7 grid grid-cols-2 items-center gap-3 sm:grid-cols-[1fr_auto_1fr] sm:gap-6">
+          <figure className="text-center">
+            <div className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-[20px] border-4 border-white bg-night-4 shadow-soft ring-1 ring-edge">
+              {raw && <video src={raw.src} poster={raw.poster} autoPlay muted loop playsInline className="absolute inset-0 size-full object-cover" />}
+            </div>
+            <figcaption className="mt-3 text-[14px] text-fog">
+              Your raw clip · <b className="font-semibold text-snow">0:37</b>
+            </figcaption>
+          </figure>
+          <span aria-hidden className="hidden size-11 items-center justify-center rounded-full border border-edge bg-white text-snow shadow-soft sm:flex">
+            <IconArrowRight className="size-5" />
+          </span>
+          <figure className="text-center">
+            <div className="relative mx-auto aspect-[9/16] w-full max-w-[240px] overflow-hidden rounded-[20px] border-4 border-white bg-night-4 shadow-lift ring-1 ring-edge-2">
+              {cut && <video src={cut.src} poster={cut.poster} autoPlay muted={!sound} loop playsInline className="absolute inset-0 size-full object-cover" />}
+              <button type="button" onClick={() => setSound((s) => !s)} aria-label={sound ? "Mute" : "Play with sound"} className="chip-glass absolute bottom-2.5 right-2.5 z-10 flex size-9 items-center justify-center rounded-full text-ink">
+                {sound ? <IconVolume className="size-4" /> : <IconMute className="size-4" />}
+              </button>
+            </div>
+            <figcaption className="mt-3 text-[14px] text-fog">
+              Edited by EditMax · <b className="font-semibold text-snow">0:08</b>
+            </figcaption>
+          </figure>
+        </div>
+        <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-edge pt-6 sm:flex-row">
+          <p className="text-[14px] text-fog">Cuts, captions, music and the hook from one prompt. Real footage, real export.</p>
+          <Link href="/login?next=%2Fapp" className="btn btn-primary btn-md w-full sm:w-auto">
+            Try it for free <IconArrowRight className="size-4" />
+          </Link>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}

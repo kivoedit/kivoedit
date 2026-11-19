@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { cpus } from "node:os";
 import path from "node:path";
 
 let envLoaded = false;
@@ -22,10 +23,29 @@ export const config = {
     return process.env.GEMINI_API_KEY ?? "";
   },
   get geminiModel() {
-    return process.env.GEMINI_MODEL || "gemini-3-flash-preview";
+    // Stable Flash model (Nov 2026). Cheaper alternatives: gemini-3.5-flash-lite, gemini-3-flash-preview (legacy).
+    return process.env.GEMINI_MODEL || "gemini-3.8-flash";
   },
   get plannerModel() {
     return process.env.PLANNER_MODEL || this.geminiModel;
+  },
+  /**
+   * Who plans the edit from text (moment list, transcript, chat request). "groq" = gpt-oss on Groq: ~5x cheaper than
+   * Gemini, very fast, generous free tier. "gemini" = Gemini first. Either way the other one is the fallback.
+   * Watching footage always needs Gemini (video understanding).
+   */
+  get plannerProvider(): "gemini" | "groq" {
+    return process.env.PLANNER_PROVIDER === "groq" ? "groq" : "gemini";
+  },
+  get groqPlannerModel() {
+    return process.env.GROQ_PLANNER_MODEL || "openai/gpt-oss-120b";
+  },
+  /** Tried in order when the main model is slow, busy, out of quota or retired (comma-separated in GEMINI_FALLBACK_MODEL). */
+  get geminiFallbackModels(): string[] {
+    return (process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash,gemini-3.5-flash-lite")
+      .split(",")
+      .map((m) => m.trim())
+      .filter(Boolean);
   },
   get groqKey() {
     return process.env.GROQ_API_KEY ?? "";
@@ -49,7 +69,8 @@ export const config = {
     return path.resolve(/*turbopackIgnore: true*/ process.env.MUSIC_DIR || "assets/music");
   },
   get concurrency() {
-    return Math.max(1, num(process.env.VOLT_CONCURRENCY, 2));
+    // Shots render in parallel: half the CPU cores (2–6) unless VOLT_CONCURRENCY says otherwise.
+    return Math.max(1, num(process.env.VOLT_CONCURRENCY, Math.max(2, Math.min(6, Math.floor(cpus().length / 2)))));
   },
   prices: {
     get geminiInput() {
@@ -60,6 +81,12 @@ export const config = {
     },
     get whisperPerHour() {
       return num(process.env.GROQ_WHISPER_PRICE_PER_HOUR, 0.04);
+    },
+    get groqInput() {
+      return num(process.env.GROQ_LLM_INPUT_PRICE, 0.15);
+    },
+    get groqOutput() {
+      return num(process.env.GROQ_LLM_OUTPUT_PRICE, 0.6);
     },
   },
 };

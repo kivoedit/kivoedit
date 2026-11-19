@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { subscriptions, user as userTable, webhookEvents } from "@/db/schema";
 import { HttpError } from "./api";
 import { newId } from "./id";
-import { PLAN_RANK, type PlanId } from "./plans";
+import { PLAN_RANK, TRIAL, type PlanId } from "./plans";
 
 /**
  * Billing with Whop. Plans ("variants", plan_…) are created in the Whop dashboard; their ids come from env vars,
@@ -24,13 +24,15 @@ export const ENTITLED = ["active", "trialing", "past_due", "canceling"];
 
 const envKey = (plan: PaidPlan, interval: Interval) => `WHOP_PLAN_${plan.toUpperCase()}_${interval === "month" ? "MONTHLY" : "YEARLY"}`;
 
-/** Whop plan id for a Volt plan. INR-priced plans are optional; USD is the fallback. */
+/** Whop plan id for a EditMax plan. INR-priced plans are optional; USD is the fallback. */
 export function planIdFor(plan: PaidPlan, interval: Interval, currency: Currency): string | undefined {
   const key = envKey(plan, interval);
   return (currency === "inr" ? process.env[`${key}_INR`] : undefined) || process.env[key] || undefined;
 }
 
 export function voltPlanFor(whopPlanId: string): { plan: PaidPlan; interval: Interval } | null {
+  // The $1 trial plan is Creator, billed monthly after the trial.
+  if (whopPlanId && whopPlanId === trialPlanId()) return { plan: TRIAL.plan, interval: "month" };
   for (const plan of PAID) {
     for (const interval of INTERVALS) {
       const key = envKey(plan, interval);
@@ -41,6 +43,30 @@ export function voltPlanFor(whopPlanId: string): { plan: PaidPlan; interval: Int
 }
 
 export const billingEnabled = () => Boolean(process.env.WHOP_API_KEY && planIdFor("creator", "month", "usd"));
+/** Whop plan for the $1 trial (initial price $1, trial period, then Creator monthly). Optional. */
+export const trialPlanId = () => process.env.WHOP_PLAN_TRIAL || undefined;
+
+/** The $1 trial is for new members: anyone who has ever had a EditMax subscription (a trial included) can't start another. */
+export async function trialAvailable(userId: string): Promise<boolean> {
+  if (!billingEnabled() || !trialPlanId()) return false;
+  const [any] = await db.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.userId, userId)).limit(1);
+  return !any;
+}
+
+/** Checkout for the $1 trial. */
+export async function startTrialCheckout(u: { id: string; email: string }): Promise<{ url: string }> {
+  const api = whop();
+  const variantId = trialPlanId();
+  if (!variantId) throw new HttpError(400, "The $1 trial isn't available right now — pick a plan instead.", "trial_unavailable");
+  if (!(await trialAvailable(u.id))) throw new HttpError(400, "The $1 trial is for new members — pick a plan instead.", "trial_used");
+  const config = await api.checkoutConfigurations.create({
+    variant_id: variantId,
+    metadata: { user_id: u.id, plan: TRIAL.plan, interval: "month", email: u.email, trial: "1" },
+    redirect_url: `${appUrl()}/app/billing?checkout=success`,
+  });
+  if (!config.purchase_url) throw new HttpError(502, "Couldn't start checkout. Please try again.");
+  return { url: config.purchase_url };
+}
 const appUrl = () => (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
 
 let client: WhopClient | null = null;
@@ -179,7 +205,7 @@ async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
     userId = u?.id ?? null;
   }
   if (!userId) {
-    console.warn(`[billing] membership ${m.id}: no matching Volt user`);
+    console.warn(`[billing] membership ${m.id}: no matching EditMax user`);
     return;
   }
   const [owner] = await db.select({ id: userTable.id }).from(userTable).where(eq(userTable.id, userId));
@@ -219,7 +245,7 @@ async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
       .where(and(eq(subscriptions.userId, userId), ne(subscriptions.providerSubscriptionId, m.id), inArray(subscriptions.status, ["active", "trialing", "past_due"])));
     for (const o of others.filter((o) => o.createdAt < createdAt)) {
       try {
-        if (billingEnabled()) await whop().memberships.cancel({ id: o.providerSubscriptionId, cancel_at_period_end: true, reason: "Switched to another Volt plan" });
+        if (billingEnabled()) await whop().memberships.cancel({ id: o.providerSubscriptionId, cancel_at_period_end: true, reason: "Switched to another EditMax plan" });
       } catch (e) {
         console.error(`[billing] couldn't stop replaced membership ${o.providerSubscriptionId}`, e);
       }

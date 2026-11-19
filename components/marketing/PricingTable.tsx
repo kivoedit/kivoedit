@@ -1,109 +1,185 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
-import { orderedPlans, type Plan, type PlanId } from "@/lib/plans";
-import { IconCheck, IconX } from "../icons";
-import { ButtonLink, cx } from "../ui";
+import { orderedPlans, PLANS, TRIAL, type Plan } from "@/lib/plans";
+import { IconArrowRight, IconCheck } from "../icons";
+import { cx } from "../ui";
 
-type Currency = "usd" | "inr";
+const money = (v: number) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 
-const price = (plan: Plan, currency: Currency, yearly: boolean) => {
-  const v = yearly ? plan[currency].yearlyPerMonth : plan[currency].monthly;
-  if (v === 0) return currency === "usd" ? "$0" : "₹0";
-  return currency === "usd" ? `$${Number.isInteger(v) ? v : v.toFixed(2)}` : `₹${Math.round(v).toLocaleString("en-IN")}`;
+/** Everything a plan includes, as plain lines (limits included, so nothing hides in small print). */
+function perks(p: Plan): string[] {
+  return [
+    p.appEditor ? "Edit in EditMax: AI chat + timeline" : "Edit through your own AI (no in-app editor)",
+    "Works with ChatGPT, Claude, Cursor & more",
+    `Up to ${p.maxFootageMinutes} min of footage per video`,
+    `${p.revisionsPerVideo} free changes per video`,
+    p.watermark ? `${p.resolution} export with watermark` : `${p.resolution} export, no watermark`,
+    "All 12 caption styles, music & motion graphics",
+    ...(p.maxVariations > 1 ? [`${p.maxVariations} versions of a video at once`] : []),
+    ...(p.priority >= 3 ? ["Priority rendering"] : []),
+  ];
+}
+
+type Tone = "trial" | "featured" | "pro" | "plain";
+/**
+ * dropmax.io's pricing cards: white, rounded, the call to action at the top, then a tinted box with the headline
+ * allowance, then the checklist. The trial is the one promo moment (pink, only here); the recommended plan is blue and
+ * lifted; the rest stay quiet.
+ */
+const TONES: Record<Tone, { card: string; tag: string; box: string; check: string; cta: string }> = {
+  trial: { card: "border-edge", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
+  featured: { card: "border-snow shadow-lift xl:-translate-y-3", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-primary" },
+  pro: { card: "border-edge", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
+  plain: { card: "border-edge", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
 };
 
-/** What each plan includes — one row per capability, so missing ones show up crossed out. */
-const ROWS: Array<[string, (p: Plan) => boolean]> = [
-  ["Edit inside Volt: chat, timeline, fixes", (p) => p.appEditor],
-  ["Edit from Claude, Codex, Cursor, ChatGPT", () => true],
-  ["1080p export, no watermark", (p) => !p.watermark],
-  ["All 12 caption fonts", () => true],
-  ["Motion graphics & sound effects", () => true],
-  ["Priority rendering", (p) => p.priority >= 3],
-];
-
-const TONE: Partial<Record<PlanId, { badge: string; card: string; badgeCls: string; check: string; box: string }>> = {
-  creator: { badge: "Recommended", card: "border-volt/60 bg-[linear-gradient(180deg,rgb(190_206_22/0.09),var(--color-night-2)_42%)]", badgeCls: "bg-volt text-ink", check: "text-volt", box: "border-volt/30 bg-volt/[0.07]" },
-  pro: { badge: "Most videos", card: "border-hot/45 bg-[linear-gradient(180deg,rgb(255_45_122/0.09),var(--color-night-2)_42%)]", badgeCls: "bg-hot text-white", check: "text-hot", box: "border-hot/25 bg-hot/[0.06]" },
-};
-
-function Toggle<T extends string>({ value, options, onChange, label }: { value: T; options: Array<[T, string]>; onChange: (v: T) => void; label: string }) {
+function Card({
+  tone,
+  name,
+  tag,
+  tagline,
+  price,
+  per,
+  note,
+  cta,
+  href,
+  headline,
+  sub,
+  lines,
+}: {
+  tone: Tone;
+  name: string;
+  tag?: string;
+  tagline: string;
+  price: string;
+  per: string;
+  note: string;
+  cta: string;
+  href: string;
+  headline: React.ReactNode;
+  sub: string;
+  lines: string[];
+}) {
+  const t = TONES[tone];
   return (
-    <div role="radiogroup" aria-label={label} className="flex w-fit rounded-xl border border-edge bg-night-2 p-1">
-      {options.map(([v, l]) => (
-        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)} className={cx("rounded-lg px-4 py-1.5 text-[13px] font-semibold transition", value === v ? "bg-volt text-ink" : "text-fog hover:text-snow")}>
-          {l}
-        </button>
-      ))}
+    <div data-reveal className={cx("relative flex flex-col rounded-[24px] border bg-white p-6 transition duration-300 hover:shadow-lift", t.card)}>
+      <div className="flex min-h-7 items-center justify-between gap-2">
+        <h3 className="text-[20px] font-semibold tracking-[-0.02em] text-snow">{name}</h3>
+        {tag && <span className={cx("rounded-full px-2.5 py-1 text-[11.5px] font-bold tracking-[0.02em]", t.tag)}>{tag}</span>}
+      </div>
+      <p className="mt-1.5 min-h-10 text-[14px] leading-snug text-fog">{tagline}</p>
+      <p className="mt-4 flex items-baseline gap-1.5">
+        <span className="text-[50px] font-semibold leading-none tracking-[-0.05em] tabular-nums text-snow">{price}</span>
+        <span className="text-[15px] font-medium text-faint">{per}</span>
+      </p>
+      <p className="mt-2 min-h-4 text-[12.5px] text-faint">{note}</p>
+      <Link href={href} className={cx("btn btn-md mt-5 w-full", t.cta)}>
+        {cta} <IconArrowRight className="size-4" />
+      </Link>
+      <div className={cx("mt-5 rounded-[14px] px-4 py-3 ring-1", t.box)}>
+        <p className="text-[15px] font-semibold tracking-[-0.01em]">{headline}</p>
+        <p className="mt-0.5 text-[12.5px] text-fog">{sub}</p>
+      </div>
+      <ul className="mt-5 flex-1 space-y-2.5">
+        {lines.map((x) => (
+          <li key={x} className="flex items-start gap-2.5 text-[14px] leading-snug text-fog">
+            <IconCheck className={cx("mt-px size-4 shrink-0", t.check)} />
+            {x}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-export function PricingTable() {
+/** Ref 02's segmented toggle: a quiet track, the active option in a white pill that slides across. */
+function BillingSwitch({ yearly, onChange }: { yearly: boolean; onChange: (y: boolean) => void }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
+      <div role="radiogroup" aria-label="Billing period" className="relative grid grid-cols-2 rounded-full bg-night-4 p-1">
+        <span aria-hidden className={cx("absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-white shadow-[0_1px_3px_rgb(12_12_12/0.12),0_0_0_1px_rgb(12_12_12/0.06)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]", yearly && "translate-x-full")} />
+        {[
+          [false, "Monthly"],
+          [true, "Yearly"],
+        ].map(([v, l]) => (
+          <button
+            key={String(v)}
+            type="button"
+            role="radio"
+            aria-checked={yearly === v}
+            onClick={() => onChange(v as boolean)}
+            className={cx("relative z-10 h-10 w-28 rounded-full text-[14.5px] font-semibold transition-colors", yearly === v ? "text-snow" : "text-faint hover:text-snow")}
+          >
+            {l as string}
+          </button>
+        ))}
+      </div>
+      <span className="rounded-full bg-night-4 px-3 py-1.5 text-[13px] font-semibold text-snow">2 months free yearly</span>
+    </div>
+  );
+}
+
+/** $1 trial + the paid plans, one straight row. (The free starter videos come with every new account.) */
+export function PricingTable({ compareLink = true }: { compareLink?: boolean }) {
   const [yearly, setYearly] = useState(false);
-  const [currency, setCurrency] = useState<Currency>("usd");
+  const creator = PLANS[TRIAL.plan];
+  const paid = orderedPlans().filter((p) => p.usd.monthly > 0);
+  const checkout = (p: Plan) => `/login?next=${encodeURIComponent(`/app/billing?plan=${p.id}&interval=${yearly ? "year" : "month"}&currency=usd`)}`;
   return (
     <div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <Toggle label="Billing period" value={yearly ? "y" : "m"} onChange={(v) => setYearly(v === "y")} options={[["m", "Monthly"], ["y", "Yearly · 2 months free"]]} />
-        <Toggle label="Currency" value={currency} onChange={setCurrency} options={[["usd", "USD"], ["inr", "₹ INR"]]} />
-      </div>
-      <div className="mt-8 grid items-stretch gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {orderedPlans().map((p) => {
-          const tone = TONE[p.id];
-          const paid = p.usd.monthly > 0;
-          const href = paid ? `/login?next=${encodeURIComponent(`/app/billing?plan=${p.id}&interval=${yearly ? "year" : "month"}&currency=${currency}`)}` : "/login?next=/app";
+      <BillingSwitch yearly={yearly} onChange={setYearly} />
+      <div className="mt-14 grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card
+          tone="trial"
+          name="Trial"
+          tag="Try everything"
+          tagline={`Every ${creator.name} feature for ${TRIAL.days} days. One per person.`}
+          price={`$${TRIAL.price}`}
+          per={`/ ${TRIAL.days} days`}
+          note={`Then $${creator.usd.monthly}/month · cancel before day ${TRIAL.days}`}
+          cta={`Start my $${TRIAL.price} trial`}
+          href={`/login?next=${encodeURIComponent("/app/billing?plan=trial")}`}
+          headline={`${creator.videos} videos to make`}
+          sub={`Everything in ${creator.name}, for ${TRIAL.days} days`}
+          lines={perks(creator).slice(0, 5)}
+        />
+        {paid.map((p) => {
+          const tone: Tone = p.id === "creator" ? "featured" : p.id === "pro" ? "pro" : "plain";
+          const perMonth = yearly ? p.usd.yearlyPerMonth : p.usd.monthly;
           return (
-            <div key={p.id} className={cx("relative flex flex-col rounded-[22px] border p-6", tone?.card ?? "border-edge bg-night-2")}>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-display text-lg font-bold text-snow">{p.name}</h3>
-                {tone && <span className={cx("rounded-md px-1.5 py-0.5 text-[10px] font-black uppercase italic", tone.badgeCls)}>{tone.badge}</span>}
-                {p.id === "agent" && <span className="rounded-md border border-edge-2 px-1.5 py-0.5 text-[10px] font-bold uppercase text-fog">Your AI</span>}
-              </div>
-              <p className="mt-1 min-h-10 text-[13px] text-fog">{p.tagline}</p>
-              <p className="mt-3 flex items-baseline gap-1">
-                <span className="font-display text-4xl font-extrabold tracking-tight text-snow tabular-nums">{price(p, currency, yearly)}</span>
-                {paid && <span className="text-sm text-fog">/month</span>}
-              </p>
-              <p className="h-4 text-xs text-faint">
-                {!paid ? "No card needed" : yearly ? `Billed yearly · ${currency === "usd" ? `$${Math.round(p.usd.yearlyPerMonth * 12)}` : `₹${Math.round(p.inr.yearlyPerMonth * 12).toLocaleString("en-IN")}`}` : "Billed monthly · cancel anytime"}
-              </p>
-              <ButtonLink href={href} variant={p.id === "creator" ? "volt" : "outline-dark"} className="mt-5 w-full">
-                {paid ? `Get ${p.name}` : "Start free"}
-              </ButtonLink>
-              <div className={cx("mt-5 rounded-xl border p-3.5", tone?.box ?? "border-edge bg-night-3")}>
-                <p className="text-sm font-bold text-snow">
-                  {p.videos} videos <span className="font-normal text-fog">{p.period === "lifetime" ? "to try" : "/ month"}</span>
-                </p>
-                <p className="mt-1 text-xs text-fog">
-                  Up to <b className="text-snow/85">{p.maxFootageMinutes} min</b> of footage · <b className="text-snow/85">{p.maxVariations}</b> {p.maxVariations > 1 ? "takes" : "take"} at once
-                </p>
-                <p className="text-xs text-fog">
-                  <b className="text-snow/85">{p.revisionsPerVideo}</b> free changes per video
-                </p>
-              </div>
-              <ul className="mt-5 flex-1 space-y-2.5 text-[13px]">
-                {ROWS.map(([label, ok]) =>
-                  ok(p) ? (
-                    <li key={label} className="flex items-start gap-2.5 text-snow/85">
-                      <IconCheck className={cx("mt-0.5 size-4 shrink-0", tone?.check ?? "text-volt")} />
-                      {label}
-                    </li>
-                  ) : (
-                    <li key={label} className="flex items-start gap-2.5 text-faint line-through decoration-faint/50">
-                      <IconX className="mt-0.5 size-3.5 shrink-0" />
-                      {label}
-                    </li>
-                  ),
-                )}
-              </ul>
-            </div>
+            <Card
+              key={p.id}
+              tone={tone}
+              name={p.name}
+              tag={p.id === "creator" ? "Recommended" : p.id === "pro" ? "Most videos" : "For your AI"}
+              tagline={p.tagline}
+              price={money(perMonth)}
+              per="/ month"
+              note={yearly ? `${money(Math.round(p.usd.yearlyPerMonth * 12))} billed once a year` : "Billed monthly · cancel anytime"}
+              cta={`Get ${p.name}`}
+              href={checkout(p)}
+              headline={`${p.videos} videos every month`}
+              sub={p.appEditor ? "Edit in the app or through your AI" : "Your AI does the editing over MCP"}
+              lines={perks(p)}
+            />
           );
         })}
       </div>
-      <p className="mx-auto mt-6 max-w-2xl text-center text-xs leading-relaxed text-faint">
-        Secure checkout by Whop — cards, Apple Pay and Google Pay. 1 video = 1 finished edit; failed edits never count. Cancel in one click and keep your plan until the period ends.
-      </p>
+      <ul className="mx-auto mt-12 flex max-w-4xl flex-wrap items-center justify-center gap-x-7 gap-y-3 text-[14px] font-medium text-fog">
+        {["Secure checkout by Whop", "Cards, Apple Pay & Google Pay", "Cancel in one click", "Failed edits never count"].map((t) => (
+          <li key={t} className="inline-flex items-center gap-2">
+            <IconCheck className="size-4 text-snow" /> {t}
+          </li>
+        ))}
+      </ul>
+      {compareLink && (
+        <p className="mt-5 text-center">
+          <Link href="/pricing" className="text-[15px] font-medium text-snow underline decoration-edge-2 underline-offset-4 transition hover:decoration-snow">
+            Compare every feature →
+          </Link>
+        </p>
+      )}
     </div>
   );
 }

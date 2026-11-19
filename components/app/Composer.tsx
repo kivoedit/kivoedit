@@ -8,7 +8,10 @@ import { CAPTION_STYLE_IDS, VIBES, type AnimationLevel, type CaptionStyleId, typ
 import { api, ApiError, uploadFile } from "@/lib/client-api";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
-import { IconArrowUp, IconFilm, IconLink, IconSliders, IconSpark, IconUpload, IconX } from "../icons";
+import { formatById, type Format } from "@/lib/formats";
+import { StyleCards } from "../StyleCards";
+import { MicButton } from "../MicButton";
+import { IconArrowUp, IconFilm, IconLink, IconSliders, IconUpload, IconX } from "../icons";
 import { Progress, Spinner, cx } from "../ui";
 import { Menu, Popover, Seg, Toggle } from "../ui-client";
 
@@ -29,6 +32,10 @@ export interface ComposerPlan {
 
 export interface ComposerHandle {
   apply: (p: { style?: Vibe | "auto"; prompt?: string }) => void;
+  /** Home-page quick actions: the same controls as the composer's own buttons. */
+  openFiles: () => void;
+  openLink: () => void;
+  pickFormat: (id: string) => void;
 }
 
 const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -51,9 +58,9 @@ type Aspect = "auto" | "9:16" | "1:1" | "16:9";
 /** The composer: clips + links + prompt + style/format/length + advanced options -> a new edit. */
 export const Composer = forwardRef<
   ComposerHandle,
-  { plan: ComposerPlan; initialPrompt?: string; initialStyle?: Vibe | "auto"; initialLink?: string; initialCaption?: CaptionStyleId; initialMode?: "edit" | "enhance" }
+  { plan: ComposerPlan; initialPrompt?: string; initialStyle?: Vibe | "auto"; initialLink?: string; initialCaption?: CaptionStyleId; initialMode?: "edit" | "enhance"; initialFormat?: string; onModeChange?: (mode: "edit" | "enhance") => void }
 >(function Composer(
-  { plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit" },
+  { plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange },
   ref,
 ) {
   const router = useRouter();
@@ -79,6 +86,28 @@ export const Composer = forwardRef<
   const [sfx, setSfx] = useState(true);
   const [variations, setVariations] = useState(1);
 
+  const [formatId, setFormatId] = useState(initialFormat ?? (initialMode === "enhance" ? "polish" : "auto"));
+  const voiceBase = useRef<string | null>(null);
+
+  /** A format sets everything at once; the Options menu can still fine-tune it. */
+  const pickFormat = useCallback((f: Format) => {
+    setFormatId(f.id);
+    setStyle(f.vibe);
+    setLength(f.length === "auto" ? "auto" : (String(f.length) as Length));
+    setAnimation(f.animation);
+    setGraphics(f.graphics);
+    setCaptionsOn(true);
+    setCaptionStyle(f.captions);
+    setMode(f.mode);
+  }, []);
+  useEffect(() => {
+    if (initialFormat) pickFormat(formatById(initialFormat));
+  }, [initialFormat, pickFormat]);
+  // Lets the page's mode toggle (Ref 02's segmented control) follow whatever the composer is set to.
+  useEffect(() => {
+    onModeChange?.(mode);
+  }, [mode, onModeChange]);
+
   const [phase, setPhase] = useState<"idle" | "creating" | "uploading" | "starting">("idle");
   const [progress, setProgress] = useState<Record<string, number>>({});
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
@@ -87,6 +116,13 @@ export const Composer = forwardRef<
     apply: (p) => {
       if (p.style) setStyle(p.style);
       if (p.prompt !== undefined) setPrompt(p.prompt);
+      textRef.current?.focus();
+    },
+    openFiles: () => inputRef.current?.click(),
+    // The link box focuses itself when it appears.
+    openLink: () => setShowLink(true),
+    pickFormat: (id) => {
+      pickFormat(formatById(id));
       textRef.current?.focus();
     },
   }));
@@ -137,7 +173,9 @@ export const Composer = forwardRef<
     setError(null);
     try {
       setPhase("creating");
-      const { id } = await api<{ id: string }>("/api/projects", { body: { title: prompt.trim() ? prompt.trim().slice(0, 60) : undefined } });
+      const fmt = formatById(formatId);
+      const title = (prompt.trim() || (fmt.id !== "auto" ? fmt.label : "")).slice(0, 60);
+      const { id } = await api<{ id: string }>("/api/projects", { body: { title: title || undefined } });
       if (clips.length) {
         const { uploads } = await api<{ uploads: Array<{ assetId: string; uploadUrl: string; contentType: string }> }>(`/api/projects/${id}/uploads`, {
           body: { files: clips.map((c) => ({ name: c.file.name, size: c.file.size, type: c.file.type || "video/mp4" })) },
@@ -159,7 +197,8 @@ export const Composer = forwardRef<
       setPhase("starting");
       await api(`/api/projects/${id}/generate`, {
         body: {
-          prompt: prompt.trim() || undefined,
+          // What the user said wins; otherwise the format's brief tells the AI what to make.
+          prompt: [prompt.trim(), fmt.brief].filter(Boolean).join(" ").slice(0, 1000) || undefined,
           vibe: style,
           length: length === "auto" ? "auto" : Number(length),
           aspect,
@@ -183,32 +222,11 @@ export const Composer = forwardRef<
 
   return (
     <div className="w-full">
-      <div role="tablist" aria-label="What are you starting from" className="mx-auto mb-3 flex w-fit max-w-full gap-1 rounded-2xl border border-edge bg-night-2 p-1">
-        {(
-          [
-            { id: "edit", label: "Edit raw clips", icon: IconFilm },
-            { id: "enhance", label: "Enhance a finished video", icon: IconSpark },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={mode === t.id}
-            onClick={() => setMode(t.id)}
-            className={cx("flex h-9 min-w-0 items-center gap-2 rounded-xl px-3.5 text-[13px] font-semibold transition", mode === t.id ? "bg-snow text-ink" : "text-snow/70 hover:text-snow")}
-          >
-            <t.icon className="size-4 shrink-0" /> <span className="truncate">{t.label}</span>
-          </button>
-        ))}
-      </div>
-      {mode === "enhance" && (
-        <p className="mx-auto mb-3 max-w-xl text-center text-xs text-fog">Upload a video that is already edited. Volt keeps your cut and audio exactly, and adds captions, punch-in zooms and motion graphics.</p>
-      )}
       <div
         className={cx(
-          "relative rounded-[26px] border bg-night-2 p-2 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.9)] transition",
-          dragging ? "border-volt/70 ring-4 ring-volt/15" : "border-edge-2",
+          // Ref 02: the composer sits in a gradient hairline; dropping files turns it solid blue.
+          "relative rounded-[16px] p-2 shadow-[0_30px_80px_-40px_rgb(12_12_12/0.18)] transition",
+          dragging ? "border-[1.2px] border-snow bg-night-2 ring-4 ring-black/[0.06]" : "hairline",
         )}
         onDragOver={(e) => {
           e.preventDefault();
@@ -224,7 +242,7 @@ export const Composer = forwardRef<
         }}
       >
         {dragging && (
-          <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center rounded-[20px] border-2 border-dashed border-volt/70 bg-night-2/90 text-volt">
+          <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center rounded-[12px] border-2 border-dashed border-snow/40 bg-white/90 text-snow">
             <IconUpload className="size-8" />
             <p className="mt-2 text-sm font-medium">Drop your clips</p>
           </div>
@@ -237,7 +255,7 @@ export const Composer = forwardRef<
               <div key={c.key} className="group relative w-[58px] shrink-0">
                 <div className="relative aspect-[9/16] overflow-hidden rounded-lg bg-night-4">
                   <video src={`${c.url}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover" />
-                  {c.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 font-mono text-[9px] text-white">{fmtDur(c.duration)}</span>}
+                  {c.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(c.duration)}</span>}
                   {phase === "uploading" && (
                     <div className="absolute inset-x-1 bottom-1">
                       <Progress dark value={progress[c.key] ?? 0} className="h-1" />
@@ -252,7 +270,7 @@ export const Composer = forwardRef<
                       URL.revokeObjectURL(c.url);
                       setClips((p) => p.filter((x) => x.key !== c.key));
                     }}
-                    className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-snow text-ink opacity-0 shadow transition group-hover:opacity-100 focus:opacity-100"
+                    className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-deep text-white opacity-0 shadow transition group-hover:opacity-100 focus:opacity-100"
                   >
                     <IconX className="size-3" />
                   </button>
@@ -261,10 +279,10 @@ export const Composer = forwardRef<
             ))}
             {links.map((l) => (
               <div key={l} className="group relative flex h-[103px] w-[150px] shrink-0 flex-col justify-between rounded-lg border border-edge bg-night-3 p-2.5">
-                <IconLink className="size-4 text-volt" />
+                <IconLink className="size-4 text-snow" />
                 <p className="line-clamp-3 break-all text-[11px] leading-snug text-snow/70">{l.replace(/^https?:\/\//, "")}</p>
                 {!busy && (
-                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((x) => x !== l))} className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-snow text-ink opacity-0 shadow group-hover:opacity-100 focus:opacity-100">
+                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((x) => x !== l))} className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-deep text-white opacity-0 shadow group-hover:opacity-100 focus:opacity-100">
                     <IconX className="size-3" />
                   </button>
                 )}
@@ -287,41 +305,66 @@ export const Composer = forwardRef<
               onChange={(e) => setLinkDraft(e.target.value)}
               onKeyDown={enterToSubmit(addLink)}
               placeholder="Paste a Google Drive, Dropbox or direct video link"
-              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-snow outline-none placeholder:text-fog"
+              aria-label="Video link"
+              className="h-11 min-w-0 flex-1 bg-transparent text-[16px] text-snow outline-none placeholder:text-faint sm:text-sm"
             />
-            <button type="button" onClick={addLink} className="h-7 rounded-lg bg-snow px-3 text-xs font-medium text-ink">
+            <button type="button" onClick={addLink} className="h-7 rounded-lg bg-deep px-3 text-xs font-semibold text-white">
               Add
             </button>
           </div>
         )}
+
+        {!hasMedia && (
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            disabled={busy}
+            className="mx-2 mt-2 flex w-[calc(100%-1rem)] flex-col items-center justify-center rounded-[20px] border-2 border-dashed border-edge-2 bg-night-3/60 px-4 py-7 text-center transition hover:border-snow/30 hover:bg-surface"
+          >
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-volt text-white btn-glow">
+              <IconUpload className="size-5" />
+            </span>
+            <span className="mt-3 text-[15px] font-semibold text-snow">Drop your raw clips here</span>
+            <span className="mt-0.5 text-[13px] text-fog">or click to choose files · paste a link with the 🔗 button</span>
+          </button>
+        )}
+
+        <div className="px-2 pt-3">
+          <p className="mb-1.5 px-1 text-[12px] font-semibold text-fog">
+            Pick a style <span className="font-normal text-faint">— or leave it and the AI decides. Every card is a real EditMax edit.</span>
+          </p>
+          <StyleCards value={formatId} onChange={pickFormat} bleed={false} small />
+          {mode === "enhance" && <p className="mt-1 px-1 text-[12px] text-fog">Your cut and audio stay exactly as they are; EditMax adds captions, punch-in zooms and motion graphics.</p>}
+        </div>
 
         <textarea
           ref={textRef}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={enterToSubmit(() => void submit(), { modifier: true })}
-          rows={3}
+          rows={2}
           maxLength={1000}
-          placeholder={hasMedia ? "How should Volt edit it? e.g. “30s gym reel, cut to the beat, big captions”" : "Describe your video, or drop footage…"}
-          aria-label="Describe your video"
-          className="block w-full resize-none bg-transparent px-3.5 pb-2 pt-3.5 text-[15px] text-snow outline-none placeholder:text-fog/80"
+          placeholder="How do you want to edit your video? Optional — e.g. “start with the deadlift”. Or tap the mic and say it."
+          aria-label="Anything specific (optional)"
+          className="block w-full resize-none bg-transparent px-3.5 pb-2 pt-3 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[15px]"
         />
 
         <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1">
           <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="flex size-8 items-center justify-center rounded-full border border-edge bg-night-3 text-snow/80 hover:border-edge-2 hover:text-snow" aria-label="Upload clips" title="Upload clips">
             <IconUpload className="size-4" />
           </button>
-          <button type="button" onClick={() => setShowLink(!showLink)} disabled={busy} className={cx("flex size-8 items-center justify-center rounded-full border transition", showLink ? "border-volt/50 bg-volt/15 text-volt" : "border-edge bg-night-3 text-snow/80 hover:text-snow")} aria-label="Paste a link" title="Paste a link">
+          <button type="button" onClick={() => setShowLink(!showLink)} disabled={busy} className={cx("flex size-8 items-center justify-center rounded-full border transition", showLink ? "border-snow bg-snow text-white" : "border-edge bg-night-3 text-snow/80 hover:text-snow")} aria-label="Paste a link" title="Paste a link">
             <IconLink className="size-4" />
           </button>
-          <span className="mx-0.5 h-5 w-px bg-edge" />
-          <Menu
-            value={style}
-            onChange={setStyle}
-            icon={<IconSpark className="size-3.5 text-volt" />}
-            label={(v) => (v === "auto" ? "Auto style" : VIBE_PRESETS[v].label)}
-            options={[{ value: "auto" as const, label: "Auto", hint: "Volt picks from your footage" }, ...VIBES.map((v) => ({ value: v, label: VIBE_PRESETS[v].label, hint: VIBE_PRESETS[v].description }))]}
+          <MicButton
+            size="sm"
+            onText={(t, final) => {
+              if (voiceBase.current === null) voiceBase.current = prompt.trim();
+              setPrompt([voiceBase.current, t].filter(Boolean).join(" "));
+              if (final) voiceBase.current = null;
+            }}
           />
+          <span className="mx-0.5 h-5 w-px bg-edge" />
           <Menu
             value={aspect}
             onChange={setAspect}
@@ -342,7 +385,7 @@ export const Composer = forwardRef<
           <Popover
             className="w-[320px]"
             trigger={(open) => (
-              <button type="button" className={cx("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs transition", open ? "border-volt/50 text-volt" : "border-edge bg-night-3 text-snow/90 hover:border-edge-2")}>
+              <button type="button" className={cx("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs transition", open ? "border-snow/40 bg-white text-snow" : "border-edge bg-night-3 text-snow/90 hover:border-edge-2")}>
                 <IconSliders className="size-3.5" /> Options
               </button>
             )}
@@ -355,7 +398,7 @@ export const Composer = forwardRef<
                 <Seg value={graphics} onChange={setGraphics} options={[{ value: "off", label: "Off" }, { value: "subtle", label: "Subtle" }, { value: "rich", label: "Rich" }]} />
               </Row>
               <Row label="Music">
-                <Seg value={music} onChange={setMusic} options={[{ value: "auto", label: "Volt picks" }, { value: "original", label: "Original" }, { value: "none", label: "None" }]} />
+                <Seg value={music} onChange={setMusic} options={[{ value: "auto", label: "EditMax picks" }, { value: "original", label: "Original" }, { value: "none", label: "None" }]} />
               </Row>
               <Row label="Captions">
                 <Toggle checked={captionsOn} onChange={setCaptionsOn} label="Captions" />
@@ -368,7 +411,7 @@ export const Composer = forwardRef<
                       type="button"
                       onClick={() => setCaptionStyle(id)}
                       style={id !== "auto" && CAPTION_STYLES[id].family ? { fontFamily: `"${CAPTION_STYLES[id].family}"` } : undefined}
-                      className={cx("rounded-full border px-2.5 py-1 text-xs transition", captionStyle === id ? "border-volt bg-volt text-ink" : "border-edge-2 text-snow/75 hover:text-snow")}
+                      className={cx("rounded-full border px-2.5 py-1 text-xs transition", captionStyle === id ? "border-snow bg-snow text-white" : "border-edge-2 text-snow/75 hover:text-snow")}
                     >
                       {id === "auto" ? "Match style" : CAPTION_STYLES[id].label}
                     </button>
@@ -395,7 +438,7 @@ export const Composer = forwardRef<
             type="button"
             onClick={submit}
             disabled={!canSubmit}
-            className="ml-auto flex h-9 items-center gap-2 rounded-full bg-volt pl-4 pr-3 text-sm font-semibold text-ink shadow-[inset_0_-2px_0_rgb(0_0_0/0.15)] transition hover:bg-volt-bright disabled:bg-night-4 disabled:text-fog disabled:shadow-none"
+            className="btn-primary ml-auto flex h-9 items-center gap-2 rounded-full pl-4 pr-3 text-sm font-semibold text-white transition disabled:bg-night-4 disabled:text-fog disabled:shadow-none"
           >
             {busy ? <Spinner className="size-3.5" /> : null}
             {phase === "creating" ? "Preparing" : phase === "uploading" ? `Uploading ${Math.round(overall * 100)}%` : phase === "starting" ? "Starting" : variations > 1 ? `Create ${variations}` : "Create"}
@@ -405,31 +448,31 @@ export const Composer = forwardRef<
 
         {links.length > 0 && (
           <label className="mx-2 mb-1 mt-2 flex items-start gap-2 rounded-xl bg-night-3 px-3 py-2 text-xs text-snow/75">
-            <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-0.5 accent-[#bece16]" />I own these videos or have permission to use them.
+            <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-0.5 accent-[#0c0c0c]" />I own these videos or have permission to use them.
           </label>
         )}
       </div>
 
       <div className="mt-2 min-h-5 px-2 text-xs">
         {error ? (
-          <p className="text-[#ff8a8e]">
+          <p className="text-danger">
             {error.message}{" "}
             {error.upgrade && (
-              <button type="button" onClick={() => openPaywall({ reason: "upgrade" })} className="font-semibold text-volt underline">
+              <button type="button" onClick={() => openPaywall({ reason: "upgrade" })} className="font-semibold text-snow underline">
                 See plans
               </button>
             )}
           </p>
         ) : tooMuch ? (
-          <p className="text-[#ff8a8e]">
+          <p className="text-danger">
             {fmtDur(total)} of footage — the {plan.name} plan allows {plan.maxFootageMinutes} min per video.
           </p>
         ) : tooMany ? (
-          <p className="text-[#ff8a8e]">The {plan.name} plan allows {plan.maxClips} clips or links per video.</p>
+          <p className="text-danger">The {plan.name} plan allows {plan.maxClips} clips or links per video.</p>
         ) : outOfVideos ? (
           <p className="text-fog">
             You&apos;re out of videos on this plan.{" "}
-            <Link href="/app/billing" className="text-volt underline">
+            <Link href="/app/billing" className="text-snow underline">
               Upgrade
             </Link>
           </p>

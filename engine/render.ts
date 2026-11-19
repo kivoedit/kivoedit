@@ -14,7 +14,7 @@ const n3 = (v: number) => v.toFixed(3);
  * Video filter chain for one shot, on a frame already cropped/scaled to W x H.
  * Zoom is done with a per-frame `scale` (eval=frame) + `crop`, which is smooth (no zoompan jitter).
  */
-function effectChain(shot: Shot, W: number, H: number, D: number): string {
+function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number[] = [], amp = 0): string {
   const s = shot.strength;
   let staticZoom = 1;
   let zoom: string | null = null;
@@ -70,10 +70,14 @@ function effectChain(shot: Shot, W: number, H: number, D: number): string {
       break;
   }
 
+  // Beat hits: a quick zoom bump that decays in ~0.2 s on every beat inside this shot (music edits only).
+  const hits = amp > 0 && pulses.length ? `(1+${n3(amp)}*(${pulses.slice(0, 8).map((b) => `gte(t,${n3(b)})*exp(-16*(t-${n3(b)}))`).join("+")}))` : null;
+  if (hits && staticZoom < 1.04) staticZoom = 1.04; // headroom so the bump never shows the frame edge
+
   const chain: string[] = [];
-  const dynamic = zoom !== null || trans !== null;
+  const dynamic = zoom !== null || trans !== null || hits !== null;
   if (dynamic) {
-    const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}`;
+    const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${hits ?? "1"}`;
     chain.push(`scale=w=${expr(`trunc(${W}*${Z}/2)*2`)}:h=${expr(`trunc(${H}*${Z}/2)*2`)}:eval=frame`);
   } else if (staticZoom > 1) {
     chain.push(`scale=${Math.round((W * staticZoom) / 2) * 2}:${Math.round((H * staticZoom) / 2) * 2}`);
@@ -86,7 +90,7 @@ function effectChain(shot: Shot, W: number, H: number, D: number): string {
 }
 
 /** Render one shot to a normalized clip: W x H, 30 fps, yuv420p, 48 kHz stereo audio (silence if muted). */
-async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string): Promise<void> {
+async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = []): Promise<void> {
   const { width: W, height: H, fps } = edl;
   const srcLen = shot.out - shot.in;
   const D = shotDuration(shot);
@@ -108,10 +112,13 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string): Prom
     cy = clamp(Math.round(shot.cy * sh - ch / 2), 0, sh - ch);
   }
 
+  // Low-resolution sources (screen recordings, old phones) get a sharper scaler and light sharpening.
+  const upscale = W / cw;
+  const scaler = upscale > 1.5 ? `scale=${W}:${H}:flags=lanczos,unsharp=5:5:${upscale > 2.2 ? "0.8" : "0.5"}:5:5:0` : `scale=${W}:${H}:flags=bicubic`;
   const v =
     `[0:v]${hdrToSdr(asset.hdr)}setpts=(PTS-STARTPTS)/${n3(shot.speed)},fps=${fps},` +
-    `crop=${cw}:${ch}:${cx}:${cy},scale=${W}:${H}:flags=bicubic,setsar=1` +
-    effectChain(shot, W, H, D) +
+    `crop=${cw}:${ch}:${cx}:${cy},${scaler},setsar=1` +
+    effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
 
@@ -177,11 +184,20 @@ export async function renderEdl(
   const run = limiter(config.concurrency);
   let done = 0;
 
+  // Where each shot starts on the output timeline, so beats can be placed inside it.
+  const starts: number[] = [];
+  edl.shots.reduce((t, s) => (starts.push(t), t + shotDuration(s)), 0);
+  const beatsIn = (i: number) => {
+    const a = starts[i]!;
+    const b = a + shotDuration(edl.shots[i]!);
+    return (edl.beats ?? []).filter((x) => x > a + 0.06 && x < b - 0.06).map((x) => x - a);
+  };
+
   const segFiles = await Promise.all(
     edl.shots.map((shot, i) =>
       run(async () => {
         const file = path.join(dir, `seg_${String(i).padStart(3, "0")}.mp4`);
-        await renderShot(shot, byId.get(shot.assetId)!, edl, file);
+        await renderShot(shot, byId.get(shot.assetId)!, edl, file, beatsIn(i));
         onProgress?.(++done, edl.shots.length + 1);
         return file;
       }),
@@ -205,8 +221,11 @@ export async function renderEdl(
 
   const graph: string[] = [];
   graph.push(`${segFiles.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${n}:v=1:a=1[cv][ca]`);
-  graph.push(`[cv]ass=overlay.ass${fontsOpt}[vout]`);
-  graph.push(`[ca]volume=${n3(edl.originalAudioVolume)}[base]`);
+  // Colour grade first, then text and graphics on top (so captions stay pure white).
+  graph.push(`[cv]${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vout]`);
+  // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of presence).
+  const voice = edl.talking ? "highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2," : "";
+  graph.push(`[ca]${voice}volume=${n3(edl.originalAudioVolume)}[base]`);
   if (edl.music) {
     const m = edl.music;
     graph.push(
@@ -223,8 +242,12 @@ export async function renderEdl(
   } else {
     graph.push(`[base]anull[mixed]`);
   }
-  if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[aout]`);
-  else graph.push(`[mixed]alimiter=limit=0.95[aout]`);
+  // Every export lands at the loudness social apps play at (-14 LUFS, peaks under -2 dBTP, room for the AAC encoder), so nothing is quiet or clipped.
+  // The last limiter is a safety net: one-pass loudnorm can overshoot its peak target on sharp sounds (sound effects),
+  // and the AAC encoder adds a little more. Holding samples under -1.5 dBFS keeps the true peak clear of clipping.
+  const master = "alimiter=limit=0.95,loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,alimiter=limit=0.84:level=disabled";
+  if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,${master}[aout]`);
+  else graph.push(`[mixed]${master}[aout]`);
 
   await ffmpeg(
     [

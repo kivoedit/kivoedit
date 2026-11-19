@@ -1,6 +1,20 @@
-import { candidates, desiredLength, shotFromSegment, subjectAt, windowFor, wordsFor, type Candidate, type DraftPlan, type PlanContext } from "./plan-common";
+import { candidates, desiredLength, shotFromSegment, speechSpans, subjectAt, windowFor, type Candidate, type DraftPlan, type PlanContext } from "./plan-common";
 import type { Shot, Word } from "./types";
 import { overlap } from "./util";
+
+/**
+ * On-screen text the user asked for in their own words, for edits made without the AI:
+ * `Add "DAY 47" at the start`, `hook: leg day`, `text: easy dinner`. Returns null when there is none.
+ */
+export function hookFromNote(note: string | undefined): string | null {
+  if (!note) return null;
+  // Quoted words count only when the note asks for text ("add/show/write … 'X'"), not for emphasis ("make it "cinematic"").
+  const asksForText = /\b(add|show|put|write|text|hook|title|headline|say|saying|caption|overlay)\b/i.test(note);
+  const quoted = asksForText ? note.match(/["“”]([^"“”]{2,48})["“”]/) : null;
+  const labelled = note.match(/\b(?:hook|text|title|headline)\s*[:=-]\s*([^\n.;]{2,48})/i);
+  const text = (quoted?.[1] ?? labelled?.[1] ?? "").trim();
+  return text ? text.replace(/\s+/g, " ") : null;
+}
 
 /** Reorder by score but avoid two shots from the same clip in a row when possible. */
 function interleave(sorted: Candidate[]): Candidate[] {
@@ -16,59 +30,97 @@ function interleave(sorted: Candidate[]): Candidate[] {
 
 const FILLERS = new Set(["um", "uh", "uhm", "umm", "erm", "er", "ah", "hmm", "mm", "mhm"]);
 
+/** Longest a talking-head shot runs before EditMax cuts to a new framing (keeps energy up on long takes). */
+const MAX_TALK_SHOT = 5.5;
+
+/**
+ * Split a run of back-to-back words/phrase pieces into shots of at most MAX_TALK_SHOT seconds, cutting only
+ * between pieces and preferring the widest gap, so no word is ever clipped.
+ */
+function splitRun(run: Word[]): Word[][] {
+  const len = run[run.length - 1]!.end - run[0]!.start;
+  if (len <= MAX_TALK_SHOT || run.length < 2) return [run];
+  let best = -1;
+  let bestScore = -Infinity;
+  for (let i = 1; i < run.length; i++) {
+    const left = run[i - 1]!.end - run[0]!.start;
+    const right = run[run.length - 1]!.end - run[i]!.start;
+    if (left < 1.6 || right < 1.6) continue;
+    const gap = run[i]!.start - run[i - 1]!.end;
+    // Prefer cuts near the middle, at real gaps, and after sentence ends.
+    const score = -Math.abs(left - right) / len + gap * 4 + (/[.!?,]$/.test(run[i - 1]!.text) ? 0.6 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  if (best === -1) return [run];
+  return [...splitRun(run.slice(0, best)), ...splitRun(run.slice(best))];
+}
+
 /**
  * Talking-head edit: keep every spoken phrase in order, cut out pauses (> 0.38 s) and filler words,
  * and alternate a slight punch-in so the jump cuts feel intentional.
  */
 function planJumpCuts(ctx: PlanContext): DraftPlan | null {
   const target = ctx.options.length;
-  const level = ctx.options.animation;
   const shots: Shot[] = [];
   let total = 0;
   for (const asset of ctx.assets) {
     if (total >= target) break;
-    const words = wordsFor(ctx, asset.id);
-    let run: Word[] = [];
-    const flush = () => {
-      if (!run.length || total >= target) {
-        run = [];
-        return;
-      }
-      const a = Math.max(0, run[0]!.start - 0.08);
-      const b = Math.min(asset.duration, run[run.length - 1]!.end + 0.14);
-      const excluded = ctx.options.exclude.some((x) => x.assetId === asset.id && overlap(x.start, x.end, a, b) > 0.5 * (b - a));
-      if (b - a >= 0.35 && !excluded) {
-        const { cx, cy } = subjectAt(ctx, asset.id, (a + b) / 2);
-        const odd = shots.length % 2 === 1;
-        shots.push({
-          assetId: asset.id,
-          in: a,
-          out: b,
-          speed: 1,
-          cx,
-          cy,
-          effect: level === "minimal" || !odd ? "none" : "punch_in",
-          strength: level === "max" ? 0.5 : 0.3,
-          transitionIn: "cut",
-          keepAudio: true,
-        });
-        total += b - a;
-      }
-      run = [];
-    };
-    for (const w of words) {
-      const token = w.text.toLowerCase().replace(/[^a-z'-]/g, "");
-      if (FILLERS.has(token)) {
-        flush();
-        continue;
-      }
-      const prev = run[run.length - 1];
-      if (prev && w.start - prev.end > 0.38) flush();
-      run.push(w);
-    }
-    flush();
+    // Words when there's a transcript; else spoken phrases found from the audio (cut at pauses, no filler removal).
+    total += jumpCut(ctx, asset.id, speechSpans(ctx, asset.id), shots, target - total);
   }
   return shots.length ? { shots, texts: [], title: "Talking head edit", jumpCut: true } : null;
+}
+
+/**
+ * Jump-cut one stretch of speech into `shots`: drop filler words and pauses (> 0.38 s), split long runs at natural
+ * gaps, and alternate a punch-in so the cuts feel intentional. `bounds` keeps the padding off neighbouring words
+ * (used when cutting single sentences). Returns the seconds added; stops once `budget` is used up.
+ */
+export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots: Shot[], budget = Infinity, bounds?: [number, number]): number {
+  const asset = ctx.assets.find((a) => a.id === assetId);
+  if (!asset) return 0;
+  const level = ctx.options.animation;
+  const lo = Math.max(0, bounds?.[0] ?? 0);
+  const hi = Math.min(asset.duration, bounds?.[1] ?? asset.duration);
+  let added = 0;
+  let run: Word[] = [];
+  const flush = () => {
+    if (!run.length || added >= budget) {
+      run = [];
+      return;
+    }
+    const pieces = splitRun(run);
+    pieces.forEach((piece, k) => {
+      if (added >= budget) return;
+      // Pieces of one run are back to back: no padding between them, so the speech stays continuous.
+      const a = k === 0 ? Math.max(lo, piece[0]!.start - 0.08) : piece[0]!.start;
+      const b = k === pieces.length - 1 ? Math.min(hi, piece[piece.length - 1]!.end + 0.14) : pieces[k + 1]![0]!.start;
+      const excluded = ctx.options.exclude.some((x) => x.assetId === asset.id && overlap(x.start, x.end, a, b) > 0.5 * (b - a));
+      if (b - a < 0.35 || excluded) return;
+      const { cx, cy } = subjectAt(ctx, asset.id, (a + b) / 2);
+      const odd = shots.length % 2 === 1;
+      // Alternate framings; on "max", long shots slowly push in instead of sitting still.
+      const effect = level === "minimal" ? (odd && k > 0 ? "punch_in" : "none") : odd ? "punch_in" : level === "max" && b - a > 3.5 ? "zoom_in" : "none";
+      shots.push({ assetId: asset.id, in: a, out: b, speed: 1, cx, cy, effect, strength: level === "max" ? 0.5 : 0.3, transitionIn: "cut", keepAudio: true });
+      added += b - a;
+    });
+    run = [];
+  };
+  for (const w of words) {
+    const token = w.text.toLowerCase().replace(/[^a-z'-]/g, "");
+    if (FILLERS.has(token)) {
+      flush();
+      continue;
+    }
+    const prev = run[run.length - 1];
+    if (prev && w.start - prev.end > 0.38) flush();
+    run.push(w);
+  }
+  flush();
+  return added;
 }
 
 /**
@@ -81,8 +133,8 @@ function planKeep(ctx: PlanContext): DraftPlan | null {
   const level = ctx.options.animation;
   const shots: Shot[] = [];
   for (const asset of ctx.assets) {
-    const words = wordsFor(ctx, asset.id);
-    // Split points: gaps between words, else every ~3.5 s.
+    const words = speechSpans(ctx, asset.id);
+    // Split points: gaps between words (or spoken phrases), else every ~3.5 s.
     const cuts: number[] = [0];
     let last = 0;
     for (let i = 1; i < words.length; i++) {
@@ -123,7 +175,28 @@ function planKeep(ctx: PlanContext): DraftPlan | null {
  * Rule-based editor. Deterministic for a given seed. Used when there is no AI key, when the AI fails,
  * and as a source of filler shots when the AI plan comes out too short.
  */
+/**
+ * One slow-motion highlight for energetic and cinematic edits — only on high-frame-rate footage (≥ 48 fps), where
+ * slowing down stays smooth. Picks a mid-edit shot without speech and pushes in slowly while it plays.
+ */
+function addSlowMo(ctx: PlanContext, plan: DraftPlan) {
+  if (plan.jumpCut || ctx.options.animation === "minimal" || !["hype", "fitness", "cinematic"].includes(ctx.options.vibe)) return;
+  const fps = (id: string) => ctx.assets.find((a) => a.id === id)?.fps ?? 30;
+  const options = plan.shots.map((s, i) => i).filter((i) => i > 0 && i < plan.shots.length - 1 && !plan.shots[i]!.keepAudio && fps(plan.shots[i]!.assetId) >= 48 && plan.shots[i]!.out - plan.shots[i]!.in >= 0.7);
+  if (!options.length) return;
+  const i = options[Math.floor(options.length / 2)]!;
+  plan.shots[i] = { ...plan.shots[i]!, speed: ctx.options.vibe === "cinematic" ? 0.6 : 0.5, effect: "zoom_in", strength: 0.6 };
+}
+
 export function planRules(ctx: PlanContext): DraftPlan {
+  const plan = planRulesInner(ctx);
+  addSlowMo(ctx, plan);
+  const hook = hookFromNote(ctx.options.note);
+  if (hook && !plan.texts.length && ctx.options.graphics !== "off") plan.texts = [{ text: hook, start: 0, end: 2.4 }];
+  return plan;
+}
+
+function planRulesInner(ctx: PlanContext): DraftPlan {
   if (ctx.options.keepCut) {
     const keep = planKeep(ctx);
     if (keep) return keep;

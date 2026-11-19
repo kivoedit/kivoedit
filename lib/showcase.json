@@ -1,0 +1,220 @@
+[
+  {
+    "id": "cooking",
+    "label": "Recipe / food",
+    "scene": "kitchen",
+    "src": "/showcase/cooking.mp4",
+    "poster": "/showcase/cooking.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Kuiyibo Campos",
+        "page": "https://www.pexels.com/video/18105251/"
+      },
+      {
+        "author": "RDNE Stock project",
+        "page": "https://www.pexels.com/video/10432090/"
+      },
+      {
+        "author": "Klaus Nielsen",
+        "page": "https://www.pexels.com/video/6288854/"
+      }
+    ]
+  },
+  {
+    "id": "gym",
+    "label": "Gym montage",
+    "scene": "gym",
+    "src": "/showcase/gym.mp4",
+    "poster": "/showcase/gym.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Kaboompics.com",
+        "page": "https://www.pexels.com/video/7314350/"
+      },
+      {
+        "author": "Tima Miroshnichenko",
+        "page": "https://www.pexels.com/video/5319426/"
+      },
+      {
+        "author": "Yaroslav Shuraev",
+        "page": "https://www.pexels.com/video/8477593/"
+      }
+    ]
+  },
+  {
+    "id": "raw-gym",
+    "label": "Raw footage",
+    "scene": null,
+    "src": "/showcase/raw-gym.mp4",
+    "poster": "/showcase/raw-gym.jpg",
+    "shots": 3,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Kaboompics.com",
+        "page": "https://www.pexels.com/video/7314350/"
+      },
+      {
+        "author": "Tima Miroshnichenko",
+        "page": "https://www.pexels.com/video/5319426/"
+      },
+      {
+        "author": "Yaroslav Shuraev",
+        "page": "https://www.pexels.com/video/8477593/"
+      }
+    ]
+  },
+  {
+    "id": "party",
+    "label": "Viral reel",
+    "scene": "city",
+    "src": "/showcase/party.mp4",
+    "poster": "/showcase/party.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      },
+      {
+        "author": "Katrin Bolovtsova",
+        "page": "https://www.pexels.com/video/5978956/"
+      },
+      {
+        "author": "Belén Montero",
+        "page": "https://www.pexels.com/video/34636825/"
+      }
+    ]
+  },
+  {
+    "id": "travel",
+    "label": "Travel vlog",
+    "scene": "beach",
+    "src": "/showcase/travel.mp4",
+    "poster": "/showcase/travel.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Mikail Arabacı",
+        "page": "https://www.pexels.com/video/39431520/"
+      },
+      {
+        "author": "Roman Odintsov",
+        "page": "https://www.pexels.com/video/11760025/"
+      },
+      {
+        "author": "Laura Rudi",
+        "page": "https://www.pexels.com/video/39856655/"
+      }
+    ]
+  },
+  {
+    "id": "golden",
+    "label": "Cinematic",
+    "scene": "sunset",
+    "src": "/showcase/golden.mp4",
+    "poster": "/showcase/golden.jpg",
+    "shots": 1,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Dasha",
+        "page": "https://www.pexels.com/video/17613386/"
+      },
+      {
+        "author": "Evgenij Mikhailov",
+        "page": "https://www.pexels.com/video/33491955/"
+      },
+      {
+        "author": "Natali Yakubovych",
+        "page": "https://www.pexels.com/video/11212682/"
+      }
+    ]
+  },
+  {
+    "id": "grwm",
+    "label": "Aesthetic / GRWM",
+    "scene": null,
+    "src": "/showcase/grwm.mp4",
+    "poster": "/showcase/grwm.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Sora Shimazaki",
+        "page": "https://www.pexels.com/video/5937414/"
+      },
+      {
+        "author": "Greta Hoffman",
+        "page": "https://www.pexels.com/video/9474154/"
+      },
+      {
+        "author": "Bubble Media",
+        "page": "https://www.pexels.com/video/28719638/"
+      }
+    ]
+  },
+  {
+    "id": "skate",
+    "label": "Hype edit",
+    "scene": "street",
+    "src": "/showcase/skate.mp4",
+    "poster": "/showcase/skate.jpg",
+    "shots": 1,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Themba Mtegha",
+        "page": "https://www.pexels.com/video/33670184/"
+      },
+      {
+        "author": "Themba Mtegha",
+        "page": "https://www.pexels.com/video/33659788/"
+      },
+      {
+        "author": "Andres Idda Bianchi",
+        "page": "https://www.pexels.com/video/32361183/"
+      }
+    ]
+  },
+  {
+    "id": "podcast",
+    "label": "Podcast clip",
+    "scene": "podcast",
+    "src": "/showcase/podcast.mp4",
+    "poster": "/showcase/podcast.jpg",
+    "shots": 4,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/7599935/"
+      },
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/7600048/"
+      }
+    ]
+  },
+  {
+    "id": "storytime",
+    "label": "Talking head",
+    "scene": "studio",
+    "src": "/showcase/storytime.mp4",
+    "poster": "/showcase/storytime.jpg",
+    "shots": 4,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  }
+]

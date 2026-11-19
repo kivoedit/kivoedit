@@ -2,14 +2,40 @@
 import { enterToSubmit } from "@/lib/keys";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Aspect, EditOptions } from "@/engine/types";
 import { api, ApiError, type Me } from "@/lib/client-api";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import type { ProjectDetail } from "@/lib/projects";
-import { IconArrowUp, IconDownload, IconPlug, IconSpark } from "../icons";
+import {
+  IconArrowUp,
+  IconChat,
+  IconCheck,
+  IconChevronDown,
+  IconChevronLeft,
+  IconDownload,
+  IconExpand,
+  IconFilm,
+  IconMinus,
+  IconMusic,
+  IconMute,
+  IconPause,
+  IconPlay,
+  IconPlug,
+  IconPlus,
+  IconSliders,
+  IconSpark,
+  IconType,
+  IconVolume,
+} from "../icons";
+import { QualityChip } from "./QualityChip";
 import { Button, Progress, Spinner, cx } from "../ui";
-import { Seg } from "../ui-client";
+import { Popover, Seg } from "../ui-client";
+import { MicButton } from "../MicButton";
+import { EditPanel } from "./edit/EditPanel";
+import { fmt, TimelineEditor, TRACK } from "./edit/TimelineEditor";
+import { useDraft } from "./edit/useDraft";
+import { ReviewPrompt } from "./ReviewPrompt";
 
 type Detail = ProjectDetail;
 type Version = Detail["versions"][number];
@@ -34,8 +60,10 @@ const STAGES = [
   { key: "render", label: "Rendering" },
 ];
 const KIND: Record<string, string> = { generate: "First edit", variation: "Variation", prompt: "Chat edit", fix: "Quick fix" };
-const CLIP_COLORS = ["#4b5a2a", "#2f4d5c", "#5c3d2e", "#4a3a5e", "#2e5c48", "#5c5230", "#5c2e45", "#30455c"];
+const CLIP_COLORS = ["#8fb8ef", "#e9a0bd", "#8fd3b8", "#f0c48a", "#b6a6ec", "#88c6e8", "#efa98f", "#a9b8cc"];
 const GFX_LABEL: Record<string, string> = { hook: "Hook", callout: "Callout", number: "Number", list: "List", emphasis: "Impact", cta: "End card", progress: "Progress" };
+/** Timeline zoom steps: 100% fits the whole edit in view. */
+const ZOOMS = [1, 1.5, 2, 3, 4];
 
 export function Editor({ initial }: { initial: Detail }) {
   const router = useRouter();
@@ -44,13 +72,57 @@ export function Editor({ initial }: { initial: Detail }) {
   const [selected, setSelected] = useState<string | null>(initial.currentVersionId ?? initial.versions[0]?.id ?? null);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  /** Ask for a review once they download a finished video. */
+  const [askReview, setAskReview] = useState(false);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
   const [time, setTime] = useState(0);
+  const [panel, setPanel] = useState<"chat" | "edit">("chat");
+  const [selShot, setSelShot] = useState<number | null>(null);
+  const [selGfx, setSelGfx] = useState<string | null>(null);
+  const voiceBase = useRef<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const lastCurrent = useRef(initial.currentVersionId);
+  // Player and timeline view state (what you see, not what the edit is).
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const [zoom, setZoom] = useState(1);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
 
   const active = Boolean(d.job && (d.job.status === "queued" || d.job.status === "running"));
+
+  const seek = useCallback((t: number) => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = t;
+    setTime(t);
+  }, []);
+  const togglePlay = useCallback(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) void v.play().catch(() => undefined);
+    else v.pause();
+  }, []);
+  // Space plays and pauses, as in every editor, unless you are typing or on a control that uses it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.repeat) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(t.tagName))) return;
+      e.preventDefault();
+      togglePlay();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [togglePlay]);
+  // Zoomed in, the timeline follows the playhead while the video plays.
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el || zoom === 1 || !playing) return;
+    const x = (time / (videoRef.current?.duration || 1)) * el.scrollWidth;
+    if (x < el.scrollLeft + 40 || x > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = Math.max(0, x - el.clientWidth / 3);
+  }, [time, zoom, playing]);
 
   const refresh = useCallback(async () => {
     try {
@@ -80,6 +152,13 @@ export function Editor({ initial }: { initial: Detail }) {
 
   const version = d.versions.find((v) => v.id === selected) ?? d.versions[0] ?? null;
   const vOptions = (version?.options ?? d.options) as EditOptions | null;
+  // The timeline editor works on the version on screen; a new render switches it to the new version.
+  const draftApi = useDraft(panel === "edit" && version && !active ? version.id : null);
+  const editing = panel === "edit" && Boolean(draftApi.draft);
+  useEffect(() => {
+    setSelShot(null);
+    setSelGfx(null);
+  }, [version?.id]);
   const plan = me?.plan;
   const freeLeft = plan ? Math.max(0, plan.revisionsPerVideo - d.revisionsUsed) : null;
   const disabled = active || sending || !version;
@@ -120,230 +199,413 @@ export function Editor({ initial }: { initial: Detail }) {
   };
 
   const aspect = (vOptions?.aspect ?? "9:16") as Aspect;
-  const frame = aspect === "16:9" ? "aspect-video w-full max-w-[880px]" : aspect === "1:1" ? "aspect-square h-full max-h-[62vh]" : "aspect-[9/16] h-full max-h-[64vh]";
+  const frame = aspect === "16:9" ? "aspect-video w-full max-w-[880px]" : aspect === "1:1" ? "aspect-square h-full max-h-[60vh]" : "aspect-[9/16] h-full max-h-[62vh]";
+  const total = version?.timeline.duration ?? 0;
+  const zoomAt = ZOOMS.indexOf(zoom);
 
   return (
-    <div className="flex min-h-dvh flex-col lg:h-dvh">
-      {/* Top bar */}
-      <div className="flex flex-wrap items-center gap-3 border-b border-edge px-4 py-3 sm:px-6">
-        <Link href="/app/projects" className="text-sm text-fog hover:text-snow">
-          Projects
+    <div className="flex min-h-dvh flex-col bg-canvas lg:h-dvh">
+      {/* Toolbar: where you are, which version, what state it is in, and the way out (download). */}
+      <header className="relative z-20 flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 border-b border-edge bg-canvas/80 px-2.5 py-2 backdrop-blur-xl sm:px-4">
+        <Link href="/app/projects" aria-label="Back to projects" title="Projects" className="flex size-10 shrink-0 items-center justify-center rounded-full text-fog transition hover:bg-black/[0.04] hover:text-snow">
+          <IconChevronLeft className="size-5" />
         </Link>
-        <span className="text-edge-2">/</span>
-        <h1 className="min-w-0 max-w-[40vw] truncate text-sm font-medium">{d.title}</h1>
+        <h1 className="min-w-0 max-w-[44vw] truncate text-[15px] font-semibold tracking-[-0.01em] text-snow sm:max-w-[30vw]">{d.title}</h1>
+        {version && <VersionMenu versions={d.versions} current={version} onPick={setSelected} />}
         {active ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-volt/15 px-2.5 py-0.5 text-xs text-volt">
-            <span className="size-1.5 animate-blink rounded-full bg-volt" /> Editing
+          <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
+            <span className="size-1.5 animate-blink rounded-full bg-snow" /> Editing
           </span>
-        ) : version ? (
-          <span className="rounded-full bg-white/8 px-2.5 py-0.5 text-xs text-snow/70">v{version.number}</span>
+        ) : editing && draftApi.dirty ? (
+          <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
+            <span className="size-1.5 rounded-full bg-snow" /> Unrendered changes
+          </span>
         ) : null}
         {version && (
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {version.quality && !active && <QualityChip quality={version.quality} />}
             <Seg<Aspect> value={aspect} onChange={(a) => a !== aspect && !disabled && revise({ aspect: a })} options={[{ value: "9:16", label: "9:16" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
             {plan?.watermark && (
-              <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="hidden h-8 items-center rounded-full border border-volt/50 px-3 text-xs font-semibold text-volt transition hover:bg-volt/10 sm:inline-flex">
+              <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="font-label hidden h-9 items-center rounded-full border border-edge-2 px-3.5 text-[13px] font-semibold text-snow transition hover:bg-volt-soft sm:inline-flex">
                 Remove watermark
               </button>
             )}
-            <a href={version.downloadUrl} className="inline-flex h-8 items-center gap-1.5 rounded-full bg-snow px-3.5 text-xs font-semibold text-ink transition hover:bg-white">
-              <IconDownload className="size-3.5" /> Download
+            <a
+              href={version.downloadUrl}
+              onClick={() => setTimeout(() => setAskReview(true), 1200)}
+              className="btn-glow font-label inline-flex h-9 items-center gap-1.5 rounded-full bg-volt px-4 text-[13.5px] font-semibold text-white transition active:scale-[0.98]"
+            >
+              <IconDownload className="size-4" /> Download
             </a>
           </div>
         )}
-      </div>
+      </header>
 
-      <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[minmax(0,1fr)_400px]">
-        {/* Stage + timeline */}
-        <div className="flex min-h-0 min-w-0 flex-col">
-          <div className="relative flex min-h-[440px] flex-1 items-center justify-center overflow-hidden bg-[radial-gradient(60%_60%_at_50%_45%,#16180f,#0a0b09)] p-4 sm:p-8">
-            {version ? (
-              <div className={cx("relative overflow-hidden rounded-2xl bg-black shadow-[0_30px_80px_-20px_rgb(0_0_0/0.9)] ring-1 ring-white/5", frame)}>
-                <video
-                  ref={videoRef}
-                  key={version.id}
-                  src={version.videoUrl}
-                  poster={version.thumbUrl ?? undefined}
-                  controls
-                  playsInline
-                  autoPlay
-                  muted
-                  onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-                  className="size-full object-contain"
+      {/* minmax(0, …) columns: a long row of chips must scroll inside its panel, never widen the page. */}
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_392px]">
+        {/* Viewer + timeline */}
+        <div className="flex min-h-0 min-w-0 flex-col gap-3 p-3">
+          <div ref={stageRef} className="relative flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[22px] border border-edge bg-surface">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center p-4 sm:p-6">
+              <ReviewPrompt open={askReview && !active} projectId={d.id} onClose={() => setAskReview(false)} />
+              {version ? (
+                <div className={cx("relative overflow-hidden rounded-2xl border-4 border-white bg-night-4 shadow-[0_30px_70px_-30px_rgb(12_12_12/0.35)] ring-1 ring-black/5", frame)}>
+                  <video
+                    ref={videoRef}
+                    key={version.id}
+                    src={version.videoUrl}
+                    poster={version.thumbUrl ?? undefined}
+                    playsInline
+                    autoPlay
+                    muted={muted}
+                    onClick={togglePlay}
+                    onPlay={() => setPlaying(true)}
+                    onPause={() => setPlaying(false)}
+                    onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+                    className="size-full cursor-pointer object-contain"
+                  />
+                  {!playing && !active && (
+                    <button type="button" onClick={togglePlay} aria-label="Play" className="absolute inset-0 m-auto flex size-16 items-center justify-center rounded-full bg-white/90 text-snow shadow-[0_14px_30px_-12px_rgb(12_12_12/0.35)] backdrop-blur-md transition hover:bg-white active:scale-95">
+                      <IconPlay className="ml-0.5 size-7" fill="currentColor" />
+                    </button>
+                  )}
+                  {active ? (
+                    <div role="status" className="absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
+                      <Spinner className="size-3" /> Making your change…
+                    </div>
+                  ) : (
+                    editing &&
+                    draftApi.dirty && (
+                      <div className="absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
+                        <span className="size-1.5 rounded-full bg-snow" /> This is the last render. Render to see your changes.
+                      </div>
+                    )
+                  )}
+                </div>
+              ) : active && d.job ? (
+                <FirstEdit job={d.job} />
+              ) : d.status === "draft" ? (
+                <div className="max-w-sm text-center text-snow">
+                  <p className="text-[24px] font-bold tracking-[-0.02em]">This upload didn&apos;t finish</p>
+                  <p className="mt-2 text-[15px] text-fog">Start a new video and add your clips again.</p>
+                  <Link href="/app" className="btn-glow font-label mt-6 inline-flex h-11 items-center rounded-full bg-volt px-5 text-[14.5px] font-semibold text-white">
+                    New video
+                  </Link>
+                </div>
+              ) : (
+                <div className="max-w-md text-center text-snow">
+                  <p className="text-[24px] font-bold tracking-[-0.02em]">The edit didn&apos;t work</p>
+                  <p className="mt-2 whitespace-pre-line text-[15px] text-fog">{d.error ?? "Something went wrong."} You weren&apos;t charged.</p>
+                  <Button className="mt-6 rounded-full" onClick={retry} disabled={sending || !d.options}>
+                    {sending && <Spinner />} Try again
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            {/* Transport: the player's own controls, so the picture stays clean. */}
+            {version && (
+              <div className="flex items-center gap-2 border-t border-edge bg-white/70 px-3 py-2 text-snow backdrop-blur sm:gap-3 sm:px-4">
+                <button type="button" onClick={togglePlay} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (space)" : "Play (space)"} className="btn-primary flex size-10 shrink-0 items-center justify-center rounded-full transition active:scale-95">
+                  {playing ? <IconPause className="size-4" fill="currentColor" /> : <IconPlay className="ml-0.5 size-4" fill="currentColor" />}
+                </button>
+                <span className="shrink-0 font-mono text-[12.5px] tabular-nums text-snow">
+                  {fmt(Math.min(time, total))} <span className="text-faint">/ {fmt(total)}</span>
+                </span>
+                <input
+                  type="range"
+                  aria-label="Seek"
+                  min={0}
+                  max={total || 1}
+                  step={0.01}
+                  value={Math.min(time, total)}
+                  onChange={(e) => seek(Number(e.target.value))}
+                  className="scrub min-w-0 flex-1"
+                  style={{ "--p": `${total ? (Math.min(time, total) / total) * 100 : 0}%` } as CSSProperties}
                 />
-                {active && (
-                  <div className="absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-black/70 px-3 py-2 text-xs text-white backdrop-blur">
-                    <Spinner className="size-3" /> Making your change…
-                  </div>
-                )}
-              </div>
-            ) : active && d.job ? (
-              <FirstEdit job={d.job} />
-            ) : d.status === "draft" ? (
-              <div className="max-w-sm text-center">
-                <p className="text-2xl font-semibold tracking-tight">This upload didn&apos;t finish</p>
-                <p className="mt-2 text-sm text-fog">Start a new video and add your clips again.</p>
-                <Link href="/app" className="mt-6 inline-flex rounded-full bg-volt px-5 py-2.5 text-sm font-semibold text-ink">
-                  New video
-                </Link>
-              </div>
-            ) : (
-              <div className="max-w-md text-center">
-                <p className="text-2xl font-semibold tracking-tight">The edit didn&apos;t work</p>
-                <p className="mt-2 whitespace-pre-line text-sm text-fog">{d.error ?? "Something went wrong."} You weren&apos;t charged.</p>
-                <Button className="mt-6" onClick={retry} disabled={sending || !d.options}>
-                  {sending && <Spinner />} Try again
-                </Button>
+                <button type="button" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Turn sound on" : "Mute"} aria-pressed={!muted} className={cx("flex size-10 shrink-0 items-center justify-center rounded-full transition hover:bg-night-4", muted ? "text-faint" : "text-snow")}>
+                  {muted ? <IconMute className="size-[18px]" /> : <IconVolume className="size-[18px]" />}
+                </button>
+                <button type="button" onClick={() => void stageRef.current?.requestFullscreen?.().catch(() => undefined)} aria-label="Full screen" className="hidden size-10 shrink-0 items-center justify-center rounded-full text-faint transition hover:bg-night-4 hover:text-snow sm:flex">
+                  <IconExpand className="size-[18px]" />
+                </button>
               </div>
             )}
           </div>
 
           {version && (
-            <div className="border-t border-edge bg-night-2 px-4 py-3 sm:px-6">
-              <TimelineView
-                tl={version.timeline}
-                time={time}
-                onSeek={(t) => {
-                  if (videoRef.current) videoRef.current.currentTime = t;
-                }}
-              />
-              {d.versions.length > 0 && (
-                <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto">
-                  {d.versions.map((v) => (
-                    <button
-                      key={v.id}
-                      type="button"
-                      onClick={() => setSelected(v.id)}
-                      className={cx("flex shrink-0 items-center gap-2 rounded-xl border p-1.5 pr-3 text-left transition", v.id === version.id ? "border-volt/60 bg-volt/10" : "border-edge hover:border-edge-2")}
-                    >
-                      {v.thumbUrl && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={v.thumbUrl} alt="" className="h-10 w-7 rounded-md object-cover" />
-                      )}
-                      <span>
-                        <span className="block text-xs font-medium">v{v.number}</span>
-                        <span className="block max-w-[140px] truncate text-[11px] text-fog" title={v.instruction ?? undefined}>
-                          {v.instruction ?? KIND[v.kind] ?? v.kind}
-                        </span>
-                      </span>
-                    </button>
-                  ))}
+            <section aria-label="Timeline" className="rounded-[22px] border border-edge bg-night-2 p-3 sm:px-4">
+              <div className="mb-1.5 flex items-center justify-between gap-3">
+                <p className="font-label truncate text-[12.5px] text-fog">
+                  {editing && draftApi.draft
+                    ? `${draftApi.draft.shots.length} shots · ${draftApi.draft.graphics.length} text · drag to reorder`
+                    : `${version.timeline.shots.length} shots · ${version.timeline.graphics.length} text${version.timeline.music ? " · music" : ""}`}
+                </p>
+                <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Timeline zoom">
+                  <button type="button" onClick={() => setZoom(ZOOMS[zoomAt - 1]!)} disabled={zoomAt <= 0} aria-label="Zoom out" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
+                    <IconMinus className="size-4" />
+                  </button>
+                  <span className="font-label w-11 text-center text-[12px] tabular-nums text-fog">{Math.round(zoom * 100)}%</span>
+                  <button type="button" onClick={() => setZoom(ZOOMS[zoomAt + 1]!)} disabled={zoomAt >= ZOOMS.length - 1} aria-label="Zoom in" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
+                    <IconPlus className="size-4" />
+                  </button>
                 </div>
-              )}
-            </div>
+              </div>
+              <div className="flex gap-2">
+                <TrackLabels music={!editing && Boolean(version.timeline.music)} />
+                <div ref={scrollerRef} className="scroll-thin min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
+                  <div className="p-1" style={{ width: `${zoom * 100}%` }}>
+                    {editing ? (
+                      <TimelineEditor api={draftApi} selected={selShot} onSelect={setSelShot} selectedGraphic={selGfx} onSelectGraphic={setSelGfx} time={time} onSeek={seek} />
+                    ) : (
+                      <TimelineView tl={version.timeline} time={time} onSeek={seek} />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
           )}
         </div>
 
-        {/* Chat */}
-        <aside className="flex min-h-[560px] flex-col border-t border-edge bg-night-2 lg:min-h-0 lg:border-l lg:border-t-0">
-          <div className="flex items-center gap-2 border-b border-edge px-4 py-3">
-            <span className="flex size-7 items-center justify-center rounded-lg bg-volt text-sm font-black text-ink">V</span>
-            <div>
-              <p className="text-sm font-medium">Volt AI</p>
-              <p className="text-[11px] text-fog">{freeLeft !== null && version ? (freeLeft > 0 ? `${freeLeft} free change${freeLeft === 1 ? "" : "s"} left on this video` : "Changes now use 1 video each") : "Built-in editor"}</p>
-            </div>
-            <Link href="/app/connections" className="ml-auto inline-flex items-center gap-1 rounded-full border border-edge px-2.5 py-1 text-[11px] text-fog hover:text-snow" title="Use Claude, Cursor or ChatGPT">
-              <IconPlug className="size-3" /> Use your AI
-            </Link>
-          </div>
-
-          <div ref={chatRef} className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4">
-            {d.messages.map((m) => (
-              <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-8"}>
-                <div className={cx("whitespace-pre-line rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed", m.role === "user" ? "rounded-br-md bg-snow text-ink" : "rounded-bl-md border border-edge bg-night-3 text-snow/90")}>
-                  {m.text}
-                  {m.role === "assistant" && m.versionId && m.versionId !== version?.id && d.versions.some((v) => v.id === m.versionId) && (
-                    <button className="mt-1.5 block text-xs font-medium text-volt underline" onClick={() => setSelected(m.versionId)}>
-                      Show this version
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-            {active && d.job && (
-              <div className="mr-8 rounded-2xl border border-volt/25 bg-volt/[0.06] p-3.5">
-                <div className="mb-2 flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-2 text-snow">
-                    <Spinner className="size-3 text-volt" />
-                    {d.job.status === "queued" ? "Waiting for a free editor…" : (d.job.message ?? "Working")}
-                  </span>
-                  <span className="font-mono text-fog">{Math.round((d.job.progress ?? 0) * 100)}%</span>
-                </div>
-                <Progress dark value={d.job.progress ?? 0} />
-              </div>
-            )}
-            {version && !active && d.messages.length <= 3 && (
-              <div className="pt-2">
-                <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-fog">Try asking</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {SUGGESTIONS.map((s) => (
-                    <button key={s} type="button" onClick={() => setInput(s)} className="rounded-full border border-edge px-2.5 py-1 text-xs text-snow/75 hover:border-edge-2 hover:text-snow">
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-2.5 border-t border-edge p-3">
-            <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
-              {FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
+        {/* Chat and hand edits */}
+        <aside className="flex min-h-[560px] min-w-0 flex-col border-t border-edge bg-night-2 lg:min-h-0 lg:border-l lg:border-t-0">
+          <div className="flex items-center gap-2 border-b border-edge px-3 py-2.5">
+            <div role="tablist" aria-label="Editor panel" className="flex rounded-full border border-edge bg-night-3 p-0.5">
+              {(
+                [
+                  ["chat", "Chat", IconChat],
+                  ["edit", "Edit", IconSliders],
+                ] as const
+              ).map(([id, label, Icon]) => (
                 <button
-                  key={f.fix}
+                  key={id}
                   type="button"
-                  disabled={disabled}
-                  onClick={() => revise({ fix: f.fix })}
-                  className="shrink-0 rounded-full border border-edge bg-night-3 px-2.5 py-1 text-xs text-snow/75 transition hover:border-edge-2 hover:text-snow disabled:opacity-35"
+                  role="tab"
+                  aria-selected={panel === id}
+                  onClick={() => setPanel(id)}
+                  className={cx("font-label inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition", panel === id ? "bg-white text-ink shadow-[0_4px_14px_rgb(0_0_0/0.35)]" : "text-fog hover:text-snow")}
                 >
-                  {f.label}
+                  <Icon className="size-4" /> {label}
                 </button>
               ))}
             </div>
-            {error && (
-              <p className="rounded-xl bg-danger/15 px-3 py-2 text-xs text-[#ff8a8e]">
-                {error.message}{" "}
-                {error.upgrade && (
-                  <Link href="/app/billing" className="font-semibold text-volt underline">
-                    Upgrade
-                  </Link>
-                )}
-              </p>
-            )}
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const text = input.trim();
-                if (text && (await revise({ instruction: text }))) setInput("");
-              }}
-              className="flex items-end gap-2 rounded-2xl border border-edge-2 bg-night-3 p-1.5 focus-within:border-volt/50"
-            >
-              <textarea
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  const form = e.currentTarget.form;
-                  enterToSubmit(() => form?.requestSubmit())(e);
-                }}
-                rows={1}
-                maxLength={500}
-                disabled={!version}
-                placeholder={version ? "Tell Volt what to change…" : "Your first edit is on its way…"}
-                className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-snow outline-none placeholder:text-fog/80"
-              />
-              <button type="submit" disabled={disabled || !input.trim()} className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-volt text-ink transition hover:bg-volt-bright disabled:bg-night-4 disabled:text-fog" aria-label="Send">
-                {sending ? <Spinner className="size-3.5" /> : <IconArrowUp className="size-4" />}
-              </button>
-            </form>
+            <p className="font-label hidden min-w-0 truncate text-[12px] text-faint xl:block">
+              {panel === "edit" ? "By hand · free" : freeLeft !== null && version ? (freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each") : ""}
+            </p>
+            <Link href="/app/connections" className="font-label ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-edge px-3 text-[12.5px] font-medium text-fog transition hover:border-edge-2 hover:text-snow" title="Edit from Claude, Cursor or ChatGPT">
+              <IconPlug className="size-3.5" /> Your AI
+            </Link>
           </div>
+
+          {panel === "edit" ? (
+            version ? (
+              <>
+                {error && (
+                  <p role="alert" className="mx-3 mt-3 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
+                    {error.message}
+                  </p>
+                )}
+                <EditPanel
+                  api={draftApi}
+                  selected={selShot}
+                  onSelect={setSelShot}
+                  selectedGraphic={selGfx}
+                  onSelectGraphic={setSelGfx}
+                  time={time}
+                  busy={active || sending}
+                  onRender={async () => {
+                    const e = draftApi.toEdit();
+                    if (e) await revise({ edit: e.edit });
+                  }}
+                />
+              </>
+            ) : (
+              <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can trim shots, fix captions, add text and change the audio here.</p>
+            )
+          ) : (
+            <>
+              <div ref={chatRef} className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4">
+                {d.messages.map((m) => (
+                  <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-8"}>
+                    <div className={cx("whitespace-pre-line rounded-[18px] px-3.5 py-2.5 text-[14px] leading-relaxed", m.role === "user" ? "rounded-br-md bg-deep text-white" : "rounded-bl-md border border-edge bg-night-3 text-snow")}>
+                      {m.text}
+                      {m.role === "assistant" && m.versionId && m.versionId !== version?.id && d.versions.some((v) => v.id === m.versionId) && (
+                        <button className="font-label mt-1.5 block text-[12.5px] font-semibold text-snow underline underline-offset-2" onClick={() => setSelected(m.versionId)}>
+                          Show this version
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {active && d.job && (
+                  <div role="status" className="mr-8 rounded-[18px] border border-edge bg-surface p-3.5">
+                    <div className="mb-2 flex items-center justify-between text-[12.5px]">
+                      <span className="inline-flex items-center gap-2 font-medium text-snow">
+                        <Spinner className="size-3 text-snow" />
+                        {d.job.status === "queued" ? "Waiting for a free editor…" : (d.job.message ?? "Working")}
+                      </span>
+                      <span className="font-mono tabular-nums text-fog">{Math.round((d.job.progress ?? 0) * 100)}%</span>
+                    </div>
+                    <Progress dark value={d.job.progress ?? 0} />
+                  </div>
+                )}
+                {version && !active && d.messages.length <= 3 && (
+                  <div className="pt-2">
+                    <p className="font-label mb-2 text-[12px] font-medium text-faint">Try asking</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {SUGGESTIONS.map((s) => (
+                        <button key={s} type="button" onClick={() => setInput(s)} className="font-label rounded-full border border-edge px-3 py-1.5 text-[12.5px] text-fog transition hover:border-edge-2 hover:bg-surface hover:text-snow">
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5 border-t border-edge p-3">
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+                  {FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
+                    <button
+                      key={f.fix}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => revise({ fix: f.fix })}
+                      className="font-label h-8 shrink-0 rounded-full border border-edge bg-white px-3 text-[12.5px] font-medium text-fog transition hover:border-edge-2 hover:text-snow disabled:opacity-40"
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {error && (
+                  <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
+                    {error.message}{" "}
+                    {error.upgrade && (
+                      <Link href="/app/billing" className="font-semibold text-snow underline">
+                        Upgrade
+                      </Link>
+                    )}
+                  </p>
+                )}
+                <form
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const text = input.trim();
+                    if (text && (await revise({ instruction: text }))) setInput("");
+                  }}
+                  className="hairline flex items-end gap-1.5 rounded-[16px] p-1.5 transition focus-within:shadow-[0_0_0_4px_rgb(12_12_12/0.05)]"
+                >
+                  <textarea
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      const form = e.currentTarget.form;
+                      enterToSubmit(() => form?.requestSubmit())(e);
+                    }}
+                    rows={1}
+                    maxLength={500}
+                    disabled={!version}
+                    aria-label="Tell EditMax what to change"
+                    placeholder={version ? "Tell EditMax what to change…" : "Your first edit is on its way…"}
+                    className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[14.5px]"
+                  />
+                  <MicButton
+                    onText={(t, final) => {
+                      if (voiceBase.current === null) voiceBase.current = input.trim();
+                      setInput([voiceBase.current, t].filter(Boolean).join(" "));
+                      if (final) voiceBase.current = null;
+                    }}
+                  />
+                  <button type="submit" disabled={disabled || !input.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-full btn-glow text-white transition active:scale-95 disabled:bg-night-4 disabled:text-faint disabled:shadow-none" aria-label="Send">
+                    {sending ? <Spinner className="size-3.5" /> : <IconArrowUp className="size-4" />}
+                  </button>
+                </form>
+              </div>
+            </>
+          )}
         </aside>
       </div>
     </div>
   );
 }
 
+/** Every render of this video, newest first. Lives in the toolbar so the timeline keeps its room. */
+function VersionMenu({ versions, current, onPick }: { versions: Version[]; current: Version; onPick: (id: string) => void }) {
+  if (versions.length < 2) {
+    return <span className="font-label inline-flex h-7 items-center rounded-full bg-night-3 px-2.5 text-[12px] font-semibold text-fog">v{current.number}</span>;
+  }
+  return (
+    <Popover
+      side="bottom"
+      className="w-[min(300px,calc(100vw-2rem))] p-1.5!"
+      trigger={(open) => (
+        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Version ${current.number} of ${versions.length}. Choose a version`} className="font-label inline-flex h-8 items-center gap-1 rounded-full border border-edge bg-night-3 pl-3 pr-2 text-[12.5px] font-semibold text-snow transition hover:border-edge-2">
+          v{current.number}
+          <IconChevronDown className={cx("size-3.5 text-fog transition", open && "rotate-180")} />
+        </button>
+      )}
+    >
+      {(close) => (
+        <ul role="listbox" aria-label="Versions" className="scroll-thin max-h-[60vh] space-y-0.5 overflow-y-auto">
+          {versions.map((v) => (
+            <li key={v.id}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={v.id === current.id}
+                onClick={() => {
+                  onPick(v.id);
+                  close();
+                }}
+                className={cx("flex w-full items-center gap-3 rounded-xl p-2 text-left transition", v.id === current.id ? "bg-volt-soft" : "hover:bg-night-3")}
+              >
+                {v.thumbUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={v.thumbUrl} alt="" className="h-12 w-[34px] shrink-0 rounded-md object-cover" />
+                ) : (
+                  <span className="h-12 w-[34px] shrink-0 rounded-md bg-night-4" />
+                )}
+                <span className="min-w-0 flex-1">
+                  <span className={cx("font-label block text-[13.5px] font-semibold", v.id === current.id ? "text-snow" : "text-fog")}>
+                    Version {v.number} · {fmt(v.duration)}
+                  </span>
+                  <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? undefined}>
+                    {v.instruction ?? KIND[v.kind] ?? v.kind}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Popover>
+  );
+}
+
+/** Names for the timeline rows, kept outside the scroll area so they stay put while the tracks zoom. */
+function TrackLabels({ music }: { music: boolean }) {
+  const row = "font-label flex items-center gap-1.5 text-[11.5px] font-medium text-faint";
+  return (
+    <div aria-hidden className="hidden w-[60px] shrink-0 pt-1 sm:block">
+      <div style={{ height: TRACK.ruler }} />
+      <div className={row} style={{ height: TRACK.video }}>
+        <IconFilm className="size-3.5" /> Video
+      </div>
+      <div className={row} style={{ height: TRACK.text, marginTop: TRACK.gap }}>
+        <IconType className="size-3.5" /> Text
+      </div>
+      {music && (
+        <div className={row} style={{ height: TRACK.music, marginTop: TRACK.gap }}>
+          <IconMusic className="size-3.5" /> Music
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek: (t: number) => void }) {
   const D = tl.duration || 1;
+  const H = TRACK.video;
   const clips = [...new Set(tl.shots.map((s) => s.clip))];
   let acc = 0;
   const shots = tl.shots.map((s) => {
@@ -355,58 +617,60 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
     const r = e.currentTarget.getBoundingClientRect();
     onSeek(Math.max(0, Math.min(D, ((e.clientX - r.left) / r.width) * D)));
   };
-  const ticks = Array.from({ length: Math.floor(D) + 1 }, (_, i) => i);
+  const ticks = Array.from({ length: Math.floor(D) + 1 }, (_, i) => i).filter((t) => D < 40 || t % 5 === 0);
+  const fw = tl.strip ? (H * tl.strip.w) / tl.strip.h : 0;
   return (
-    <div className="select-none">
-      <div className="mb-1.5 flex items-center justify-between text-[11px] text-fog">
-        <span className="font-mono">
-          {time.toFixed(1)}s / {D.toFixed(1)}s
-        </span>
-        <span>
-          {tl.shots.length} shots · {tl.graphics.length} graphics{tl.music ? " · music" : ""}
-        </span>
+    <div className="relative cursor-pointer select-none" onClick={seek}>
+      <div className="relative" style={{ height: TRACK.ruler }} aria-hidden>
+        {ticks.map((t) => (
+          <span key={t} className="absolute top-0 h-full border-l border-edge-2/70" style={{ left: `${(t / D) * 100}%` }}>
+            {(t % 5 === 0 || D < 12) && <span className="absolute left-1 top-0 font-mono text-[9px] leading-none text-faint">{t}s</span>}
+          </span>
+        ))}
       </div>
-      <div className="relative cursor-pointer" onClick={seek}>
-        <div className="relative h-4">
-          {ticks.map((t) => (
-            <span key={t} className="absolute top-0 h-full border-l border-edge-2/70" style={{ left: `${(t / D) * 100}%` }}>
-              {t % 5 === 0 && <span className="absolute left-1 top-0 font-mono text-[9px] leading-none text-fog">{t}s</span>}
-            </span>
-          ))}
-        </div>
-        <div className="relative h-10 overflow-hidden rounded-lg bg-night-3">
-          {shots.map((s, i) => (
+      <div className="relative overflow-hidden rounded-lg bg-night-4" style={{ height: H }}>
+        {shots.map((s, i) => (
+          <div
+            key={i}
+            className="absolute inset-y-0 overflow-hidden border-r-2 border-white"
+            style={{ left: `${(s.start / D) * 100}%`, width: `${(s.d / D) * 100}%`, background: CLIP_COLORS[clips.indexOf(s.clip) % CLIP_COLORS.length] }}
+            title={`Shot ${i + 1} · ${s.d.toFixed(1)}s${s.effect !== "none" ? ` · ${s.effect.replace("_", " ")}` : ""}${s.transition !== "cut" ? ` · ${s.transition}` : ""}`}
+          >
+            {tl.strip && i < tl.strip.count && (
+              <span aria-hidden className="absolute inset-y-0 left-0" style={{ width: fw, backgroundImage: `url(${tl.strip.url})`, backgroundSize: `${fw * tl.strip.count}px ${H}px`, backgroundPosition: `-${fw * i}px 0`, backgroundRepeat: "no-repeat" }} />
+            )}
+            <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
+            <span className="absolute bottom-1 left-1.5 font-mono text-[10px] font-semibold text-white/90">{i + 1}</span>
+            {s.transition !== "cut" && <span className="absolute inset-y-0 left-0 w-[3px] bg-white" />}
+            {s.effect !== "none" && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-white/80" />}
+            {s.speech && <span className="absolute right-1.5 bottom-1 text-[9px] font-semibold uppercase tracking-wide text-white/85">voice</span>}
+          </div>
+        ))}
+      </div>
+      <div className="relative" style={{ height: TRACK.text, marginTop: TRACK.gap }}>
+        {tl.graphics
+          .filter((g) => g.type !== "progress")
+          .map((g, i) => (
             <div
               key={i}
-              className="absolute inset-y-0 border-r border-night-2"
-              style={{ left: `${(s.start / D) * 100}%`, width: `${(s.d / D) * 100}%`, background: CLIP_COLORS[clips.indexOf(s.clip) % CLIP_COLORS.length] }}
-              title={`Shot ${i + 1} · ${s.d.toFixed(1)}s${s.effect !== "none" ? ` · ${s.effect.replace("_", " ")}` : ""}${s.transition !== "cut" ? ` · ${s.transition}` : ""}`}
+              className="absolute inset-y-0 flex items-center gap-1 overflow-hidden rounded-md border border-edge-2 bg-white px-1.5 text-[10.5px] font-medium text-snow"
+              style={{ left: `${(g.start / D) * 100}%`, width: `${Math.max(2, ((g.end - g.start) / D) * 100)}%` }}
+              title={`${GFX_LABEL[g.type] ?? g.type}: ${g.text}`}
             >
-              {s.transition !== "cut" && <span className="absolute inset-y-0 left-0 w-[3px] bg-volt" />}
-              {s.effect !== "none" && <span className="absolute bottom-1 right-1 size-1.5 rounded-full bg-white/60" />}
-              {s.speech && <span className="absolute left-1.5 top-1 text-[9px] font-medium uppercase tracking-wide text-white/80">voice</span>}
+              <IconSpark className="size-2.5 shrink-0" />
+              <span className="truncate">{g.text || GFX_LABEL[g.type] || g.type}</span>
             </div>
           ))}
-        </div>
-        <div className="relative mt-1 h-6">
-          {tl.graphics
-            .filter((g) => g.type !== "progress")
-            .map((g, i) => (
-              <div
-                key={i}
-                className="absolute inset-y-0 flex items-center gap-1 overflow-hidden rounded-md border border-volt/40 bg-volt/15 px-1.5 text-[10px] text-volt"
-                style={{ left: `${(g.start / D) * 100}%`, width: `${Math.max(2, ((g.end - g.start) / D) * 100)}%` }}
-                title={`${GFX_LABEL[g.type] ?? g.type}: ${g.text}`}
-              >
-                <IconSpark className="size-2.5 shrink-0" />
-                <span className="truncate">{GFX_LABEL[g.type] ?? g.type}</span>
-              </div>
-            ))}
-        </div>
-        {tl.music && <div className="mt-1 h-4 rounded-md bg-[repeating-linear-gradient(90deg,rgb(143_146_135/0.35)_0_2px,transparent_2px_5px)] [mask-image:linear-gradient(transparent,black_30%,black_70%,transparent)]" title={`Music: ${tl.music}`} />}
-        <div className="pointer-events-none absolute -top-0.5 bottom-0 w-px bg-snow" style={{ left: `${Math.min(100, (time / D) * 100)}%` }}>
-          <span className="absolute -left-1 -top-0.5 size-2 rounded-full bg-snow" />
-        </div>
+      </div>
+      {tl.music && (
+        <div
+          className="rounded-md bg-[repeating-linear-gradient(90deg,rgb(61_82_104/0.42)_0_2px,transparent_2px_5px)] [mask-image:linear-gradient(transparent,black_30%,black_70%,transparent)]"
+          style={{ height: TRACK.music, marginTop: TRACK.gap }}
+          title={`Music: ${tl.music}`}
+        />
+      )}
+      <div aria-hidden className="pointer-events-none absolute -top-0.5 bottom-0 w-0.5 -translate-x-1/2 rounded-full bg-snow" style={{ left: `${Math.min(100, (time / D) * 100)}%` }}>
+        <span className="absolute -left-[3px] -top-0.5 size-2 rounded-full bg-snow" />
       </div>
     </div>
   );
@@ -415,28 +679,29 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
 function FirstEdit({ job }: { job: NonNullable<Detail["job"]> }) {
   const stage = job.stage === "transcribe" ? "analyze" : (job.stage ?? "ingest");
   const current = Math.max(0, STAGES.findIndex((s) => s.key === stage));
+  const pct = Math.round((job.progress ?? 0) * 100);
   return (
-    <div className="w-full max-w-sm">
-      <div className="relative mx-auto mb-8 aspect-[9/16] w-40 overflow-hidden rounded-2xl border border-edge bg-night-3">
-        <div className="absolute inset-0 animate-pulse bg-[linear-gradient(110deg,transparent_30%,rgb(190_206_22/0.10)_50%,transparent_70%)]" />
-        <div className="absolute inset-x-3 bottom-3 space-y-1.5">
-          <div className="h-2 w-3/4 rounded bg-white/10" />
-          <div className="h-2 w-1/2 rounded bg-white/10" />
+    <div role="status" className="w-full max-w-sm text-snow">
+      <p className="text-center text-[24px] font-bold tracking-[-0.02em]">{job.status === "queued" ? "Waiting for a free editor" : "Editing your video"}</p>
+      <p className="mt-1.5 min-h-5 text-center text-[14.5px] text-fog">{job.message ?? ""}</p>
+      <div className="mt-6 flex items-center gap-3">
+        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-night-4" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full origin-left rounded-full bg-snow transition-transform duration-700 ease-out" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, job.progress ?? 0))})` }} />
         </div>
+        <span className="w-9 text-right font-mono text-[12px] tabular-nums text-faint">{pct}%</span>
       </div>
-      <p className="text-center text-2xl font-semibold tracking-tight">{job.status === "queued" ? "Waiting for a free editor" : "Editing your video"}</p>
-      <p className="mt-1 text-center text-sm text-fog">{job.message ?? ""}</p>
-      <Progress dark value={job.progress ?? 0} className="mt-5" />
-      <ol className="mt-6 space-y-2.5 text-sm">
+      <ol className="mt-7 space-y-3 text-[14.5px]">
         {STAGES.map((s, i) => (
-          <li key={s.key} className={cx("flex items-center gap-3", i < current ? "text-snow/70" : i === current ? "text-snow" : "text-fog")}>
-            <span className={cx("flex size-5 items-center justify-center rounded-full text-[10px]", i < current ? "bg-volt text-ink" : i === current ? "border border-volt text-volt" : "border border-edge-2")}>{i < current ? "✓" : i + 1}</span>
+          <li key={s.key} className={cx("flex items-center gap-3", i < current ? "text-faint" : i === current ? "font-medium text-snow" : "text-faint/60")}>
+            <span className={cx("flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold", i < current ? "bg-snow text-white" : i === current ? "border border-snow text-snow" : "border border-edge-2 text-faint")}>
+              {i < current ? <IconCheck className="size-3.5" /> : i + 1}
+            </span>
             {s.label}
-            {i === current && <Spinner className="ml-auto size-3 text-volt" />}
+            {i === current && <Spinner className="ml-auto size-3.5 text-snow" />}
           </li>
         ))}
       </ol>
-      <p className="mt-6 text-center text-xs text-fog">Usually 1–3 minutes. You can leave — it keeps editing.</p>
+      <p className="mt-7 text-center text-[13px] text-faint">Usually 1 to 3 minutes. You can leave; it keeps editing.</p>
     </div>
   );
 }

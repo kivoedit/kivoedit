@@ -19,7 +19,7 @@ export interface Plan {
   revisionsPerVideo: number;
   priority: number;
   /**
-   * Start and change edits inside Volt (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
+   * Start and change edits inside EditMax (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
    * (Claude, Codex, Cursor, ChatGPT) over MCP / the agent skill — cheaper for us, so cheaper for them.
    */
   appEditor: boolean;
@@ -34,7 +34,7 @@ export const PLANS: Record<PlanId, Plan> = {
   free: {
     id: "free",
     name: "Free",
-    tagline: "Try Volt on your own footage",
+    tagline: "Try EditMax on your own footage",
     usd: { monthly: 0, yearlyPerMonth: 0 },
     inr: { monthly: 0, yearlyPerMonth: 0 },
     videos: 2,
@@ -65,12 +65,12 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 5,
     priority: 1,
     appEditor: false,
-    features: ["30 videos every month", "Your AI drives Volt via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 agent edits per video", "View & download in Volt (no in-app editor)"],
+    features: ["30 videos every month", "Your AI drives EditMax via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in EditMax (no in-app editor)"],
   },
   creator: {
     id: "creator",
     name: "Creator",
-    tagline: "The full Volt editor, plus your AI agents",
+    tagline: "The full EditMax editor, plus your AI agents",
     usd: { monthly: 19, yearlyPerMonth: 15.83 },
     inr: { monthly: 499, yearlyPerMonth: 416 },
     videos: 30,
@@ -83,7 +83,7 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 5,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", "Edit directly in Volt: chat, timeline, fixes", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", "Captions in any language"],
+    features: ["30 videos every month", "Edit in EditMax: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", "Captions in any language"],
   },
   pro: {
     id: "pro",
@@ -101,9 +101,17 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 10,
     priority: 3,
     appEditor: true,
-    features: ["100 videos every month", "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 prompt edits per video", "Priority rendering"],
+    features: ["100 videos every month", "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
   },
 };
+
+/**
+ * The $1 trial: everything in Creator for `days`, then Creator's normal monthly price unless cancelled before the
+ * trial ends. One per person. Must match the Whop plan behind WHOP_PLAN_TRIAL (initial price $1, 7-day trial,
+ * then the Creator price monthly) — always show the renewal price next to the offer.
+ */
+export const TRIAL = { price: 1, days: 7, plan: "creator" as const };
+export const trialTerms = () => `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel anytime before day ${TRIAL.days} and you won't be charged again.`;
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];
 export const orderedPlans = () => PLAN_ORDER.map((id) => PLANS[id]);

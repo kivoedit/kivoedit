@@ -16,17 +16,23 @@ const TrackSchema = z.object({
   offset: z.number().min(0).default(0),
   duration: z.number().positive(),
   license: z.string(),
+  /** Test signals for engine development. Never put into real edits unless ALLOW_DEV_MUSIC=true. */
+  devOnly: z.boolean().default(false),
 });
 export type Track = z.infer<typeof TrackSchema> & { path: string };
+
+const isDevTrack = (t: z.infer<typeof TrackSchema>) => t.devOnly || /development only|test signal/i.test(t.license);
 
 export async function loadTracks(dir: string): Promise<Track[]> {
   const manifest = path.join(dir, "manifest.json");
   if (!existsSync(manifest)) return [];
   const raw = JSON.parse(await readFile(manifest, "utf8")) as { tracks?: unknown[] };
+  const allowDev = process.env.ALLOW_DEV_MUSIC === "true";
   const tracks: Track[] = [];
   for (const t of raw.tracks ?? []) {
     const parsed = TrackSchema.safeParse(t);
     if (!parsed.success) continue;
+    if (isDevTrack(parsed.data) && !allowDev) continue;
     const p = path.resolve(dir, parsed.data.file);
     if (existsSync(p)) tracks.push({ ...parsed.data, path: p });
   }

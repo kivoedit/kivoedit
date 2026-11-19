@@ -1,23 +1,26 @@
+import showcase from "@/lib/showcase.json";
 import { CaptionSample } from "../art";
 import { IconPlay, IconSpark } from "../icons";
 import { cx } from "../ui";
 import { PhoneMock } from "./mock";
 
 /**
- * A faithful, animated picture of the Volt editor: chat on the left, preview in the middle, style inspector on the
+ * A faithful, animated picture of the EditMax editor: chat on the left, preview in the middle, style inspector on the
  * right, timeline underneath. Pure markup — no video files — so the hero stays light.
  */
 
+const GYM = (showcase as Array<{ id: string; poster: string }>).find((c) => c.id === "gym")?.poster ?? "";
+/** Shot blocks show real frames of the gym edit (background position = which part of the frame). */
 const SHOTS: Array<{ w: number; c: string; l: string }> = [
-  { w: 9, c: "linear-gradient(160deg,#3a4230,#151810)", l: "Deadlift" },
-  { w: 6, c: "linear-gradient(160deg,#2a3340,#10141a)", l: "" },
-  { w: 11, c: "linear-gradient(160deg,#4a3a2a,#191109)", l: "Bench" },
-  { w: 7, c: "linear-gradient(160deg,#30284a,#100c1c)", l: "" },
-  { w: 10, c: "linear-gradient(160deg,#3a4230,#151810)", l: "Squat" },
-  { w: 5, c: "linear-gradient(160deg,#4a2f36,#190e11)", l: "" },
-  { w: 12, c: "linear-gradient(160deg,#2c4038,#0f1813)", l: "Pull-ups" },
-  { w: 8, c: "linear-gradient(160deg,#3a3a2a,#141409)", l: "" },
-  { w: 9, c: "linear-gradient(160deg,#40302a,#170f0b)", l: "Finish" },
+  { w: 9, c: "50% 30%", l: "Deadlift" },
+  { w: 6, c: "20% 60%", l: "" },
+  { w: 11, c: "70% 40%", l: "Bench" },
+  { w: 7, c: "40% 80%", l: "" },
+  { w: 10, c: "60% 20%", l: "Squat" },
+  { w: 5, c: "30% 50%", l: "" },
+  { w: 12, c: "80% 70%", l: "Pull-ups" },
+  { w: 8, c: "10% 30%", l: "" },
+  { w: 9, c: "55% 55%", l: "Finish" },
 ];
 const CAPTIONS: Array<{ w: number; t: string }> = [
   { w: 10, t: "ONE MORE" },
@@ -41,7 +44,7 @@ function Track({ label, children }: { label: string; children: React.ReactNode }
 
 export function EditorMock() {
   return (
-    <div className="overflow-hidden rounded-[20px] border border-edge-2 bg-night-2 text-left shadow-[0_60px_140px_-60px_rgb(0_0_0/1)]" aria-label="The Volt editor" role="img">
+    <div className="overflow-hidden rounded-[20px] border border-edge-2 bg-night-2 text-left shadow-[0_40px_100px_-50px_rgb(0_60_160/0.45)]" aria-label="The EditMax editor" role="img">
       {/* title bar */}
       <div className="flex h-11 items-center gap-3 border-b border-edge px-4">
         <span className="flex gap-1.5" aria-hidden>
@@ -50,10 +53,10 @@ export function EditorMock() {
           <span className="size-2.5 rounded-full bg-[#28c840]" />
         </span>
         <span className="ml-1 text-[13px] font-semibold text-snow">Gym reel</span>
-        <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-fog">v3</span>
+        <span className="rounded-md bg-black/[0.04] px-1.5 py-0.5 font-mono text-[11px] text-fog">v3</span>
         <div className="ml-auto flex items-center gap-1.5">
           <span className="hidden rounded-lg border border-edge bg-night px-2 py-1 font-mono text-[11px] text-snow/80 sm:inline">9:16 · 30s</span>
-          <span className="rounded-lg bg-volt px-2.5 py-1 text-[11.5px] font-bold text-ink shadow-[0_2px_0_var(--color-volt-shadow)]">Download</span>
+          <span className="btn-glow rounded-lg bg-volt px-2.5 py-1 text-[11.5px] font-semibold text-white">Download</span>
         </div>
       </div>
 
@@ -61,11 +64,11 @@ export function EditorMock() {
         {/* chat */}
         <div className="hidden flex-col gap-2.5 border-r border-edge p-4 lg:flex">
           <p className="flex items-center gap-2 text-[12px] font-semibold text-snow">
-            <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[10px] font-black text-ink">V</span> Volt AI
+            <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[10px] font-black text-white">E</span> EditMax AI
           </p>
-          <p className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-snow px-3 py-1.5 text-[12px] leading-snug text-ink">30s gym reel, hard cuts on the beat, start with the deadlift</p>
+          <p className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-volt px-3 py-1.5 text-[12px] leading-snug text-white">30s gym reel, hard cuts on the beat, start with the deadlift</p>
           <p className="w-fit max-w-[92%] rounded-2xl rounded-bl-md border border-edge bg-night-3 px-3 py-1.5 text-[12px] leading-snug text-snow/85">Found 14 strong moments in 9 clips. Cut on the beat, Impact captions, hook up front.</p>
-          <p className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-snow px-3 py-1.5 text-[12px] leading-snug text-ink">make the hook bigger</p>
+          <p className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-volt px-3 py-1.5 text-[12px] leading-snug text-white">make the hook bigger</p>
           <p className="w-fit max-w-[92%] rounded-2xl rounded-bl-md border border-edge bg-night-3 px-3 py-1.5 text-[12px] leading-snug text-snow/85">
             Done — bigger hook, same cut. <span className="font-mono text-[10.5px] text-volt">v3</span>
           </p>
@@ -77,16 +80,16 @@ export function EditorMock() {
             ))}
           </div>
           <div className="flex items-center gap-2 rounded-xl border border-edge bg-night px-2.5 py-2 text-[11.5px] text-faint">
-            <span className="flex-1">Tell Volt what to change…</span>
-            <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[11px] text-ink">↑</span>
+            <span className="flex-1">Tell EditMax what to change…</span>
+            <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[11px] text-white">↑</span>
           </div>
         </div>
 
         {/* preview */}
-        <div className="relative flex items-center justify-center bg-[radial-gradient(60%_55%_at_50%_45%,#1e2119,#0d0e0b)] px-6 py-7 sm:py-9">
-          <PhoneMock scene="gym" grade="hype" caption="impact" words={["one", "more", "rep", "let's", "go", "no", "days", "off"]} hook="DAY 47" className="w-[190px] sm:w-[220px]" />
-          <div className="absolute bottom-3 left-4 flex items-center gap-2 font-mono text-[11px] text-fog">
-            <span className="flex size-6 items-center justify-center rounded-full bg-white/10 text-snow">
+        <div className="relative flex items-center justify-center bg-[radial-gradient(60%_60%_at_50%_45%,#ffffff,#ebf4ff)] px-6 py-7 sm:py-9">
+          <PhoneMock scene="gym" caption="impact" words={["let's", "go", "one", "more", "rep"]} className="w-[190px] sm:w-[220px]" />
+          <div className="absolute bottom-3 left-4 flex items-center gap-2 font-mono text-[11px] text-faint">
+            <span className="flex size-6 items-center justify-center rounded-full bg-white text-volt shadow-[0_2px_6px_rgb(0_40_110/0.2)]">
               <IconPlay className="size-3" />
             </span>
             0:07 / 0:30
@@ -98,7 +101,7 @@ export function EditorMock() {
           <div>
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Style</p>
             <div className="mt-1.5 flex gap-1.5">
-              <span className="rounded-lg bg-volt px-2 py-1 text-[11.5px] font-semibold text-ink">Hype</span>
+              <span className="rounded-lg bg-volt px-2 py-1 text-[11.5px] font-semibold text-white">Hype</span>
               <span className="inline-flex items-center gap-1 rounded-lg border border-edge px-2 py-1 text-[11.5px] text-snow/75">
                 <IconSpark className="size-3" /> Auto
               </span>
@@ -108,7 +111,7 @@ export function EditorMock() {
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Captions</p>
             <div className="mt-1.5 grid grid-cols-2 gap-1.5">
               {(["bold", "impact", "comic", "cinema", "bubble", "marker"] as const).map((id) => (
-                <div key={id} className={cx("flex h-10 items-center justify-center overflow-hidden rounded-lg bg-[radial-gradient(80%_80%_at_30%_20%,#2c3524,#0f120c)]", id === "impact" && "ring-2 ring-volt")}>
+                <div key={id} className={cx("flex h-10 items-center justify-center overflow-hidden rounded-lg bg-[radial-gradient(80%_80%_at_30%_20%,#3a3f4a,#16181d)]", id === "impact" && "ring-2 ring-volt")}>
                   <CaptionSample styleId={id} words={["go"]} active={0} size={0.55} />
                 </div>
               ))}
@@ -118,7 +121,7 @@ export function EditorMock() {
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Motion graphics</p>
             <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-lg border border-edge bg-night p-0.5 text-center text-[11px]">
               {["Off", "Subtle", "Rich"].map((x) => (
-                <span key={x} className={cx("rounded-md py-1", x === "Rich" ? "bg-snow font-semibold text-ink" : "text-snow/65")}>
+                <span key={x} className={cx("rounded-md py-1", x === "Rich" ? "bg-volt font-semibold text-white" : "text-snow/65")}>
                   {x}
                 </span>
               ))}
@@ -126,7 +129,7 @@ export function EditorMock() {
           </div>
           <div>
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Music</p>
-            <p className="mt-1.5 text-[12px] text-snow/85">Volt picks · 128 BPM</p>
+            <p className="mt-1.5 text-[12px] text-snow/85">Night Drive · 140 BPM</p>
           </div>
         </div>
       </div>
@@ -145,8 +148,8 @@ export function EditorMock() {
           <div className="h-9">
             <Track label="Video">
               {SHOTS.map((s, i) => (
-                <div key={i} className="relative h-full overflow-hidden rounded-[6px] ring-1 ring-white/[0.06]" style={{ flex: s.w, background: s.c }}>
-                  {s.l && <span className="absolute bottom-1 left-1.5 hidden text-[9.5px] font-medium text-white/70 sm:block">{s.l}</span>}
+                <div key={i} className="relative h-full overflow-hidden rounded-[6px] ring-1 ring-black/5" style={{ flex: s.w, backgroundImage: `url(${GYM})`, backgroundSize: "cover", backgroundPosition: s.c }}>
+                  {s.l && <span className="absolute bottom-1 left-1.5 hidden text-[9.5px] font-semibold text-white drop-shadow sm:block">{s.l}</span>}
                 </div>
               ))}
             </Track>
@@ -155,7 +158,7 @@ export function EditorMock() {
             <Track label="Captions">
               {CAPTIONS.map((c, i) => (
                 <div key={i} className="flex h-full items-center overflow-hidden rounded-[5px] bg-volt/85 px-1.5" style={{ flex: c.w }}>
-                  <span className="truncate font-poster text-[10px] tracking-wide text-ink">{c.t}</span>
+                  <span className="truncate font-poster text-[10px] tracking-wide text-white">{c.t}</span>
                 </div>
               ))}
             </Track>
@@ -166,28 +169,28 @@ export function EditorMock() {
                 Hook
               </div>
               <div style={{ flex: 26 }} />
-              <div className="flex h-full items-center rounded-[5px] border border-hot/60 bg-hot/10 px-1.5 text-[10px] font-semibold text-[#ff7aa8]" style={{ flex: 10 }}>
+              <div className="flex h-full items-center rounded-[5px] border border-hot/60 bg-hot/10 px-1.5 text-[10px] font-semibold text-hot" style={{ flex: 10 }}>
                 140 KG
               </div>
               <div style={{ flex: 25 }} />
-              <div className="flex h-full items-center rounded-[5px] border border-edge-2 bg-white/[0.04] px-1.5 text-[10px] font-semibold text-snow/70" style={{ flex: 10 }}>
+              <div className="flex h-full items-center rounded-[5px] border border-edge-2 bg-black/[0.04] px-1.5 text-[10px] font-semibold text-snow/70" style={{ flex: 10 }}>
                 End card
               </div>
             </Track>
           </div>
           <div className="h-8">
             <Track label="Music">
-              <div className="flex h-full flex-1 items-center gap-[2px] rounded-[6px] bg-white/[0.03] px-1">
+              <div className="flex h-full flex-1 items-center gap-[2px] rounded-[6px] bg-black/[0.03] px-1">
                 {WAVE.map((h, i) => (
-                  <span key={i} className={cx("flex-1 rounded-full", i % 8 === 0 ? "bg-volt/80" : "bg-white/25")} style={{ height: `${h}%` }} />
+                  <span key={i} className={cx("flex-1 rounded-full", i % 8 === 0 ? "bg-volt" : "bg-edge-2")} style={{ height: `${h}%` }} />
                 ))}
               </div>
             </Track>
           </div>
           {/* playhead over the tracks */}
           <div className="pointer-events-none absolute inset-y-[-4px] left-16 right-0 sm:left-[72px]" aria-hidden>
-            <div className="playhead absolute inset-y-0 w-px bg-snow">
-              <span className="absolute -left-[5px] -top-1 size-[11px] rotate-45 rounded-[2px] bg-snow" />
+            <div className="playhead absolute inset-y-0 w-[2px] rounded-full bg-volt">
+              <span className="absolute -left-[4.5px] -top-1 size-[11px] rotate-45 rounded-[2px] bg-volt" />
             </div>
           </div>
         </div>

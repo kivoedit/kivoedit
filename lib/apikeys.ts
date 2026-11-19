@@ -8,7 +8,7 @@ const hash = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /** Create a personal API key. The full key is returned once and never stored. */
 export async function createApiKey(userId: string, name: string) {
-  const key = `volt_sk_${randomBytes(24).toString("base64url")}`;
+  const key = `em_sk_${randomBytes(24).toString("base64url")}`;
   const id = newId("k");
   const prefix = key.slice(0, 14);
   await db.insert(apiKeys).values({ id, userId, name: name.slice(0, 60) || "MCP key", prefix, hash: hash(key) });
@@ -32,7 +32,8 @@ export async function revokeApiKey(userId: string, id: string) {
 
 /** Resolve a bearer key to its user (or null). Updates "last used" at most every 5 minutes. */
 export async function userFromApiKey(key: string | null | undefined) {
-  if (!key || !key.startsWith("volt_sk_")) return null;
+  // em_sk_ = EditMax keys; volt_sk_ = keys made before the rename (still valid).
+  if (!key || !(key.startsWith("em_sk_") || key.startsWith("volt_sk_"))) return null;
   const [row] = await db
     .select({ keyId: apiKeys.id, lastUsedAt: apiKeys.lastUsedAt, id: user.id, name: user.name, email: user.email })
     .from(apiKeys)

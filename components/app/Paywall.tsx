@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Me } from "@/lib/client-api";
-import { PLAN_ORDER, PLAN_RANK, PLANS, type PlanId } from "@/lib/plans";
+import { PLAN_ORDER, PLAN_RANK, PLANS, trialTerms, type PlanId } from "@/lib/plans";
 import { IconCheck, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
 
@@ -24,14 +24,14 @@ const COPY: Record<PaywallReason, { title: string; body: string }> = {
   quota: { title: "You're out of videos", body: "Pick a plan to keep editing. Your projects and versions stay right where they are." },
   plan: { title: "That needs a bigger plan", body: "Upgrade to unlock more takes, longer footage and more changes per video." },
   limit: { title: "That's over your plan's limit", body: "Paid plans take more clips and longer footage per video." },
-  app_editor: { title: "Edit right here in Volt", body: "Your Agent plan edits through your AI. Creator and Pro add the full Volt editor: chat, timeline and quick fixes." },
+  app_editor: { title: "Edit right here in EditMax", body: "Your Agent plan edits through your AI. Creator and Pro add the full EditMax editor: chat, timeline and quick fixes." },
   watermark: { title: "Export without the watermark", body: "Paid plans export in 1080p with no watermark — including videos you've already made, on their next change." },
-  upgrade: { title: "Upgrade Volt", body: "More videos, 1080p without a watermark, and more changes per video." },
+  upgrade: { title: "Upgrade EditMax", body: "More videos, 1080p without a watermark, and more changes per video." },
 };
 
 const HIGHLIGHTS: Record<Exclude<PlanId, "free">, string[]> = {
   agent: ["Edit from Claude, Codex, Cursor, ChatGPT", "1080p, no watermark", "No in-app editor"],
-  creator: ["Full Volt editor + your AI", "1080p, no watermark", "3 takes at once"],
+  creator: ["Full EditMax editor + your AI", "1080p, no watermark", "3 takes at once"],
   pro: ["Everything in Creator", "Up to 30 min footage", "Priority rendering"],
 };
 
@@ -112,7 +112,7 @@ export function PaywallHost() {
   const yearlyAvailable = me?.billing.yearly ?? false;
   const copy = COPY[state.reason];
 
-  const checkout = async (plan: Exclude<PlanId, "free">) => {
+  const checkout = async (plan: Exclude<PlanId, "free"> | "trial") => {
     setError(null);
     setBusy(plan);
     try {
@@ -135,13 +135,14 @@ export function PaywallHost() {
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="paywall-title" aria-describedby="paywall-body" tabIndex={-1} className="relative max-h-[92dvh] w-full max-w-3xl animate-[pop_.25s_ease-out_both] overflow-y-auto rounded-t-[24px] border border-edge-2 bg-night-2 p-6 outline-none sm:rounded-[24px] sm:p-8">
-        <button type="button" onClick={close} aria-label="Close" className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-xl text-fog transition hover:bg-white/[0.06] hover:text-snow">
+    <div className="fixed inset-0 z-[90] flex items-end justify-center bg-white/60 p-0 backdrop-blur-md sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="paywall-title" aria-describedby="paywall-body" tabIndex={-1} className="relative isolate max-h-[92dvh] w-full max-w-3xl animate-[pop_.25s_ease-out_both] overflow-y-auto rounded-t-[24px] border border-edge-2 bg-night-2 p-6 shadow-[0_40px_120px_-40px_rgb(12_12_12/0.35)] outline-none sm:rounded-[24px] sm:p-8">
+        <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 opacity-80" />
+        <button type="button" onClick={close} aria-label="Close" className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-xl text-fog transition hover:bg-black/[0.04] hover:text-snow">
           <IconX className="size-4" />
         </button>
-        <span className="inline-flex rounded-md bg-volt px-1.5 py-0.5 text-[10px] font-black uppercase italic tracking-wide text-ink">Upgrade</span>
-        <h2 id="paywall-title" className="mt-3 pr-10 font-display text-2xl font-extrabold tracking-[-0.03em] text-snow sm:text-3xl">
+        <span className="inline-flex rounded-md bg-deep px-1.5 py-0.5 text-[10px] font-black uppercase italic tracking-wide text-white">Upgrade</span>
+        <h2 id="paywall-title" className="mt-3 pr-10 text-2xl font-medium tracking-[-0.03em] text-snow sm:text-[28px]">
           {copy.title}
         </h2>
         <p id="paywall-body" className="mt-2 max-w-xl text-[15px] text-fog">
@@ -149,13 +150,30 @@ export function PaywallHost() {
           {copy.body}
         </p>
 
+        {me?.billing.trial.available && current === "free" && (
+          <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-edge bg-volt-soft p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[16px] font-semibold text-snow">Try everything for ${me.billing.trial.price}</p>
+              <p className="mt-0.5 text-[13px] leading-snug text-fog">{trialTerms()}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void checkout("trial")}
+              disabled={busy !== null}
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-full bg-volt px-4 text-[14px] font-semibold text-white transition hover:bg-volt-bright disabled:opacity-60"
+            >
+              {busy === "trial" ? "Opening…" : `Start my $${me.billing.trial.price} trial`}
+            </button>
+          </div>
+        )}
+
         {yearlyAvailable && (
           <div role="radiogroup" aria-label="Billing period" className="mt-5 flex w-fit rounded-xl border border-edge bg-night p-1">
             {[
               [false, "Monthly"],
               [true, "Yearly · 2 months free"],
             ].map(([v, l]) => (
-              <button key={String(v)} type="button" role="radio" aria-checked={yearly === v} onClick={() => setYearly(v as boolean)} className={cx("rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition", yearly === v ? "bg-volt text-ink" : "text-fog hover:text-snow")}>
+              <button key={String(v)} type="button" role="radio" aria-checked={yearly === v} onClick={() => setYearly(v as boolean)} className={cx("rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition", yearly === v ? "bg-white text-snow shadow-[0_1px_3px_rgb(12_12_12/0.12),0_0_0_1px_rgb(12_12_12/0.06)]" : "text-fog hover:text-snow")}>
                 {l as string}
               </button>
             ))}
@@ -175,20 +193,20 @@ export function PaywallHost() {
               const featured = id === "creator" || (targets.length === 1 && id === "pro");
               const usd = yearly && yearlyAvailable ? p.usd.yearlyPerMonth : p.usd.monthly;
               return (
-                <div key={id} className={cx("flex flex-col rounded-2xl border p-5", featured ? "border-volt/60 bg-volt/[0.06]" : "border-edge bg-night-3")}>
+                <div key={id} className={cx("flex flex-col rounded-2xl border p-5", featured ? "border-snow bg-white shadow-lift" : "border-edge bg-night-3")}>
                   <div className="flex items-center gap-2">
-                    <p className="font-display text-lg font-bold text-snow">{p.name}</p>
-                    {featured && <span className="rounded-md bg-volt px-1.5 py-0.5 text-[10px] font-black uppercase italic text-ink">Best value</span>}
+                    <p className="text-lg font-extrabold tracking-[-0.02em] text-snow">{p.name}</p>
+                    {featured && <span className="rounded-md bg-deep px-1.5 py-0.5 text-[10px] font-black uppercase italic text-white">Best value</span>}
                   </div>
                   <p className="mt-2 flex items-baseline gap-1">
-                    <span className="font-display text-3xl font-extrabold text-snow tabular-nums">${Number.isInteger(usd) ? usd : usd.toFixed(2)}</span>
+                    <span className="text-[32px] font-semibold tracking-[-0.03em] text-snow tabular-nums">${Number.isInteger(usd) ? usd : usd.toFixed(2)}</span>
                     <span className="text-sm text-fog">/month</span>
                   </p>
                   <p className="text-xs text-faint">{p.videos} videos a month</p>
                   <ul className="mt-4 flex-1 space-y-2 text-[13px] text-snow/85">
                     {HIGHLIGHTS[id].map((h) => (
                       <li key={h} className={cx("flex items-start gap-2", h.startsWith("No ") && "text-faint")}>
-                        {h.startsWith("No ") ? <IconX className="mt-0.5 size-3.5 shrink-0" /> : <IconCheck className="mt-0.5 size-4 shrink-0 text-volt" />}
+                        {h.startsWith("No ") ? <IconX className="mt-0.5 size-3.5 shrink-0" /> : <IconCheck className="mt-0.5 size-4 shrink-0 text-snow" />}
                         {h}
                       </li>
                     ))}
@@ -200,7 +218,7 @@ export function PaywallHost() {
                     disabled={busy !== null}
                     className={cx(
                       "mt-5 inline-flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold transition disabled:opacity-50",
-                      featured ? "bg-volt text-ink shadow-[0_3px_0_var(--color-volt-shadow)] hover:bg-volt-bright" : "border border-edge-2 bg-night text-snow hover:border-fog/60",
+                      featured ? "bg-volt text-white btn-glow hover:bg-volt-bright" : "border border-edge-2 bg-night text-snow hover:border-fog/60",
                     )}
                   >
                     {busy === id && <Spinner className="size-4" />}
@@ -215,7 +233,7 @@ export function PaywallHost() {
         )}
 
         {error && (
-          <p role="alert" className="mt-4 rounded-xl bg-danger/15 px-3 py-2 text-sm text-[#ff8a8e]">
+          <p role="alert" className="mt-4 rounded-xl bg-danger/15 px-3 py-2 text-sm text-danger">
             {error}
           </p>
         )}

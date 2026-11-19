@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { createPartFromBase64, createPartFromUri, createUserContent, FileState, GoogleGenAI, MediaResolution } from "@google/genai";
 import type { Part } from "@google/genai";
 import { config } from "./config";
+import { addUsage, generate, ThinkingLevel } from "./ai";
 import { SegmentSchema, type Asset, type ClipAnalysis, type Segment, type Usage } from "./types";
 import { clamp, round3 } from "./util";
 import { z } from "zod";
@@ -29,8 +30,14 @@ const RESPONSE_SCHEMA = {
           subjectY: { type: "number", minimum: 0, maximum: 1, description: "Vertical center of the main subject (0 = top, 1 = bottom)." },
           hasSpeech: { type: "boolean", description: "Someone is speaking during this moment." },
           bestMoment: { type: "number", description: "The single most visually striking timestamp (seconds) within this moment." },
+          hookScore: {
+            type: "number",
+            minimum: 0,
+            maximum: 1,
+            description: "How well this moment works as the FIRST shot of a reel: the subject and the action are clearly visible right away, with motion or emotion. An empty scene, a static setup or someone getting ready scores low.",
+          },
         },
-        required: ["start", "end", "description", "tags", "interest", "quality", "motion", "subjectX", "subjectY", "hasSpeech", "bestMoment"],
+        required: ["start", "end", "description", "tags", "interest", "quality", "motion", "subjectX", "subjectY", "hasSpeech", "bestMoment", "hookScore"],
       },
     },
   },
@@ -40,7 +47,7 @@ const RESPONSE_SCHEMA = {
 const ResponseSchema = z.object({
   summary: z.string(),
   hasSpeech: z.boolean(),
-  segments: z.array(SegmentSchema.extend({ interest: z.number(), quality: z.number(), subjectX: z.number(), subjectY: z.number() })),
+  segments: z.array(SegmentSchema.extend({ interest: z.number(), quality: z.number(), subjectX: z.number(), subjectY: z.number(), hookScore: z.number().optional() })),
 });
 
 function prompt(asset: Asset): string {
@@ -82,18 +89,20 @@ export async function analyzeGemini(asset: Asset, proxy: string, usage: Usage): 
   const ai = new GoogleGenAI({ apiKey: config.geminiKey });
   const { part, cleanup } = await videoPart(ai, proxy);
   try {
-    const res = await ai.models.generateContent({
+    const { res, provider } = await generate({
       model: config.geminiModel,
       contents: createUserContent([part, prompt(asset)]),
       config: {
         responseMimeType: "application/json",
         responseJsonSchema: RESPONSE_SCHEMA,
-        mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
+        // Medium detail for normal-length clips (tells "empty machine" from "man pressing"); low for long ones.
+        mediaResolution: asset.duration <= 90 ? MediaResolution.MEDIA_RESOLUTION_MEDIUM : MediaResolution.MEDIA_RESOLUTION_LOW,
         temperature: 0.2,
       },
+      thinking: ThinkingLevel.LOW,
+      timeoutMs: 90_000,
     });
-    usage.geminiInputTokens += res.usageMetadata?.promptTokenCount ?? 0;
-    usage.geminiOutputTokens += (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+    addUsage(usage, provider, res);
     const text = res.text;
     if (!text) throw new Error("Gemini returned an empty response");
     const parsed = ResponseSchema.parse(JSON.parse(text));
@@ -114,6 +123,7 @@ export async function analyzeGemini(asset: Asset, proxy: string, usage: Usage): 
         subjectX: clamp(s.subjectX, 0, 1),
         subjectY: clamp(s.subjectY, 0, 1),
         bestMoment: round3(clamp(s.bestMoment, start, end)),
+        ...(s.hookScore !== undefined ? { hookScore: clamp(s.hookScore, 0, 1) } : {}),
         tags: s.tags.slice(0, 6),
       });
     }

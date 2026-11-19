@@ -212,3 +212,24 @@ export function allowedTransitions(preset: VibePreset, level: AnimationLevel): T
   const set = new Set<Transition>(["cut", ...(Object.keys(preset.transitions[level]) as Transition[])]);
   return [...set];
 }
+
+/**
+ * How a style's on-screen hook is drawn: poster (handwritten kicker over a huge condensed headline — the creator
+ * look), accent box, wide cinematic title, handwritten, or comic.
+ */
+export type HookStyle = "box" | "poster" | "cinema" | "marker" | "comic";
+
+/**
+ * The finished look of each style: colour grade (FFmpeg filters on the whole edit, before text is drawn),
+ * hook typography, how hard the picture "hits" on the beat, and the accent colour for graphics.
+ * Grades are deliberately vivid for short-form feeds, never crushed or orange-faced.
+ */
+export const LOOKS: Record<Vibe, { grade: string; hook: HookStyle; beatPulse: number; accent: string }> = {
+  hype: { grade: "eq=contrast=1.12:saturation=1.38:gamma=0.98,unsharp=5:5:0.45:5:5:0,vignette=angle=PI/6", hook: "poster", beatPulse: 0.055, accent: "#FFE135" },
+  fitness: { grade: "eq=contrast=1.16:saturation=1.28:gamma=0.97,colorbalance=rs=0.03:bs=-0.04:rh=0.03:bh=-0.03,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/5.5", hook: "poster", beatPulse: 0.06, accent: "#C6FF3D" },
+  funny: { grade: "eq=contrast=1.06:saturation=1.32:brightness=0.015", hook: "comic", beatPulse: 0.035, accent: "#FFD60A" },
+  vlog: { grade: "eq=contrast=1.05:saturation=1.18:brightness=0.01,colorbalance=rh=0.02:bh=-0.02", hook: "poster", beatPulse: 0, accent: "#FFFFFF" },
+  talking: { grade: "eq=contrast=1.05:saturation=1.1,unsharp=3:3:0.35:3:3:0", hook: "poster", beatPulse: 0, accent: "#FFE135" },
+  aesthetic: { grade: "eq=contrast=0.94:saturation=0.86:brightness=0.035:gamma=1.04,colorbalance=rh=0.05:gh=0.02:bh=-0.03", hook: "cinema", beatPulse: 0, accent: "#F3E9DC" },
+  cinematic: { grade: "eq=contrast=1.1:saturation=0.9:gamma=0.98,colorbalance=rs=-0.04:bs=0.07:rh=0.07:gh=0.02:bh=-0.06,noise=alls=5:allf=t,vignette=angle=PI/4.5", hook: "cinema", beatPulse: 0, accent: "#E3B868" },
+};

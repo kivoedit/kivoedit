@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Volt - AI auto-editor: raw clips in, finished vertical video out",
+  "description": "EditMax - AI auto-editor: raw clips in, finished vertical video out",
   "engines": {
     "node": ">=22"
   },
@@ -21,7 +21,11 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "smoke:mcp": "tsx scripts/smoke-mcp.ts"
+    "smoke:mcp": "tsx scripts/smoke-mcp.ts",
+    "showcase": "tsx scripts/build-showcase.ts",
+    "check": "tsx scripts/check.ts",
+    "skills:check": "tsx scripts/skills-check.ts",
+    "setup": "tsx scripts/setup.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",
@@ -29,12 +33,15 @@
     "@google/genai": "^3.3.0",
     "@whop/sdk": "^2.8.1",
     "better-auth": "^1.7.25",
+    "clsx": "^2.1.1",
     "drizzle-orm": "^0.45.4",
+    "motion": "^14.14.0",
     "next": "^16.4.6",
     "postgres": "^3.4.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "standardwebhooks": "^1.1.1",
+    "tailwind-merge": "^3.7.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

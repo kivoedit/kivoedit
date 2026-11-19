@@ -3,21 +3,22 @@ import type { ComponentProps, ReactNode } from "react";
 
 export const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
-type Variant = "volt" | "ink" | "snow" | "ghost" | "outline" | "outline-dark" | "ghost-dark";
+type Variant = "volt" | "hot" | "ink" | "snow" | "ghost" | "outline" | "outline-dark" | "ghost-dark";
 const variants: Record<Variant, string> = {
-  volt: "bg-volt font-semibold text-ink hover:-translate-y-px hover:bg-volt-bright active:translate-y-0.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_4px_0_#7c870a,0_14px_30px_-12px_rgb(190_206_22/0.6)] active:shadow-[inset_0_1px_0_rgb(255_255_255/0.45),0_1px_0_#7c870a]",
-  ink: "bg-ink text-paper hover:bg-ink-2",
-  snow: "bg-snow text-ink hover:bg-white",
-  ghost: "text-ink hover:bg-ink/5",
-  outline: "border border-line-2 bg-card text-ink hover:border-ink/40",
-  "outline-dark": "border border-edge-2 bg-night-3 text-snow hover:-translate-y-px hover:border-fog/60 shadow-[0_3px_0_#050604]",
-  "ghost-dark": "text-snow/80 hover:bg-white/5 hover:text-snow",
+  volt: "btn-glow bg-volt font-semibold text-white active:translate-y-px",
+  hot: "bg-deep font-semibold text-white hover:bg-[#262626] active:translate-y-px",
+  ink: "bg-night-4 font-semibold text-snow hover:bg-night-5",
+  snow: "border border-edge-2 bg-white font-semibold text-snow hover:bg-surface",
+  ghost: "text-snow hover:bg-black/[0.04]",
+  outline: "border border-edge-2 bg-white font-semibold text-snow hover:bg-surface",
+  "outline-dark": "border border-edge-2 bg-white font-semibold text-snow shadow-[0_1px_2px_rgb(12_12_12/0.05)] hover:bg-surface",
+  "ghost-dark": "text-fog hover:bg-black/[0.04] hover:text-snow",
 };
-const sizes = { xs: "h-7 px-2.5 text-xs", sm: "h-8 px-3 text-sm", md: "h-10 px-4 text-sm", lg: "h-12 px-6 text-[15px]" };
+const sizes = { xs: "h-7 px-2.5 text-xs", sm: "h-9 px-3.5 text-sm", md: "h-11 px-4 text-[15px]", lg: "h-14 px-6 text-[17px]" };
 
 export function buttonClass(variant: Variant = "volt", size: keyof typeof sizes = "md", extra?: string) {
   return cx(
-    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl font-medium transition duration-150 disabled:pointer-events-none disabled:opacity-45",
+    "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[12px] font-medium transition duration-150 disabled:pointer-events-none disabled:opacity-45",
     variants[variant],
     sizes[size],
     extra,
@@ -38,8 +39,8 @@ export function Spinner({ className }: { className?: string }) {
 
 export function Progress({ value, className, dark }: { value: number; className?: string; dark?: boolean }) {
   return (
-    <div className={cx("h-1.5 overflow-hidden rounded-full", dark ? "bg-white/10" : "bg-ink/10", className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full rounded-full bg-volt transition-[width] duration-700 ease-out" style={{ width: `${Math.max(2, Math.min(100, value * 100))}%` }} />
+    <div className={cx("h-1.5 overflow-hidden rounded-full", dark ? "bg-night-4" : "bg-night-4", className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
+      <div className="h-full rounded-full bg-snow transition-[width] duration-700 ease-out" style={{ width: `${Math.max(2, Math.min(100, value * 100))}%` }} />
     </div>
   );
 }

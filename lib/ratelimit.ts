@@ -3,7 +3,7 @@ import { HttpError } from "./api";
 /**
  * Small in-memory sliding-window rate limiter for mutation routes (one web process per server, see compose.prod.yml).
  * Protects the AI/render budget and storage from scripted abuse. Limits are per user (or per IP before sign-in).
- * If Volt ever runs several web replicas, move this to Postgres or Redis.
+ * If EditMax ever runs several web replicas, move this to Postgres or Redis.
  */
 const RULES = {
   /** creating projects / registering uploads and links */
@@ -14,6 +14,8 @@ const RULES = {
   account: { max: 10, windowSec: 60 },
   /** MCP calls from AI clients */
   mcp: { max: 120, windowSec: 60 },
+  /** voice-to-text for the prompt box (each one is a short Whisper call) */
+  voice: { max: 20, windowSec: 60 },
 } as const;
 export type RateRule = keyof typeof RULES;
 

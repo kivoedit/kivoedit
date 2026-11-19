@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
+import { PageHero, TopLight } from "@/components/marketing/Landing";
 import { PricingTable } from "@/components/marketing/PricingTable";
+import { Footer } from "@/components/marketing/Footer";
 import { FaqList } from "@/components/marketing/Sections";
-import { Eyebrow } from "@/components/marketing/Landing";
 import { orderedPlans, PLANS } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Pricing", description: "Simple plans counted in finished videos. No credits, no surprise charges, cancel anytime." };
 
 const ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }> = [
   { label: "Videos", get: (p) => (p.period === "lifetime" ? `${p.videos} total` : `${p.videos} / month`) },
-  { label: "Edit inside Volt (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
+  { label: "Edit inside EditMax (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
   { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => "Included" },
   { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
   { label: "Clips or links per video", get: (p) => `${p.maxClips}` },
@@ -20,51 +21,59 @@ const ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }>
 ];
 
 export default function PricingPage() {
-  const plans = orderedPlans();
+  const plans = orderedPlans().filter((p) => p.usd.monthly > 0);
   return (
-    <div className="spotlight">
-      <div className="mx-auto max-w-6xl px-5 pb-28 pt-14 sm:pt-20 sm:px-6">
-        <div className="text-center">
-          <Eyebrow className="justify-center">Pricing</Eyebrow>
-          <h1 className="mt-5 text-balance font-display text-[clamp(40px,6.5vw,84px)] font-extrabold leading-[1.02] tracking-[-0.045em]">
-            Count videos, <span className="text-volt">not credits.</span>
-          </h1>
-          <p className="mx-auto mt-6 max-w-xl text-[17px] text-snow/65">Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click.</p>
-        </div>
-        <div className="mt-14">
-          <PricingTable />
-        </div>
-        <div className="mt-24 overflow-x-auto rounded-[26px] border border-white/[0.08] bg-white/[0.02]">
-          <table className="w-full min-w-[600px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-white/[0.08]">
-                <th className="p-5 font-normal text-fog">Compare plans</th>
-                {plans.map((p) => (
-                  <th key={p.id} className="p-5 font-display text-xl font-bold">
-                    {p.name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {ROWS.map((r) => (
-                <tr key={r.label} className="border-b border-white/[0.06] last:border-0">
-                  <td className="p-5 text-fog">{r.label}</td>
+    <>
+      <div className="relative isolate overflow-hidden">
+        <TopLight />
+        <div className="mx-auto max-w-6xl px-5 pb-28 pt-16 sm:px-6 sm:pt-24">
+          <PageHero
+            eyebrow="Pricing"
+            title={
+              <>
+                Count videos, <span className="accent">not credits.</span>
+              </>
+            }
+            sub="Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click."
+          />
+          <div className="mt-14">
+            <PricingTable compareLink={false} />
+          </div>
+          <div data-reveal className="card mt-24 overflow-x-auto rounded-[20px]">
+            <table className="w-full min-w-[600px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-edge">
+                  <th className="eyebrow p-5 font-semibold text-faint">Compare plans</th>
                   {plans.map((p) => (
-                    <td key={p.id} className="p-5 text-snow/85">
-                      {r.get(p)}
-                    </td>
+                    <th key={p.id} className="p-5 text-[19px] font-semibold tracking-[-0.02em] text-snow">
+                      {p.name}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="mx-auto mt-24 max-w-3xl">
-          <h2 className="mb-8 text-center text-4xl font-semibold tracking-tight">Billing questions</h2>
-          <FaqList groups={["Plans & billing"]} />
+              </thead>
+              <tbody>
+                {ROWS.map((r) => (
+                  <tr key={r.label} className="border-b border-edge transition-colors last:border-0 hover:bg-white/[0.02]">
+                    <td className="p-5 text-fog">{r.label}</td>
+                    {plans.map((p) => (
+                      <td key={p.id} className="p-5 text-snow/85">
+                        {r.get(p)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mx-auto mt-24 max-w-3xl">
+            <h2 className="mb-8 text-center text-[clamp(32px,4.2vw,52px)] font-medium tracking-[-0.035em] text-snow">
+              Billing <span className="accent">questions.</span>
+            </h2>
+            <FaqList groups={["Plans & billing"]} />
+          </div>
         </div>
       </div>
-    </div>
+      <Footer />
+    </>
   );
 }

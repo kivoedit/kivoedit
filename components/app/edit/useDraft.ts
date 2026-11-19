@@ -1,0 +1,222 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CaptionPosition, CaptionStyleId, Effect, GraphicType, ManualEdit, Transition } from "@/engine/types";
+import { api } from "@/lib/client-api";
+import type { EditableTimeline } from "@/lib/projects";
+
+/**
+ * The timeline editor's working copy of one version. Every change is local until "Render changes", which sends
+ * only what changed as a hand edit (rendered exactly as arranged, no AI, free).
+ */
+export type TL = EditableTimeline;
+export type DraftShot = TL["shots"][number] & { key: string; thumb: number | null };
+export type DraftGraphic = TL["graphics"][number] & { key: string };
+export interface WordFix {
+  assetId: string;
+  src: number;
+  text: string;
+}
+export interface Draft {
+  shots: DraftShot[];
+  graphics: DraftGraphic[];
+  captions: { enabled: boolean; style: CaptionStyleId; position: CaptionPosition; size: number };
+  fixes: Record<string, WordFix>;
+  music: { enabled: boolean; volume: number };
+  originalAudioVolume: number;
+  sfx: boolean;
+}
+
+let seq = 0;
+const newKey = () => `k${Date.now().toString(36)}${(++seq).toString(36)}`;
+export const wordKey = (assetId: string, src: number) => `${assetId}@${Math.round(src * 100)}`;
+export const shotLen = (s: { in: number; out: number; speed: number }) => (s.out - s.in) / (s.speed || 1);
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+
+function fromTimeline(tl: TL): Draft {
+  return {
+    shots: tl.shots.map((s, i) => ({ ...s, key: newKey(), thumb: tl.strip && i < tl.strip.count ? i : null })),
+    graphics: tl.graphics.map((g) => ({ ...g, key: newKey() })),
+    captions: { ...tl.captions, style: tl.captions.style as CaptionStyleId, position: tl.captions.position as CaptionPosition },
+    fixes: {},
+    music: { enabled: Boolean(tl.music), volume: tl.music?.volume ?? 0.8 },
+    originalAudioVolume: tl.originalAudioVolume,
+    sfx: tl.sfx,
+  };
+}
+
+/** Comparable form of a draft (no UI keys). */
+const shape = (d: Draft) =>
+  JSON.stringify({
+    shots: d.shots.map(({ key: _k, thumb: _t, ...s }) => s),
+    graphics: d.graphics.map(({ key: _k, ...g }) => g),
+    captions: d.captions,
+    fixes: d.fixes,
+    music: d.music,
+    originalAudioVolume: d.originalAudioVolume,
+    sfx: d.sfx,
+  });
+
+export function useDraft(versionId: string | null) {
+  const [tl, setTl] = useState<TL | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const base = useRef<{ draft: Draft; shape: string } | null>(null);
+  const log = useRef<string[]>([]);
+
+  const load = useCallback(async () => {
+    if (!versionId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const t = await api<TL>(`/api/versions/${versionId}/timeline`);
+      const d = fromTimeline(t);
+      base.current = { draft: d, shape: shape(d) };
+      log.current = [];
+      setTl(t);
+      setDraft(d);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load the timeline.");
+    } finally {
+      setLoading(false);
+    }
+  }, [versionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const dirty = useMemo(() => Boolean(draft && base.current && shape(draft) !== base.current.shape), [draft]);
+  const duration = useMemo(() => (draft ? r3(draft.shots.reduce((s, x) => s + shotLen(x), 0)) : 0), [draft]);
+  const sourceDuration = useCallback((assetId: string) => tl?.sources.find((s) => s.id === assetId)?.duration || 0, [tl]);
+
+  const change = useCallback((label: string, fn: (d: Draft) => Draft) => {
+    setDraft((d) => (d ? fn(d) : d));
+    if (label && log.current[log.current.length - 1] !== label) log.current.push(label);
+  }, []);
+
+  /** Keep a shot inside its clip and at least 0.2 s long. */
+  const clampShot = useCallback(
+    (s: DraftShot): DraftShot => {
+      const max = sourceDuration(s.assetId) || Number.POSITIVE_INFINITY;
+      const speed = Math.min(2, Math.max(0.5, s.speed || 1));
+      let a = Math.max(0, Math.min(s.in, max));
+      let b = Math.max(0, Math.min(s.out, max));
+      if (b - a < 0.2 * speed) {
+        if (a + 0.2 * speed <= max) b = a + 0.2 * speed;
+        else a = Math.max(0, b - 0.2 * speed);
+      }
+      return { ...s, in: r3(a), out: r3(b), speed };
+    },
+    [sourceDuration],
+  );
+
+  const actions = useMemo(
+    () => ({
+      updateShot: (i: number, patch: Partial<DraftShot>, label: string) =>
+        change(label, (d) => ({ ...d, shots: d.shots.map((s, k) => (k === i ? clampShot({ ...s, ...patch }) : s)) })),
+      deleteShot: (i: number) => change(`Deleted shot ${i + 1}`, (d) => (d.shots.length > 1 ? { ...d, shots: d.shots.filter((_, k) => k !== i) } : d)),
+      moveShot: (from: number, to: number) =>
+        change(`Moved shot ${from + 1}`, (d) => {
+          if (to < 0 || to >= d.shots.length || from === to) return d;
+          const shots = [...d.shots];
+          const [s] = shots.splice(from, 1);
+          shots.splice(to, 0, s!);
+          return { ...d, shots };
+        }),
+      duplicateShot: (i: number) =>
+        change(`Duplicated shot ${i + 1}`, (d) => {
+          const shots = [...d.shots];
+          shots.splice(i + 1, 0, { ...d.shots[i]!, key: newKey(), transitionIn: "cut" });
+          return { ...d, shots };
+        }),
+      /** Split a shot at a time inside it (seconds from the shot's start on the timeline). */
+      splitShot: (i: number, at: number) =>
+        change(`Split shot ${i + 1}`, (d) => {
+          const s = d.shots[i]!;
+          const len = shotLen(s);
+          if (at < 0.2 || at > len - 0.2) return d;
+          const cut = r3(s.in + at * s.speed);
+          const shots = [...d.shots];
+          shots.splice(i, 1, { ...s, out: cut }, { ...s, key: newKey(), in: cut, transitionIn: "cut" });
+          return { ...d, shots };
+        }),
+      addShot: (assetId: string, start: number, len: number, after: number) =>
+        change("Added a clip", (d) => {
+          const shot = clampShot({
+            key: newKey(),
+            thumb: null,
+            assetId,
+            in: start,
+            out: start + len,
+            speed: 1,
+            cx: 0.5,
+            cy: 0.45,
+            effect: "none" as Effect,
+            strength: 0.5,
+            transitionIn: "cut" as Transition,
+            keepAudio: true,
+          });
+          const shots = [...d.shots];
+          shots.splice(Math.min(shots.length, after + 1), 0, shot);
+          return { ...d, shots };
+        }),
+      updateGraphic: (key: string, patch: Partial<DraftGraphic>, label = "Edited text") =>
+        change(label, (d) => ({ ...d, graphics: d.graphics.map((g) => (g.key === key ? { ...g, ...patch } : g)) })),
+      deleteGraphic: (key: string) => change("Removed text", (d) => ({ ...d, graphics: d.graphics.filter((g) => g.key !== key) })),
+      addGraphic: (type: GraphicType, start: number, total: number): string => {
+        const key = newKey();
+        const len = type === "hook" ? 2.4 : type === "cta" ? 2.5 : type === "emphasis" ? 1 : 2;
+        const s = type === "hook" ? 0 : type === "cta" ? Math.max(0, total - len) : Math.max(0, Math.min(start, total - len));
+        const text = { hook: "Your hook here", callout: "Label", emphasis: "WAIT", cta: "Follow for more", number: "", list: "Top tips", progress: "" }[type];
+        change(`Added ${type === "cta" ? "an end card" : type === "emphasis" ? "a big word" : `a ${type}`}`, (d) => ({
+          ...d,
+          graphics: [...d.graphics, { key, type, start: r3(s), end: r3(Math.min(total, s + len)), text, value: type === "number" ? "100" : undefined, items: type === "list" ? ["First", "Second", "Third"] : undefined }],
+        }));
+        return key;
+      },
+      setCaptions: (patch: Partial<Draft["captions"]>, label: string) => change(label, (d) => ({ ...d, captions: { ...d.captions, ...patch } })),
+      fixWord: (assetId: string, src: number, text: string) =>
+        change("Fixed captions", (d) => ({ ...d, fixes: { ...d.fixes, [wordKey(assetId, src)]: { assetId, src, text: text.trim().slice(0, 60) } } })),
+      unfixWord: (assetId: string, src: number) =>
+        change("", (d) => {
+          const fixes = { ...d.fixes };
+          delete fixes[wordKey(assetId, src)];
+          return { ...d, fixes };
+        }),
+      setMusic: (patch: Partial<Draft["music"]>, label: string) => change(label, (d) => ({ ...d, music: { ...d.music, ...patch } })),
+      setOriginalVolume: (v: number) => change("Clip volume", (d) => ({ ...d, originalAudioVolume: v })),
+      setSfx: (v: boolean) => change(v ? "Sound effects on" : "Sound effects off", (d) => ({ ...d, sfx: v })),
+      reset: () => {
+        if (base.current) setDraft(base.current.draft);
+        log.current = [];
+      },
+    }),
+    [change, clampShot],
+  );
+
+  /** Only what changed, as a hand edit for the API, plus a short summary for the chat and version list. */
+  const toEdit = useCallback((): { edit: ManualEdit; summary: string } | null => {
+    if (!draft || !base.current) return null;
+    const b = base.current.draft;
+    const edit: ManualEdit = {};
+    const shots = (d: Draft) => d.shots.map(({ key: _k, thumb: _t, ...s }) => s);
+    const graphics = (d: Draft) => d.graphics.map(({ key: _k, ...g }) => ({ ...g, value: g.value ?? undefined, items: g.items ?? undefined }));
+    if (JSON.stringify(shots(draft)) !== JSON.stringify(shots(b))) edit.shots = shots(draft);
+    if (JSON.stringify(graphics(draft)) !== JSON.stringify(graphics(b))) edit.graphics = graphics(draft);
+    if (JSON.stringify(draft.captions) !== JSON.stringify(b.captions)) edit.captions = draft.captions;
+    const fixes = Object.values(draft.fixes);
+    if (fixes.length) edit.captionEdits = fixes.map((f) => ({ assetId: f.assetId, start: f.src, text: f.text }));
+    if (draft.music.enabled !== b.music.enabled || draft.music.volume !== b.music.volume) edit.music = { enabled: draft.music.enabled, volume: draft.music.volume };
+    if (draft.originalAudioVolume !== b.originalAudioVolume) edit.originalAudioVolume = draft.originalAudioVolume;
+    if (draft.sfx !== b.sfx) edit.sfx = draft.sfx;
+    if (!Object.keys(edit).length) return null;
+    const labels = log.current.filter(Boolean);
+    const summary = labels.length > 3 ? `${labels.slice(-3).join(" · ")} +${labels.length - 3} more` : labels.join(" · ") || "Edited the timeline";
+    return { edit: { ...edit, summary: summary.slice(0, 200) }, summary };
+  }, [draft]);
+
+  return { tl, draft, loading, error, dirty, duration, sourceDuration, actions, toEdit, reload: load };
+}
+
+export type DraftApi = ReturnType<typeof useDraft>;

@@ -6,20 +6,27 @@ import { cx } from "./ui";
 
 /* ---------------- brand ---------------- */
 
+/** EditMax mark: an "E" built from three timeline clips, with a pink playhead dot. */
 export function LogoMark({ className, dark }: { className?: string; dark?: boolean }) {
   return (
-    <svg viewBox="0 0 32 32" className={cx("size-7", className)} aria-hidden>
-      <rect width="32" height="32" rx="9" fill={dark ? "#BECE16" : "#0E0F0C"} />
-      <path d="M18.6 5.5 9.2 18.1h6.1l-1.9 8.4 9.4-12.6h-6.1l1.9-8.4Z" fill={dark ? "#0E0F0C" : "#BECE16"} />
+    // Solid design.md colours (no gradient, so no shared SVG id that a hidden copy of the logo could break).
+    <svg viewBox="0 0 32 32" className={cx("size-7", className)} aria-hidden data-tone={dark ? "on-light" : "brand"}>
+      <rect width="32" height="32" rx="9" fill="#0c0c0c" />
+      <rect x="8" y="8" width="16" height="4.2" rx="2.1" fill="#fff" />
+      <rect x="8" y="13.9" width="10.5" height="4.2" rx="2.1" fill="#fff" />
+      <circle cx="22.4" cy="16" r="2.3" fill="#fff" />
+      <rect x="8" y="19.8" width="16" height="4.2" rx="2.1" fill="#fff" />
     </svg>
   );
 }
 
-export function Logo({ href = "/", dark, className }: { href?: string; dark?: boolean; className?: string }) {
+export function Logo({ href = "/", dark, className, invert }: { href?: string; dark?: boolean; className?: string; invert?: boolean }) {
   return (
-    <Link href={href} className={cx("inline-flex items-center gap-2", className)} aria-label="Volt home">
+    <Link href={href} className={cx("inline-flex min-h-11 items-center gap-2", className)} aria-label="EditMax home">
       <LogoMark dark={dark} />
-      <span className={cx("font-display text-[23px] font-extrabold leading-none tracking-[-0.04em]", dark ? "text-snow" : "text-ink")}>volt</span>
+      <span className={cx("text-[21px] font-extrabold leading-none tracking-[-0.04em]", invert ? "text-white" : "text-snow")}>
+        EditMax
+      </span>
     </Link>
   );
 }
@@ -139,7 +146,7 @@ export function StylePoster({ vibe, className, children, showLabel = true }: { v
       <div className="absolute inset-0 z-[2] bg-[radial-gradient(120%_80%_at_50%_40%,transparent_55%,rgb(0_0_0/0.45))]" />
       <div className="absolute inset-0 z-[3]">{children ?? <PosterArt vibe={vibe} />}</div>
       {showLabel && (
-        <span className="absolute bottom-3 left-1/2 z-[4] -translate-x-1/2 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">{p.label}</span>
+        <span className="absolute bottom-3 left-1/2 z-[4] -translate-x-1/2 rounded-full bg-white/85 px-2.5 py-1 text-[11px] font-semibold text-ink backdrop-blur-sm">{p.label}</span>
       )}
     </div>
   );
@@ -151,7 +158,7 @@ function PosterArt({ vibe }: { vibe: Vibe }) {
       return (
         <div className="absolute inset-x-0 top-[34%] -rotate-[5deg] text-center font-poster uppercase leading-[0.88] text-white" style={{ fontSize: "13cqw" }}>
           <div className="text-[2.1em] drop-shadow-[0_4px_0_rgb(0_0_0/0.6)]">LET&apos;S</div>
-          <div className="inline-block bg-volt px-2 text-[2.1em] text-ink">GO</div>
+          <div className="inline-block bg-white px-2 text-[2.1em] text-[#0c0c0c]">GO</div>
         </div>
       );
     case "aesthetic":
@@ -167,9 +174,9 @@ function PosterArt({ vibe }: { vibe: Vibe }) {
     case "funny":
       return (
         <div className="absolute inset-x-2 bottom-[26%] flex flex-wrap justify-center gap-1 font-sans text-[8cqw] font-extrabold">
-          <span className="rounded-md bg-white px-1.5 py-0.5 text-ink">wait</span>
+          <span className="rounded-md bg-white px-1.5 py-0.5 text-[#0c0c0c]">wait</span>
           <span className="rounded-md bg-[#ff2d55] px-1.5 py-0.5 text-white">for</span>
-          <span className="rounded-md bg-white px-1.5 py-0.5 text-ink">it</span>
+          <span className="rounded-md bg-white px-1.5 py-0.5 text-[#0c0c0c]">it</span>
         </div>
       );
     case "vlog":
@@ -194,7 +201,7 @@ function PosterArt({ vibe }: { vibe: Vibe }) {
         <>
           <Silhouette className="bottom-0 w-[86%]" tone="rgba(6,7,5,.85)" rim="rgba(190,206,22,.35)" />
           <div className="absolute inset-x-3 top-[16%] text-center font-serif text-[10.5cqw] leading-[1.05] text-white">
-            the one thing <em className="text-volt">nobody</em> tells you
+            the one thing <em className="text-[#FFE135]">nobody</em> tells you
           </div>
           <div className="absolute inset-x-2 bottom-[24%] text-center font-sans text-[7.5cqw] font-extrabold uppercase text-white [paint-order:stroke_fill] [-webkit-text-stroke:3px_#000]">
             stop <span className="text-[#FFD60A]">waiting</span>

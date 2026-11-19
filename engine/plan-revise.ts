@@ -1,9 +1,9 @@
-import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { config } from "./config";
+import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, VIBE_PRESETS } from "./presets";
-import { GRAPHICS_GUIDE, GRAPHICS_JSON_SCHEMA, toGraphics } from "./plan-ai";
+import { GRAPHICS_GUIDE, GRAPHICS_JSON_SCHEMA, LooseGraphicsSchema, looseText, toGraphics } from "./plan-ai";
 import {
   ANIMATION_LEVELS,
   ASPECTS,
@@ -27,7 +27,15 @@ export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animat
 export type Fix = "shorter" | "longer" | "more_animation" | "less_animation" | "new_music" | "captions_on" | "captions_off" | "regenerate";
 
 /** Thrown when an instruction can't be understood (no AI available, or nothing actionable). Nothing is charged. */
-export class RevisionNotUnderstood extends Error {}
+/** The request couldn't be turned into a change. `detail` says why the AI failed (for logs, not the user). */
+export class RevisionNotUnderstood extends Error {
+  constructor(
+    message: string,
+    readonly detail: string | null = null,
+  ) {
+    super(message);
+  }
+}
 
 const LENGTH_STEPS = [10, 15, 20, 30, 45, 60, 90];
 
@@ -152,21 +160,23 @@ export function parseInstruction(text: string, o: EditOptions): { patch: Options
 /* ---------------- AI revision ---------------- */
 
 const KEEP = "unchanged";
+// Cleaned, not rejected (see LooseGraphicSchema): an odd optional field must not fail the user's chat request.
+const keep = z.string().catch(KEEP).default(KEEP);
 const AiRevisionSchema = z.object({
-  reply: z.string(),
+  reply: looseText(400).transform((t) => t ?? "Done."),
   changes: z.object({
-    length: z.number(),
-    vibe: z.string(),
-    animation: z.string(),
-    aspect: z.string(),
-    captions: z.string(),
-    captionStyle: z.string(),
-    music: z.string(),
-    graphics: z.string().default("unchanged"),
+    length: z.coerce.number().catch(0),
+    vibe: keep,
+    animation: keep,
+    aspect: keep,
+    captions: keep,
+    captionStyle: keep,
+    music: keep,
+    graphics: keep,
   }),
-  shots: z.array(z.object({ moment: z.string(), in: z.number(), out: z.number(), effect: z.string(), transitionIn: z.string() })),
-  texts: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).default([]),
-  graphics: z.array(GraphicSchema.extend({ type: z.string() })).default([]),
+  shots: z.array(z.object({ moment: z.coerce.string(), in: z.coerce.number(), out: z.coerce.number(), effect: z.string().catch("none"), transitionIn: z.string().catch("cut") })),
+  texts: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).catch([]).default([]),
+  graphics: LooseGraphicsSchema,
 });
 
 function schema(effects: string[], transitions: string[]) {
@@ -249,7 +259,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     moments,
   };
   const prompt = [
-    "You are Volt, an AI video editor. The user wants to change their current edit.",
+    "You are EditMax, an AI video editor. The user wants to change their current edit.",
     "Apply the instruction with the smallest sensible change: keep everything they didn't ask to change.",
     "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions and music.",
     "If the request is impossible (e.g. footage that doesn't exist), keep the edit and say so in the reply.",
@@ -258,14 +268,14 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     JSON.stringify(brief),
   ].join("\n");
 
-  const ai = new GoogleGenAI({ apiKey: config.geminiKey });
-  const res = await ai.models.generateContent({
+  const { res, provider } = await generate({
     model: config.plannerModel,
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: schema(effects, transitions), temperature: 0.4, seed: options.seed },
+    thinking: ThinkingLevel.MEDIUM,
+    timeoutMs: 75_000,
   });
-  usage.geminiInputTokens += res.usageMetadata?.promptTokenCount ?? 0;
-  usage.geminiOutputTokens += (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+  addUsage(usage, provider, res);
   if (!res.text) throw new Error("Empty AI response");
   const out = AiRevisionSchema.parse(JSON.parse(res.text));
 

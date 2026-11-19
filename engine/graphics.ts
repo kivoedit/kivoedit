@@ -19,7 +19,8 @@ const graphicsFont = () => styleFont("Poppins Black", "display");
 const INK = "#111111";
 const WHITE = "#FFFFFF";
 
-const LIMITS: Record<Exclude<GraphicsLevel, "off">, number> = { subtle: 3, rich: 7 };
+// Not counting the progress bar. "subtle" leaves room for a hook plus three point labels (a typical 3-tips video).
+const LIMITS: Record<Exclude<GraphicsLevel, "off">, number> = { subtle: 4, rich: 7 };
 const MIN_DUR: Record<Graphic["type"], number> = { hook: 1.4, callout: 1.4, number: 1.3, list: 2, emphasis: 0.7, cta: 1.5, progress: 1 };
 const CENTER = new Set<Graphic["type"]>(["number", "emphasis", "list"]);
 
@@ -29,7 +30,7 @@ const NUM_RE = /^[$₹€£]?\d[\d,.]*(k|m|b|%|x|\+)?$/i;
 const STOP = new Set(["the", "a", "an", "and", "of", "to", "in", "on", "for", "is", "it", "that", "my", "i", "we", "you", "before", "after", "per", "every", "by", "with", "at", "from", "than", "about", "around", "this", "today", "so", "then"]);
 const clean = (t: string) => t.replace(/^[“"']+|[.,!?;:"”']+$/g, "");
 
-/** Graphics Volt can place without AI: spoken numbers become count-ups; "rich" adds a progress bar and an end card. */
+/** Graphics EditMax can place without AI: spoken numbers become count-ups; "rich" adds a progress bar and an end card. */
 export function rulesGraphics(duration: number, words: Word[], level: GraphicsLevel): Graphic[] {
   if (level === "off") return [];
   const out: Graphic[] = [];
@@ -59,7 +60,8 @@ export function rulesGraphics(duration: number, words: Word[], level: GraphicsLe
 }
 
 /** Clamp, de-overlap and cap graphics so the screen never gets cluttered. */
-export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel): Graphic[] {
+/** `talking`: labels, numbers, lists and emphasis share the top band on talking videos, so they never overlap there. */
+export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel, talking = false): Graphic[] {
   if (level === "off") return [];
   const sorted = graphics
     .map((g) => ({
@@ -77,16 +79,24 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
 
   const out: Graphic[] = [];
   let count = 0;
-  for (const g of sorted) {
+  // The hook owns the opening: nothing else pops up while it's on screen. A place label waits for it to finish;
+  // numbers and emphasis words are tied to the moment they're said, so they're dropped instead.
+  const hookEnd = sorted.find((g) => g.type === "hook" && g.start < 1)?.end ?? 0;
+  for (const raw of sorted) {
+    let g = raw;
     if (g.type === "progress") {
       if (!out.some((x) => x.type === "progress")) out.push({ ...g, start: 0, end: duration });
       continue;
     }
+    if (g.type !== "hook" && g.type !== "cta" && g.start < hookEnd) {
+      const len = Math.max(g.end - g.start, MIN_DUR[g.type]);
+      if (g.type !== "callout" || hookEnd + 0.15 + len > duration) continue;
+      g = { ...g, start: hookEnd + 0.15, end: hookEnd + 0.15 + len };
+    }
     if (count >= LIMITS[level]) continue;
-    // Never two centre graphics, two hooks or two callouts on screen at once.
-    const clash = out.some(
-      (x) => x.start < g.end && g.start < x.end && (x.type === g.type || (CENTER.has(x.type) && CENTER.has(g.type))),
-    );
+    // Never two centre graphics, two hooks or two callouts on screen at once (on talking videos, nothing in the top band).
+    const band = (type: Graphic["type"]) => CENTER.has(type) || (talking && type === "callout");
+    const clash = out.some((x) => x.start < g.end && g.start < x.end && (x.type === g.type || (band(x.type) && band(g.type))));
     if (clash) continue;
     out.push(g);
     count++;
@@ -95,6 +105,26 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
 }
 
 /* ---------------- rendering ---------------- */
+
+const KICKER_WORDS = new Set(
+  "how to why what when the my a an this that your our i we you day of in on for with best top build make use get stop start own things ways tips reasons secrets only just is are was it its it's real new first".split(" "),
+);
+
+/**
+ * Poster hooks: the small lead-in words become a handwritten kicker, the rest the headline —
+ * "3 things I wish I knew" → "3 things" / I WISH I KNEW; "how to study smarter" → "how to" / STUDY SMARTER.
+ * Short or punchy hooks ("HEAVY LEG DAY") stay headline-only.
+ */
+export function splitHook(text: string): { kicker: string; title: string } {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length < 3) return { kicker: "", title: text.trim() };
+  let k = 0;
+  // A leading number takes its noun with it ("3 things", "ten ways").
+  if (/^(\d|one$|two$|three$|four$|five$|six$|seven$|eight$|nine$|ten$)/i.test(words[0]!)) k = 2;
+  else while (k < 3 && k < words.length - 1 && KICKER_WORDS.has(words[k]!.toLowerCase().replace(/[^a-z']/g, ""))) k++;
+  if (k === 0 || k >= words.length) return { kicker: "", title: text.trim() };
+  return { kicker: words.slice(0, k).join(" ").toLowerCase(), title: words.slice(k).join(" ") };
+}
 
 function parseValue(v: string) {
   const m = v.match(/^([^\d]*)([\d][\d,]*\.?\d*)(.*)$/);
@@ -117,7 +147,7 @@ export function graphicsStyles(cv: Canvas, accent: string): string[] {
   const FONT_NAME = graphicsFont();
   const t = cv.text;
   return [
-    styleLine({ name: "GHook", font: FONT_NAME, size: 82 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 8 }),
+    styleLine({ name: "GHook", font: FONT_NAME, size: 98 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 8 }),
     styleLine({ name: "GCallout", font: FONT_NAME, size: 62 * t, color: INK, outlineColor: WHITE, box: true, outline: 16 * t, shadow: 0, alignment: 7 }),
     styleLine({ name: "GNumber", font: FONT_NAME, size: 230 * t, color: accent, outlineColor: "#000000", outline: 9 * t, shadow: 6 * t, backColor: "#000000", backAlpha: 0x60, alignment: 5 }),
     styleLine({ name: "GLabel", font: FONT_NAME, size: 56 * t, color: WHITE, outlineColor: "#000000", outlineAlpha: 0x30, box: true, outline: 14 * t, shadow: 0, alignment: 5 }),
@@ -127,6 +157,13 @@ export function graphicsStyles(cv: Canvas, accent: string): string[] {
     styleLine({ name: "GEmph", font: FONT_NAME, size: 210 * t, color: WHITE, outlineColor: accent, outline: 12 * t, shadow: 8 * t, backColor: "#000000", backAlpha: 0x50, alignment: 5 }),
     styleLine({ name: "GCta", font: FONT_NAME, size: 70 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 2 }),
     styleLine({ name: "GBar", font: fontName("sans"), size: 20, color: accent, outlineColor: "#000000", outline: 0, shadow: 0, alignment: 7, marginL: 0, marginR: 0 }),
+    // Hook variants: creator poster (kicker + headline), wide cinematic title, handwritten vlog title, comic-book title.
+    // Display faces ship in one weight: bold: false stops libass faking a wider, blurrier "bold" of them.
+    styleLine({ name: "GHookPoster", font: styleFont("Anton", "display"), size: 186 * t, color: accent, outlineColor: "#000000", outline: 7 * t, shadow: 7 * t, alignment: 8, bold: false }),
+    styleLine({ name: "GHookKicker", font: styleFont("Poppins ExtraBold", "display"), size: 70 * t, color: WHITE, outlineColor: "#000000", outline: 4 * t, shadow: 4 * t, alignment: 8, bold: false }),
+    styleLine({ name: "GHookCinema", font: styleFont("Bebas Neue", "display"), size: 150 * t, color: WHITE, outlineColor: "#000000", outline: 0, shadow: 3 * t, spacing: 9 * t, alignment: 8, bold: false }),
+    styleLine({ name: "GHookMarker", font: styleFont("Permanent Marker", "display"), size: 108 * t, color: WHITE, outlineColor: "#000000", outline: 4 * t, shadow: 5 * t, alignment: 8, bold: false }),
+    styleLine({ name: "GHookComic", font: styleFont("Bangers", "display"), size: 140 * t, color: accent, outlineColor: "#000000", outline: 8 * t, shadow: 7 * t, spacing: 2 * t, alignment: 8, bold: false }),
   ];
 }
 
@@ -136,13 +173,19 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
   const { w, h, text: t } = cv;
   const ev: string[] = [];
   const accent = edl.accent;
+  // Big centre graphics (numbers, emphasis words) sit mid-frame on montages; on talking videos that's the speaker's
+  // face, so they move to the top band (or the lower band when the captions are up there).
+  const captionsUp = edl.captions.enabled && edl.captions.position === "top";
+  const centreY = cv.portrait ? (edl.talking ? (captionsUp ? 0.62 : 0.15) : 0.4) : edl.talking ? 0.2 : 0.42;
 
   for (const g of graphics) {
     const dur = g.end - g.start;
     switch (g.type) {
       case "hook": {
         const lines = wrap(g.text.toUpperCase(), cv.portrait ? 16 : 26);
-        const y = Math.round(h * (cv.portrait ? 0.15 : 0.1));
+        // Captions moved to the top take the hook's usual place, so the hook sits below them.
+        const captionsOnTop = edl.captions.enabled && edl.captions.position === "top";
+        const y = Math.round(h * (cv.portrait ? (captionsOnTop ? 0.27 : 0.15) : captionsOnTop ? 0.26 : 0.1));
         let i = 0;
         const body = lines
           .map((line) =>
@@ -155,12 +198,49 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
               .join(" "),
           )
           .join("\\N");
-        ev.push(dialogue(5, g.start, g.end, "GHook", `{\\an8\\pos(${w / 2},${y})\\frz-2\\fscx72\\fscy72\\t(0,170,\\fscx104\\fscy104)\\t(170,260,\\fscx100\\fscy100)\\fad(0,180)}${body}`));
+        const style = edl.hookStyle ?? "box";
+        const ms = Math.round(dur * 1000);
+        if (style === "poster") {
+          // Small handwritten kicker, then the headline punches in line by line (huge, condensed, accent colour).
+          const { kicker, title } = splitHook(g.text);
+          // Up to 2 lines at full size, 3 stacked lines a little smaller, anything longer smaller still.
+          let lines = wrap(title.toUpperCase(), cv.portrait ? 12 : 22);
+          let fs = 186;
+          if (lines.length === 3) fs = 160;
+          else if (lines.length > 3) {
+            lines = wrap(title.toUpperCase(), cv.portrait ? 16 : 28);
+            fs = 138;
+          }
+          const size = fs === 186 ? "" : `\\fs${Math.round(fs * t)}`;
+          const lineH = Math.round(fs * 0.93 * t);
+          let top = Math.round(h * (cv.portrait ? (captionsOnTop ? 0.27 : 0.085) : captionsOnTop ? 0.26 : 0.07));
+          if (kicker) {
+            ev.push(dialogue(5, g.start, g.end, "GHookKicker", `{\\an8\\pos(${w / 2},${top})\\frz-3\\alpha&HFF&\\t(0,160,\\alpha&H00&)\\fad(0,180)}${kicker}`));
+            top += Math.round(92 * t);
+          }
+          lines.forEach((line, i) => {
+            const at = (kicker ? 0.12 : 0) + i * 0.14;
+            ev.push(
+              dialogue(5, g.start + at, g.end, "GHookPoster", `{\\an8\\pos(${w / 2},${top + i * lineH})${size}\\fscx72\\fscy72\\t(0,150,\\fscx106\\fscy106)\\t(150,240,\\fscx100\\fscy100)\\fad(0,180)}${line}`),
+            );
+          });
+        } else if (style === "cinema") {
+          // Slow fade and drift: a film title, not a sticker.
+          const plain = wrap(g.text.toUpperCase(), cv.portrait ? 18 : 30).join("\\N");
+          ev.push(dialogue(5, g.start, g.end, "GHookCinema", `{\\an8\\pos(${w / 2},${y})\\fad(320,320)\\fscx96\\fscy96\\t(0,${ms},\\fscx103\\fscy103)}${plain}`));
+        } else if (style === "marker") {
+          const plain = wrap(g.text, cv.portrait ? 18 : 30).join("\\N");
+          ev.push(dialogue(5, g.start, g.end, "GHookMarker", `{\\an8\\pos(${w / 2},${y})\\frz-4\\fscx70\\fscy70\\t(0,180,\\fscx106\\fscy106)\\t(180,280,\\fscx100\\fscy100)\\fad(0,200)}${plain}`));
+        } else if (style === "comic") {
+          ev.push(dialogue(5, g.start, g.end, "GHookComic", `{\\an8\\pos(${w / 2},${y})\\frz-3\\fscx40\\fscy40\\t(0,140,\\fscx115\\fscy115)\\t(140,240,\\fscx100\\fscy100)\\fad(0,160)}${body}`));
+        } else {
+          ev.push(dialogue(5, g.start, g.end, "GHook", `{\\an8\\pos(${w / 2},${y})\\frz-2\\fscx72\\fscy72\\t(0,170,\\fscx104\\fscy104)\\t(170,260,\\fscx100\\fscy100)\\fad(0,180)}${body}`));
+        }
         break;
       }
       case "callout": {
         const x = Math.round(80 * t);
-        const y = Math.round(h * (cv.portrait ? 0.3 : 0.2));
+        const y = Math.round(h * (cv.portrait ? (edl.talking ? (captionsUp ? 0.62 : 0.12) : 0.3) : 0.2));
         ev.push(dialogue(5, g.start, g.end, "GCallout", `{\\an7\\move(${x - Math.round(140 * t)},${y},${x},${y},0,260)\\fad(140,180)}${g.text}`));
         // Accent bar to the left of the label.
         const bh = Math.round(66 * t);
@@ -174,7 +254,7 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
         const p = parseValue(g.value ?? "");
         if (!p) break;
         const x = w / 2;
-        const y = Math.round(h * (cv.portrait ? 0.4 : 0.42));
+        const y = Math.round(h * centreY);
         const count = Math.min(0.55, dur * 0.4);
         const steps = 14;
         for (let k = 0; k < steps; k++) {
@@ -194,7 +274,7 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
       case "list": {
         const items = g.items ?? [];
         const x = Math.round(90 * t);
-        let y = Math.round(h * (cv.portrait ? 0.27 : 0.18));
+        let y = Math.round(h * (cv.portrait ? (edl.talking ? 0.12 : 0.27) : 0.18));
         if (g.text) {
           ev.push(dialogue(6, g.start, g.end, "GTitle", `{\\an7\\pos(${x},${y})\\fad(160,160)}${g.text.toUpperCase()}`));
           y += Math.round(110 * t);
@@ -211,7 +291,7 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
         break;
       }
       case "emphasis": {
-        const y = Math.round(h * 0.42);
+        const y = Math.round(h * centreY);
         ev.push(
           dialogue(
             6,

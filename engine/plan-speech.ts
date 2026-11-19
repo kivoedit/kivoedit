@@ -1,0 +1,286 @@
+import { z } from "zod";
+import { config } from "./config";
+import { addUsage, generate, ThinkingLevel } from "./ai";
+import type { DraftPlan, PlanContext } from "./plan-common";
+import { looseText } from "./plan-ai";
+import { hookFromNote, jumpCut } from "./plan-rules";
+import { GRAPHIC_TYPES, shotDuration, type EDL, type Graphic, type Shot, type Usage, type Word } from "./types";
+import { clamp } from "./util";
+
+/**
+ * The AI editor for talking videos (talking head, podcast, enhance). Gemini reads the transcript as numbered
+ * sentences and decides the story: which sentences to keep, an optional teaser opener, the hook title, and motion
+ * graphics anchored to the sentence (or word) they belong to. The word-exact jump cuts are then made inside the
+ * chosen sentences, and every graphic is placed where its words land in the final cut.
+ */
+
+export interface Sentence {
+  id: string;
+  assetId: string;
+  start: number;
+  end: number;
+  text: string;
+  words: Word[];
+}
+
+const MAX_SENTENCE = 12;
+const endsSentence = (w: Word) => /[.!?]["')\]]?$/.test(w.text);
+
+/** Transcript words grouped into sentences (end punctuation or a pause over 0.7 s); long ones split at their best pause. */
+export function buildSentences(ctx: PlanContext): Sentence[] {
+  const out: Sentence[] = [];
+  for (const asset of ctx.assets) {
+    const words = ctx.analyses.find((a) => a.assetId === asset.id)?.words ?? [];
+    const push = (ws: Word[]) => {
+      if (!ws.length) return;
+      if (ws[ws.length - 1]!.end - ws[0]!.start > MAX_SENTENCE && ws.length > 4) {
+        let best = -1;
+        let bestScore = -1;
+        for (let i = Math.floor(ws.length * 0.2); i < Math.ceil(ws.length * 0.8) && i < ws.length - 1; i++) {
+          const score = ws[i + 1]!.start - ws[i]!.end + (/[,;:]$/.test(ws[i]!.text) ? 0.3 : 0);
+          if (score > bestScore) {
+            bestScore = score;
+            best = i;
+          }
+        }
+        if (best >= 0) {
+          push(ws.slice(0, best + 1));
+          push(ws.slice(best + 1));
+          return;
+        }
+      }
+      out.push({ id: `s${out.length + 1}`, assetId: asset.id, start: ws[0]!.start, end: ws[ws.length - 1]!.end, text: ws.map((w) => w.text).join(" "), words: ws });
+    };
+    let cur: Word[] = [];
+    for (const w of words) {
+      const prev = cur[cur.length - 1];
+      if (prev && w.start - prev.end > 0.7) {
+        push(cur);
+        cur = [];
+      }
+      cur.push(w);
+      if (endsSentence(w)) {
+        push(cur);
+        cur = [];
+      }
+    }
+    push(cur);
+  }
+  return out;
+}
+
+const SPEECH_GRAPHICS = GRAPHIC_TYPES.filter((t) => t !== "hook" && t !== "progress");
+
+function responseSchema(fixedCut: boolean) {
+  return {
+    type: "object",
+    properties: {
+      title: { type: "string", description: "Short internal title for this edit (max 6 words)." },
+      ...(fixedCut
+        ? {}
+        : {
+            opener: { type: "string", description: "Optional teaser: id of ONE punchy sentence (max 6 s) from later in the video to play first. Empty string for none." },
+            keep: { type: "array", items: { type: "string" }, description: "Ids of the sentences to keep, in the order they were said." },
+          }),
+      hook: { type: "string", description: "On-screen hook title for the first 2.5 s: 3-7 punchy words based only on what is said. No emojis or hashtags." },
+      graphics: {
+        type: "array",
+        items: {
+          type: "object",
+          properties: {
+            type: { type: "string", enum: SPEECH_GRAPHICS },
+            sentence: { type: "string", description: "Id of the sentence it belongs to." },
+            word: { type: "string", description: "number only: the spoken word the number appears on, e.g. '4,289' or 'thousand'." },
+            text: { type: "string", description: "callout / emphasis / cta text, the number's 1-3 word label, or the list title. Max 7 words." },
+            value: { type: "string", description: "number only: e.g. $4,289, 10K, 73%." },
+            items: { type: "array", items: { type: "string" }, description: "list only: 2-5 items, max 5 words each." },
+          },
+          required: ["type", "sentence", "text"],
+        },
+      },
+    },
+    required: fixedCut ? ["title", "hook", "graphics"] : ["title", "keep", "hook", "graphics"],
+  };
+}
+
+// Cleaned, not rejected: one malformed optional field (e.g. "items": {}) must not throw away the whole story plan.
+const ResponseSchema = z.object({
+  title: looseText(80).transform((t) => t ?? ""),
+  opener: looseText(20),
+  keep: z.array(z.coerce.string()).optional().catch(undefined),
+  hook: looseText(80).transform((t) => t ?? ""),
+  graphics: z
+    .array(
+      z.object({
+        type: z.coerce.string(),
+        sentence: z.coerce.string(),
+        word: looseText(40),
+        text: looseText(90).transform((t) => t ?? ""),
+        value: looseText(24),
+        items: z.preprocess((v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 5) : undefined), z.array(z.string()).optional()),
+      }),
+    )
+    .catch([])
+    .default([]),
+});
+
+/** Where a moment of a source clip plays in the final cut (null when that moment was cut out). */
+export function outputTime(shots: Shot[], assetId: string, t: number): number | null {
+  let acc = 0;
+  for (const s of shots) {
+    if (s.assetId === assetId && t >= s.in - 0.02 && t <= s.out + 0.02) return acc + (clamp(t, s.in, s.out) - s.in) / s.speed;
+    acc += shotDuration(s);
+  }
+  return null;
+}
+
+const digits = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** Sentences a previous version plays, in its playback order (a sentence counts when most of it is in a shot). */
+function sentencesIn(previous: EDL, sentences: Sentence[]): string[] {
+  const out: string[] = [];
+  for (const shot of previous.shots) {
+    for (const s of sentences) {
+      if (s.assetId !== shot.assetId || out.includes(s.id)) continue;
+      const covered = Math.min(s.end, shot.out) - Math.max(s.start, shot.in);
+      if (covered >= 0.5 * (s.end - s.start)) out.push(s.id);
+    }
+  }
+  return out;
+}
+
+/**
+ * `fixedShots`: the cut is already decided (enhance mode keeps the whole video), so the AI only writes the hook and
+ * graphics. Otherwise it also picks the sentences. `revise`: a change to an existing version; everything the request
+ * doesn't mention stays as it was.
+ */
+export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShots: Shot[] | null = null, revise?: { previous: EDL; instruction: string }): Promise<DraftPlan> {
+  const { options, preset } = ctx;
+  const sentences = buildSentences(ctx);
+  if (!sentences.length) throw new Error("No transcript to plan from");
+  const speechTotal = sentences.reduce((s, x) => s + (x.end - x.start), 0);
+  const target = options.length;
+  const fixedCut = Boolean(fixedShots);
+  const revision = revise
+    ? [
+        "This is a change to an existing edit.",
+        `It currently plays these sentences, in this order: ${sentencesIn(revise.previous, sentences).join(", ") || "(none)"}.`,
+        `Its graphics: ${JSON.stringify((revise.previous.graphics ?? []).filter((g) => g.type !== "progress").map((g) => ({ type: g.type, text: g.text, value: g.value })))}.`,
+        `The user asked: ${JSON.stringify(revise.instruction)}`,
+        "Keep everything the request doesn't ask to change (same sentences in the same order, same hook and graphics); change only what it asks for.",
+      ]
+    : [];
+
+  const rules = fixedCut
+    ? ["The cut is fixed: the whole video plays in order. Only write the hook title and choose motion graphics."]
+    : [
+        `Choose the sentences to keep so the edit has about ${target} seconds of speech (each sentence's length is given; pauses and filler words are removed afterwards).`,
+        speechTotal <= target * 1.15
+          ? "There is about as much speech as the target: keep nearly everything, dropping only false starts, repeated takes and filler-only sentences."
+          : "There is more speech than fits: keep the most engaging, self-contained stretch.",
+        "Rules:",
+        "1. The first line the viewer hears must grab attention and make sense with no context. If the video already opens strong (a bold claim, a question, a funny line), start there. If it starts slowly, set opener to ONE punchy sentence (max 6 s) from later on; it plays first as a teaser.",
+        "2. Keep sentences in the order they were said. Never drop a sentence the next kept one depends on (one starting with 'so', 'that's why', 'and then', 'this').",
+        "3. Drop false starts, repeated takes of the same line (keep the last complete one), off-topic tangents and filler-only sentences.",
+        "4. End on a complete thought: a punchline, takeaway or call to action, never mid-story.",
+        "5. If the user note asks for something specific, follow it.",
+      ];
+  const prompt = [
+    "You are an expert short-form video editor (Reels, TikTok, Shorts) cutting a talking video from its transcript.",
+    ...rules,
+    `Motion graphics: '${options.graphics}' ('off' = none, 'subtle' = up to 3, 'rich' = up to 6). Anchor each to the sentence it belongs to:`,
+    "- callout: when the speaker counts points ('first', 'second', 'number one', 'tip 2'), one callout per point on that sentence, numbered with a 2-4 word summary (e.g. '1 · Hook beats camera'). Also for a place, person or product.",
+    "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
+    "- list: when the speaker lists tips or steps (title + items).",
+    "- emphasis: ONE word at a peak or funny moment ('WAIT', 'BOOM'). Use sparingly.",
+    "- cta: only for 'rich', on the last kept sentence (e.g. 'Follow for part 2').",
+    "Never invent facts, names or numbers that aren't in the transcript.",
+    ...revision,
+    "",
+    JSON.stringify({
+      targetSeconds: target,
+      vibe: { name: preset.label, style: preset.description },
+      userNote: options.note || null,
+      sentences: sentences.map((s) => ({ id: s.id, clip: s.assetId, seconds: Number((s.end - s.start).toFixed(1)), text: s.text })),
+    }),
+  ].join("\n");
+
+  const { res, provider } = await generate({
+    model: config.plannerModel,
+    contents: prompt,
+    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut), temperature: 0.5, seed: options.seed },
+    thinking: ThinkingLevel.MEDIUM,
+    timeoutMs: 90_000,
+  });
+  addUsage(usage, provider, res);
+  if (!res.text) throw new Error("The speech planner returned an empty response");
+  const plan = ResponseSchema.parse(JSON.parse(res.text));
+
+  // 1. The story: chosen sentences in the order they were said, with the optional teaser moved to the front.
+  const byId = new Map(sentences.map((s) => [s.id, s]));
+  const order = new Map(sentences.map((s, i) => [s.id, i]));
+  let chosen: Sentence[] = sentences;
+  if (!fixedCut) {
+    const keep = [...new Set(plan.keep ?? [])]
+      .map((id) => byId.get(id))
+      .filter((s): s is Sentence => Boolean(s))
+      .sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+    const opener = plan.opener ? byId.get(plan.opener) : undefined;
+    const useOpener = opener && opener.end - opener.start <= 7 && keep[0] !== opener;
+    chosen = useOpener ? [opener, ...keep.filter((s) => s !== opener)] : keep;
+    const kept = chosen.reduce((s, x) => s + (x.end - x.start), 0);
+    if (kept < Math.min(target, speechTotal) * 0.4) throw new Error(`The speech planner kept too little (${kept.toFixed(0)}s of ${target}s)`);
+  }
+
+  // 2. Word-exact jump cuts inside each chosen sentence (padding never reaches into a neighbouring word).
+  let shots: Shot[] = [];
+  if (fixedShots) shots = fixedShots;
+  else {
+    for (const s of chosen) {
+      const all = ctx.analyses.find((a) => a.assetId === s.assetId)?.words ?? [];
+      const i = all.indexOf(s.words[0]!);
+      const j = all.indexOf(s.words[s.words.length - 1]!);
+      const before = i > 0 ? all[i - 1]!.end + 0.01 : 0;
+      const after = j >= 0 && j < all.length - 1 ? all[j + 1]!.start - 0.01 : Infinity;
+      jumpCut(ctx, s.assetId, s.words, shots, Infinity, [before, after]);
+    }
+  }
+  if (!shots.length) throw new Error("The speech plan produced no shots");
+  const duration = shots.reduce((sum, s) => sum + shotDuration(s), 0);
+
+  // 3. Graphics, placed where their words play in the cut.
+  const graphics: Graphic[] = [];
+  const hook = hookFromNote(options.note) ?? plan.hook.trim();
+  if (hook && options.graphics !== "off") graphics.push({ type: "hook", start: 0, end: Math.min(2.6, duration), text: hook });
+  const anchorOf = (s: Sentence, word?: string): number | null => {
+    const want = word ? digits(word) : "";
+    const matches = (w: Word) => {
+      const d = digits(w.text);
+      return d.length >= 2 && (d.includes(want) || want.includes(d));
+    };
+    // The number's own word first (it should pop as it's said), else the sentence's first word still in the cut.
+    const words = want ? [...s.words.filter(matches), ...s.words] : s.words;
+    for (const w of words) {
+      const t = outputTime(shots, s.assetId, w.start);
+      if (t !== null) return t;
+    }
+    return null;
+  };
+  for (const g of plan.graphics) {
+    if (!(SPEECH_GRAPHICS as readonly string[]).includes(g.type) || options.graphics === "off") continue;
+    const s = byId.get(g.sentence);
+    if (!s || !chosen.includes(s)) continue;
+    const type = g.type as Graphic["type"];
+    if (type === "cta") {
+      graphics.push({ type, start: Math.max(0, duration - 2.2), end: duration, text: g.text });
+      continue;
+    }
+    const start = anchorOf(s, type === "number" ? (g.word ?? g.value) : undefined);
+    if (start === null) continue;
+    const sentenceEnd = outputTime(shots, s.assetId, s.end) ?? start + 2.5;
+    const length = { number: 2, callout: 2.2, emphasis: 1, list: clamp(sentenceEnd - start, 2.5, 5) }[type as "number" | "callout" | "emphasis" | "list"] ?? 2;
+    graphics.push({ type, start, end: Math.min(duration, start + length), text: g.text, value: g.value, items: g.items });
+  }
+
+  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true };
+}

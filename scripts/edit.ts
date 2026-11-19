@@ -1,5 +1,5 @@
 /**
- * Volt CLI — Phase 0 tool. Edit a folder of raw clips into a finished vertical video.
+ * EditMax CLI — Phase 0 tool. Edit a folder of raw clips into a finished vertical video.
  *
  *   npm run edit -- ./my-clips --vibe hype --length 30 --animation max
  *   npm run edit -- clip1.mp4 clip2.mov --vibe vlog --captions karaoke --note "start with the sunset"
@@ -14,7 +14,7 @@ import { VIBE_PRESETS } from "../engine/presets";
 import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, MUSIC_MODES, VIBES, type CaptionStyleId, type Vibe } from "../engine/types";
 
 const HELP = `
-Volt — raw clips in, finished vertical video out.
+EditMax — raw clips in, finished vertical video out.
 
 Usage: npm run edit -- <folder or files...> [options]
 
@@ -78,8 +78,11 @@ async function main() {
 
   const files = collectFiles(positionals);
   if (!files.length) throw new Error("No video files found.");
-  const vibe = values.vibe as Vibe;
-  if (!VIBES.includes(vibe)) throw new Error(`Unknown vibe "${values.vibe}". Use one of: ${VIBES.join(", ")}`);
+  // "auto" works like the app: the engine picks the style / length after watching the footage.
+  const autoVibe = values.vibe === "auto";
+  const autoLength = values.length === "auto";
+  const vibe = (autoVibe ? "hype" : values.vibe) as Vibe;
+  if (!VIBES.includes(vibe)) throw new Error(`Unknown vibe "${values.vibe}". Use one of: ${VIBES.join(", ")}, auto`);
   const captionArg = values.captions!;
   const captions =
     captionArg === "off"
@@ -94,9 +97,12 @@ async function main() {
     output: values.out,
     options: {
       vibe,
-      length: Number(values.length),
+      autoVibe,
+      length: autoLength ? 30 : Number(values.length),
+      autoLength,
       animation: values.animation as (typeof ANIMATION_LEVELS)[number],
       captions,
+      captionsAuto: captionArg === "auto",
       music: values.music as (typeof MUSIC_MODES)[number],
       note: values.note,
       resolution: values.res as "720p" | "1080p",
@@ -122,7 +128,7 @@ async function main() {
   console.log(`  Music:    ${edl.music ? `${edl.music.trackId} (${edl.music.bpm} BPM)` : "none"}`);
   console.log(`  Timings:  ${Object.entries(result.timingsMs).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")}`);
   console.log(
-    `  AI cost:  ~$${result.costUsd.toFixed(4)} (gemini ${result.usage.geminiInputTokens}/${result.usage.geminiOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
+    `  AI cost:  ~$${result.costUsd.toFixed(4)} (gemini ${result.usage.geminiInputTokens}/${result.usage.geminiOutputTokens} tokens, groq ${result.usage.groqInputTokens}/${result.usage.groqOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
   );
   if (result.warnings.length) {
     console.log("\n  Notes:");

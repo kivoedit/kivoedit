@@ -1,4 +1,4 @@
-# Deploying Volt
+# Deploying EditMax
 
 One server runs everything with Docker: **Caddy** (automatic HTTPS) → **web** (Next.js) + **worker** (FFmpeg renders) + **Postgres**. Videos are stored in **Cloudflare R2**. Updates are one command.
 
@@ -17,7 +17,7 @@ Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Pos
 | Domain (.com via Cloudflare Registrar) | ~$1 (≈ $10–12/year) |
 | Cloudflare R2 | free up to 10 GB, then $0.015/GB, no download fees |
 | Resend (sign-in emails) | free up to 3,000/month |
-| AI (Gemini + Groq) | ~$0.06–0.12 per video, pay as you go |
+| AI (Gemini watches footage, Groq plans and transcribes) | ~$0.005–0.03 per video (measured), pay as you go |
 | Whop | % per sale only (see whop.com fees) |
 
 ---
@@ -55,10 +55,10 @@ In Cloudflare → your domain → **DNS**:
 
 ## Step 5 — Email (Resend)
 1. Sign up at resend.com → **Domains → Add domain** → add the DNS records it shows in Cloudflare → wait until **Verified**.
-2. **API Keys → Create** (sending access). Use a from-address on that domain, e.g. `Volt <login@volt.example.com>`.
+2. **API Keys → Create** (sending access). Use a from-address on that domain, e.g. `EditMax <login@volt.example.com>`.
 
 ## Step 6 — Google sign-in (optional but recommended)
-1. console.cloud.google.com → new project → **APIs & Services → OAuth consent screen**: External, app name "Volt", your support email, then **Publish app**.
+1. console.cloud.google.com → new project → **APIs & Services → OAuth consent screen**: External, app name "EditMax", your support email, then **Publish app**.
 2. **Credentials → Create credentials → OAuth client ID → Web application**:
    - Authorized JavaScript origin: `https://volt.example.com`
    - Authorized redirect URI: `https://volt.example.com/api/auth/callback/google`
@@ -69,12 +69,12 @@ In Cloudflare → your domain → **DNS**:
 - Groq: console.groq.com/keys.
 
 ## Step 8 — Payments (Whop, production)
-1. In your Whop company (production, not sandbox): finish payout verification, create the **Volt** product with the Agent/Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
+1. In your Whop company (production, not sandbox): finish payout verification, create the **EditMax** product with the Agent/Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
 2. **Developer → Webhooks → Create**: `https://volt.example.com/api/webhooks/whop` with the `membership.*` events. Copy the signing secret → `WHOP_WEBHOOK_SECRET`.
 3. **Developer → API keys → Create** → `WHOP_API_KEY`. Put the plan ids in `WHOP_PLAN_*` and set `WHOP_ENVIRONMENT=production`.
 
 ## Step 9 — Put the code on the server
-Easiest: push Volt to a **private GitHub repo**, then on the server:
+Easiest: push EditMax to a **private GitHub repo**, then on the server:
 
 ```bash
 ssh root@YOUR_SERVER_IP
@@ -110,12 +110,34 @@ docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
 - **Updates**: `cd /opt/volt && bash deploy/deploy.sh` (pulls, rebuilds, migrates the database, restarts; running edits finish first).
 - **More rendering capacity**: `WORKERS=2 bash deploy/deploy.sh`, or move to a bigger server. Each worker renders one video at a time using `VOLT_CONCURRENCY` CPU threads of FFmpeg.
 
+## Handling 1,000+ users
+
+EditMax keeps running when your laptop is off once it's on a server (steps above). Capacity, measured 16 Nov 2026 on a
+laptop that was also running the dev server and a worker:
+
+| Part | Measured | What it means |
+|---|---|---|
+| Web + API (production build) | ~1,900 API requests/s (50 ms median) and ~87 full landing-page renders/s at 100 concurrent connections | One server handles far more than 1,000 users browsing at once |
+| Uploads / downloads | Go straight to Cloudflare R2 with signed links | Video traffic never touches the server |
+| AI (Gemini + Groq) | 5–15 s per edit, done by the providers | Scales with your API plan, not your server |
+| Rendering (FFmpeg) | ~10–25 s per 15–45 s video | The only part that needs your CPU |
+
+Rendering is the bottleneck, so scale workers:
+- **Start (up to ~1,000 users):** one 4 vCPU / 8 GB server, `WORKERS=2`, `VOLT_CONCURRENCY=2`. Roughly 250–400 edits an
+  hour (6,000+ a day) — about 2–3 edits per user per day for 1,000 users with room for peaks.
+- **Growing:** move to 8 vCPU and `WORKERS=3–4`, or add worker-only servers. Every worker takes jobs from the same
+  Postgres queue (`FOR UPDATE SKIP LOCKED`), so they never clash; a crashed worker's job is re-queued automatically.
+- **Worker-only server:** same image, run only the `worker` service with `.env.production` pointing `DATABASE_URL` at
+  the main database (open Postgres to that server's IP only, or use a managed Postgres such as Neon).
+- **Keep `WORKERS × VOLT_CONCURRENCY` ≤ vCPUs** so renders don't fight for CPU.
+- Turn on **Gemini billing** before launch: the free tier allows only ~20 requests per model per day.
+
 ## Launch checklist
 - [ ] `/api/health` OK, sign-in email arrives, Google sign-in works
 - [ ] Upload a real phone clip → edit finishes → download works (R2 CORS OK)
 - [ ] Paste a Google Drive link → it imports
 - [ ] Buy Creator on Whop production with a real card → plan upgrades → cancel → "Keep my plan" → refund it in Whop
-- [ ] Connect Claude Code with an API key → `volt_list_videos` works
+- [ ] Connect Claude Code with an API key → `editmax_list_videos` works
 - [ ] Terms & Privacy reviewed by a lawyer; support email set
 - [ ] Licensed music tracks added to `assets/music/manifest.json` (otherwise edits use the clips' own audio)
 - [ ] `ALLOW_DEV_PLAN_SWITCH=false`, `ALLOW_PRIVATE_URLS=false`, `WHOP_ENVIRONMENT=production`

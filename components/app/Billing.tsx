@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Me } from "@/lib/client-api";
-import { PLAN_RANK, PLANS, orderedPlans, type Plan, type PlanId } from "@/lib/plans";
+import { PLAN_RANK, PLANS, orderedPlans, trialTerms, type Plan, type PlanId } from "@/lib/plans";
 import { IconCheck } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
 import { Seg } from "../ui-client";
@@ -20,15 +20,15 @@ function price(p: Plan, interval: Interval, currency: Currency) {
 
 /** Whop membership statuses. */
 const STATUS: Record<string, { label: string; cls: string }> = {
-  active: { label: "Active", cls: "bg-volt/15 text-volt" },
-  trialing: { label: "Trial", cls: "bg-volt/15 text-volt" },
-  canceling: { label: "Ends soon", cls: "bg-[#ffb020]/15 text-[#ffc24d]" },
-  past_due: { label: "Payment retrying", cls: "bg-[#ffb020]/15 text-[#ffc24d]" },
-  unresolved: { label: "Payment failed", cls: "bg-danger/15 text-[#ff8a8e]" },
-  canceled: { label: "Cancelled", cls: "bg-white/10 text-snow/70" },
-  completed: { label: "Ended", cls: "bg-white/10 text-snow/70" },
-  expired: { label: "Expired", cls: "bg-white/10 text-snow/70" },
-  drafted: { label: "Pending", cls: "bg-white/10 text-snow/70" },
+  active: { label: "Active", cls: "bg-night-4 text-snow" },
+  trialing: { label: "Trial", cls: "bg-night-4 text-snow" },
+  canceling: { label: "Ends soon", cls: "bg-night-4 text-fog" },
+  past_due: { label: "Payment retrying", cls: "bg-danger/10 text-danger" },
+  unresolved: { label: "Payment failed", cls: "bg-danger/15 text-danger" },
+  canceled: { label: "Cancelled", cls: "bg-black/[0.04] text-snow/70" },
+  completed: { label: "Ended", cls: "bg-black/[0.04] text-snow/70" },
+  expired: { label: "Expired", cls: "bg-black/[0.04] text-snow/70" },
+  drafted: { label: "Pending", cls: "bg-black/[0.04] text-snow/70" },
 };
 const LIVE = ["active", "trialing", "past_due", "canceling"];
 const RANK: Record<string, number> = PLAN_RANK;
@@ -38,7 +38,8 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
   const router = useRouter();
   const [me, setMe] = useState<Me | null>(null);
   const [interval, setInterval_] = useState<Interval>(initial.interval === "year" ? "year" : "month");
-  const [currency, setCurrency] = useState<Currency>(initial.currency === "inr" ? "inr" : "usd");
+  // Prices are shown and charged in US dollars only.
+  const currency: Currency = "usd";
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ kind: "ok" | "info" | "wait"; text: string } | null>(
@@ -76,7 +77,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
   }, [initial.checkout, load, router]);
 
   const checkout = useCallback(
-    async (plan: Exclude<PlanId, "free">) => {
+    async (plan: Exclude<PlanId, "free"> | "trial") => {
       setError(null);
       setBusy(plan);
       try {
@@ -90,9 +91,17 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
     [interval, currency],
   );
 
-  // Coming from the pricing page ("Get Creator"): go straight to checkout once.
+  // Coming from the pricing page or the $1 offer: go straight to checkout once.
   useEffect(() => {
     if (!me || autoStarted.current || !initial.plan || initial.checkout) return;
+    if (initial.plan === "trial") {
+      autoStarted.current = true;
+      if (me.billing.trial.available) void checkout("trial");
+      else if (!me.billing.enabled) setBanner({ kind: "info", text: "Payments are being set up — the $1 trial will be available here soon." });
+      else if (me.plan.id !== "free" || me.subscription) setBanner({ kind: "info", text: "The $1 trial is for new members — you can pick any plan below." });
+      else setBanner({ kind: "info", text: "The $1 trial isn't available right now — you can pick any plan below." });
+      return;
+    }
     if ((initial.plan === "creator" || initial.plan === "pro") && me.billing.enabled && me.plan.id !== initial.plan) {
       autoStarted.current = true;
       void checkout(initial.plan);
@@ -154,17 +163,19 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <h1 className="text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">Plan &amp; billing</h1>
-        {me.billing.enabled && me.billing.testMode && <span className="rounded-full border border-[#ffb020]/40 px-3 py-1 text-xs text-[#ffc24d]">Test mode — no real charges</span>}
+        <h1 className="text-[32px] font-medium leading-[1.05] tracking-[-0.035em] text-snow sm:text-[40px]">
+          Plan &amp; <span className="accent">billing</span>
+        </h1>
+        {me.billing.enabled && me.billing.testMode && <span className="rounded-full border border-edge-2 px-3 py-1 text-xs text-fog">Test mode — no real charges</span>}
       </div>
 
       {banner && (
-        <div className={cx("mt-6 flex items-center gap-3 rounded-2xl px-4 py-3 text-sm", banner.kind === "ok" ? "bg-volt/15 text-volt" : banner.kind === "wait" ? "border border-volt/30 bg-volt/[0.06] text-snow" : "bg-white/[0.06] text-snow/80")}>
-          {banner.kind === "wait" ? <Spinner className="size-3.5 text-volt" /> : banner.kind === "ok" ? <IconCheck className="size-4" /> : null}
+        <div className={cx("mt-6 flex items-center gap-3 rounded-2xl px-4 py-3 text-sm", banner.kind === "ok" ? "border border-edge bg-surface text-snow" : banner.kind === "wait" ? "border border-edge bg-surface text-snow" : "bg-black/[0.04] text-snow/80")}>
+          {banner.kind === "wait" ? <Spinner className="size-3.5 text-snow" /> : banner.kind === "ok" ? <IconCheck className="size-4" /> : null}
           {banner.text}
         </div>
       )}
-      {error && <p className="mt-4 rounded-2xl bg-danger/15 px-4 py-3 text-sm text-[#ff8a8e]">{error}</p>}
+      {error && <p className="mt-4 rounded-2xl bg-danger/15 px-4 py-3 text-sm text-danger">{error}</p>}
 
       <div className="mt-6 grid gap-6 rounded-[24px] border border-edge bg-night-2 p-6 md:grid-cols-[1fr_1.3fr] md:items-center">
         <div>
@@ -182,8 +193,8 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
                   : "Active."}
             </p>
           )}
-          {sub?.status === "past_due" && <p className="mt-2 text-sm text-[#ffc24d]">Your last payment didn&apos;t go through. Update your card in Manage billing to keep your plan.</p>}
-          {sub?.status === "unresolved" && <p className="mt-2 text-sm text-[#ff8a8e]">Your payment failed. Update your card in Manage billing to restore your plan.</p>}
+          {sub?.status === "past_due" && <p className="mt-2 text-sm text-danger">Your last payment didn&apos;t go through. Update your card in Manage billing to keep your plan.</p>}
+          {sub?.status === "unresolved" && <p className="mt-2 text-sm text-danger">Your payment failed. Update your card in Manage billing to restore your plan.</p>}
           {sub && (
             <div className="mt-4 flex flex-wrap gap-2">
               <Button variant="outline-dark" size="sm" onClick={portal} disabled={busy !== null}>
@@ -213,13 +224,29 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         </div>
       </div>
 
+      {me.billing.trial.available && me.plan.id === "free" && (
+        <div className="relative mt-6 overflow-hidden rounded-[24px] border border-edge bg-night-2">
+          <div aria-hidden className="beam pointer-events-none absolute -inset-1/2 opacity-60" />
+          <div className="relative flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[28px] font-extrabold leading-tight tracking-[-0.035em]">
+                Try everything for ${me.billing.trial.price}
+              </p>
+              <p className="mt-1 max-w-xl text-sm text-fog">{trialTerms()}</p>
+            </div>
+            <Button size="lg" onClick={() => void checkout("trial")} disabled={busy !== null} className="shrink-0">
+              {busy === "trial" && <Spinner className="size-4" />} Start my ${me.billing.trial.price} trial
+            </Button>
+          </div>
+        </div>
+      )}
+
       <div className="mt-10 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{live ? "Change plan" : "Choose a plan"}</h2>
         <div className="flex flex-wrap gap-2">
           {(me.billing.yearly || !me.billing.enabled) && (
             <Seg value={interval} onChange={setInterval_} options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly · 2 months free" }]} />
           )}
-          {(me.billing.inr || !me.billing.enabled) && <Seg value={currency} onChange={setCurrency} options={[{ value: "usd", label: "USD" }, { value: "inr", label: "₹ INR" }]} />}
         </div>
       </div>
 
@@ -228,10 +255,10 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
           const current = p.id === me.plan.id;
           const upgrade = (RANK[p.id] ?? 0) > (RANK[me.plan.id] ?? 0);
           return (
-            <div key={p.id} className={cx("flex flex-col rounded-[24px] border p-6", current ? "border-volt/60 bg-volt/[0.05]" : p.id === "creator" ? "border-edge-2 bg-night-2" : "border-edge bg-night-2")}>
+            <div key={p.id} className={cx("flex flex-col rounded-[24px] border p-6", current ? "border-snow bg-white shadow-lift" : p.id === "creator" ? "border-edge-2 bg-night-2" : "border-edge bg-night-2")}>
               <div className="flex items-center justify-between">
                 <p className="text-lg font-medium">{p.name}</p>
-                {current ? <span className="rounded-full bg-volt px-2 py-0.5 text-xs font-semibold text-ink">Current</span> : p.id === "creator" ? <span className="text-xs text-volt">Most popular</span> : null}
+                {current ? <span className="rounded-full bg-deep px-2 py-0.5 text-xs font-semibold text-white">Current</span> : p.id === "creator" ? <span className="rounded-full bg-night-4 px-2 py-0.5 text-xs font-semibold text-snow">Most popular</span> : null}
               </div>
               <p className="mt-3 text-5xl font-semibold leading-none tracking-tight">
                 {price(p, interval, currency)}
@@ -243,7 +270,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
               <ul className="mt-5 flex-1 space-y-2 text-sm text-snow/80">
                 {p.features.map((f) => (
                   <li key={f} className="flex gap-2">
-                    <IconCheck className="mt-0.5 size-4 shrink-0 text-volt" />
+                    <IconCheck className="mt-0.5 size-4 shrink-0 text-snow" />
                     {f}
                   </li>
                 ))}
@@ -282,7 +309,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
       </div>
 
       {!me.billing.enabled && me.devPlanSwitch && (
-        <p className="mt-6 rounded-2xl border border-dashed border-volt/40 bg-volt/[0.06] px-4 py-3 text-sm text-volt">
+        <p className="mt-6 rounded-2xl border border-dashed border-edge-2 bg-surface px-4 py-3 text-sm text-fog">
           Payments aren&apos;t connected yet, so plans switch instantly here (development only). Add your Whop API key, webhook secret and plan ids to <code className="font-mono">.env</code> to turn on real checkout.
         </p>
       )}

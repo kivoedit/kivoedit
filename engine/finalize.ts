@@ -1,5 +1,5 @@
 import type { DraftPlan, PlanContext } from "./plan-common";
-import { allowedEffects, allowedTransitions } from "./presets";
+import { allowedEffects, allowedTransitions, LOOKS } from "./presets";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
 import { shotDuration, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot, type TextOverlay } from "./types";
@@ -116,10 +116,11 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
   }
   const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
 
-  // 5. Motion graphics: AI graphics + legacy texts (as hooks) + rule-based number reveals, then de-cluttered.
+  // 5. Motion graphics: AI graphics + legacy texts (as hooks), then de-cluttered. Spoken numbers become count-ups only
+  //    when no AI planned the graphics (the AI labels them properly; the rules can't tell "11 labs" from a number).
   const hooks: Graphic[] = draft.texts.map((x) => ({ type: "hook", start: x.start, end: x.end, text: x.text }));
-  const spoken = timelineWords({ shots }, ctx.analyses);
-  const graphics = sanitizeGraphics([...(draft.graphics ?? []), ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics);
+  const spoken = planner === "ai" ? [] : timelineWords({ shots }, ctx.analyses);
+  const graphics = sanitizeGraphics([...(draft.graphics ?? []), ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics, Boolean(draft.jumpCut));
 
   const size = outputSize(options.aspect, options.resolution);
   return {
@@ -130,7 +131,11 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     shots,
     texts: [] as TextOverlay[],
     graphics,
-    accent: preset.accent,
+    accent: LOOKS[options.vibe].accent,
+    grade: options.colorGrade ? LOOKS[options.vibe].grade : "",
+    hookStyle: options.hookStyle ?? LOOKS[options.vibe].hook,
+    beats: music && ctx.beats ? ctx.beats.filter((b) => b <= duration + 0.01) : undefined,
+    beatPulse: options.animation === "minimal" ? 0 : LOOKS[options.vibe].beatPulse * (options.animation === "max" ? 1 : 0.6),
     sfx: options.sfx,
     music,
     originalAudioVolume: options.music === "auto" ? preset.originalAudioVolume : 1,
@@ -138,5 +143,6 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     watermark: options.watermark,
     planner,
     title: draft.title.slice(0, 80),
+    talking: Boolean(draft.jumpCut),
   };
 }

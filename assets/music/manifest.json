@@ -1,3 +1,95 @@
 {
-  "tracks": []
+  "tracks": [
+    {
+      "id": "em-night-drive",
+      "file": "em-night-drive.m4a",
+      "title": "Night Drive",
+      "moods": [
+        "energetic",
+        "hype",
+        "trap",
+        "phonk",
+        "workout",
+        "electronic"
+      ],
+      "bpm": 140,
+      "offset": 0,
+      "duration": 109.714,
+      "license": "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed"
+    },
+    {
+      "id": "em-pulse",
+      "file": "em-pulse.m4a",
+      "title": "Pulse",
+      "moods": [
+        "energetic",
+        "electronic",
+        "upbeat",
+        "workout",
+        "hype"
+      ],
+      "bpm": 124,
+      "offset": 0,
+      "duration": 108.387,
+      "license": "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed"
+    },
+    {
+      "id": "em-paper-moon",
+      "file": "em-paper-moon.m4a",
+      "title": "Paper Moon",
+      "moods": [
+        "chill",
+        "lofi",
+        "dreamy",
+        "ambient"
+      ],
+      "bpm": 82,
+      "offset": 0,
+      "duration": 105.366,
+      "license": "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed"
+    },
+    {
+      "id": "em-wide-open",
+      "file": "em-wide-open.m4a",
+      "title": "Wide Open",
+      "moods": [
+        "cinematic",
+        "epic",
+        "ambient"
+      ],
+      "bpm": 90,
+      "offset": 0,
+      "duration": 106.667,
+      "license": "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed"
+    },
+    {
+      "id": "em-sunday-market",
+      "file": "em-sunday-market.m4a",
+      "title": "Sunday Market",
+      "moods": [
+        "upbeat",
+        "pop",
+        "acoustic",
+        "chill"
+      ],
+      "bpm": 112,
+      "offset": 0,
+      "duration": 111.429,
+      "license": "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed"
+    },
+    {
+      "id": "em-wobble-walk",
+      "file": "em-wobble-walk.m4a",
+      "title": "Wobble Walk",
+      "moods": [
+        "quirky",
+        "funny",
+        "upbeat"
+      ],
+      "bpm": 104,
+      "offset": 0,
+      "duration": 110.769,
+      "license": "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed"
+    }
+  ]
 }

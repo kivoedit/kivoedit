@@ -11,9 +11,11 @@ import {
   CAPTION_STYLE_IDS,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
+  ManualEditSchema,
   MUSIC_MODES,
   VIBES,
   type EditOptions,
+  type ManualEdit,
 } from "@/engine/types";
 import { HttpError } from "./api";
 import { newId } from "./id";
@@ -300,7 +302,7 @@ function summary(o: EditOptions, variations: number) {
 }
 
 /** Start the first edit. Reserves videos from the quota (refunded automatically if the job fails). */
-/** Where an edit request comes from: the Volt app, or the user's own AI over MCP / the agent skill. */
+/** Where an edit request comes from: the EditMax app, or the user's own AI over MCP / the agent skill. */
 export type EditChannel = "app" | "agent";
 
 async function assertChannel(userId: string, via: EditChannel) {
@@ -309,7 +311,7 @@ async function assertChannel(userId: string, via: EditChannel) {
   if (!plan.appEditor) {
     throw new HttpError(
       403,
-      `Your ${plan.name} plan edits through your AI agent (Claude, Codex, Cursor or ChatGPT). Connect it in Connections, or upgrade to Creator to edit right here in Volt.`,
+      `Your ${plan.name} plan edits through your AI agent (Claude, Codex, Cursor or ChatGPT). Connect it in Connections, or upgrade to Creator to edit right here in EditMax.`,
       "app_editor",
     );
   }
@@ -430,11 +432,26 @@ export const ReviseInput = z
     fix: z.enum(FIXES).optional(),
     aspect: z.enum(ASPECTS).optional(),
     versionId: z.string().optional(),
+    /** Hand edit from the timeline editor (or an agent's timeline ops): rendered as arranged, free. */
+    edit: ManualEditSchema.optional(),
   })
   .refine(
-    (b) => b.instruction || b.fix || b.aspect,
-    "Tell Volt what to change.",
+    (b) => b.instruction || b.fix || b.aspect || (b.edit && Object.keys(b.edit).length > 0),
+    "Tell EditMax what to change.",
   );
+
+/** Short description of a hand edit for the chat ("Trimmed 2 shots · Captions: Neon"). */
+export function describeEdit(edit: ManualEdit): string {
+  if (edit.summary?.trim()) return edit.summary.trim().slice(0, 200);
+  const parts: string[] = [];
+  if (edit.shots) parts.push("Timeline changes");
+  if (edit.graphics) parts.push("Text changes");
+  if (edit.captions) parts.push("Caption settings");
+  if (edit.captionEdits?.length) parts.push(`${edit.captionEdits.length} caption fix${edit.captionEdits.length === 1 ? "" : "es"}`);
+  if (edit.music || edit.originalAudioVolume !== undefined || edit.sfx !== undefined) parts.push("Audio changes");
+  if (edit.aspect) parts.push(`Format ${edit.aspect}`);
+  return parts.join(" · ") || "Edit";
+}
 
 /** Change an edit from the chat, a quick-fix button or the format picker. Each video includes free revisions by plan. */
 export async function startRevision(
@@ -448,7 +465,7 @@ export async function startRevision(
   return withUserLock(userId, async (tx) => {
     const project = await getOwnedProject(projectId, userId);
     if (await activeJob(projectId, tx))
-      throw new HttpError(409, "Volt is still working on the last change.");
+      throw new HttpError(409, "EditMax is still working on the last change.");
     const baseId = body.versionId ?? project.currentVersionId;
     if (!baseId)
       throw new HttpError(
@@ -469,7 +486,9 @@ export async function startRevision(
     if (!base) throw new HttpError(404, "Version not found.");
 
     const q = await quota(userId, tx);
-    const free = project.revisionsUsed < q.plan.revisionsPerVideo;
+    // Hand edits in the timeline cost nothing (no AI); AI changes and quick fixes use the plan's free changes.
+    const manual = Boolean(body.edit) && !body.instruction && !body.fix && !body.aspect;
+    const free = manual || project.revisionsUsed < q.plan.revisionsPerVideo;
     if (!free && q.remaining < 1) {
       throw new HttpError(
         402,
@@ -477,9 +496,10 @@ export async function startRevision(
         "quota",
       );
     }
-    const text =
-      body.instruction ??
-      (body.fix ? FIX_LABELS[body.fix] : `Switch to ${body.aspect}`);
+    const text = manual
+      ? `✎ ${describeEdit(body.edit!)}`
+      : (body.instruction ??
+        (body.fix ? FIX_LABELS[body.fix] : `Switch to ${body.aspect}`));
     const userMessageId = newId("m");
     const charged = free ? 0 : 1;
     const jobId = await enqueueJob(
@@ -492,6 +512,7 @@ export async function startRevision(
           instruction: body.instruction,
           fix: body.fix,
           patch: body.aspect ? { aspect: body.aspect } : undefined,
+          edit: manual ? { ...body.edit!, summary: describeEdit(body.edit!) } : undefined,
           charged,
           userMessageId,
         },
