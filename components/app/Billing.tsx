@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Me } from "@/lib/client-api";
-import { PLAN_RANK, PLANS, orderedPlans, trialTerms, type Plan, type PlanId } from "@/lib/plans";
+import { PLAN_RANK, PLANS, orderedPlans, trialTerms, yearlySavingsPct, type Plan, type PlanId } from "@/lib/plans";
 import { IconCheck } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
 import { Seg } from "../ui-client";
@@ -245,7 +245,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">{live ? "Change plan" : "Choose a plan"}</h2>
         <div className="flex flex-wrap gap-2">
           {(me.billing.yearly || !me.billing.enabled) && (
-            <Seg value={interval} onChange={setInterval_} options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly · 2 months free" }]} />
+            <Seg value={interval} onChange={setInterval_} options={[{ value: "month", label: "Monthly" }, { value: "year", label: `Yearly · save up to ${yearlySavingsPct()}%` }]} />
           )}
         </div>
       </div>

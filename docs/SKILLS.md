@@ -6,8 +6,8 @@ Reviewed 18 November 2026. Star counts, licences and dates are what the GitHub A
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into EditMax: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-EditMax's own FFmpeg code. The result is 54 catalogued skills in 7 areas: 46 run in every edit today and 8 are
-specified but not built. `npm run skills:check` proves the live ones on any machine.
+EditMax's own FFmpeg code. The result is 44 skills in 7 areas, all running in every edit today; six ideas
+that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
 
@@ -63,8 +63,9 @@ From [topic: video-editing](https://github.com/topics/video-editing) and [topic:
 
 ## 2. The catalogue
 
-Live skills run in every edit. Planned skills are specified so the work is ready, and are never shown to users or
-agents (`editmax_list_skills` returns live skills only).
+Every skill below runs in real edits today and is proven by `npm run skills:check`. Ideas we decided not to build
+are listed in section 4 with the reason, so nobody re-adds them by accident (`editmax_list_skills` returns live
+skills only).
 
 ### 1. Intelligent cutting
 
@@ -77,7 +78,7 @@ agents (`editmax_list_skills` returns live skills only).
 | `cutting.speech-aware` Speech-aware cutting | Live | Cuts only between words and sentences, so nobody is cut off mid-word. | Worker + AI provider | automatic |
 | `cutting.pause-removal` Pause and filler removal | Live | Tightens talking videos: long pauses, false starts and filler gaps between words are closed up as jump cuts. | Worker + AI provider | `options.vibe` |
 | `cutting.highlights` Highlight extraction | Live | Picks the strongest moments across all the clips to fill the target length. | Worker + AI provider | `options.length`, `options.seed` |
-| `cutting.hook-pick` Hook identification | Live | Chooses the opening moment and writes the on-screen hook for the first seconds. | Worker + AI provider | `options.note`, `options.hookStyle` |
+| `cutting.hook-pick` Hook identification | Live | Chooses the strongest opening moment and writes an on-screen hook that matches what is on screen. | Worker + AI provider | `options.note`, `options.hookStyle` |
 
 ### 2. Captions and subtitles
 
@@ -90,7 +91,6 @@ agents (`editmax_list_skills` returns live skills only).
 | `captions.styles` Caption styles | Live | Twelve built-in looks, from clean to boxed to neon, each with its own font and motion. | On our worker | `options.captions.style` |
 | `captions.positioning` Subtitle positioning | Live | Captions sit at the bottom, middle or top, inside the area that phone apps don't cover. | On our worker | `options.captions.position` |
 | `captions.sync` Subtitle synchronisation | Live | Captions follow the cut: when a shot is trimmed, moved or sped up, its words move with it. | On our worker | automatic |
-| `captions.translation` Multilingual subtitles | Planned | Translate captions into other languages and render scripts beyond Latin with matching fonts. | Worker + AI provider | `options.captions.language` |
 
 ### 3. Motion graphics
 
@@ -99,10 +99,10 @@ agents (`editmax_list_skills` returns live skills only).
 | `motion.titles` Animated titles | Live | Opening titles in five drawn styles: box, poster, cinema, marker and comic. | On our worker | `options.hookStyle`, `options.graphics` |
 | `motion.callouts` Lower thirds and callouts | Live | Short labels that name what is on screen, placed clear of faces in talking videos. | On our worker | `options.graphics` |
 | `motion.text-animation` Text animations | Live | Numbers count up, lists build line by line and key words get emphasis as they are said. | Worker + AI provider | `options.graphics` |
-| `motion.transitions` Transitions | Live | Cut, flash, dip, zoom and whip, chosen per style and never more than the style allows. | On our worker | `options.animation` |
+| `motion.transitions` Transitions | Live | Cut, flash, dip, zoom, whip and glitch, chosen per style and never more than the style allows. | On our worker | `options.animation` |
 | `motion.overlays` Dynamic overlays | Live | A progress bar, the watermark on free videos, and sound effects that land with each graphic. | On our worker | `options.watermark`, `options.sfx` |
 | `motion.intro-outro` Intro and outro | Live | A hook card to open and a call to action to close, in the style's own look. | On our worker | `options.note` |
-| `motion.html-templates` Motion templates | Planned | Designer-made templates (HTML and CSS) rendered to transparent video and laid over the edit. | Not cleared | automatic |
+| `motion.text-story` On-screen story for silent clips | Live | Footage with no talking still tells a story: a hook that matches the first shot, labels that name each moment as it happens, a big word on the strongest beat and an end card. | Worker + AI provider | `options.graphics` |
 
 ### 4. Audio editing
 
@@ -115,7 +115,6 @@ agents (`editmax_list_skills` returns live skills only).
 | `audio.voice-enhancement` Voice enhancement | Live | Evens out the level of a voice and adds a little presence, the way a podcast editor would. | On our worker | automatic |
 | `audio.music-sync` Music synchronisation | Live | Picks a track that matches the mood, starts it on a strong bar and lands the cuts on its beats. | On our worker | `options.music`, `options.musicSeed` |
 | `audio.joins` Click-free joins and fades | Live | Every cut gets a few milliseconds of fade so there are no clicks, and the music fades out at the end. | On our worker | automatic |
-| `audio.sync` Audio synchronisation | Planned | Line up a separate microphone recording, or a second camera, with the main clip by its sound. | On our worker | automatic |
 
 ### 5. Visual enhancement
 
@@ -126,11 +125,8 @@ agents (`editmax_list_skills` returns live skills only).
 | `visual.reframe` Smart reframing | Live | Crops to 9:16, 1:1 or 16:9 around the subject instead of the centre of the frame. | Worker + AI provider | `options.aspect` |
 | `visual.camera-moves` Camera moves | Live | Slow zooms, punch-ins, pans and a controlled shake add movement to still shots. | On our worker | `options.animation` |
 | `visual.upscale` Sharp upscaling | Live | Small or cropped footage is scaled with Lanczos and lightly sharpened so it holds up at 1080p. | On our worker | `options.resolution` |
-| `visual.lut` LUT support | Planned | Apply a .cube colour look-up table, for creators who grade with their own LUTs. | On our worker | automatic |
-| `visual.stabilize` Video stabilisation | Planned | Two-pass stabilisation for handheld footage, where the FFmpeg build includes vid.stab. | On our worker | automatic |
-| `visual.background-removal` Background removal | Planned | Cut a person out of their background. | Not cleared | automatic |
-| `visual.face-aware` Face-aware positioning | Planned | Detect faces per shot so captions and graphics never cover one. | Not cleared | automatic |
-| `visual.blur-fill` Blurred background fill | Planned | Fit a wide clip into a tall frame over a blurred copy of itself instead of cropping. | On our worker | automatic |
+| `visual.stabilize` Video stabilisation | Live | Shaky handheld moments are smoothed automatically, with a slight push-in that hides the moving edge. One switch per shot in the editor. | Worker + AI provider | `shot.stabilize` |
+| `visual.blur-fill` Blurred background fill | Live | Sideways or wide clips can show the whole shot inside a vertical video, over a soft blurred copy of themselves, instead of being cropped. | On our worker | `shot.fit` |
 
 ### 6. Short-form intelligence
 
@@ -147,13 +143,8 @@ agents (`editmax_list_skills` returns live skills only).
 
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
-| `export.encode` Codec selection | Live | H.264 video and AAC audio in an MP4 that starts playing while it loads: the format every platform accepts. | On our worker | automatic |
-| `export.resolution` Resolution and frame rate | Live | Exports at 720p or 1080p with a constant frame rate, whatever the source clips were. | On our worker | `options.resolution` |
-| `export.black-frames` Black-frame detection | Live | Flags a black opening frame (apps use it as the cover) and any long stretch of black. | On our worker | automatic |
-| `export.frozen-frames` Frozen-frame detection | Live | Flags a picture that holds still for three seconds or more. | On our worker | automatic |
-| `export.audio-validation` Audio validation | Live | Measures loudness and true peak of the file that was actually written, and warns about silence or clipping. | On our worker | automatic |
-| `export.render-validation` Render validation | Live | Confirms the file has the streams, size, frame rate and length the edit asked for. | On our worker | automatic |
-| `export.verification` Final output verification | Live | Every version carries its quality report, shown in the editor and returned to AI agents with the download link. | On our worker | automatic |
+| `export.encode` Export format | Live | H.264 and AAC in an MP4 that starts playing while it loads, at 720p or 1080p with a constant frame rate, whatever the source clips were. | On our worker | `options.resolution` |
+| `export.quality-check` Quality check before you post | Live | Every finished file is checked the way an editor would: black or frozen frames, loudness and peaks, silence, and the size, frame rate and length the edit asked for. The report shows in the editor and goes back to AI agents. | On our worker | automatic |
 
 ## 3. How skills are built in
 
@@ -226,15 +217,16 @@ One FFmpeg pass over the finished file (about a second for a 30-second video), p
 
 A warning or failure never blocks the download. It is information for the person about to post the video.
 
-## 4. Not built yet, and why
+## 4. Left out on purpose
 
-| Skill | What is in the way |
+Removed from the catalogue in November 2026 because they would not make a creator's video better today, or they
+need a runtime we have not cleared. Revisit only with a real need.
+
+| Idea | Why it is out |
 |---|---|
-| `captions.translation` Multilingual subtitles | Needs a translation step and fonts for non-Latin scripts |
-| `motion.html-templates` Motion templates | Needs headless Chrome in the worker; decide after measuring render cost |
-| `audio.sync` Audio synchronisation | Only matters once multi-camera or separate-microphone projects are supported |
-| `visual.lut` LUT support | Small; needs an upload path for `.cube` files and a safe parser |
-| `visual.stabilize` Stabilisation | The production FFmpeg must include vid.stab; adds a second pass per shot |
-| `visual.background-removal` | Needs a segmentation model: licence, GPU cost and privacy review first |
-| `visual.face-aware` Face-aware positioning | Needs a face-detection model: same review |
-| `visual.blur-fill` Blurred background fill | Small; needs a "fit, don't crop" option in the editor |
+| Multilingual subtitles (translation) | Captions already follow the spoken language; translation adds a step few of our creators asked for |
+| HTML motion templates | Needs headless Chrome on the worker for an effect our own drawn graphics already cover |
+| Separate-microphone or multi-camera sync | Only matters for multi-camera projects, which EditMax does not take |
+| Custom LUT upload | Each style already has its own grade; a file upload and parser for a rarely used option |
+| Background removal | Needs a segmentation model: licence, GPU cost and privacy review first |
+| Face detection for graphics | Needs a face model; captions and labels already keep clear of the speaker in talking videos |

@@ -16,8 +16,14 @@ export const ReviewInput = z.object({
   displayName: z.string().trim().min(2).max(40),
   role: z.string().trim().max(40).optional().transform((v) => v || null),
   consent: z.boolean(),
-  /** Show the account photo (Google sign-in) next to the review. */
+  /** Show a profile photo next to the review: the one they uploaded, else their account photo (Google sign-in). */
   showPhoto: z.boolean().default(true),
+  /** A photo they uploaded themselves, already cropped to a small square JPEG/PNG/WebP in the browser. */
+  photo: z
+    .string()
+    .max(120_000, "That photo is too large. Try a smaller one.")
+    .regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, "That photo couldn't be read. Try a JPG or PNG.")
+    .optional(),
   projectId: z.string().max(40).optional(),
 });
 export type ReviewInput = z.infer<typeof ReviewInput>;
@@ -79,7 +85,7 @@ export async function myReview(userId: string) {
 /** One review per person: a new one replaces the old one and waits for approval again. */
 export async function submitReview(userId: string, input: ReviewInput, accountImage?: string | null) {
   const values = {
-    avatarUrl: input.showPhoto && accountImage?.startsWith("https://") ? accountImage : null,
+    avatarUrl: input.showPhoto ? (input.photo ?? (accountImage?.startsWith("https://") ? accountImage : null)) : null,
     rating: input.rating,
     body: input.body,
     displayName: input.displayName,

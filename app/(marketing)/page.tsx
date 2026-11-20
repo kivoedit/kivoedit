@@ -11,8 +11,8 @@ import { getSession } from "@/lib/api";
 
 /**
  * Landing, in the order the founder set (CutAI structure, clippfy.pro build, dropmax.io colours): hero (try it free /
- * see it in action) → reviews → videos edited by EditMax → how it works in 3 steps → subscription plans → FAQ →
- * try it for $1 → footer. Reviews and numbers only ever show real data.
+ * see it in action) → reviews → videos edited by EditMax → how it works in 3 steps → plans (the $1 trial first, then
+ * the monthly plans) → FAQ → footer. Reviews and numbers only ever show real data.
  */
 export default async function HomePage() {
   const signedIn = Boolean(await getSession().catch(() => null));
@@ -26,7 +26,11 @@ export default async function HomePage() {
       <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
         <div className="mx-auto max-w-[1180px]">
           <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
-          <PricingTable />
+          <TrialCard signedIn={signedIn} />
+          <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
+          <div className="mt-6">
+            <PricingTable />
+          </div>
         </div>
       </section>
       <section id="faq" aria-labelledby="faq-h" className="scroll-mt-28 px-5 py-24 sm:py-28">
@@ -53,7 +57,6 @@ export default async function HomePage() {
           />
         </div>
       </section>
-      <TrialCard signedIn={signedIn} />
       <Footer />
     </>
   );

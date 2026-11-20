@@ -7,7 +7,7 @@ export const LENGTHS = [15, 30, 45, 60, 90] as const;
 export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
-export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip"] as const;
+export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 export const GRAPHICS_LEVELS = ["off", "subtle", "rich"] as const;
 export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"] as const;
@@ -109,6 +109,8 @@ export const SegmentSchema = z.object({
   bestMoment: z.number(),
   /** How well this moment works as the opening shot (clear subject + action from the first frame). Older analyses lack it. */
   hookScore: z.number().min(0).max(1).optional(),
+  /** The camera visibly shakes (handheld walking, jitter): shots from it get stabilised. Older analyses lack it. */
+  shaky: z.boolean().optional(),
 });
 export type SegmentData = z.infer<typeof SegmentSchema>;
 export interface Segment extends SegmentData {
@@ -150,6 +152,13 @@ export const ShotSchema = z.object({
   strength: z.number().min(0).max(1).default(0.5),
   transitionIn: z.enum(TRANSITIONS).default("cut"),
   keepAudio: z.boolean().default(false),
+  /**
+   * How a clip that isn't the output's shape fills the frame (unset = crop): crop around the subject, or show the
+   * whole shot over a blurred copy of itself (wide scenery, groups, screens filmed sideways).
+   */
+  fit: z.enum(["crop", "blur"]).optional(),
+  /** Smooth out camera shake (set from the analysis on shaky footage; the user can switch it on or off). */
+  stabilize: z.boolean().optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
 

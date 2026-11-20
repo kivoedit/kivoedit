@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
-import { candidates, keepAudioFor, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
+import { candidates, keepAudioFor, offShape, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { hookFromNote } from "./plan-rules";
 import { allowedEffects, allowedTransitions } from "./presets";
 import { GRAPHIC_TYPES, GraphicSchema, shotDuration, type Graphic, type Segment, type Shot, type Usage } from "./types";
@@ -30,6 +30,7 @@ export const LooseGraphicSchema = z.object({
   text: looseText(90).transform((t) => t ?? ""),
   value: looseText(24),
   items: looseList,
+  moment: looseText(12),
 });
 export const LooseGraphicsSchema = z.array(LooseGraphicSchema).catch([]).default([]);
 
@@ -43,6 +44,7 @@ const AiPlanSchema = z.object({
       effect: z.string().catch("none"),
       transitionIn: z.string().catch("cut"),
       speed: z.coerce.number().optional().catch(undefined),
+      fit: z.string().optional().catch(undefined),
     }),
   ),
   texts: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).catch([]).default([]),
@@ -62,6 +64,7 @@ export const GRAPHICS_JSON_SCHEMA = {
       text: { type: "string", description: "hook/callout/emphasis/cta text, number label, or list title. Max 7 words, no emojis or hashtags." },
       value: { type: "string", description: "number only: the value, e.g. 10K, $5,000, 73%" },
       items: { type: "array", items: { type: "string" }, description: "list only: 2-5 items, max 5 words each" },
+      moment: { type: "string", description: "callout, number or emphasis about something on screen: the id of the moment (e.g. m4) whose shot it describes. It then appears when that shot starts and ends with it." },
     },
     required: ["type", "start", "end", "text"],
   },
@@ -76,9 +79,26 @@ export const GRAPHICS_GUIDE = [
   "- emphasis: ONE word at a peak/funny moment (e.g. 'WAIT', 'BOOM'). Use sparingly.",
   "- cta: only for 'rich', in the last 2 s (e.g. 'Follow for part 2').",
   "- progress: only for 'rich', from 0 to the end.",
+  "- moment: give callouts, numbers and emphasis the id of the moment whose shot they describe, so the text lands on the right picture.",
 ].join("\n");
 
-function responseSchema(effects: string[], transitions: string[]) {
+/**
+ * Graphics the planner tied to a moment ("moment": "m4") start when that moment's shot starts on the finished
+ * timeline and end with it. Models guess absolute times (and shot counts) badly, so a label about a punch could land
+ * on the next clip; the moment id is the same handle the model used to pick the shot, so text and picture stay
+ * together. `spans` maps each used moment to its shot's start and end on the output timeline.
+ */
+export function anchorGraphics<G extends { start: number; end: number; moment?: string }>(raw: G[], spans: Map<string, { start: number; end: number }>): Array<Omit<G, "moment">> {
+  return raw.map(({ moment, ...g }) => {
+    const span = moment ? spans.get(moment.trim()) : undefined;
+    if (!span) return g;
+    const start = span.start + 0.08;
+    const len = Math.max(0.7, g.end - g.start);
+    return { ...g, start, end: Math.max(start + 0.7, Math.min(start + len, span.end)) };
+  });
+}
+
+function responseSchema(effects: string[], transitions: string[], offerFit = false) {
   return {
     type: "object",
     properties: {
@@ -95,6 +115,7 @@ function responseSchema(effects: string[], transitions: string[]) {
             effect: { type: "string", enum: effects },
             transitionIn: { type: "string", enum: transitions, description: "Transition into this shot. First shot must be cut." },
             speed: { type: "number", minimum: 0.5, maximum: 1.5, description: "Playback speed, 1 = normal. Use 0.5-0.7 for at most ONE slow-motion highlight in hype, fitness or cinematic edits, on a striking moment without speech, and only from a clip with slowMotionOk." },
+            ...(offerFit ? { fit: { type: "string", enum: ["crop", "blur"], description: "Only for clips marked offShape: 'crop' fills the frame around the subject (default; one clear subject), 'blur' shows the whole shot over a blurred copy of itself (wide scenery, groups, screens, anything cropping would cut off)." } } : {}),
           },
           required: ["moment", "in", "out", "effect", "transitionIn"],
         },
@@ -142,6 +163,8 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
   const level = options.animation;
   const effects = allowedEffects(preset, level);
   const transitions = allowedTransitions(preset, level);
+  const offerFit = ctx.assets.some((a) => offShape(a, options.aspect));
+  const silent = !ctx.analyses.some((a) => a.segments.some((s) => s.hasSpeech));
 
   const segs = candidates(ctx)
     .sort((a, b) => b.score - a.score)
@@ -163,7 +186,11 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     motionGraphics: options.graphics,
     keepSpeech: preset.keepSpeech ? "Keep spoken sentences whole: start a speech shot just before the first word and end it after the last word of a sentence." : "Speech is not important for this vibe.",
     userNote: options.note || null,
-    clips: ctx.analyses.map((a) => ({ id: a.assetId, summary: a.summary, slowMotionOk: (ctx.assets.find((x) => x.id === a.assetId)?.fps ?? 30) >= 48 })),
+    clips: ctx.analyses.map((a) => {
+      const asset = ctx.assets.find((x) => x.id === a.assetId);
+      return { id: a.assetId, summary: a.summary, slowMotionOk: (asset?.fps ?? 30) >= 48, ...(asset && offShape(asset, options.aspect) ? { offShape: true } : {}) };
+    }),
+    footage: silent ? "No speech in any clip: the on-screen text carries the story." : "Some clips have speech.",
     moments: momentPayload(ctx, segs, ids),
   };
 
@@ -177,6 +204,9 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     "5. Build a flow: hook, then momentum, then a strong last shot.",
     "6. Use effects and transitions to match the vibe and animation level, but don't put a transition on every cut.",
     "7. If the user note asks for something specific, follow it.",
+    "8. The hook must fit your FIRST shot (it reads as true over that picture) but sound like a creator wrote it: punchy and about the payoff or the feeling, never a literal description. Good: 'NO DAYS OFF', 'POV: LEG DAY'. Bad: 'Woman slams battle rope'.",
+    "9. With no speech, on-screen text tells the story: after the hook, add callouts that name what is happening (the exercise, the step, the place, the moment) about every 3-5 s, each tied to the moment id of the shot it describes, plus one emphasis word on the strongest beat. Describe only what is visible.",
+    ...(offerFit ? ["10. Clips marked offShape are filmed in a different shape than the edit. Choose fit per shot: crop when one subject carries the shot, blur when the whole frame matters."] : []),
     GRAPHICS_GUIDE,
     "",
     JSON.stringify(brief),
@@ -185,7 +215,7 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
   const { res, provider } = await generate({
     model: config.plannerModel,
     contents: prompt,
-    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(effects, transitions), temperature: 0.7, seed: options.seed },
+    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(effects, transitions, offerFit), temperature: 0.7, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
   });
@@ -195,6 +225,8 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
 
   const strength = { minimal: 0.3, medium: 0.6, max: 0.9 }[level];
   const shots: Shot[] = [];
+  const spans = new Map<string, { start: number; end: number }>();
+  let at = 0;
   for (const s of plan.shots) {
     const seg = ids.get(s.moment);
     if (!seg) continue;
@@ -216,12 +248,17 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
       strength,
       transitionIn: (transitions as string[]).includes(s.transitionIn) ? (s.transitionIn as Shot["transitionIn"]) : "cut",
       keepAudio: keepAudioFor(ctx, seg),
+      ...(s.fit === "blur" && offShape(asset, options.aspect) ? { fit: "blur" as const } : {}),
+      ...(seg.shaky ? { stabilize: true } : {}),
     });
+    const d = shotDuration(shots[shots.length - 1]!);
+    if (!spans.has(s.moment)) spans.set(s.moment, { start: at, end: at + d });
+    at += d;
   }
   if (!shots.length) throw new Error("Planner produced no valid shots");
 
   // Hook text the user asked for ("hook: NO DAYS OFF", `add "DAY 47"`) is used exactly as written.
-  let graphics = toGraphics(plan.graphics);
+  let graphics = toGraphics(anchorGraphics(plan.graphics, spans));
   const asked = hookFromNote(options.note);
   if (asked && options.graphics !== "off") graphics = [{ type: "hook", start: 0, end: 2.5, text: asked }, ...graphics.filter((g) => g.type !== "hook")];
   return { shots: keepPace(ctx, shots, effects), texts: plan.texts, graphics, title: plan.title || `${preset.label} edit` };

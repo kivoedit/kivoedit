@@ -53,7 +53,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "agent",
     name: "Agent",
     tagline: "Edit from Claude, Codex, Cursor or ChatGPT",
-    usd: { monthly: 9, yearlyPerMonth: 7.5 },
+    usd: { monthly: 8, yearlyPerMonth: 8 },
     inr: { monthly: 249, yearlyPerMonth: 208 },
     videos: 30,
     period: "month",
@@ -71,7 +71,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "creator",
     name: "Creator",
     tagline: "The full EditMax editor, plus your AI agents",
-    usd: { monthly: 19, yearlyPerMonth: 15.83 },
+    usd: { monthly: 19, yearlyPerMonth: 9 },
     inr: { monthly: 499, yearlyPerMonth: 416 },
     videos: 30,
     period: "month",
@@ -89,7 +89,7 @@ export const PLANS: Record<PlanId, Plan> = {
     id: "pro",
     name: "Pro",
     tagline: "For daily posters and small teams",
-    usd: { monthly: 39, yearlyPerMonth: 32.5 },
+    usd: { monthly: 49, yearlyPerMonth: 29 },
     inr: { monthly: 999, yearlyPerMonth: 833 },
     videos: 100,
     period: "month",
@@ -111,6 +111,18 @@ export const PLANS: Record<PlanId, Plan> = {
  * then the Creator price monthly) — always show the renewal price next to the offer.
  */
 export const TRIAL = { price: 1, days: 7, plan: "creator" as const };
+
+/** The biggest yearly saving across the paid plans, as a whole percent (for "save up to ..." labels). */
+export const yearlySavingsPct = () =>
+  Math.round(
+    100 *
+      Math.max(
+        0,
+        ...Object.values(PLANS)
+          .filter((p) => p.usd.monthly > 0)
+          .map((p) => (p.usd.monthly - p.usd.yearlyPerMonth) / p.usd.monthly),
+      ),
+  );
 export const trialTerms = () => `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel anytime before day ${TRIAL.days} and you won't be charged again.`;
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];

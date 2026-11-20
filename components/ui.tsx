@@ -5,13 +5,13 @@ export const cx = (...c: Array<string | false | null | undefined>) => c.filter(B
 
 type Variant = "volt" | "hot" | "ink" | "snow" | "ghost" | "outline" | "outline-dark" | "ghost-dark";
 const variants: Record<Variant, string> = {
-  volt: "btn-glow bg-volt font-semibold text-white active:translate-y-px",
-  hot: "bg-deep font-semibold text-white hover:bg-[#262626] active:translate-y-px",
-  ink: "bg-night-4 font-semibold text-snow hover:bg-night-5",
-  snow: "border border-edge-2 bg-white font-semibold text-snow hover:bg-surface",
+  volt: "btn-glow bg-volt font-semibold text-white",
+  hot: "glass-light bg-deep font-semibold text-white hover:bg-[#262626]",
+  ink: "glass-dark bg-night-4 font-semibold text-snow hover:bg-night-5",
+  snow: "glass-dark border border-edge-2 bg-white font-semibold text-snow hover:bg-surface",
   ghost: "text-snow hover:bg-black/[0.04]",
-  outline: "border border-edge-2 bg-white font-semibold text-snow hover:bg-surface",
-  "outline-dark": "border border-edge-2 bg-white font-semibold text-snow shadow-[0_1px_2px_rgb(12_12_12/0.05)] hover:bg-surface",
+  outline: "glass-dark border border-edge-2 bg-white font-semibold text-snow hover:bg-surface",
+  "outline-dark": "glass-dark border border-edge-2 bg-white font-semibold text-snow shadow-[0_1px_2px_rgb(12_12_12/0.05)] hover:bg-surface",
   "ghost-dark": "text-fog hover:bg-black/[0.04] hover:text-snow",
 };
 const sizes = { xs: "h-7 px-2.5 text-xs", sm: "h-9 px-3.5 text-sm", md: "h-11 px-4 text-[15px]", lg: "h-14 px-6 text-[17px]" };

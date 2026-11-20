@@ -39,13 +39,14 @@ inside an app (a business/SaaS licence), put the files in `assets/music/`, and a
 The paywall, checkout, webhooks, plan switches and cancellations are built. Whop just needs the products.
 
 1. Create a Whop account and a company (whop.com). Finish payout/KYC so you can receive money.
-2. Create the three paid plans, each with a monthly and a yearly price (yearly = 2 months free):
+2. Create the three paid plans, each with a monthly and a yearly price. The site shows exactly these prices
+   (lib/plans.ts), so Whop must charge the same:
 
-   | Plan | Monthly | Yearly | Env vars |
-   |---|---|---|---|
-   | Agent | $9 | $90 | `WHOP_PLAN_AGENT_MONTHLY`, `WHOP_PLAN_AGENT_YEARLY` |
-   | Creator | $19 | $190 | `WHOP_PLAN_CREATOR_MONTHLY`, `WHOP_PLAN_CREATOR_YEARLY` |
-   | Pro | $39 | $390 | `WHOP_PLAN_PRO_MONTHLY`, `WHOP_PLAN_PRO_YEARLY` |
+   | Plan | Monthly | Yearly (per month) | Yearly (billed once) | Env vars |
+   |---|---|---|---|---|
+   | Agent | $8 | $8 | $96 | `WHOP_PLAN_AGENT_MONTHLY`, `WHOP_PLAN_AGENT_YEARLY` |
+   | Creator | $19 | $9 | $108 | `WHOP_PLAN_CREATOR_MONTHLY`, `WHOP_PLAN_CREATOR_YEARLY` |
+   | Pro | $49 | $29 | $348 | `WHOP_PLAN_PRO_MONTHLY`, `WHOP_PLAN_PRO_YEARLY` |
 
    Plus the **$1 trial** (`WHOP_PLAN_TRIAL`): a Creator plan with an initial price of **$1**, a **7-day trial**, then
    **$19/month** — and turn on "one per customer". The site always shows the renewal price next to the offer.

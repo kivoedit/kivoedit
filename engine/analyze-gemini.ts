@@ -29,6 +29,7 @@ const RESPONSE_SCHEMA = {
           subjectX: { type: "number", minimum: 0, maximum: 1, description: "Horizontal center of the main subject (0 = left edge, 1 = right edge)." },
           subjectY: { type: "number", minimum: 0, maximum: 1, description: "Vertical center of the main subject (0 = top, 1 = bottom)." },
           hasSpeech: { type: "boolean", description: "Someone is speaking during this moment." },
+          shaky: { type: "boolean", description: "The camera visibly shakes (handheld walking, jitter). Steady, gimbal or tripod footage = false." },
           bestMoment: { type: "number", description: "The single most visually striking timestamp (seconds) within this moment." },
           hookScore: {
             type: "number",

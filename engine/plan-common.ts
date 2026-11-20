@@ -178,8 +178,22 @@ export function shotFromSegment(ctx: PlanContext, seg: Segment, a: number, b: nu
     strength: clamp(LEVEL_STRENGTH[level] + (ctx.random() - 0.5) * 0.2, 0, 1),
     transitionIn,
     keepAudio: keepAudioFor(ctx, seg),
+    ...(seg.shaky ? { stabilize: true } : {}),
   };
 }
+
+/** Width / height of the output for an aspect such as "9:16". */
+export const aspectRatio = (aspect: string) => {
+  const [w, h] = aspect.split(":").map(Number);
+  return w && h ? w / h : 9 / 16;
+};
+
+/** The clip's shape differs enough from the output's that cropping loses a lot of the picture (blur fill is an option). */
+export const offShape = (asset: { width: number; height: number }, aspect: string) => {
+  if (!asset.width || !asset.height) return false;
+  const r = aspectRatio(aspect);
+  return Math.abs(asset.width / asset.height - r) / r > 0.25;
+};
 
 export function keepAudioFor(ctx: PlanContext, seg: Pick<Segment, "hasSpeech">): boolean {
   if (ctx.options.music !== "auto") return true;

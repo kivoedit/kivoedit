@@ -15,7 +15,7 @@ export const TimelineOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("delete_shot"), shot: n }),
   z.object({ op: z.literal("move_shot"), shot: n, to: n }),
   z.object({ op: z.literal("trim_shot"), shot: n, start: sec.optional(), end: sec.optional() }),
-  z.object({ op: z.literal("set_shot"), shot: n, effect: z.enum(EFFECTS).optional(), transition: z.enum(TRANSITIONS).optional(), speed: z.number().min(0.5).max(2).optional(), sound: z.boolean().optional(), framing: z.number().min(0).max(1).optional() }),
+  z.object({ op: z.literal("set_shot"), shot: n, fit: z.enum(["crop", "blur"]).optional(), stabilize: z.boolean().optional(), effect: z.enum(EFFECTS).optional(), transition: z.enum(TRANSITIONS).optional(), speed: z.number().min(0.5).max(2).optional(), sound: z.boolean().optional(), framing: z.number().min(0).max(1).optional() }),
   z.object({ op: z.literal("split_shot"), shot: n, at: z.number().min(0.2) }),
   z.object({ op: z.literal("add_shot"), clip: z.string().regex(/^a\d{1,3}$/), start: sec, end: sec, after: z.number().int().min(0).optional() }),
   z.object({ op: z.literal("set_captions"), enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), position: z.enum(CAPTION_POSITIONS).optional(), size: z.number().min(0.6).max(1.6).optional() }),
@@ -72,6 +72,8 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
         if (op.effect) s.effect = op.effect;
         if (op.transition) s.transitionIn = op.transition;
         if (op.speed) s.speed = op.speed;
+        if (op.fit) s.fit = op.fit === "blur" ? "blur" : undefined;
+        if (op.stabilize !== undefined) s.stabilize = op.stabilize || undefined;
         if (op.sound !== undefined) s.keepAudio = op.sound;
         if (op.framing !== undefined) s.cx = op.framing;
         touched.shots = true;
@@ -146,7 +148,7 @@ export function describeTimeline(tl: EditableTimeline): string {
   let t = 0;
   const shotLines = tl.shots.map((s, i) => {
     const d = (s.out - s.in) / (s.speed || 1);
-    const line = `${i + 1}. ${t.toFixed(1)}–${(t + d).toFixed(1)}s  clip ${s.assetId} ${s.in.toFixed(2)}→${s.out.toFixed(2)}s${s.speed !== 1 ? ` ×${s.speed}` : ""}  motion:${s.effect} in:${s.transitionIn}${s.keepAudio ? " sound" : ""}`;
+    const line = `${i + 1}. ${t.toFixed(1)}–${(t + d).toFixed(1)}s  clip ${s.assetId} ${s.in.toFixed(2)}→${s.out.toFixed(2)}s${s.speed !== 1 ? ` ×${s.speed}` : ""}  motion:${s.effect} in:${s.transitionIn}${s.fit === "blur" ? " fit:whole-shot" : ""}${s.stabilize ? " stabilized" : ""}${s.keepAudio ? " sound" : ""}`;
     t += d;
     return line;
   });

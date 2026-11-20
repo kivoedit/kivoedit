@@ -66,6 +66,12 @@ function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number
     case "dip":
       post.push("fade=t=in:st=0:d=0.35:color=black");
       break;
+    case "glitch":
+      // Six frames of RGB split and a sideways jolt, then the shot settles.
+      trans = "(1+0.08*lt(t,0.16))";
+      x = `${x}+(in_w-out_w)/2*0.8*sin(t*157)*lt(t,0.16)`;
+      post.push(`rgbashift=rh=-16:bh=16:gv=6:enable=${expr("lt(t,0.16)")}`);
+      break;
     case "cut":
       break;
   }
@@ -115,9 +121,25 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
   // Low-resolution sources (screen recordings, old phones) get a sharper scaler and light sharpening.
   const upscale = W / cw;
   const scaler = upscale > 1.5 ? `scale=${W}:${H}:flags=lanczos,unsharp=5:5:${upscale > 2.2 ? "0.8" : "0.5"}:5:5:0` : `scale=${W}:${H}:flags=bicubic`;
+  // Blur fill: the whole shot, fitted inside the frame, over a soft blurred copy that fills the rest. The copy is
+  // blurred at a sixth of the size (fast) and scaled back up.
+  const blurFill = shot.fit === "blur" && Math.abs(sw / sh - r) / r > 0.15;
+  let framing = `crop=${cw}:${ch}:${cx}:${cy},${scaler},setsar=1`;
+  if (blurFill) {
+    const wide = sw / sh > r;
+    const fw = wide ? W : Math.round((H * (sw / sh)) / 2) * 2;
+    const fh = wide ? Math.round((W / (sw / sh)) / 2) * 2 : H;
+    const bw = Math.round(W / 12) * 2;
+    const bh = Math.round(H / 12) * 2;
+    framing =
+      `split=2[bg][fg];[bg]scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},boxblur=8:2,scale=${W}:${H}:flags=bicubic,eq=brightness=-0.07:saturation=1.15[bgb];` +
+      `[fg]scale=${fw}:${fh}:flags=lanczos[fgs];[bgb][fgs]overlay=${(W - fw) / 2}:${(H - fh) / 2},setsar=1`;
+  }
+  const steady = shot.stabilize ? `,deshake=rx=32:ry=32:edge=mirror,scale=${Math.round((W * 1.05) / 2) * 2}:${Math.round((H * 1.05) / 2) * 2},crop=${W}:${H}` : "";
   const v =
     `[0:v]${hdrToSdr(asset.hdr)}setpts=(PTS-STARTPTS)/${n3(shot.speed)},fps=${fps},` +
-    `crop=${cw}:${ch}:${cx}:${cy},${scaler},setsar=1` +
+    framing +
+    steady +
     effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;

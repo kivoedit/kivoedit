@@ -46,8 +46,8 @@ export const VIBE_PRESETS: Record<Vibe, VibePreset> = {
     musicVolume: 0.9,
     transitions: {
       minimal: { cut: 1 },
-      medium: { cut: 6, flash: 2, zoom: 2 },
-      max: { cut: 3, flash: 3, zoom: 3, whip: 2 },
+      medium: { cut: 6, flash: 2, zoom: 2, glitch: 1 },
+      max: { cut: 3, flash: 3, zoom: 3, whip: 2, glitch: 2 },
     },
     effects: {
       minimal: { none: 3, punch_in: 1 },
@@ -119,7 +119,7 @@ export const VIBE_PRESETS: Record<Vibe, VibePreset> = {
     transitions: {
       minimal: { cut: 1 },
       medium: { cut: 5, zoom: 2 },
-      max: { cut: 3, zoom: 3, whip: 2 },
+      max: { cut: 3, zoom: 3, whip: 2, glitch: 1 },
     },
     effects: {
       minimal: { none: 3, punch_in: 1 },
@@ -167,7 +167,7 @@ export const VIBE_PRESETS: Record<Vibe, VibePreset> = {
     transitions: {
       minimal: { cut: 1 },
       medium: { cut: 5, flash: 3, zoom: 1 },
-      max: { cut: 3, flash: 3, zoom: 2, whip: 2 },
+      max: { cut: 3, flash: 3, zoom: 2, whip: 2, glitch: 2 },
     },
     effects: {
       minimal: { none: 2, punch_in: 1 },

@@ -25,6 +25,7 @@ const TRANSITIONS: Array<{ id: Transition; label: string }> = [
   { id: "dip", label: "Dip" },
   { id: "zoom", label: "Zoom" },
   { id: "whip", label: "Whip" },
+  { id: "glitch", label: "Glitch" },
 ];
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "2"] as const;
 const SIZES = [
@@ -189,6 +190,13 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
   if (!draft || !tl) return null;
   const s = selected !== null ? draft.shots[selected] : undefined;
   const name = (id: string) => tl.sources.find((x) => x.id === id)?.name ?? id;
+  // A clip filmed in another shape than the video (e.g. sideways footage in a vertical edit) can show the whole shot.
+  const offShapeSrc = (id: string) => {
+    const src = tl.sources.find((x) => x.id === id);
+    if (!src?.width || !src.height || !tl.width || !tl.height) return false;
+    const r = tl.width / tl.height;
+    return Math.abs(src.width / src.height - r) / r > 0.25;
+  };
 
   let start = 0;
   if (s && selected !== null) for (let k = 0; k < selected; k++) start += shotLen(draft.shots[k]!);
@@ -256,6 +264,20 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
             </div>
           </div>
 
+          {offShapeSrc(s.assetId) && (
+            <div>
+              <Label hint="this clip is a different shape than the video">Fit</Label>
+              <Seg
+                value={s.fit === "blur" ? "blur" : "crop"}
+                options={[
+                  { value: "crop", label: "Fill the frame" },
+                  { value: "blur", label: "Whole shot" },
+                ]}
+                onChange={(v) => actions.updateShot(selected, { fit: v === "blur" ? "blur" : undefined }, v === "blur" ? `Whole shot ${selected + 1} on a blurred fill` : `Shot ${selected + 1} fills the frame`)}
+              />
+            </div>
+          )}
+
           <div>
             <Label hint="where the frame is cropped">Framing</Label>
             <input
@@ -266,13 +288,18 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
               value={s.cx}
               aria-label="Horizontal framing"
               onChange={(e) => actions.updateShot(selected, { cx: Number(e.target.value) }, `Reframed shot ${selected + 1}`)}
-              className="w-full accent-[var(--color-volt)]"
+              className="w-full accent-[#0c0c0c]"
             />
             <div className="flex justify-between text-[10px] text-faint">
               <span>Left</span>
               <span>Centre</span>
               <span>Right</span>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
+            <span className="text-xs text-snow/85">Stabilize shaky footage</span>
+            <Toggle checked={Boolean(s.stabilize)} onChange={(v) => actions.updateShot(selected, { stabilize: v || undefined }, v ? `Stabilized shot ${selected + 1}` : `Stabilizing off on shot ${selected + 1}`)} label="Stabilize shaky footage" />
           </div>
 
           <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">

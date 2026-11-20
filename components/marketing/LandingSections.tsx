@@ -8,7 +8,6 @@ import showcase from "@/lib/showcase.json";
 import { LogoMark } from "../art";
 import { IconArrowRight, IconArrowUpRight, IconCheck, IconSpark, IconUpload } from "../icons";
 import { cx } from "../ui";
-import { AppCarousel } from "./AppCarousel";
 import { delay, H2, Head, login } from "./Landing";
 import { ShowcaseVideo } from "./media";
 import { ShowcaseClient, type ShowcaseItem } from "./ShowcaseClient";
@@ -204,23 +203,6 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
           ))}
         </ol>
 
-        {/* Or skip the app: your AI asks EditMax over MCP (the three-card stack turns one step every 1.5 s). */}
-        <div data-reveal className="mt-4 grid items-center gap-10 rounded-[24px] border border-edge bg-white px-6 py-10 shadow-soft sm:px-10 lg:grid-cols-[0.9fr_1.1fr]">
-          <div>
-            <p className="text-[14px] font-semibold text-faint">Or let your AI do it</p>
-            <h3 className="mt-3 text-[clamp(26px,2.6vw,34px)] font-semibold leading-[1.12] tracking-[-0.03em] text-snow">Ask ChatGPT, Claude or Cursor. EditMax does the edit.</h3>
-            <p className="mt-3 max-w-md text-[16px] leading-[1.6] text-fog">Connect your AI once. Then ask for a video in your chat, and it comes back edited, with a link to download.</p>
-            <div className="mt-6 flex flex-wrap items-center gap-3">
-              <Link href={signedIn ? "/app/connections" : login("/app/connections")} className="btn btn-white btn-md">
-                Connect your AI <IconArrowRight className="size-4" />
-              </Link>
-              <span className="text-[13.5px] text-faint">
-                Agent plan ${PLANS.agent.usd.monthly}/mo · {PLANS.agent.videos} videos
-              </span>
-            </div>
-          </div>
-          <AppCarousel />
-        </div>
         <div data-reveal className="mt-12 flex justify-center">
           <Link href={signedIn ? "/app" : login("/app")} className="btn btn-primary btn-lg">
             Try it for free <IconArrowRight className="size-4" />
@@ -231,8 +213,9 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-/* ======================= 7. Try it for $1 (clippfy.pro's trial card, with real facts instead of a countdown) ======================= */
+/* ======================= Try it for $1 (clippfy.pro's trial card, with real facts instead of a countdown) ======================= */
 
+/** The one $1 offer on the site: it leads the pricing section, above the monthly plans. */
 export function TrialCard({ signedIn }: { signedIn: boolean }) {
   const trial = signedIn ? "/app/billing?plan=trial" : login("/app/billing?plan=trial");
   const plan = PLANS[TRIAL.plan];
@@ -242,8 +225,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
     [plan.resolution, plan.watermark ? "export" : "no watermark"],
   ];
   return (
-    <section id="trial" aria-labelledby="trial-h" className="scroll-mt-28 px-5 pb-24 sm:pb-28">
-      <div data-reveal className="mx-auto grid max-w-[1100px] items-stretch gap-6 rounded-[28px] border border-edge bg-white p-6 shadow-lift md:grid-cols-[1.05fr_1fr] md:p-10">
+    <div id="trial" aria-labelledby="trial-h" data-reveal className="mx-auto grid max-w-[1100px] scroll-mt-28 items-stretch gap-6 rounded-[28px] border border-edge bg-white p-6 shadow-lift md:grid-cols-[1.05fr_1fr] md:p-10">
         <div className="flex flex-col">
           <span className="w-fit rounded-full bg-deep px-2.5 py-1 text-[11.5px] font-bold uppercase tracking-[0.04em] text-white">{TRIAL.days}-day trial</span>
           <div className="mt-5 flex items-center gap-3">
@@ -273,7 +255,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
             ))}
           </div>
           <ul className="mt-6 grid gap-x-4 gap-y-2.5 text-[14px] text-fog sm:grid-cols-2">
-            {["All 12 caption styles", "Full editor and AI chat", "Music and motion graphics", "Works with your AI (MCP)"].map((t) => (
+            {["All 12 caption styles", "Full editor and AI chat", "Music and motion graphics", "Changes in plain words"].map((t) => (
               <li key={t} className="flex items-center gap-2">
                 <IconCheck className="size-4 shrink-0 text-snow" />
                 {t}
@@ -281,8 +263,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
             ))}
           </ul>
         </div>
-      </div>
-    </section>
+    </div>
   );
 }
 

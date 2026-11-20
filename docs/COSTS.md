@@ -75,9 +75,9 @@ provider → EditMax's rule-based editor), so a slow, busy or out-of-quota model
 | Plan | Price | AI cost | Whop fee (domestic card) | Left before server |
 |---|---|---|---|---|
 | Free | $0 (2 videos lifetime) | ~$0.15 per signup | — | −$0.15 |
-| Agent | $9 / mo, 30 videos | ~$2.20 | ~$0.54 | **~$6.25** |
+| Agent | $8 / mo, 30 videos | ~$2.20 | ~$0.51 | **~$5.29** |
 | Creator | $19 / mo, 30 videos | ~$2.40 | ~$0.81 | **~$15.80** |
-| Pro | $39 / mo, 100 videos | ~$8.00 | ~$1.35 | **~$29.60** |
+| Pro | $49 / mo, 100 videos | ~$8.00 | ~$1.65 | **~$39.35** |
 
 Most subscribers use far less than their full allowance, so real margins are higher. International cards cost a few
 percent more in Whop fees.

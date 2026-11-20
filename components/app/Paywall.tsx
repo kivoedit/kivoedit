@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Me } from "@/lib/client-api";
-import { PLAN_ORDER, PLAN_RANK, PLANS, trialTerms, type PlanId } from "@/lib/plans";
+import { PLAN_ORDER, PLAN_RANK, PLANS, trialTerms, yearlySavingsPct, type PlanId } from "@/lib/plans";
 import { IconCheck, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
 
@@ -171,7 +171,7 @@ export function PaywallHost() {
           <div role="radiogroup" aria-label="Billing period" className="mt-5 flex w-fit rounded-xl border border-edge bg-night p-1">
             {[
               [false, "Monthly"],
-              [true, "Yearly · 2 months free"],
+              [true, `Yearly · save up to ${yearlySavingsPct()}%`],
             ].map(([v, l]) => (
               <button key={String(v)} type="button" role="radio" aria-checked={yearly === v} onClick={() => setYearly(v as boolean)} className={cx("rounded-lg px-3.5 py-1.5 text-[13px] font-semibold transition", yearly === v ? "bg-white text-snow shadow-[0_1px_3px_rgb(12_12_12/0.12),0_0_0_1px_rgb(12_12_12/0.06)]" : "text-fog hover:text-snow")}>
                 {l as string}

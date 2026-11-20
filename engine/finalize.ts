@@ -1,4 +1,4 @@
-import type { DraftPlan, PlanContext } from "./plan-common";
+import { offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, LOOKS } from "./presets";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
@@ -41,6 +41,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     if (shotDuration(s) < MIN_SHOT) return null;
     if (!effects.has(s.effect)) s.effect = "none";
     if (!transitions.has(s.transitionIn)) s.transitionIn = "cut";
+    if (s.fit !== "blur" || !offShape(asset, options.aspect)) delete s.fit;
     if (isDuplicate(s)) return null;
     return s;
   };

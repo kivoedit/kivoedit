@@ -29,11 +29,13 @@ export function FaqList({ groups, limit }: { groups?: string[]; limit?: number }
 
 /** The handful of questions people actually ask, in clippfy.pro's FAQ card, with a closing row. */
 const TOP = [
+  "Can I fully edit a video in minutes with EditMax?",
+  "Do I need editing experience?",
   "What footage works best?",
-  "How long does an edit take?",
-  "What can I ask it to change?",
+  "Can I change the edit after it's made?",
   "What is MCP?",
-  "What counts as a video?",
+  "How does the $1 trial work?",
+  "How much does EditMax cost?",
   "Can I cancel anytime?",
   "Who owns my videos?",
 ];

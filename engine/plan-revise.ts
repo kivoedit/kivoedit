@@ -1,10 +1,11 @@
 import { z } from "zod";
 import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
-import { candidates, keepAudioFor, type DraftPlan, type PlanContext } from "./plan-common";
+import { candidates, keepAudioFor, offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, VIBE_PRESETS } from "./presets";
-import { GRAPHICS_GUIDE, GRAPHICS_JSON_SCHEMA, LooseGraphicsSchema, looseText, toGraphics } from "./plan-ai";
+import { anchorGraphics, GRAPHICS_GUIDE, GRAPHICS_JSON_SCHEMA, LooseGraphicsSchema, looseText, toGraphics } from "./plan-ai";
 import {
+  shotDuration,
   ANIMATION_LEVELS,
   ASPECTS,
   CAPTION_STYLE_IDS,
@@ -174,7 +175,7 @@ const AiRevisionSchema = z.object({
     music: keep,
     graphics: keep,
   }),
-  shots: z.array(z.object({ moment: z.coerce.string(), in: z.coerce.number(), out: z.coerce.number(), effect: z.string().catch("none"), transitionIn: z.string().catch("cut") })),
+  shots: z.array(z.object({ moment: z.coerce.string(), in: z.coerce.number(), out: z.coerce.number(), effect: z.string().catch("none"), transitionIn: z.string().catch("cut"), fit: z.string().optional().catch(undefined) })),
   texts: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).catch([]).default([]),
   graphics: LooseGraphicsSchema,
 });
@@ -188,6 +189,7 @@ function schema(effects: string[], transitions: string[]) {
       out: { type: "number" },
       effect: { type: "string", enum: effects },
       transitionIn: { type: "string", enum: transitions },
+      fit: { type: "string", enum: ["crop", "blur"], description: "crop fills the frame; blur shows the whole shot over a blurred copy (only matters for clips filmed in another shape)" },
     },
     required: ["moment", "in", "out", "effect", "transitionIn"],
   };
@@ -242,7 +244,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     }
     return best;
   };
-  const current = previous.shots.map((s) => ({ moment: momentOf(s), in: s.in, out: s.out, effect: s.effect, transitionIn: s.transitionIn }));
+  const current = previous.shots.map((s) => ({ moment: momentOf(s), in: s.in, out: s.out, effect: s.effect, transitionIn: s.transitionIn, fit: s.fit ?? "crop" }));
 
   const brief = {
     instruction,
@@ -263,6 +265,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     "Apply the instruction with the smallest sensible change: keep everything they didn't ask to change.",
     "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions and music.",
     "If the request is impossible (e.g. footage that doesn't exist), keep the edit and say so in the reply.",
+    "\"Show the whole shot\", \"don't crop\" or \"fit the video\" means fit: blur on those shots; \"fill the screen\" means fit: crop.",
     GRAPHICS_GUIDE,
     "",
     JSON.stringify(brief),
@@ -294,6 +297,8 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
   const level = patch.animation ?? options.animation;
   const strength = { minimal: 0.3, medium: 0.6, max: 0.9 }[level];
   const shots: Shot[] = [];
+  const spans = new Map<string, { start: number; end: number }>();
+  let at = 0;
   for (const s of out.shots) {
     const seg = ids.get(s.moment);
     if (!seg) continue;
@@ -312,8 +317,13 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
       strength,
       transitionIn: (transitions as string[]).includes(s.transitionIn) ? (s.transitionIn as Shot["transitionIn"]) : "cut",
       keepAudio: keepAudioFor(ctx, seg),
+      ...(s.fit === "blur" && offShape(asset, patch.aspect ?? options.aspect) ? { fit: "blur" as const } : {}),
+      ...(seg.shaky ? { stabilize: true } : {}),
     });
+    const d = shotDuration(shots[shots.length - 1]!);
+    if (!spans.has(s.moment)) spans.set(s.moment, { start: at, end: at + d });
+    at += d;
   }
   if (!shots.length) throw new Error("AI revision produced no valid shots");
-  return { reply: out.reply.slice(0, 400), patch, draft: { shots, texts: out.texts, graphics: toGraphics(out.graphics), title: previous.title || `${preset.label} edit` } };
+  return { reply: out.reply.slice(0, 400), patch, draft: { shots, texts: out.texts, graphics: toGraphics(anchorGraphics(out.graphics, spans)), title: previous.title || `${preset.label} edit` } };
 }

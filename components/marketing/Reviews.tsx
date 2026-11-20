@@ -26,6 +26,16 @@ const SAMPLES: Array<[string, number, string]> = [
 ];
 const DEMO: PublicReview[] = SAMPLES.map(([role, rating, body], i) => ({ id: `s${i}`, rating, body, displayName: role, role: null, source: "Sample", sourceUrl: null, avatarUrl: null, createdAt: "" }));
 
+/** "3 days ago" for a real review's date (shown under the name, next to where it came from). */
+function ago(iso: string) {
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  if (!Number.isFinite(days) || days < 0) return "";
+  if (days < 1) return "today";
+  if (days < 7) return `${days} day${days === 1 ? "" : "s"} ago`;
+  if (days < 60) return `${Math.floor(days / 7)} week${days < 14 ? "" : "s"} ago`;
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+}
+
 const initials = (name: string) =>
   name
     .split(/\s+/)
@@ -36,13 +46,14 @@ const initials = (name: string) =>
 
 /** The reviewer's own photo when they chose to share it; their initials otherwise (or if the photo stops loading). */
 function Avatar({ r }: { r: PublicReview }) {
+  const ring = "size-11 shrink-0 rounded-full ring-[3px] ring-white shadow-[0_4px_12px_-4px_rgb(12_12_12/0.35)]";
   const letters = (
-    <span aria-hidden className="flex size-10 shrink-0 items-center justify-center rounded-full bg-night-4 text-[13px] font-semibold text-snow ring-2 ring-white">
+    <span aria-hidden className={`${ring} flex items-center justify-center bg-[linear-gradient(145deg,#f3f4f6,#e3e6ea)] text-[14px] font-semibold text-snow`}>
       {initials(r.displayName)}
     </span>
   );
   return r.avatarUrl ? (
-    <ReviewAvatar src={r.avatarUrl} className="size-10 shrink-0 rounded-full object-cover ring-2 ring-white">
+    <ReviewAvatar src={r.avatarUrl} className={`${ring} object-cover`}>
       {letters}
     </ReviewAvatar>
   ) : (
@@ -52,30 +63,43 @@ function Avatar({ r }: { r: PublicReview }) {
 
 function Card({ r, demo, hidden }: { r: PublicReview; demo: boolean; hidden?: boolean }) {
   return (
-    <figure aria-hidden={hidden} className="m-0 flex w-[300px] shrink-0 flex-col gap-3.5 rounded-[20px] border border-edge bg-white px-6 py-5 shadow-soft sm:w-[350px]">
+    <figure aria-hidden={hidden} className="m-0 flex w-[300px] shrink-0 flex-col gap-3 rounded-[22px] border border-edge bg-white px-6 py-[22px] shadow-[0_12px_28px_-18px_rgb(12_12_12/0.28)] sm:w-[360px]">
       <div className="flex items-center justify-between">
-        <span className="text-[17px] leading-none tracking-[2px] text-snow" role="img" aria-label={`${r.rating} out of 5 stars`}>
+        <span className="text-[21px] leading-none tracking-[2px] text-snow" role="img" aria-label={`${r.rating} out of 5 stars`}>
           {"★".repeat(r.rating)}
           <span className="text-edge-2">{"★".repeat(5 - r.rating)}</span>
         </span>
-        <svg viewBox="0 0 56 40" aria-hidden className="h-5 w-7 shrink-0 text-night-5">
+        <svg viewBox="0 0 56 40" aria-hidden className="h-6 w-8 shrink-0 text-night-5">
           <path fill="currentColor" d="M0 40V25.6C0 12 7.4 3.3 21.6 0l2.2 5.4C16.4 8 12.5 12.6 11.9 19.6H22V40Zm32 0V25.6C32 12 39.4 3.3 53.6 0l2.2 5.4C48.4 8 44.5 12.6 43.9 19.6H54V40Z" />
         </svg>
       </div>
       <blockquote className="m-0 flex-1 text-[15px] leading-[1.6] text-fog">“{r.body}”</blockquote>
-      <figcaption className="flex items-center gap-3">
+      <figcaption className="flex items-center gap-3 pt-1">
         <Avatar r={r} />
         <div className="min-w-0 flex-1">
-          <b className="block truncate text-[15px] font-semibold text-snow">{r.displayName}</b>
+          <b className="block truncate text-[15.5px] font-semibold text-snow">{r.displayName}</b>
           {demo ? (
-            <span className="text-[12.5px] text-faint">Sample · not a real review</span>
+            <span className="text-[13px] text-faint">Sample · not a real review</span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-faint">
-              <svg viewBox="0 0 24 24" aria-hidden className="size-[15px] text-snow">
+            <span className="inline-flex max-w-full items-center gap-1.5 truncate text-[13.5px] text-faint">
+              <svg viewBox="0 0 24 24" aria-hidden className="size-[17px] shrink-0 text-snow">
                 <path fill="currentColor" d="m12 1.8 2.6 1.9 3.2-.1 1 3 2.6 1.9-1 3 1 3-2.6 1.9-1 3-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3-2.6-1.9 1-3-1-3L5.2 6.6l1-3 3.2.1Z" />
                 <path d="m8 12.2 2.7 2.7L16.2 9.4" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
               {r.source === "app" ? (r.role ? `Verified creator · ${r.role}` : "Verified creator") : `via ${r.source}${r.role ? ` · ${r.role}` : ""}`}
+            </span>
+          )}
+          {!demo && (
+            <span className="mt-0.5 block text-[12px] text-faint">
+              {ago(r.createdAt)}
+              {r.sourceUrl && (
+                <>
+                  {" · "}
+                  <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-edge-2 underline-offset-2 hover:text-snow">
+                    View original
+                  </a>
+                </>
+              )}
             </span>
           )}
         </div>
@@ -86,7 +110,7 @@ function Card({ r, demo, hidden }: { r: PublicReview; demo: boolean; hidden?: bo
 
 /** One drifting row. The set repeats until a half is wider than any screen, so the loop never shows a gap. */
 function Row({ items, demo, reverse }: { items: PublicReview[]; demo: boolean; reverse?: boolean }) {
-  const cardW = 366; // card + gap
+  const cardW = 376; // card + gap
   const setW = items.length * cardW;
   const copies = Math.max(1, Math.ceil(2600 / setW));
   const half = Array.from({ length: copies }, () => items).flat();

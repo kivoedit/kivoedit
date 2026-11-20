@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Geist_Pixel, Instrument_Serif, Inter, Space_Grotesk } from "next/font/google";
 import { CookieNotice } from "@/components/CookieNotice";
+import { GlassFilter } from "@/components/ui/liquid-glass-button";
 import "./globals.css";
 
 // Open-license fonts, self-hosted by next/font at build time: no request to Google from visitors.
@@ -27,6 +28,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${sans.variable} ${eyebrow.variable} ${accent.variable} ${pixel.variable} ${mono.variable}`}>
       <body className="canvas min-h-dvh">
+        <GlassFilter />
         {children}
         <CookieNotice />
       </body>

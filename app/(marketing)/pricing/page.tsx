@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { PageHero, TopLight } from "@/components/marketing/Landing";
+import { TrialCard } from "@/components/marketing/LandingSections";
 import { PricingTable } from "@/components/marketing/PricingTable";
 import { Footer } from "@/components/marketing/Footer";
 import { FaqList } from "@/components/marketing/Sections";
+import { getSession } from "@/lib/api";
 import { orderedPlans, PLANS } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Pricing", description: "Simple plans counted in finished videos. No credits, no surprise charges, cancel anytime." };
@@ -20,7 +22,8 @@ const ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }>
   { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
 ];
 
-export default function PricingPage() {
+export default async function PricingPage() {
+  const signedIn = Boolean(await getSession().catch(() => null));
   const plans = orderedPlans().filter((p) => p.usd.monthly > 0);
   return (
     <>
@@ -37,6 +40,10 @@ export default function PricingPage() {
             sub="Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click."
           />
           <div className="mt-14">
+            <TrialCard signedIn={signedIn} />
+          </div>
+          <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
+          <div className="mt-6">
             <PricingTable compareLink={false} />
           </div>
           <div data-reveal className="card mt-24 overflow-x-auto rounded-[20px]">

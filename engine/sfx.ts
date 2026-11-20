@@ -19,7 +19,7 @@ export function sfxEvents(edl: EDL): SfxEvent[] {
   const ev: SfxEvent[] = [];
   let t = 0;
   edl.shots.forEach((s, i) => {
-    if (i > 0 && (s.transitionIn === "whip" || s.transitionIn === "zoom" || s.transitionIn === "flash")) {
+    if (i > 0 && (s.transitionIn === "whip" || s.transitionIn === "zoom" || s.transitionIn === "flash" || s.transitionIn === "glitch")) {
       ev.push({ t: Math.max(0, t - 0.22), kind: "whoosh", gain: s.transitionIn === "flash" ? 0.6 : 0.8 });
     }
     t += shotDuration(s);

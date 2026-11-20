@@ -85,7 +85,7 @@ export async function editableTimeline(versionId: string, userId: string) {
     duration: edl.duration,
     width: edl.width,
     height: edl.height,
-    shots: edl.shots.map((s) => ({ assetId: s.assetId, in: s.in, out: s.out, speed: s.speed, cx: s.cx, cy: s.cy, effect: s.effect, strength: s.strength, transitionIn: s.transitionIn, keepAudio: s.keepAudio })),
+    shots: edl.shots.map((s) => ({ assetId: s.assetId, in: s.in, out: s.out, speed: s.speed, cx: s.cx, cy: s.cy, effect: s.effect, strength: s.strength, transitionIn: s.transitionIn, keepAudio: s.keepAudio, ...(s.fit === "blur" ? { fit: "blur" as const } : {}), ...(s.stabilize ? { stabilize: true } : {}) })),
     graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text ?? "", value: g.value, items: g.items })),
     captions: { enabled: edl.captions.enabled, style: edl.captions.style, position: edl.captions.position ?? "bottom", size: edl.captions.size ?? 1 },
     words: (edl.words ?? []).map((w) => ({ start: w.start, end: w.end, text: w.text, assetId: w.assetId, src: w.src })),

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { orderedPlans, PLANS, TRIAL, type Plan } from "@/lib/plans";
+import { orderedPlans, yearlySavingsPct, type Plan } from "@/lib/plans";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 
@@ -21,15 +21,13 @@ function perks(p: Plan): string[] {
   ];
 }
 
-type Tone = "trial" | "featured" | "pro" | "plain";
+type Tone = "featured" | "pro" | "plain";
 /**
  * dropmax.io's pricing cards: white, rounded, the call to action at the top, then a tinted box with the headline
- * allowance, then the checklist. The trial is the one promo moment (pink, only here); the recommended plan is blue and
- * lifted; the rest stay quiet.
+ * allowance, then the checklist. The recommended plan has the blue button and sits a little higher; the rest stay quiet.
  */
 const TONES: Record<Tone, { card: string; tag: string; box: string; check: string; cta: string }> = {
-  trial: { card: "border-edge", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
-  featured: { card: "border-snow shadow-lift xl:-translate-y-3", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-primary" },
+  featured: { card: "border-snow shadow-lift md:-translate-y-3", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-primary" },
   pro: { card: "border-edge", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
   plain: { card: "border-edge", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
 };
@@ -115,35 +113,20 @@ function BillingSwitch({ yearly, onChange }: { yearly: boolean; onChange: (y: bo
           </button>
         ))}
       </div>
-      <span className="rounded-full bg-night-4 px-3 py-1.5 text-[13px] font-semibold text-snow">2 months free yearly</span>
+      <span className="rounded-full bg-night-4 px-3 py-1.5 text-[13px] font-semibold text-snow">Save up to {yearlySavingsPct()}% yearly</span>
     </div>
   );
 }
 
-/** $1 trial + the paid plans, one straight row. (The free starter videos come with every new account.) */
+/** The monthly plans, one straight row. The $1 trial is its own card above them (TrialCard); free starter videos come with every account. */
 export function PricingTable({ compareLink = true }: { compareLink?: boolean }) {
   const [yearly, setYearly] = useState(false);
-  const creator = PLANS[TRIAL.plan];
   const paid = orderedPlans().filter((p) => p.usd.monthly > 0);
   const checkout = (p: Plan) => `/login?next=${encodeURIComponent(`/app/billing?plan=${p.id}&interval=${yearly ? "year" : "month"}&currency=usd`)}`;
   return (
     <div>
       <BillingSwitch yearly={yearly} onChange={setYearly} />
-      <div className="mt-14 grid items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Card
-          tone="trial"
-          name="Trial"
-          tag="Try everything"
-          tagline={`Every ${creator.name} feature for ${TRIAL.days} days. One per person.`}
-          price={`$${TRIAL.price}`}
-          per={`/ ${TRIAL.days} days`}
-          note={`Then $${creator.usd.monthly}/month · cancel before day ${TRIAL.days}`}
-          cta={`Start my $${TRIAL.price} trial`}
-          href={`/login?next=${encodeURIComponent("/app/billing?plan=trial")}`}
-          headline={`${creator.videos} videos to make`}
-          sub={`Everything in ${creator.name}, for ${TRIAL.days} days`}
-          lines={perks(creator).slice(0, 5)}
-        />
+      <div className="mx-auto mt-12 grid max-w-[1100px] items-stretch gap-4 md:grid-cols-3">
         {paid.map((p) => {
           const tone: Tone = p.id === "creator" ? "featured" : p.id === "pro" ? "pro" : "plain";
           const perMonth = yearly ? p.usd.yearlyPerMonth : p.usd.monthly;
