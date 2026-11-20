@@ -346,7 +346,8 @@ export const Composer = forwardRef<
           maxLength={1000}
           placeholder="How do you want to edit your video? Optional — e.g. “start with the deadlift”. Or tap the mic and say it."
           aria-label="Anything specific (optional)"
-          className="block w-full resize-none bg-transparent px-3.5 pb-2 pt-3 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[15px]"
+          // Three lines on phones, where the hint wraps to three; two from sm up.
+          className="block min-h-[92px] w-full resize-none bg-transparent px-3.5 pb-2 pt-3 text-[16px] text-snow outline-none placeholder:text-faint sm:min-h-0 sm:text-[15px]"
         />
 
         <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1">

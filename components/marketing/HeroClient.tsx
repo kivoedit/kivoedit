@@ -13,11 +13,13 @@ import { clipById } from "./showcase-data";
 
 type Float = { id: string; className: string; rotate: number; depth: number; bob: number };
 
+// Two big edits up top and two smaller ones lower down, on both sides of the headline. Sizes and insets scale from
+// tablet (the text column narrows there, see Hero) to desktop, so the cards never touch the words.
 const SIDES: Float[] = [
-  { id: "party", className: "left-[3%] top-[10%] w-[clamp(150px,13vw,200px)]", rotate: -6, depth: 22, bob: 0 },
-  { id: "travel", className: "left-[9%] top-[57%] w-[clamp(120px,10vw,156px)]", rotate: 4, depth: 12, bob: 1.6 },
-  { id: "gym", className: "right-[3%] top-[9%] w-[clamp(150px,13vw,200px)]", rotate: 6, depth: 20, bob: 0.8 },
-  { id: "cooking", className: "right-[9%] top-[56%] w-[clamp(120px,10vw,156px)]", rotate: -4, depth: 10, bob: 2.2 },
+  { id: "party", className: "left-[2%] top-[9%] w-[clamp(92px,13vw,200px)] lg:left-[3%] lg:top-[10%]", rotate: -6, depth: 22, bob: 0 },
+  { id: "travel", className: "left-[4%] top-[58%] w-[clamp(80px,10vw,156px)] lg:left-[9%] lg:top-[57%]", rotate: 4, depth: 12, bob: 1.6 },
+  { id: "gym", className: "right-[2%] top-[8%] w-[clamp(92px,13vw,200px)] lg:right-[3%] lg:top-[9%]", rotate: 6, depth: 20, bob: 0.8 },
+  { id: "cooking", className: "right-[4%] top-[57%] w-[clamp(80px,10vw,156px)] lg:right-[9%] lg:top-[56%]", rotate: -4, depth: 10, bob: 2.2 },
 ];
 
 function FloatingCard({ f, px, py }: { f: Float; px: MotionValue<number>; py: MotionValue<number> }) {
@@ -37,10 +39,10 @@ function FloatingCard({ f, px, py }: { f: Float; px: MotionValue<number>; py: Mo
 }
 
 /**
- * Four real EditMax edits at the hero's sides on large screens, each at its own depth: they lean toward the pointer
- * (spring-smoothed) and bob slowly. `compact` is the phone version: three edits fanned under the buttons.
+ * Four real EditMax edits at the hero's four sides (tablet and up), each at its own depth: they lean toward the
+ * pointer (spring-smoothed) and bob slowly. Phones get <HeroFan /> at the top of the hero instead.
  */
-export function HeroPhones({ compact }: { compact?: boolean }) {
+export function HeroPhones() {
   const reduce = useReducedMotion();
   const paused = useMotionPaused();
   const rawX = useMotionValue(0);
@@ -49,7 +51,7 @@ export function HeroPhones({ compact }: { compact?: boolean }) {
   const py = useSpring(rawY, { stiffness: 60, damping: 20, mass: 0.6 });
 
   useEffect(() => {
-    if (compact || reduce || paused) return;
+    if (reduce || paused) return;
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
       rawX.set((e.clientX / window.innerWidth - 0.5) * 2);
@@ -57,33 +59,35 @@ export function HeroPhones({ compact }: { compact?: boolean }) {
     };
     window.addEventListener("pointermove", onMove, { passive: true });
     return () => window.removeEventListener("pointermove", onMove);
-  }, [compact, reduce, paused, rawX, rawY]);
-
-  if (compact) {
-    return (
-      <div aria-hidden className="relative z-10 -mb-20 flex justify-center px-6 pb-2 lg:hidden">
-        {(["travel", "gym", "cooking"] as const).map((id, k) => {
-          const clip = clipById(id);
-          const i = k - 1;
-          return clip ? (
-            <div
-              key={id}
-              className="relative -mx-2.5 aspect-[9/16] w-[30vw] max-w-[150px] overflow-hidden rounded-[18px] border-4 border-white bg-night-4 shadow-[0_20px_40px_-20px_rgb(12_12_12/0.35)]"
-              style={{ transform: `translateY(${Math.abs(i) * 18}px) rotate(${i * 6}deg)`, zIndex: 10 - Math.abs(i) }}
-            >
-              <ShowcaseVideo clip={clip} />
-            </div>
-          ) : null;
-        })}
-      </div>
-    );
-  }
+  }, [reduce, paused, rawX, rawY]);
 
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 hidden lg:block">
+    <div aria-hidden className="pointer-events-none absolute inset-0 hidden sm:block">
       {SIDES.map((f) => (
         <FloatingCard key={f.id} f={f} px={px} py={py} />
       ))}
+    </div>
+  );
+}
+
+/** Phones: the same four edits as a small fanned deck at the top of the hero (the sides are too narrow there). */
+export function HeroFan() {
+  const ids = ["party", "travel", "gym", "cooking"] as const;
+  return (
+    <div aria-hidden className="mb-7 flex justify-center sm:hidden">
+      {ids.map((id, k) => {
+        const clip = clipById(id);
+        const i = k - 1.5;
+        return clip ? (
+          <div
+            key={id}
+            className="relative -mx-1.5 aspect-[9/16] w-[21vw] max-w-[88px] overflow-hidden rounded-[14px] border-[3px] border-white bg-night-4 shadow-[0_16px_30px_-16px_rgb(12_12_12/0.4)]"
+            style={{ transform: `translateY(${Math.abs(i) > 1 ? 12 : 0}px) rotate(${i * 5}deg)`, zIndex: 10 - Math.round(Math.abs(i)) }}
+          >
+            <ShowcaseVideo clip={clip} />
+          </div>
+        ) : null;
+      })}
     </div>
   );
 }

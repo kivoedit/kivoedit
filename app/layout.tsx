@@ -1,16 +1,15 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono, Geist_Pixel, Instrument_Serif, Inter, Space_Grotesk } from "next/font/google";
+import { Geist_Mono, Geist_Pixel, Inter, Space_Grotesk } from "next/font/google";
 import { CookieNotice } from "@/components/CookieNotice";
 import { GlassFilter } from "@/components/ui/liquid-glass-button";
 import "./globals.css";
 
 // Open-license fonts, self-hosted by next/font at build time: no request to Google from visitors.
-// design.md: Inter for the UI, Space Grotesk for eyebrows. The references add Geist Pixel (Ref 01's dot-matrix
-// display, the open-licence face that reference names as its display fallback) and Instrument Serif italic (Refs 03-05).
+// Inter for the UI, Space Grotesk for eyebrows, Geist Mono for numbers and code. Geist Pixel only draws the error
+// page's big "Error", so it isn't preloaded: browsers fetch it the one time that page shows.
 const sans = Inter({ subsets: ["latin"], variable: "--ff-sans", display: "swap" });
 const eyebrow = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600"], variable: "--ff-eyebrow", display: "swap" });
-const accent = Instrument_Serif({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--ff-accent", display: "swap" });
-const pixel = Geist_Pixel({ subsets: ["latin"], axes: ["ELSH"], variable: "--ff-pixel", display: "swap", adjustFontFallback: false });
+const pixel = Geist_Pixel({ subsets: ["latin"], axes: ["ELSH"], variable: "--ff-pixel", display: "swap", adjustFontFallback: false, preload: false });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--ff-mono", display: "swap" });
 
 export const metadata: Metadata = {
@@ -26,7 +25,7 @@ export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light",
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${eyebrow.variable} ${accent.variable} ${pixel.variable} ${mono.variable}`}>
+    <html lang="en" className={`${sans.variable} ${eyebrow.variable} ${pixel.variable} ${mono.variable}`}>
       <body className="canvas min-h-dvh">
         <GlassFilter />
         {children}

@@ -6,6 +6,7 @@ import { IconArrowRight } from "../icons";
 import { glossy, H2 } from "./Landing";
 import { CountUp } from "./LandingClient";
 import { ReviewAvatar } from "./ReviewAvatar";
+import { TrustedBy } from "./TrustedBy";
 
 /**
  * Reviews, in clippfy.pro's card rows (two rows drifting in opposite directions). It shows ONLY real reviews: written
@@ -174,6 +175,7 @@ export async function ReviewWall() {
             </>
           )}
         </p>
+        <TrustedBy className="mt-6 justify-center" />
         <Numbers />
       </div>
       {list.length < 4 ? (

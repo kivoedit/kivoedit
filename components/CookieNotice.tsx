@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const KEY = "editmax-cookie-notice";
@@ -8,8 +9,11 @@ const KEY = "editmax-cookie-notice";
  * EditMax sets only strictly necessary cookies (the sign-in session and sign-in security), which don't need consent —
  * so this is a notice, not a consent wall: one line, a link to the policy, dismissed once per device.
  * If analytics or ads are ever added, this must become a real opt-in (see /cookies).
+ * It stays out of the signed-in app: people have seen it on the site and sign-in page by then, and there it would sit
+ * on top of the chat box and the menu.
  */
 export function CookieNotice() {
+  const path = usePathname();
   const [show, setShow] = useState(false);
   useEffect(() => {
     try {
@@ -18,7 +22,7 @@ export function CookieNotice() {
       setShow(false);
     }
   }, []);
-  if (!show) return null;
+  if (!show || path === "/app" || path?.startsWith("/app/")) return null;
   const close = () => {
     try {
       localStorage.setItem(KEY, "1");

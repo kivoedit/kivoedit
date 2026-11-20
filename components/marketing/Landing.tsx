@@ -4,12 +4,11 @@ import { liveSkills } from "@/engine/skills/registry";
 import { ASPECTS, CAPTION_STYLE_IDS, VIBES } from "@/engine/types";
 import { FORMATS } from "@/lib/formats";
 import { PLANS } from "@/lib/plans";
-import { publicReviews } from "@/lib/reviews";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
-import { HeroPhones, SeeItInAction } from "./HeroClient";
-import { ReviewAvatar } from "./ReviewAvatar";
+import { HeroFan, HeroPhones, SeeItInAction } from "./HeroClient";
+import { TrustedBy } from "./TrustedBy";
 import { CountUp } from "./LandingClient";
 import { ScrollLift } from "./motion";
 
@@ -138,68 +137,6 @@ function TrustRow() {
   );
 }
 
-/**
- * clippfy.pro's "Trusted by" cluster, from real data only: faces of real reviewers who shared their photo (at least
- * three), and the average rating once there are ten real reviews. Until then it isn't shown on the live site;
- * development shows a clearly marked preview so the layout can be judged.
- */
-async function HeroProof() {
-  const reviews = await publicReviews(40);
-  const faces = reviews.filter((r) => r.avatarUrl).slice(0, 4);
-  const avg = reviews.length >= 10 ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length : null;
-  const preview = process.env.NODE_ENV !== "production" && faces.length < 3 && avg === null;
-  if (!preview && faces.length < 3 && avg === null) return null;
-  const people = preview ? ["Travel creator", "Fitness coach", "Podcast host", "Food creator"] : faces.map((r) => r.displayName);
-  const letters = (name: string) =>
-    name
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((w) => w[0]!.toUpperCase())
-      .join("");
-  return (
-    <div className="anim mt-7 flex flex-col items-center gap-2.5 sm:flex-row sm:gap-3.5" style={delay(740)}>
-      <div className="flex items-center">
-        {people.map((name, i) => {
-          const face = !preview ? faces[i]?.avatarUrl : null;
-          const ring = "size-10 shrink-0 rounded-full ring-[3px] ring-surface shadow-[0_4px_12px_-4px_rgb(12_12_12/0.35)]";
-          const initials = (
-            <span aria-hidden className={`${ring} flex items-center justify-center bg-[linear-gradient(145deg,#f3f4f6,#e3e6ea)] text-[13px] font-semibold text-snow`}>
-              {letters(name)}
-            </span>
-          );
-          return (
-            <span key={name + i} className={i ? "-ml-3" : undefined} title={name}>
-              {face ? (
-                <ReviewAvatar src={face} className={`${ring} object-cover`}>
-                  {initials}
-                </ReviewAvatar>
-              ) : (
-                initials
-              )}
-            </span>
-          );
-        })}
-      </div>
-      <div className="text-center sm:text-left">
-        <p className="text-[14.5px] font-semibold text-snow">
-          {preview ? "Trusted by creators" : `Trusted by ${reviews.length} creators who reviewed us`}
-        </p>
-        <p className="text-[13px] text-faint">
-          {avg !== null ? (
-            <>
-              <span className="tracking-[1px] text-snow">★★★★★</span> {avg.toFixed(1)}/5 from {reviews.length} verified reviews
-            </>
-          ) : preview ? (
-            "Preview: real reviewer photos appear here once they share them"
-          ) : (
-            "Real reviews from people who made videos with EditMax"
-          )}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 export function Hero({ signedIn }: { signedIn: boolean }) {
   const start = signedIn ? "/app" : login("/app");
   // Facts counted from the code itself, so they can never drift from what the product does.
@@ -213,10 +150,11 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
     <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
       <div className="relative overflow-hidden rounded-[28px] bg-surface">
         <HeroPhones />
-        <ScrollLift className="relative z-10 mx-auto flex max-w-[880px] flex-col items-center px-5 pb-16 pt-14 text-center sm:pb-24 sm:pt-20 lg:pb-28 lg:pt-24">
+        <ScrollLift className="relative z-10 mx-auto flex max-w-[880px] flex-col items-center px-5 pb-16 pt-10 text-center sm:max-w-[360px] sm:px-0 sm:pb-24 sm:pt-20 md:max-w-[480px] lg:max-w-[880px] lg:px-5 lg:pb-28 lg:pt-24">
+          <HeroFan />
           <TrustRow />
           <h1 id="hero-h" className="mt-8 text-snow">
-            <span className="anim-line text-[clamp(38px,5.4vw,70px)] font-semibold leading-[1.06] tracking-[-0.04em]" style={delay(120)}>
+            <span className="anim-line text-[clamp(34px,5.4vw,70px)] font-semibold leading-[1.06] tracking-[-0.04em]" style={delay(120)}>
               The <span className="hero-pill">#1 AI Editing</span> Platform
             </span>
             <span className="anim-line mx-auto mt-4 max-w-[24ch] text-[clamp(23px,2.7vw,34px)] font-medium leading-[1.2] tracking-[-0.03em] text-fog" style={delay(260)}>
@@ -226,7 +164,7 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
           <p className="anim mt-6 max-w-[32rem] text-[clamp(16px,1.4vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
             Drop your clips. EditMax cuts, captions, adds music and motion graphics, then changes anything you ask in plain words.
           </p>
-          <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
+          <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
             <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
               Try it for free <IconArrowRight className="size-[18px]" />
             </Link>
@@ -240,9 +178,8 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
               </li>
             ))}
           </ul>
-          <HeroProof />
+          <TrustedBy className="anim mt-7" style={delay(740)} />
         </ScrollLift>
-        <HeroPhones compact />
       </div>
       <StatRow items={facts} onLoad className="mt-14 px-2 sm:mt-16" />
     </section>
