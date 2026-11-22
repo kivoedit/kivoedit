@@ -95,7 +95,15 @@ export async function checkGemini({ probe = false }: { probe?: boolean } = {}): 
   const model = env("GEMINI_MODEL") || "gemini-3.8-flash";
   const base = { id: "gemini", name: "Google Gemini — AI editing", need: "launch" as const, envs: ["GEMINI_API_KEY", "GEMINI_MODEL"], href: "https://aistudio.google.com/apikey" };
   const key = env("GEMINI_API_KEY");
-  if (!key) return { ...base, status: "missing", detail: "No key — edits use EditMax's basic rules (no AI shot picks, hooks or graphics).", fix: "Create a key at aistudio.google.com/apikey and paste it as GEMINI_API_KEY." };
+  if (!key)
+    return {
+      ...base,
+      status: "missing",
+      detail: env("GROQ_API_KEY")
+        ? "No key — Groq still plans the edits and views clips from still frames, but the AI can't watch the video itself."
+        : "No key — edits use EditMax's basic rules (no AI shot picks, hooks or graphics).",
+      fix: "Create a key at aistudio.google.com/apikey and paste it as GEMINI_API_KEY.",
+    };
   const r = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`, { "x-goog-api-key": key });
   if (r.status === 200 && probe) {
     const p = await probeGemini(key, model);

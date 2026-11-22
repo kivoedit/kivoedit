@@ -266,8 +266,9 @@ export async function renderEdl(
   }
   // Every export lands at the loudness social apps play at (-14 LUFS, peaks under -2 dBTP, room for the AAC encoder), so nothing is quiet or clipped.
   // The last limiter is a safety net: one-pass loudnorm can overshoot its peak target on sharp sounds (sound effects),
-  // and the AAC encoder adds a little more. Holding samples under -1.5 dBFS keeps the true peak clear of clipping.
-  const master = "alimiter=limit=0.95,loudnorm=I=-14:TP=-2:LRA=11,aresample=48000,alimiter=limit=0.84:level=disabled";
+  // and the AAC encoder adds a little more. It runs at 4x the sample rate (loudnorm already works at 192 kHz), so it
+  // also catches the peaks that form between samples, and holds them under -2 dBFS before the step down to 48 kHz.
+  const master = "alimiter=limit=0.95,loudnorm=I=-14:TP=-2:LRA=11,aresample=192000,alimiter=limit=0.79:attack=1:release=50:level=disabled,aresample=48000";
   if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,${master}[aout]`);
   else graph.push(`[mixed]${master}[aout]`);
 

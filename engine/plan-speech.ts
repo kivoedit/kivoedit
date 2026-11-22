@@ -183,7 +183,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
         "2. Keep sentences in the order they were said. Never drop a sentence the next kept one depends on (one starting with 'so', 'that's why', 'and then', 'this').",
         "3. Drop false starts, repeated takes of the same line (keep the last complete one), off-topic tangents and filler-only sentences.",
         "4. End on a complete thought: a punchline, takeaway or call to action, never mid-story.",
-        "5. If the user note asks for something specific, follow it.",
+        "5. If the user note asks for something specific, follow it. styleBrief describes the format the user picked: follow its pacing, order and look, but never copy its words into on-screen text (the hook and labels must come from the footage).",
       ];
   const prompt = [
     "You are an expert short-form video editor (Reels, TikTok, Shorts) cutting a talking video from its transcript.",
@@ -192,8 +192,8 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     "- callout: when the speaker counts points ('first', 'second', 'number one', 'tip 2'), one callout per point on that sentence, numbered with a 2-4 word summary (e.g. '1 · Hook beats camera'). Also for a place, person or product.",
     "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
     "- list: when the speaker lists tips or steps (title + items).",
-    "- emphasis: ONE word at a peak or funny moment ('WAIT', 'BOOM'). Use sparingly.",
-    "- cta: only for 'rich', on the last kept sentence (e.g. 'Follow for part 2').",
+    "- emphasis: ONE word from or about what is said, at a peak or funny moment. Use sparingly.",
+    "- cta: only for 'rich', on the last kept sentence: a short ask that fits the video (follow, save, try it). Write every text for THIS video; never reuse wording from these instructions.",
     "Never invent facts, names or numbers that aren't in the transcript.",
     ...revision,
     "",
@@ -201,6 +201,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
       targetSeconds: target,
       vibe: { name: preset.label, style: preset.description },
       userNote: options.note || null,
+      styleBrief: options.brief || null,
       sentences: sentences.map((s) => ({ id: s.id, clip: s.assetId, seconds: Number((s.end - s.start).toFixed(1)), text: s.text })),
     }),
   ].join("\n");

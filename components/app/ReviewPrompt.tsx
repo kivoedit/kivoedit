@@ -94,7 +94,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
                 aria-label={`${n} star${n > 1 ? "s" : ""}`}
                 onMouseEnter={() => setHover(n)}
                 onClick={() => setRating(n)}
-                className={cx("text-[30px] leading-none transition", (hover || rating) >= n ? "text-snow" : "text-edge-2 hover:text-snow/40")}
+                className={cx("text-[30px] leading-none transition", (hover || rating) >= n ? "text-star" : "text-edge-2 hover:text-star/50")}
               >
                 ★
               </button>

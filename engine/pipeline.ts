@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeGemini } from "./analyze-gemini";
 import { analyzeHeuristic } from "./analyze-heuristic";
+import { analyzeVision } from "./analyze-vision";
 import { timelineWords } from "./captions";
 import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
@@ -195,6 +196,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     }
   };
   const useGemini = Boolean(config.geminiKey);
+  // Quick AI viewing from frames (Groq vision): when Gemini is slow, out of quota or not set up.
+  const useVision = Boolean(config.groqKey) && config.visionModel !== "off";
+  // Planning reads text, so either provider can do it (ai.ts picks the order and falls back).
+  const usePlanner = Boolean(config.geminiKey || config.groqKey);
   const run = limiter(config.concurrency);
 
   // 1. Ingest
@@ -211,27 +216,42 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       assets.map((asset) =>
         run(async () => {
           // v2: medium-detail viewing + hook scores. Older cache files are simply re-watched once.
+          // Best first: Gemini watching the video, then the vision model reading frames, then FFmpeg measurements.
           const geminiCache = path.join(cacheDir, `analysis-gemini-v2-${asset.sha256}.json`);
+          const visionCache = path.join(cacheDir, `analysis-vision-v1-${asset.sha256}.json`);
           const heuristicCache = path.join(cacheDir, `analysis-heuristic-${asset.sha256}.json`);
-          const cached = (await readJson<CachedAnalysis>(geminiCache)) ?? (useGemini ? null : await readJson<CachedAnalysis>(heuristicCache));
-          let result: ClipAnalysis;
-          if (cached) {
-            result = fromCache(asset, cached);
-          } else {
+          const cachedIn = async (file: string) => {
+            const c = await readJson<CachedAnalysis>(file);
+            return c ? fromCache(asset, c) : null;
+          };
+          let result: ClipAnalysis | null = await cachedIn(geminiCache);
+          if (!result && !useGemini) result = useVision ? await cachedIn(visionCache) : await cachedIn(heuristicCache);
+          if (!result) {
             const proxy = path.join(jobDir, "proxy", `${asset.id}.mp4`);
             await makeProxy(asset, proxy);
             if (useGemini) {
               try {
-                result = await analyzeGemini(asset, proxy, usage);
+                result = await analyzeGemini(asset, proxy, usage, useVision);
                 await writeFile(geminiCache, JSON.stringify(toCache(result)));
               } catch (e) {
                 if (e instanceof AiUnavailable && e.quota) quotaHit = true;
-                warnings.push(`AI analysis failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
-                result = await analyzeHeuristic(asset, proxy);
+                warnings.push(`Gemini couldn't watch ${asset.name}${useVision ? ", used quick AI viewing instead" : ", used basic analysis instead"}: ${errorMessage(e).slice(0, 200)}`);
               }
-            } else {
+            }
+            if (!result && useVision) {
+              result = await cachedIn(visionCache);
+              if (!result) {
+                try {
+                  result = await analyzeVision(asset, proxy, usage);
+                  await writeFile(visionCache, JSON.stringify(toCache(result)));
+                } catch (e) {
+                  warnings.push(`Quick AI viewing failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
+                }
+              }
+            }
+            if (!result) {
               result = await analyzeHeuristic(asset, proxy);
-              await writeFile(heuristicCache, JSON.stringify(toCache(result)));
+              if (!useGemini && !useVision) await writeFile(heuristicCache, JSON.stringify(toCache(result)));
             }
           }
           report("analyze", `Watched ${++analyzed}/${assets.length} clips`, 0.08 + 0.37 * (analyzed / assets.length));
@@ -241,8 +261,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     ),
   );
   const notices = new Set<Notice>();
-  if (!useGemini) {
-    warnings.push("No GEMINI_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
+  if (!useGemini && !useVision) {
+    warnings.push("No GEMINI_API_KEY or GROQ_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
     notices.add("no_ai");
   } else if (analyses.some((a) => a.source === "heuristic")) notices.add(quotaHit ? "ai_quota" : "ai_failed");
 
@@ -273,7 +293,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       a.hasSpeech = true;
       for (const s of a.segments) s.hasSpeech = v.phrases.some((p) => overlap(p.start, p.end, s.start, s.end) >= 0.4 * (s.end - s.start));
       notices.add("speech_from_audio");
-    } else if (a.source === "heuristic") {
+    } else if (a.source !== "gemini") {
+      // Frames and FFmpeg can't hear: without speech in the audio, nobody talks.
       a.hasSpeech = false;
       for (const s of a.segments) s.hasSpeech = false;
     }
@@ -329,7 +350,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     }
     if (r.instruction) {
       let aiError: string | null = null;
-      if (useGemini) {
+      if (usePlanner) {
         try {
           const m = await chooseMusic(options, preset);
           const rctx: PlanContext = { assets, analyses, options, preset, beats: m?.beats ?? null, beatInterval: m?.beatInterval ?? null, random: seededRandom(options.seed) };
@@ -349,7 +370,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
           throw new RevisionNotUnderstood(
             aiError
               ? "The AI editor isn't available right now, so I couldn't make that change. Try again in a few minutes, or use a quick button like “Shorter” or “More motion”."
-              : useGemini
+              : usePlanner
                 ? "Sorry, I couldn't work out what to change. Try something like “make it 20 seconds”, “more zooms”, “no captions” or “start with the beach shot”."
                 : "Without the AI connected I understand simple requests: “shorter”, “30 seconds”, “more zoom”, “calmer”, “no captions”, “square”, “new music” or “try again”.",
             aiError,
@@ -385,9 +406,11 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     const rules = planRules(ctx);
     let draft: DraftPlan = rules;
     let planner: EDL["planner"] = "rules";
-    let fillers = rules.shots;
+    // Spare shots for topping an AI plan up to length. The rules plan stops at the target and mostly picks the same
+    // best moments the AI did, so a deeper one (3x the length) is made for filling; finalize takes only what's free.
+    let fillers = rules.jumpCut || options.keepCut ? rules.shots : planRules({ ...ctx, options: { ...options, length: Math.min(180, options.length * 3) } }).shots;
     // Talking videos with a transcript: the AI picks the story sentence by sentence; cuts stay word-exact.
-    const speechPlan = rules.jumpCut && useGemini && analyses.some((a) => a.words.length > 0);
+    const speechPlan = rules.jumpCut && usePlanner && analyses.some((a) => a.words.length > 0);
     const planSpeech = async () => {
       const revise = input.revision ? { previous: input.revision.previous, instruction: input.revision.instruction ?? reply ?? "Apply the new settings." } : undefined;
       const d = await planSpeechWithAi(ctx, usage, options.keepCut ? rules.shots : null, revise);
@@ -405,7 +428,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
         }
       }
       planner = "ai";
-    } else if (useGemini) {
+    } else if (usePlanner) {
       try {
         if (speechPlan) draft = await planSpeech();
         else {

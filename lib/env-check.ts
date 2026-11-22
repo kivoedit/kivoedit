@@ -4,7 +4,13 @@ export function devSetupGaps(): Array<{ key: string; what: string; fix: string; 
   const e = process.env;
   const gaps: Array<{ key: string; what: string; fix: string; href?: string }> = [];
   if (!e.GROQ_API_KEY) gaps.push({ key: "groq", what: "Captions are off", fix: "add GROQ_API_KEY (free key)", href: "https://console.groq.com/keys" });
-  if (!e.GEMINI_API_KEY) gaps.push({ key: "gemini", what: "AI editing is off (basic rules only)", fix: "add GEMINI_API_KEY (free key)", href: "https://aistudio.google.com/apikey" });
+  if (!e.GEMINI_API_KEY)
+    gaps.push({
+      key: "gemini",
+      what: e.GROQ_API_KEY ? "Clips are viewed from still frames only (Groq vision)" : "AI editing is off (basic rules only)",
+      fix: "add GEMINI_API_KEY (free key) so the AI watches the whole video",
+      href: "https://aistudio.google.com/apikey",
+    });
   if (!e.MUSIC_DIR || e.MUSIC_DIR.includes("samples")) gaps.push({ key: "music", what: "No music library", fix: "add licensed tracks to assets/music (see docs/COSTS.md)" });
   return gaps;
 }
@@ -34,7 +40,12 @@ export function checkEnv(service: "web" | "worker"): void {
   for (const k of ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Cloudflare R2 storage");
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
-  if (!e.GEMINI_API_KEY) warnings.push("GEMINI_API_KEY missing — edits use the basic rule-based editor");
+  if (!e.GEMINI_API_KEY)
+    warnings.push(
+      e.GROQ_API_KEY
+        ? "GEMINI_API_KEY missing — clips are viewed from still frames by the Groq vision model (no full-video understanding)"
+        : "GEMINI_API_KEY missing — edits use the basic rule-based editor",
+    );
   if (!e.GROQ_API_KEY) warnings.push("GROQ_API_KEY missing — no captions (talking clips are still cut at pauses found in the audio)");
   if (service === "web" && !(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET)) warnings.push("Google sign-in not configured — email links only");
   if (service === "web" && !(e.WHOP_API_KEY && e.WHOP_PLAN_CREATOR_MONTHLY)) warnings.push("Whop not configured (WHOP_API_KEY / WHOP_PLAN_*) — upgrades disabled");

@@ -51,7 +51,7 @@ export async function TrustedBy({ className, style }: { className?: string; styl
         <p className="text-[13px] text-faint">
           {avg !== null ? (
             <>
-              <span className="tracking-[1px] text-snow">★★★★★</span> {avg.toFixed(1)}/5 from {reviews.length} verified reviews
+              <span className="tracking-[1px] text-star">★★★★★</span> {avg.toFixed(1)}/5 from {reviews.length} verified reviews
             </>
           ) : preview ? (
             "Preview: real reviewer photos appear here once they share them"

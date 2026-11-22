@@ -197,8 +197,10 @@ export const Composer = forwardRef<
       setPhase("starting");
       await api(`/api/projects/${id}/generate`, {
         body: {
-          // What the user said wins; otherwise the format's brief tells the AI what to make.
-          prompt: [prompt.trim(), fmt.brief].filter(Boolean).join(" ").slice(0, 1000) || undefined,
+          // What the user said, and the format's brief as separate guidance (never shown as their words or on screen).
+          prompt: prompt.trim().slice(0, 1000) || undefined,
+          brief: fmt.brief || undefined,
+          format: fmt.id === "auto" ? undefined : fmt.label,
           vibe: style,
           length: length === "auto" ? "auto" : Number(length),
           aspect,

@@ -6,7 +6,7 @@ Reviewed 18 November 2026. Star counts, licences and dates are what the GitHub A
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into EditMax: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-EditMax's own FFmpeg code. The result is 44 skills in 7 areas, all running in every edit today; six ideas
+EditMax's own FFmpeg code. The result is 46 skills in 7 areas, all running in every edit today; six ideas
 that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
@@ -78,7 +78,8 @@ skills only).
 | `cutting.speech-aware` Speech-aware cutting | Live | Cuts only between words and sentences, so nobody is cut off mid-word. | Worker + AI provider | automatic |
 | `cutting.pause-removal` Pause and filler removal | Live | Tightens talking videos: long pauses, false starts and filler gaps between words are closed up as jump cuts. | Worker + AI provider | `options.vibe` |
 | `cutting.highlights` Highlight extraction | Live | Picks the strongest moments across all the clips to fill the target length. | Worker + AI provider | `options.length`, `options.seed` |
-| `cutting.hook-pick` Hook identification | Live | Chooses the strongest opening moment and writes an on-screen hook that matches what is on screen. | Worker + AI provider | `options.note`, `options.hookStyle` |
+| `cutting.hook-pick` Hook identification | Live | Chooses the strongest opening moment and writes an on-screen hook that matches what is on screen. The format's style brief guides the plan but is never copied onto the screen. | Worker + AI provider | `options.note`, `options.brief`, `options.hookStyle` |
+| `cutting.shot-flow` Shot flow | Live | Every cut shows something new: no stutter cuts that slice one take into back-to-back pieces, neighbouring shots from different clips on montages, no shot holding the screen too long, a framing change on any jump left inside one take, and the planned closing shot kept long enough to land. Labels follow the footage they name. | On our worker | `options.vibe` |
 
 ### 2. Captions and subtitles
 
@@ -127,6 +128,7 @@ skills only).
 | `visual.upscale` Sharp upscaling | Live | Small or cropped footage is scaled with Lanczos and lightly sharpened so it holds up at 1080p. | On our worker | `options.resolution` |
 | `visual.stabilize` Video stabilisation | Live | Shaky handheld moments are smoothed automatically, with a slight push-in that hides the moving edge. One switch per shot in the editor. | Worker + AI provider | `shot.stabilize` |
 | `visual.blur-fill` Blurred background fill | Live | Sideways or wide clips can show the whole shot inside a vertical video, over a soft blurred copy of themselves, instead of being cropped. | On our worker | `shot.fit` |
+| `visual.quick-view` Quick AI viewing | Live | When Gemini is slow, out of quota or not set up, a vision model on Groq reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit still opens on a real hook, skips unusable footage and crops around the subject. | Worker + AI provider (12 still frames per clip) | `VISION_MODEL` |
 
 ### 6. Short-form intelligence
 

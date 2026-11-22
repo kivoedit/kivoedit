@@ -1,3 +1,4 @@
+import { endingMin, maxHold, pinGraphics, placeGraphics, shotFlow, storySlot } from "./flow";
 import { offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, LOOKS } from "./presets";
 import { timelineWords } from "./captions";
@@ -46,7 +47,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     return s;
   };
 
-  const shots: Shot[] = [];
+  let shots: Shot[] = [];
   for (const raw of draft.shots) {
     const s = sanitize(raw);
     if (!s) continue;
@@ -54,15 +55,38 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     used.push({ assetId: s.assetId, a: s.in, b: s.out });
   }
 
-  // 2. Too short? Append unused filler shots from the rule-based plan.
+  // 1b. Shot flow (engine/flow.ts): no stutter cuts inside one take, no shot hogging the screen. Talking edits cut
+  //     on words and "keep my cut" edits are the user's own, so both are left exactly as planned.
+  const flowOn = !draft.jumpCut && !options.keepCut;
+  const story = preset.order === "story";
+  const recorded = new Map(ctx.assets.map((a, i) => [a.id, i]));
+  const flow = (list: Shot[]) => (flowOn ? shotFlow(list, ctx, { story, hold: maxHold(ctx), recorded: options.note?.trim() ? undefined : recorded }) : list);
+  const remember = () => used.splice(0, used.length, ...shots.map((s) => ({ assetId: s.assetId, a: s.in, b: s.out })));
+  shots = flow(shots);
+  remember();
+
+  // 2. Too short? Add unused filler shots from the rule-based plan (story edits slot them in where they were filmed).
+  //    The flow pass can shorten the edit (long holds trimmed), so filling runs again while fillers are left.
+  const assetOrder = new Map(ctx.assets.map((a, i) => [a.id, i]));
   let total = shots.reduce((sum, s) => sum + shotDuration(s), 0);
-  for (const f of fillers) {
-    if (total >= target - 0.5) break;
-    const s = sanitize(f);
-    if (!s) continue;
-    shots.push(s);
-    used.push({ assetId: s.assetId, a: s.in, b: s.out });
-    total += shotDuration(s);
+  for (let round = 0; round < 3 && total < target - 0.5; round++) {
+    let added = false;
+    for (const f of fillers) {
+      if (total >= target - 0.5) break;
+      const s = sanitize(f);
+      if (!s) continue;
+      // Story edits slot a filler in where it was filmed; montages put it before the planned closing shot.
+      if (story && shots.length) shots.splice(storySlot(shots, s, assetOrder), 0, s);
+      else if (flowOn && shots.length > 1) shots.splice(shots.length - 1, 0, s);
+      else shots.push(s);
+      used.push({ assetId: s.assetId, a: s.in, b: s.out });
+      total += shotDuration(s);
+      added = true;
+    }
+    if (!added) break;
+    shots = flow(shots);
+    remember();
+    total = shots.reduce((sum, s) => sum + shotDuration(s), 0);
   }
   if (!shots.length) throw new Error("The edit plan had no usable shots.");
 
@@ -97,17 +121,56 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     }
   }
 
-  // 4. Too long? Drop shots from the end, then trim the last one to land exactly on the target.
+  // 3b. Snapping can shave a little off each shot; the closing shot holds a moment longer to make up the length.
   total = shots.reduce((sum, s) => sum + shotDuration(s), 0);
-  while (shots.length > 1 && total - shotDuration(shots[shots.length - 1]!) >= target - 0.05) {
-    total -= shotDuration(shots.pop()!);
-  }
-  // Talking-head shots are whole phrases: never cut one mid-word to hit the exact length.
-  if (total > target + 0.05 && !draft.jumpCut) {
+  if (flowOn && total < target - 0.3) {
     const last = shots[shots.length - 1]!;
-    const keep = shotDuration(last) - (total - target);
-    if (keep >= MIN_SHOT) last.out = last.in + keep * last.speed;
-    else if (shots.length > 1) shots.pop();
+    // Only into footage no other shot shows.
+    const nextUsed = Math.min(...shots.filter((s) => s !== last && s.assetId === last.assetId && s.in >= last.out - 0.01).map((s) => s.in), assets.get(last.assetId)!.duration);
+    const room = (nextUsed - last.out) / last.speed;
+    const add = Math.min(target - total, room, maxHold(ctx) - shotDuration(last));
+    if (add > 0.05) {
+      last.out += add * last.speed;
+      used.push({ assetId: last.assetId, a: last.in, b: last.out });
+    }
+  }
+
+  // 4. Too long? Talking edits drop whole sentences from the end. Other edits keep their planned closing shot (the
+  //    payoff): whole shots just before it go first (their cuts sit on the beat, so the rest stay on it), then the
+  //    closing shot is trimmed only down to endingMin, and anything left comes off the shot before it.
+  total = shots.reduce((sum, s) => sum + shotDuration(s), 0);
+  const trimTo = (s: Shot, seconds: number) => {
+    s.out = s.in + seconds * s.speed;
+  };
+  if (!flowOn) {
+    while (shots.length > 1 && total - shotDuration(shots[shots.length - 1]!) >= target - 0.05) {
+      total -= shotDuration(shots.pop()!);
+    }
+    // Talking-head shots are whole phrases: never cut one mid-word to hit the exact length.
+    if (total > target + 0.05 && !draft.jumpCut) {
+      const last = shots[shots.length - 1]!;
+      const keep = shotDuration(last) - (total - target);
+      if (keep >= MIN_SHOT) trimTo(last, keep);
+      else if (shots.length > 1) shots.pop();
+    }
+  } else {
+    while (shots.length > 2 && total - shotDuration(shots[shots.length - 2]!) >= target - 0.05) {
+      total -= shotDuration(shots.splice(shots.length - 2, 1)[0]!);
+    }
+    const last = shots[shots.length - 1]!;
+    if (total > target + 0.05) {
+      const fromLast = Math.min(total - target, Math.max(0, shotDuration(last) - endingMin(ctx)));
+      if (fromLast > 0) {
+        trimTo(last, shotDuration(last) - fromLast);
+        total -= fromLast;
+      }
+    }
+    if (total > target + 0.05 && shots.length > 1) {
+      const prev = shots[shots.length - 2]!;
+      const keep = shotDuration(prev) - (total - target);
+      if (keep >= MIN_SHOT) trimTo(prev, keep);
+      else trimTo(last, Math.max(MIN_SHOT, shotDuration(last) - (total - target)));
+    }
   }
 
   shots[0]!.transitionIn = "cut";
@@ -119,9 +182,11 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
 
   // 5. Motion graphics: AI graphics + legacy texts (as hooks), then de-cluttered. Spoken numbers become count-ups only
   //    when no AI planned the graphics (the AI labels them properly; the rules can't tell "11 labs" from a number).
+  //    Overlays the planner tied to a shot follow that shot's footage to wherever the flow pass put it.
   const hooks: Graphic[] = draft.texts.map((x) => ({ type: "hook", start: x.start, end: x.end, text: x.text }));
   const spoken = planner === "ai" ? [] : timelineWords({ shots }, ctx.analyses);
-  const graphics = sanitizeGraphics([...(draft.graphics ?? []), ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics, Boolean(draft.jumpCut));
+  const planned = flowOn ? placeGraphics(pinGraphics(draft.graphics ?? [], draft.shots), shots) : (draft.graphics ?? []);
+  const graphics = sanitizeGraphics([...planned, ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics, Boolean(draft.jumpCut));
 
   const size = outputSize(options.aspect, options.resolution);
   return {

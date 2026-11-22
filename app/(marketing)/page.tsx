@@ -7,6 +7,7 @@ import { legal } from "@/components/marketing/Legal";
 import { PricingTable } from "@/components/marketing/PricingTable";
 import { ReviewWall } from "@/components/marketing/Reviews";
 import { FaqTop } from "@/components/marketing/Sections";
+import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { getSession } from "@/lib/api";
 
 /**
@@ -27,6 +28,7 @@ export default async function HomePage() {
         <div className="mx-auto max-w-[1180px]">
           <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
           <TrialCard signedIn={signedIn} />
+          <TrustedBy className="mt-10 justify-center" />
           <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
           <div className="mt-6">
             <PricingTable />

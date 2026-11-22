@@ -33,6 +33,8 @@
   --color-volt-bright: #0075fd;
   --color-volt-deep: #005ed0;
   --color-volt-ink: #0c0c0c;
+  /* Review stars are yellow (the founder's call, 2026-11-21): every filled star uses text-star. */
+  --color-star: #f5b400;
   /* Soft fills are neutral now (no blue or pink tint anywhere). */
   --color-volt-soft: #f1f3f6;
   --color-spark: #0075fd;
@@ -311,6 +313,8 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   }
   /* The videos row: rolls left forever at one speed (never pauses under the pointer; the motion switch still stops it). */
   .showcase-roll { animation: rail var(--roll-speed, 63s) linear infinite; }
+  /* Review rows (from the founder's review-wall source) keep moving under the pointer, unlike .marquee. */
+  .review-roll { animation: rail var(--roll-speed, 38s) linear infinite; }
   html[data-motion="paused"] .showcase-roll { animation-play-state: paused; }
   .showcase-fade { -webkit-mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
   .promo-fade { -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }

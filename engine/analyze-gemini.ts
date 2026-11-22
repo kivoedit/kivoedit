@@ -85,8 +85,11 @@ async function videoPart(ai: GoogleGenAI, file: string): Promise<{ part: Part; c
   };
 }
 
-/** Gemini "watches" the proxy and returns usable moments with scores and subject position. */
-export async function analyzeGemini(asset: Asset, proxy: string, usage: Usage): Promise<ClipAnalysis> {
+/**
+ * Gemini "watches" the proxy and returns usable moments with scores and subject position. `quick`: another viewer is
+ * standing by (the vision model), so a slow or queued Gemini is given up on sooner instead of stalling the edit.
+ */
+export async function analyzeGemini(asset: Asset, proxy: string, usage: Usage, quick = false): Promise<ClipAnalysis> {
   const ai = new GoogleGenAI({ apiKey: config.geminiKey });
   const { part, cleanup } = await videoPart(ai, proxy);
   try {
@@ -101,7 +104,8 @@ export async function analyzeGemini(asset: Asset, proxy: string, usage: Usage): 
         temperature: 0.2,
       },
       thinking: ThinkingLevel.LOW,
-      timeoutMs: 90_000,
+      timeoutMs: quick ? 40_000 : 90_000,
+      ...(quick ? { maxAttempts: 2 } : {}),
     });
     addUsage(usage, provider, res);
     const text = res.text;

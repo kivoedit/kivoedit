@@ -15,6 +15,7 @@ const LOCAL = { class: "local", notes: "Runs in FFmpeg on the EditMax worker. Fo
 const WHISPER = { class: "model", notes: "Only the audio (16 kHz mono) goes to Groq Whisper. No picture leaves the server." } as const;
 const VISION = { class: "model", notes: "A small, low-resolution proxy of each clip goes to Gemini to find the usable moments." } as const;
 const PLANNER = { class: "model", notes: "Only text (the moment list, the transcript and the request) goes to the planning model." } as const;
+const FRAMES = { class: "model", notes: "Up to 12 small still frames per clip, packed into contact sheets, go to the vision model on Groq. No audio and no video leave the server." } as const;
 const BLOCKED = { class: "blocked", notes: "Not built. Needs a model or runtime we have not security-reviewed or licensed yet." } as const;
 
 const src = (repo: string, license: string) => (took: string): SkillSource => ({ repo, license, took });
@@ -149,6 +150,22 @@ export const SKILLS: SkillManifest[] = [
     config: { "options.note": "the user's own words win", "options.hookStyle": "box, poster, cinema, marker or comic" },
     security: PLANNER,
     tests: ["graphics.ass"],
+  }),
+
+  skill({
+    id: "cutting.shot-flow",
+    name: "Shot flow",
+    description:
+      "Every cut shows something new: no stutter cuts that slice one take into back-to-back pieces, neighbouring shots from different clips on montages, no shot holding the screen too long, and a framing change on any jump left inside one take. Labels follow the footage they name.",
+    category: "cutting",
+    entry: ["engine/flow.ts#shotFlow", "engine/flow.ts#placeGraphics", "engine/finalize.ts#finalizeEdl"],
+    sources: [shortsKit("Montage rules: change the picture on every cut, vary shot length, cut away before a shot goes stale.")],
+    dependencies: {},
+    input: "The planned shots (from the AI or the rules) and the moments they came from.",
+    output: "A reordered, joined and trimmed shot list with labels moved along with their footage.",
+    config: { "vibe.order": "best = clips interleaved; story = recorded order kept, only joins, holds and framing", "vibe.shotSeconds": "the longest normal shot + 1 s is the most one shot may hold" },
+    security: LOCAL,
+    tests: ["flow.stutter"],
   }),
 
   /* ------------------------------ 2. Captions and subtitles ------------------------------ */
@@ -552,6 +569,23 @@ export const SKILLS: SkillManifest[] = [
     config: { "shot.fit": "crop (fill the frame) or blur (whole shot), picked by the AI per shot and changeable in the editor" },
     security: LOCAL,
     tests: ["doctor"],
+  }),
+
+  skill({
+    id: "visual.quick-view",
+    name: "Quick AI viewing",
+    description:
+      "When Gemini is slow, out of quota or not set up, a vision model reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit still opens on a real hook, skips unusable footage and crops around the subject.",
+    category: "visual",
+    entry: ["engine/analyze-vision.ts#analyzeVision", "engine/analyze-vision.ts#contactSheets"],
+    sources: [ffmpegSkill("Contact sheets with select, pad, drawtext and tile.")],
+    dependencies: { filters: ["select", "scale", "pad", "drawtext", "tile", "signalstats"], services: ["groq-vision"] },
+    input: "The low-resolution proxy of a clip.",
+    output: "Moments with a description, interest, quality, hook score, best moment and subject position.",
+    config: { VISION_MODEL: "the Groq vision model (default qwen/qwen3.8-27b); off turns it off" },
+    compatibility: "Needs GROQ_API_KEY. Without it (or if the model is busy) the clip falls back to FFmpeg-only analysis.",
+    security: FRAMES,
+    tests: ["vision.sheets"],
   }),
 
   /* ------------------------------ 6. Short-form intelligence ------------------------------ */

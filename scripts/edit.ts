@@ -24,6 +24,7 @@ Usage: npm run edit -- <folder or files...> [options]
   --captions    ${CAPTION_STYLE_IDS.join(" | ")} | off | auto (default: auto = vibe's style)
   --music       ${MUSIC_MODES.join(" | ")}                         (default: auto)
   --note        free text for the AI, e.g. "start with the sunset shot"
+  --brief       a format's style brief (what the app's format cards send), e.g. "Gym montage: hard cuts on every beat"
   --res         1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark
   --seed        number; change it to get a different edit      (default: 1)
@@ -59,6 +60,7 @@ async function main() {
       captions: { type: "string", default: "auto" },
       music: { type: "string", default: "auto" },
       note: { type: "string" },
+      brief: { type: "string" },
       res: { type: "string", default: "1080p" },
       watermark: { type: "boolean", default: false },
       seed: { type: "string", default: "1" },
@@ -105,6 +107,7 @@ async function main() {
       captionsAuto: captionArg === "auto",
       music: values.music as (typeof MUSIC_MODES)[number],
       note: values.note,
+      brief: values.brief,
       resolution: values.res as "720p" | "1080p",
       watermark: values.watermark,
       seed: Number(values.seed),

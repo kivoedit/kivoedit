@@ -141,7 +141,7 @@ export function AdminReviews({ initial, shareUrl }: { initial: Row[]; shareUrl: 
         {rows.map((r) => (
           <li key={r.id} className="rounded-2xl border border-edge bg-white p-5 shadow-soft">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[15px] tracking-[2px] text-snow">
+              <span className="text-[15px] tracking-[2px] text-star">
                 {"★".repeat(r.rating)}
                 <span className="text-edge-2">{"★".repeat(5 - r.rating)}</span>
               </span>

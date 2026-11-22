@@ -50,6 +50,13 @@ export const config = {
   get groqKey() {
     return process.env.GROQ_API_KEY ?? "";
   },
+  /**
+   * Vision model on Groq that "watches" clips from contact sheets of frames: fast and reliable, used when Gemini is
+   * slow, out of quota or not set up. VISION_MODEL=off turns it off.
+   */
+  get visionModel() {
+    return process.env.VISION_MODEL || "qwen/qwen3.8-27b";
+  },
   get ffmpeg() {
     return process.env.FFMPEG_PATH || "ffmpeg";
   },

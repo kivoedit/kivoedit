@@ -59,8 +59,11 @@ export async function ingestFiles(files: string[], concurrency: number): Promise
 }
 
 /** Small, low-fps copy used only for analysis (cheap to upload to Gemini, fast to scan). */
+/** Frame rate of the analysis proxy: frame n sits at n / PROXY_FPS seconds. */
+export const PROXY_FPS = 10;
+
 export async function makeProxy(asset: Asset, out: string): Promise<void> {
-  const vf = `${hdrToSdr(asset.hdr)}scale=640:640:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=10`;
+  const vf = `${hdrToSdr(asset.hdr)}scale=640:640:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=${PROXY_FPS}`;
   await ffmpeg([
     "-i",
     asset.path,

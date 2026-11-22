@@ -217,7 +217,12 @@ export async function completeUploads(
 /* ---------------- generation ---------------- */
 
 export const GenerateInput = z.object({
+  /** What the user typed (or said). */
   prompt: z.string().trim().max(1000).optional(),
+  /** The picked format's style brief: guides the AI, never shown as the user's words or put on screen. */
+  brief: z.string().trim().max(500).optional(),
+  /** The picked format's name, used as the project title when the user typed nothing. */
+  format: z.string().trim().max(40).optional(),
   vibe: z.enum([...VIBES, "auto"]).default("auto"),
   length: z
     .union([z.number().int().min(5).max(180), z.literal("auto")])
@@ -260,6 +265,7 @@ function resolveOptions(
     sfx: input.mode === "enhance" ? false : input.sfx,
     aspect: input.aspect === "auto" ? "9:16" : input.aspect,
     note: input.prompt || undefined,
+    brief: input.brief || undefined,
     resolution: plan.resolution,
     watermark: plan.watermark,
     seed: Math.floor(Math.random() * 1_000_000),
@@ -386,8 +392,8 @@ export async function startGeneration(
         jobId,
       });
     const title =
-      project.title === "Untitled video" && input.prompt
-        ? input.prompt.slice(0, 60)
+      project.title === "Untitled video"
+        ? (input.prompt?.slice(0, 60) ?? input.format ?? project.title)
         : project.title;
     await tx
       .update(projects)

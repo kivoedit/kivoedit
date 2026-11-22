@@ -148,7 +148,8 @@ export function graphicsStyles(cv: Canvas, accent: string): string[] {
   const t = cv.text;
   return [
     styleLine({ name: "GHook", font: FONT_NAME, size: 98 * t, color: INK, outlineColor: accent, box: true, outline: 22 * t, shadow: 0, alignment: 8 }),
-    styleLine({ name: "GCallout", font: FONT_NAME, size: 62 * t, color: INK, outlineColor: WHITE, box: true, outline: 16 * t, shadow: 0, alignment: 7 }),
+    // Labels read at a glance on a phone: about the size of the app's own text stickers.
+    styleLine({ name: "GCallout", font: FONT_NAME, size: 72 * t, color: INK, outlineColor: WHITE, box: true, outline: 18 * t, shadow: 0, alignment: 7 }),
     styleLine({ name: "GNumber", font: FONT_NAME, size: 230 * t, color: accent, outlineColor: "#000000", outline: 9 * t, shadow: 6 * t, backColor: "#000000", backAlpha: 0x60, alignment: 5 }),
     styleLine({ name: "GLabel", font: FONT_NAME, size: 56 * t, color: WHITE, outlineColor: "#000000", outlineAlpha: 0x30, box: true, outline: 14 * t, shadow: 0, alignment: 5 }),
     styleLine({ name: "GList", font: FONT_NAME, size: 52 * t, color: INK, outlineColor: WHITE, box: true, outline: 15 * t, shadow: 0, alignment: 7 }),
@@ -243,8 +244,8 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
         const y = Math.round(h * (cv.portrait ? (edl.talking ? (captionsUp ? 0.62 : 0.12) : 0.3) : 0.2));
         ev.push(dialogue(5, g.start, g.end, "GCallout", `{\\an7\\move(${x - Math.round(140 * t)},${y},${x},${y},0,260)\\fad(140,180)}${g.text}`));
         // Accent bar to the left of the label.
-        const bh = Math.round(66 * t);
-        const bw = Math.round(14 * t);
+        const bh = Math.round(77 * t);
+        const bw = Math.round(16 * t);
         ev.push(
           dialogue(5, g.start, g.end, "GBar", `{\\an7\\move(${x - Math.round(176 * t)},${y - Math.round(10 * t)},${x - Math.round(36 * t)},${y - Math.round(10 * t)},0,260)\\fad(140,180)\\p1}m 0 0 l ${bw} 0 ${bw} ${bh} 0 ${bh}{\\p0}`),
         );

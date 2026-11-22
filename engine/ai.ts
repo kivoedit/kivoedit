@@ -29,6 +29,8 @@ export interface GenerateRequest {
   thinking: ThinkingLevel;
   /** Give up on one model after this long and try the next (a stuck request otherwise hangs the whole edit). */
   timeoutMs: number;
+  /** Try at most this many models (a quicker give-up when another way to finish the job exists). */
+  maxAttempts?: number;
 }
 
 type Provider = "gemini" | "groq";
@@ -47,7 +49,7 @@ function attemptsFor(req: GenerateRequest): Attempt[] {
 }
 
 export async function generate(req: GenerateRequest): Promise<{ res: GenerateContentResponse; model: string; provider: Provider }> {
-  const attempts = attemptsFor(req);
+  const attempts = attemptsFor(req).slice(0, req.maxAttempts ?? Infinity);
   if (!attempts.length) throw new AiUnavailable(["no AI key configured"]);
   const failures: string[] = [];
   for (const { provider, model } of attempts) {

@@ -1,4 +1,5 @@
 import { and, desc, eq, sql } from "drizzle-orm";
+import { cache } from "react";
 import { z } from "zod";
 import { db } from "@/db";
 import { reviews, versions, projects } from "@/db/schema";
@@ -101,8 +102,11 @@ export async function submitReview(userId: string, input: ReviewInput, accountIm
     .onConflictDoUpdate({ target: reviews.userId, set: values });
 }
 
-/** Approved reviews whose authors agreed to be shown, newest first. Never throws (the landing page must render). */
-export async function publicReviews(limit = 30): Promise<PublicReview[]> {
+/**
+ * Approved reviews whose authors agreed to be shown, newest first. Never throws (the landing page must render).
+ * Shared within one page render: the landing asks several times (hero, reviews, pricing) and runs one query.
+ */
+export const publicReviews = cache(async (limit = 30): Promise<PublicReview[]> => {
   try {
     return await db
       .select({ id: reviews.id, rating: reviews.rating, body: reviews.body, displayName: reviews.displayName, role: reviews.role, source: reviews.source, sourceUrl: reviews.sourceUrl, avatarUrl: reviews.avatarUrl, createdAt: reviews.createdAt })
@@ -118,7 +122,7 @@ export async function publicReviews(limit = 30): Promise<PublicReview[]> {
     console.error("[reviews] could not load public reviews:", cause ?? (err instanceof Error ? err.message : err));
     return [];
   }
-}
+});
 
 /** Adds a real review received elsewhere; it goes live straight away (the admin vouched for it). */
 export async function addImportedReview(input: ImportedReviewInput) {

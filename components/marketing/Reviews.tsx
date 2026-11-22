@@ -9,7 +9,9 @@ import { ReviewAvatar } from "./ReviewAvatar";
 import { TrustedBy } from "./TrustedBy";
 
 /**
- * Reviews, in clippfy.pro's card rows (two rows drifting in opposite directions). It shows ONLY real reviews: written
+ * Reviews, built from the founder's review-wall source (two rows of cards drifting in opposite directions, never
+ * pausing, edge-faded; the same card, check badge, quote mark and gold stars). The source's invented reviewers, stock
+ * portraits and earnings are not used. It shows ONLY real reviews: written
  * in the app by people who made a video (and agreed to share it, with their own Google photo if they chose), or real
  * reviews an admin received elsewhere and vouched for (photo only with the person's permission). Development shows
  * clearly marked sample cards so the layout can be judged; production shows nothing until real reviews exist.
@@ -27,16 +29,6 @@ const SAMPLES: Array<[string, number, string]> = [
 ];
 const DEMO: PublicReview[] = SAMPLES.map(([role, rating, body], i) => ({ id: `s${i}`, rating, body, displayName: role, role: null, source: "Sample", sourceUrl: null, avatarUrl: null, createdAt: "" }));
 
-/** "3 days ago" for a real review's date (shown under the name, next to where it came from). */
-function ago(iso: string) {
-  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
-  if (!Number.isFinite(days) || days < 0) return "";
-  if (days < 1) return "today";
-  if (days < 7) return `${days} day${days === 1 ? "" : "s"} ago`;
-  if (days < 60) return `${Math.floor(days / 7)} week${days < 14 ? "" : "s"} ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", year: "numeric" });
-}
-
 const initials = (name: string) =>
   name
     .split(/\s+/)
@@ -45,16 +37,18 @@ const initials = (name: string) =>
     .map((w) => w[0]!.toUpperCase())
     .join("");
 
+/** The source card's 44px photo with its 2px white edge. */
+const RING = "pointer-events-none size-11 shrink-0 select-none rounded-full border-2 border-white shadow-[0_4px_12px_-4px_rgb(15_23_42/0.16)]";
+
 /** The reviewer's own photo when they chose to share it; their initials otherwise (or if the photo stops loading). */
 function Avatar({ r }: { r: PublicReview }) {
-  const ring = "size-11 shrink-0 rounded-full ring-[3px] ring-white shadow-[0_4px_12px_-4px_rgb(12_12_12/0.35)]";
   const letters = (
-    <span aria-hidden className={`${ring} flex items-center justify-center bg-[linear-gradient(145deg,#f3f4f6,#e3e6ea)] text-[14px] font-semibold text-snow`}>
+    <span aria-hidden className={`${RING} flex items-center justify-center bg-[linear-gradient(145deg,#f3f4f6,#e3e6ea)] text-[14px] font-semibold text-snow`}>
       {initials(r.displayName)}
     </span>
   );
   return r.avatarUrl ? (
-    <ReviewAvatar src={r.avatarUrl} className={`${ring} object-cover`}>
+    <ReviewAvatar src={r.avatarUrl} className={`${RING} object-cover`}>
       {letters}
     </ReviewAvatar>
   ) : (
@@ -62,63 +56,79 @@ function Avatar({ r }: { r: PublicReview }) {
   );
 }
 
+/**
+ * The line under the name, with the source's round check. Reviews written in the app say "Verified creator" (only
+ * people who exported a video can write one); reviews an admin imported name where they came from, linked to the
+ * original post when there is one.
+ */
+function Badge({ r }: { r: PublicReview }) {
+  const role = r.role ? ` · ${r.role}` : "";
+  return (
+    <small className="inline-flex max-w-full items-center gap-[5px] text-[14px] text-faint">
+      <svg viewBox="0 0 24 24" aria-hidden className="size-[17px] shrink-0 text-snow">
+        <circle cx="12" cy="12" r="10" fill="currentColor" />
+        <path d="m7.5 12.3 3 3 6-6.3" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="truncate">
+        {r.source === "app" ? (
+          `Verified creator${role}`
+        ) : r.sourceUrl ? (
+          <>
+            <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-edge-2 underline-offset-2 hover:text-snow">
+              via {r.source}
+            </a>
+            {role}
+          </>
+        ) : (
+          `via ${r.source}${role}`
+        )}
+      </span>
+    </small>
+  );
+}
+
+/** The source's review card: stars and a quote mark, the words, then photo, name and badge. Copies are inert. */
 function Card({ r, demo, hidden }: { r: PublicReview; demo: boolean; hidden?: boolean }) {
   return (
-    <figure aria-hidden={hidden} className="m-0 flex w-[300px] shrink-0 flex-col gap-3 rounded-[22px] border border-edge bg-white px-6 py-[22px] shadow-[0_12px_28px_-18px_rgb(12_12_12/0.28)] sm:w-[360px]">
+    <figure
+      aria-hidden={hidden || undefined}
+      inert={hidden || undefined}
+      className="m-0 flex w-[360px] shrink-0 flex-col gap-2.5 rounded-[22px] border border-[rgb(15_23_42/0.08)] bg-white px-6 py-[22px] shadow-[0_12px_28px_-18px_rgb(15_23_42/0.18)]"
+    >
       <div className="flex items-center justify-between">
-        <span className="text-[21px] leading-none tracking-[2px] text-snow" role="img" aria-label={`${r.rating} out of 5 stars`}>
+        <span className="text-[24px] leading-[1.55] tracking-[2px] text-star" role="img" aria-label={`${r.rating} out of 5 stars`}>
           {"★".repeat(r.rating)}
           <span className="text-edge-2">{"★".repeat(5 - r.rating)}</span>
         </span>
-        <svg viewBox="0 0 56 40" aria-hidden className="h-6 w-8 shrink-0 text-night-5">
-          <path fill="currentColor" d="M0 40V25.6C0 12 7.4 3.3 21.6 0l2.2 5.4C16.4 8 12.5 12.6 11.9 19.6H22V40Zm32 0V25.6C32 12 39.4 3.3 53.6 0l2.2 5.4C48.4 8 44.5 12.6 43.9 19.6H54V40Z" />
+        <svg viewBox="0 0 24 24" aria-hidden className="size-[30px] shrink-0 text-[rgb(15_23_42/0.1)]">
+          <path fill="currentColor" d="M4 18v-4.6C4 9 6.6 6 10.6 5l.8 1.6C9.1 7.6 7.9 9.3 7.7 11H10.4v7zm10 0v-4.6C14 9 16.6 6 20.6 5l.8 1.6c-2.3 1-3.5 2.7-3.7 4.4h2.7v7z" />
         </svg>
       </div>
-      <blockquote className="m-0 flex-1 text-[15px] leading-[1.6] text-fog">“{r.body}”</blockquote>
-      <figcaption className="flex items-center gap-3 pt-1">
+      <blockquote className="m-0 flex-1 text-[15px] leading-[1.5] text-fog">“{r.body}”</blockquote>
+      <figcaption className="flex items-center gap-2.5">
         <Avatar r={r} />
         <div className="min-w-0 flex-1">
           <b className="block truncate text-[15.5px] font-semibold text-snow">{r.displayName}</b>
-          {demo ? (
-            <span className="text-[13px] text-faint">Sample · not a real review</span>
-          ) : (
-            <span className="inline-flex max-w-full items-center gap-1.5 truncate text-[13.5px] text-faint">
-              <svg viewBox="0 0 24 24" aria-hidden className="size-[17px] shrink-0 text-snow">
-                <path fill="currentColor" d="m12 1.8 2.6 1.9 3.2-.1 1 3 2.6 1.9-1 3 1 3-2.6 1.9-1 3-3.2-.1L12 22.2l-2.6-1.9-3.2.1-1-3-2.6-1.9 1-3-1-3L5.2 6.6l1-3 3.2.1Z" />
-                <path d="m8 12.2 2.7 2.7L16.2 9.4" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {r.source === "app" ? (r.role ? `Verified creator · ${r.role}` : "Verified creator") : `via ${r.source}${r.role ? ` · ${r.role}` : ""}`}
-            </span>
-          )}
-          {!demo && (
-            <span className="mt-0.5 block text-[12px] text-faint">
-              {ago(r.createdAt)}
-              {r.sourceUrl && (
-                <>
-                  {" · "}
-                  <a href={r.sourceUrl} target="_blank" rel="noopener noreferrer nofollow" className="underline decoration-edge-2 underline-offset-2 hover:text-snow">
-                    View original
-                  </a>
-                </>
-              )}
-            </span>
-          )}
+          {demo ? <small className="text-[14px] text-faint">Sample · not a real review</small> : <Badge r={r} />}
         </div>
       </figcaption>
     </figure>
   );
 }
 
-/** One drifting row. The set repeats until a half is wider than any screen, so the loop never shows a gap. */
-function Row({ items, demo, reverse }: { items: PublicReview[]; demo: boolean; reverse?: boolean }) {
-  const cardW = 376; // card + gap
-  const setW = items.length * cardW;
-  const copies = Math.max(1, Math.ceil(2600 / setW));
+/**
+ * One drifting row, worked out like the source: the set repeats until half the track covers the widest screen (4K
+ * here) plus one set, the track slides by half, and the duration comes from the width so the speed stays 38 px/s
+ * (34 px/s for the reversed row). Rows keep moving under the pointer, and each fades in and out at its edges.
+ */
+function Row({ items, demo, reverse, className }: { items: PublicReview[]; demo: boolean; reverse?: boolean; className?: string }) {
+  const setW = items.length * 376; // 360px card + 16px gap
+  const copies = Math.max(1, Math.min(30, Math.ceil((3840 + setW) / setW)));
   const half = Array.from({ length: copies }, () => items).flat();
-  const pxPerSec = reverse ? 30 : 34;
+  const pxPerSec = reverse ? 34 : 38;
   return (
-    <div className="overflow-hidden py-2">
-      <div className="marquee flex w-max gap-4 pr-4" style={{ "--marquee-speed": `${Math.round((setW * copies) / pxPerSec)}s`, animationDirection: reverse ? "reverse" : undefined } as CSSProperties}>
+    <div className={`flex overflow-hidden py-2.5 [mask-image:linear-gradient(90deg,transparent,#000_8%,#000_92%,transparent)] ${className ?? ""}`}>
+      <div className="review-roll flex w-max items-stretch gap-4 pr-4" style={{ "--roll-speed": `${Math.round((setW * copies) / pxPerSec)}s`, animationDirection: reverse ? "reverse" : undefined } as CSSProperties}>
         {[...half, ...half].map((r, k) => (
           <Card key={k} r={r} demo={demo} hidden={k >= items.length} />
         ))}
@@ -171,7 +181,10 @@ export async function ReviewWall() {
           {avg !== null && (
             <>
               {" "}
-              <b className="font-semibold text-snow">★ {avg.toFixed(1)}</b> average from {real.length} reviews.
+              <b className="font-semibold text-snow">
+                <span className="text-star">★</span> {avg.toFixed(1)}
+              </b>{" "}
+              average from {real.length} reviews.
             </>
           )}
         </p>
@@ -186,9 +199,9 @@ export async function ReviewWall() {
           ))}
         </div>
       ) : (
-        <div data-reveal className="mt-12 space-y-2 [mask-image:linear-gradient(90deg,transparent,#000_7%,#000_93%,transparent)]">
+        <div data-reveal className="mt-12">
           <Row items={top} demo={demo} />
-          {bottom.length > 0 && <Row items={bottom} demo={demo} reverse />}
+          {bottom.length > 0 && <Row items={bottom} demo={demo} reverse className="mt-1.5" />}
         </div>
       )}
       <div data-reveal className="mt-12 flex justify-center px-5">

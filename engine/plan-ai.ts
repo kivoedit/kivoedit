@@ -72,14 +72,15 @@ export const GRAPHICS_JSON_SCHEMA = {
 
 export const GRAPHICS_GUIDE = [
   "Motion graphics (only if motionGraphics is not 'off'; 'subtle' = 1-3, 'rich' = up to 6):",
-  "- hook: 3-7 punchy words in the first 0-2.5 s that make people keep watching. Base it ONLY on what the footage/speech shows — never invent facts, names or numbers.",
+  "- hook: 2-7 punchy words in the first 0-2.5 s that make people keep watching. Base it ONLY on what the footage/speech shows — never invent facts, names or numbers.",
   "- number: when a number is spoken or clearly shown; value + 1-3 word label, starting when it's said.",
-  "- callout: short label for a place, person, step or day (e.g. 'Day 1', 'Leg day').",
+  "- callout: a 1-3 word label naming the place, person, step or exercise visible in that shot.",
   "- list: when the speaker lists tips/steps (title + items).",
-  "- emphasis: ONE word at a peak/funny moment (e.g. 'WAIT', 'BOOM'). Use sparingly.",
-  "- cta: only for 'rich', in the last 2 s (e.g. 'Follow for part 2').",
+  "- emphasis: ONE word that fits this footage, at its peak or funny moment. Use sparingly.",
+  "- cta: only for 'rich', in the last 2 s: a short ask that fits the video (follow, save, try it).",
   "- progress: only for 'rich', from 0 to the end.",
   "- moment: give callouts, numbers and emphasis the id of the moment whose shot they describe, so the text lands on the right picture.",
+  "Write every text for THIS footage. Never reuse wording from these instructions.",
 ].join("\n");
 
 /**
@@ -186,6 +187,7 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     motionGraphics: options.graphics,
     keepSpeech: preset.keepSpeech ? "Keep spoken sentences whole: start a speech shot just before the first word and end it after the last word of a sentence." : "Speech is not important for this vibe.",
     userNote: options.note || null,
+    styleBrief: options.brief || null,
     clips: ctx.analyses.map((a) => {
       const asset = ctx.assets.find((x) => x.id === a.assetId);
       return { id: a.assetId, summary: a.summary, slowMotionOk: (asset?.fps ?? 30) >= 48, ...(asset && offShape(asset, options.aspect) ? { offShape: true } : {}) };
@@ -203,8 +205,8 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     "4. Prefer high interest and high quality moments; skip boring or low-quality ones. Vary the shots (don't put near-identical shots back to back).",
     "5. Build a flow: hook, then momentum, then a strong last shot.",
     "6. Use effects and transitions to match the vibe and animation level, but don't put a transition on every cut.",
-    "7. If the user note asks for something specific, follow it.",
-    "8. The hook must fit your FIRST shot (it reads as true over that picture) but sound like a creator wrote it: punchy and about the payoff or the feeling, never a literal description. Good: 'NO DAYS OFF', 'POV: LEG DAY'. Bad: 'Woman slams battle rope'.",
+    "7. If the user note asks for something specific, follow it. styleBrief describes the format the user picked: follow its pacing, order and look, but never copy its words into on-screen text (the hook and labels must come from the footage).",
+    "8. The hook must fit your FIRST shot (it reads as true over that picture) but sound like a creator wrote it: punchy and about the payoff or the feeling, never a literal description of the picture. Patterns that work: a bold promise about the result, 'POV:' plus the situation, a short question the video answers, a feeling in two or three words. It must suit this subject (a recipe hook talks about the food, a trip hook about the place).",
     "9. With no speech, on-screen text tells the story: after the hook, add callouts that name what is happening (the exercise, the step, the place, the moment) about every 3-5 s, each tied to the moment id of the shot it describes, plus one emphasis word on the strongest beat. Describe only what is visible.",
     ...(offerFit ? ["10. Clips marked offShape are filmed in a different shape than the edit. Choose fit per shot: crop when one subject carries the shot, blur when the whole frame matters."] : []),
     GRAPHICS_GUIDE,

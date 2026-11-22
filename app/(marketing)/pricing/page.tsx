@@ -4,6 +4,7 @@ import { TrialCard } from "@/components/marketing/LandingSections";
 import { PricingTable } from "@/components/marketing/PricingTable";
 import { Footer } from "@/components/marketing/Footer";
 import { FaqList } from "@/components/marketing/Sections";
+import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { getSession } from "@/lib/api";
 import { orderedPlans, PLANS } from "@/lib/plans";
 
@@ -42,6 +43,7 @@ export default async function PricingPage() {
           <div className="mt-14">
             <TrialCard signedIn={signedIn} />
           </div>
+          <TrustedBy className="mt-10 justify-center" />
           <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
           <div className="mt-6">
             <PricingTable compareLink={false} />

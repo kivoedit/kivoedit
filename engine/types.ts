@@ -56,6 +56,8 @@ export const EditOptionsSchema = z.object({
   colorGrade: z.boolean().default(true),
   sfx: z.boolean().default(true),
   note: z.string().max(1000).optional(),
+  /** The chosen format's style brief ("Gym montage: hard cuts on every beat..."): guidance, never text to show. */
+  brief: z.string().max(500).optional(),
   resolution: z.enum(["720p", "1080p"]).default("1080p"),
   aspect: z.enum(ASPECTS).default("9:16"),
   watermark: z.boolean().default(false),
@@ -121,7 +123,8 @@ export interface Segment extends SegmentData {
 export interface ClipAnalysis {
   assetId: string;
   sha256: string;
-  source: "gemini" | "heuristic";
+  /** gemini = watched the video; vision = a vision model read contact sheets of frames; heuristic = FFmpeg measurements only. */
+  source: "gemini" | "vision" | "heuristic";
   summary: string;
   hasSpeech: boolean;
   segments: Segment[];

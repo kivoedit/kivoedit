@@ -17,9 +17,13 @@ import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
 import { parseInstruction } from "../engine/plan-revise";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
+import { contactSheets, frameTimes } from "../engine/analyze-vision";
+import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
+import { makeProxy } from "../engine/ingest";
+import { VIBE_PRESETS } from "../engine/presets";
 import { doctor, SKILL_CATEGORIES, SKILLS } from "../engine/skills";
 import { transcribe } from "../engine/transcribe";
-import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, type EDL, type Graphic, type TimelineWord } from "../engine/types";
+import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, ShotSchema, shotDuration, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -69,7 +73,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -211,6 +215,47 @@ await test("revise.parse", () => {
   const square = parseInstruction("make it square", options);
   assert(square?.patch.aspect === "1:1", "“make it square” should switch to 1:1");
   return "plain-word requests are understood without AI";
+});
+await test("flow.stutter", () => {
+  // The stutter planners produce: three clips, each sliced into back-to-back 0.4 s pieces.
+  const slices = (assetId: string, from: number, n: number): Shot[] => Array.from({ length: n }, (_, k) => ShotSchema.parse({ assetId, in: from + k * 0.5, out: from + k * 0.5 + 0.4 }));
+  const plan = [...slices("a1", 0, 5), ...slices("a2", 0, 5), ...slices("a3", 0, 5)];
+  const ctxFor = (vibe: keyof typeof VIBE_PRESETS) => ({ preset: VIBE_PRESETS[vibe], analyses: [] }) as unknown as Parameters<typeof shotFlow>[1];
+  // Montage: every cut changes clip.
+  const montage = shotFlow(plan, ctxFor("fitness"), { story: false, hold: maxHold(ctxFor("fitness")) });
+  const repeats = montage.slice(1).filter((s, i) => s.assetId === montage[i]!.assetId).length;
+  assert(repeats === 0, `montage still has ${repeats} cuts inside one clip`);
+  // Story: the slices of each take become one shot, no longer than the hold.
+  const ctx = ctxFor("vlog");
+  const story = shotFlow(plan, ctx, { story: true, hold: maxHold(ctx) });
+  assert(story.length === 3, `story edit should join each take's slices into one shot, got ${story.length} shots`);
+  assert(story.every((s) => shotDuration(s) <= maxHold(ctx) + 0.01), "a joined shot holds longer than the vibe allows");
+  // A label over a1's footage stays over a1's footage after the montage reorders the shots.
+  const label: Graphic = { type: "callout", start: 1.6, end: 2.8, text: "PUNCH" };
+  const [moved] = placeGraphics(pinGraphics([label], plan), montage);
+  assert(moved, "the label was lost");
+  let t = 0;
+  const under = montage.find((s) => {
+    const hit = moved!.start >= t - 1e-6 && moved!.start < t + shotDuration(s);
+    t += shotDuration(s);
+    return hit;
+  });
+  assert(under?.assetId === "a1", `the label moved onto ${under?.assetId ?? "nothing"} instead of a1`);
+  return `${plan.length} stutter slices → montage with 0 same-clip cuts, story with ${story.length} shots, labels follow their footage`;
+});
+await test("vision.sheets", async () => {
+  // Offline: builds the contact sheets the vision model would read (no API call).
+  const src = await clip("vision-src", "testsrc2=size=1080x1920:rate=30", "anullsrc=r=48000:cl=stereo");
+  const asset = { id: "v1", path: src, name: "vision-src.mp4", sha256: "test", duration: 5, width: 1080, height: 1920, fps: 30, hasAudio: true, hdr: false } satisfies Asset;
+  const proxy = path.join(dir, "vision-proxy.mp4");
+  await makeProxy(asset, proxy);
+  const times = frameTimes(asset.duration);
+  const sheetDir = path.join(dir, "vision-sheets");
+  await mkdir(sheetDir, { recursive: true });
+  const sheets = await contactSheets(asset, proxy, times, sheetDir);
+  assert(sheets.length === Math.ceil(times.length / 9), `expected ${Math.ceil(times.length / 9)} sheet(s), got ${sheets.length}`);
+  for (const s of sheets) assert(existsSync(s), `missing ${s}`);
+  return `${times.length} frames → ${sheets.length} numbered contact sheet${sheets.length > 1 ? "s" : ""}`;
 });
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";
