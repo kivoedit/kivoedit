@@ -7,6 +7,8 @@ WORKDIR /app
 
 # ---- dependencies (incl. dev deps: tsx runs the worker and migrations) ----
 FROM base AS deps
+# The designed looks draw graphics with the system Chromium (installed in the runtime stage), not Puppeteer's own.
+ENV PUPPETEER_SKIP_DOWNLOAD=true
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 
@@ -18,11 +20,13 @@ RUN npm run build
 # ---- runtime ----
 FROM base AS runner
 ENV NODE_ENV=production
-# FFmpeg 7 (libass, libx264, zimg) + open-license fonts for captions/graphics (Montserrat, Noto incl. Devanagari).
+# FFmpeg 7 (libass, libx264, zimg) + open-license fonts for captions/graphics (Montserrat, Noto incl. Devanagari),
+# and Chromium for the designed looks (Puppeteer drives it; the person cut-out model ships in assets/models).
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg fonts-montserrat fonts-noto-core fontconfig ca-certificates tini \
+  && apt-get install -y --no-install-recommends ffmpeg chromium fonts-montserrat fonts-noto-core fontconfig ca-certificates tini \
   && rm -rf /var/lib/apt/lists/* \
   && fc-cache -f
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/.next ./.next

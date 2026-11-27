@@ -10,7 +10,7 @@ import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { CAPTION_STYLE_IDS, VIBES, type Vibe } from "@/engine/types";
 
-export const metadata: Metadata = { title: "Styles", description: "Seven editing styles and twelve caption fonts. Pick one, or let EditMax choose from your footage." };
+export const metadata: Metadata = { title: "Styles", description: "Seven editing styles and twelve caption fonts. Pick one, or let KivoEdit choose from your footage." };
 
 const PACE: Record<Vibe, string> = { hype: "Very fast", fitness: "Very fast", funny: "Snappy", vlog: "Relaxed", aesthetic: "Slow", cinematic: "Slow", talking: "Follows speech" };
 const LOOK: Record<Vibe, { scene: SceneId; grade: Grade; words: string[]; letterbox?: boolean }> = {
@@ -35,7 +35,7 @@ export default function StylesPage() {
           eyebrow="Styles"
           title={
             <>
-              Pick a style. Or let EditMax <span className="accent">pick.</span>
+              Pick a style. Or let KivoEdit <span className="accent">pick.</span>
             </>
           }
           sub="A style sets the pacing, the moves, the captions and the music. You can still change anything afterwards by chatting."

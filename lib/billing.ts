@@ -24,7 +24,7 @@ export const ENTITLED = ["active", "trialing", "past_due", "canceling"];
 
 const envKey = (plan: PaidPlan, interval: Interval) => `WHOP_PLAN_${plan.toUpperCase()}_${interval === "month" ? "MONTHLY" : "YEARLY"}`;
 
-/** Whop plan id for a EditMax plan. INR-priced plans are optional; USD is the fallback. */
+/** Whop plan id for a KivoEdit plan. INR-priced plans are optional; USD is the fallback. */
 export function planIdFor(plan: PaidPlan, interval: Interval, currency: Currency): string | undefined {
   const key = envKey(plan, interval);
   return (currency === "inr" ? process.env[`${key}_INR`] : undefined) || process.env[key] || undefined;
@@ -46,7 +46,7 @@ export const billingEnabled = () => Boolean(process.env.WHOP_API_KEY && planIdFo
 /** Whop plan for the $1 trial (initial price $1, trial period, then Creator monthly). Optional. */
 export const trialPlanId = () => process.env.WHOP_PLAN_TRIAL || undefined;
 
-/** The $1 trial is for new members: anyone who has ever had a EditMax subscription (a trial included) can't start another. */
+/** The $1 trial is for new members: anyone who has ever had a KivoEdit subscription (a trial included) can't start another. */
 export async function trialAvailable(userId: string): Promise<boolean> {
   if (!billingEnabled() || !trialPlanId()) return false;
   const [any] = await db.select({ id: subscriptions.id }).from(subscriptions).where(eq(subscriptions.userId, userId)).limit(1);
@@ -205,7 +205,7 @@ async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
     userId = u?.id ?? null;
   }
   if (!userId) {
-    console.warn(`[billing] membership ${m.id}: no matching EditMax user`);
+    console.warn(`[billing] membership ${m.id}: no matching KivoEdit user`);
     return;
   }
   const [owner] = await db.select({ id: userTable.id }).from(userTable).where(eq(userTable.id, userId));
@@ -245,7 +245,7 @@ async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
       .where(and(eq(subscriptions.userId, userId), ne(subscriptions.providerSubscriptionId, m.id), inArray(subscriptions.status, ["active", "trialing", "past_due"])));
     for (const o of others.filter((o) => o.createdAt < createdAt)) {
       try {
-        if (billingEnabled()) await whop().memberships.cancel({ id: o.providerSubscriptionId, cancel_at_period_end: true, reason: "Switched to another EditMax plan" });
+        if (billingEnabled()) await whop().memberships.cancel({ id: o.providerSubscriptionId, cancel_at_period_end: true, reason: "Switched to another KivoEdit plan" });
       } catch (e) {
         console.error(`[billing] couldn't stop replaced membership ${o.providerSubscriptionId}`, e);
       }

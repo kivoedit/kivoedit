@@ -9,7 +9,7 @@ export default function RefundsPage() {
   const l = legal();
   const trialPlan = PLANS[TRIAL.plan];
   return (
-    <LegalPage title="Refund Policy" intro={<>We want you to pay only for EditMax when it&apos;s worth it to you. Here&apos;s exactly how cancelling and refunds work.</>}>
+    <LegalPage title="Refund Policy" intro={<>We want you to pay only for KivoEdit when it&apos;s worth it to you. Here&apos;s exactly how cancelling and refunds work.</>}>
       <h2>Cancel anytime</h2>
       <p>
         Cancel in <strong>Plan &amp; billing</strong> with one click. You keep your plan until the end of the period you&apos;ve paid for, then you move to the Free plan — no further charges.
@@ -29,7 +29,7 @@ export default function RefundsPage() {
       <h2>Monthly and yearly plans</h2>
       <ul>
         <li>
-          <strong>Unwanted renewal:</strong> if a renewal went through by mistake and you haven&apos;t used EditMax since, ask within 7 days for a full refund.
+          <strong>Unwanted renewal:</strong> if a renewal went through by mistake and you haven&apos;t used KivoEdit since, ask within 7 days for a full refund.
         </li>
         <li>
           <strong>Yearly plans:</strong> within 14 days of buying a yearly plan, you can ask for a full refund if you&apos;ve made no more than {PLANS.free.videos} videos on it.
@@ -39,7 +39,7 @@ export default function RefundsPage() {
 
       <h2>If something went wrong</h2>
       <p>
-        Edits that fail never count against your plan. If EditMax didn&apos;t work for you because of a problem on our side, tell us — we&apos;ll fix it, add videos back, or refund you, whichever is fair.
+        Edits that fail never count against your plan. If KivoEdit didn&apos;t work for you because of a problem on our side, tell us — we&apos;ll fix it, add videos back, or refund you, whichever is fair.
       </p>
 
       <h2>How to ask</h2>

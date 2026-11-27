@@ -5,7 +5,7 @@ import { cx } from "./ui";
 import { clipById, ShowcaseVideo } from "./marketing/media";
 
 /**
- * The template row: every card is a real EditMax edit of free stock footage, playing muted while on screen.
+ * The template row: every card is a real KivoEdit edit of free stock footage, playing muted while on screen.
  * Picking a card sets the format (tap again to go back to "AI decides").
  */
 export const StyleCards = forwardRef<HTMLDivElement, { value: string; onChange: (f: Format) => void; className?: string; bleed?: boolean; small?: boolean }>(function StyleCards(

@@ -47,7 +47,7 @@ export async function TrustedBy({ className, style }: { className?: string; styl
         })}
       </div>
       <div className="text-center sm:text-left">
-        <p className="text-[14.5px] font-semibold text-snow">{preview ? "Trusted by creators" : `Trusted by ${reviews.length} creators who reviewed EditMax`}</p>
+        <p className="text-[14.5px] font-semibold text-snow">{preview ? "Trusted by creators" : `Trusted by ${reviews.length} creators who reviewed KivoEdit`}</p>
         <p className="text-[13px] text-faint">
           {avg !== null ? (
             <>
@@ -56,7 +56,7 @@ export async function TrustedBy({ className, style }: { className?: string; styl
           ) : preview ? (
             "Preview: real reviewer photos appear here once they share them"
           ) : (
-            "Real reviews from people who made videos with EditMax"
+            "Real reviews from people who made videos with KivoEdit"
           )}
         </p>
       </div>

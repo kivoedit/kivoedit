@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Pricing", description: "Simple plans
 
 const ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }> = [
   { label: "Videos", get: (p) => (p.period === "lifetime" ? `${p.videos} total` : `${p.videos} / month`) },
-  { label: "Edit inside EditMax (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
+  { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
   { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => "Included" },
   { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
   { label: "Clips or links per video", get: (p) => `${p.maxClips}` },

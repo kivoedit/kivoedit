@@ -6,7 +6,7 @@ import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { SKILLS } from "@/engine/skills/registry";
 import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
-import { ASPECTS, CAPTION_STYLE_IDS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
+import { ASPECTS, CAPTION_STYLE_IDS, DESIGNS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
 import { addLinks, addUploads, completeUploads, createProject, FileSpec, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
 import { HttpError } from "@/lib/api";
 import { userFromApiKey } from "@/lib/apikeys";
@@ -15,9 +15,9 @@ import { editableTimeline, projectDetail } from "@/lib/projects";
 import { applyOps, describeTimeline, TimelineOpsSchema } from "@/lib/timeline-ops";
 
 /**
- * EditMax MCP server (Model Context Protocol, Streamable HTTP, stateless JSON responses).
- * Lets Claude, Cursor, ChatGPT or any MCP client create and edit EditMax videos with a personal API key:
- *   Authorization: Bearer em_sk_…   (or ?key=em_sk_… for clients that can't send headers)
+ * KivoEdit MCP server (Model Context Protocol, Streamable HTTP, stateless JSON responses).
+ * Lets Claude, Cursor, ChatGPT or any MCP client create and edit KivoEdit videos with a personal API key:
+ *   Authorization: Bearer kv_sk_…   (or ?key=kv_sk_… for clients that can't send headers)
  */
 export const runtime = "nodejs";
 
@@ -34,18 +34,19 @@ type User = { id: string; name: string; email: string };
 
 const editOptionsProps = {
   prompt: { type: "string", description: "How to edit it, in plain words, e.g. '30s gym reel cut to the beat, big captions, start with the deadlift'." },
-  style: { type: "string", enum: [...VIBES, "auto"], description: "Editing style. 'auto' lets EditMax choose from the footage." },
-  length_seconds: { type: "integer", minimum: 5, maximum: 180, description: "Target length. Omit to let EditMax choose." },
+  style: { type: "string", enum: [...VIBES, "auto"], description: "Editing style. 'auto' lets KivoEdit choose from the footage." },
+  length_seconds: { type: "integer", minimum: 5, maximum: 180, description: "Target length. Omit to let KivoEdit choose." },
   format: { type: "string", enum: [...ASPECTS, "auto"], description: "9:16 for Reels/TikTok/Shorts, 1:1 square, 16:9 YouTube." },
   captions: { type: "boolean", description: "Burn in word-by-word captions (default true)." },
   caption_style: { type: "string", enum: [...CAPTION_STYLE_IDS] },
   motion_graphics: { type: "string", enum: [...GRAPHICS_LEVELS], description: "Kinetic hooks, number reveals, callouts (default subtle)." },
-  music: { type: "string", enum: ["auto", "original", "none"], description: "auto = EditMax picks a track; original = keep clip audio." },
+  music: { type: "string", enum: ["auto", "original", "none"], description: "auto = KivoEdit picks a track; original = keep clip audio." },
   variations: { type: "integer", minimum: 1, maximum: 5, description: "How many different takes to make (each counts as a video)." },
   mode: { type: "string", enum: ["edit", "enhance"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics." },
+  look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera (they're cut out so graphics sit behind them): depth = a giant word behind the head, halo = a glowing ring behind them with chips on key words, studio = a wine-red studio with gold type. Default none." },
 };
 
-const projectId = { type: "string", description: "The project_id returned by editmax_create_video, editmax_upload_files or editmax_list_videos, e.g. 'p_4zKizvXLASL4'." };
+const projectId = { type: "string", description: "The project_id returned by kivoedit_create_video, kivoedit_upload_files or kivoedit_list_videos, e.g. 'p_4zKizvXLASL4'." };
 const queued = { type: "object", properties: { project_id: { type: "string" }, status: { type: "string" } }, required: ["project_id", "status"] };
 /** Annotation shorthands (hints for clients, not security guarantees). */
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
@@ -53,9 +54,9 @@ const WRITE = { readOnlyHint: false, destructiveHint: false, idempotentHint: fal
 
 const TOOLS = [
   {
-    name: "editmax_list_styles",
-    title: "List EditMax styles",
-    description: "List the editing styles, caption styles, formats and motion-graphics levels EditMax supports. Use the ids in editmax_create_video / editmax_start_video.",
+    name: "kivoedit_list_styles",
+    title: "List KivoEdit styles",
+    description: "List the editing styles, caption styles, formats and motion-graphics levels KivoEdit supports. Use the ids in kivoedit_create_video / kivoedit_start_video.",
     inputSchema: { type: "object", properties: {} },
     outputSchema: {
       type: "object",
@@ -64,16 +65,17 @@ const TOOLS = [
         caption_styles: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } },
         formats: { type: "array", items: { type: "string" } },
         motion_graphics: { type: "array", items: { type: "string" } },
+        looks: { type: "array", items: { type: "string" } },
       },
       required: ["styles", "caption_styles", "formats", "motion_graphics"],
     },
     annotations: READ,
   },
   {
-    name: "editmax_list_skills",
-    title: "List EditMax editing skills",
+    name: "kivoedit_list_skills",
+    title: "List KivoEdit editing skills",
     description:
-      "List what the EditMax editor does on every video, grouped by area: cutting, captions, motion graphics, audio, visual, short-form and export quality control. Use it to answer 'can EditMax do X?' and to learn which option controls a skill.",
+      "List what the KivoEdit editor does on every video, grouped by area: cutting, captions, motion graphics, audio, visual, short-form and export quality control. Use it to answer 'can KivoEdit do X?' and to learn which option controls a skill.",
     inputSchema: { type: "object", properties: {} },
     outputSchema: {
       type: "object",
@@ -92,10 +94,10 @@ const TOOLS = [
     annotations: READ,
   },
   {
-    name: "editmax_create_video",
+    name: "kivoedit_create_video",
     title: "Create a video from links",
     description:
-      "Create an edited video from 1-10 video links (direct .mp4/.mov links, Google Drive or Dropbox share links). EditMax downloads, watches, cuts, captions and renders it, usually in 1-3 minutes. Uses 1 video from the user's plan. Returns a project_id — then call editmax_get_video to check progress and get the download link.",
+      "Create an edited video from 1-10 video links (direct .mp4/.mov links, Google Drive or Dropbox share links). KivoEdit downloads, watches, cuts, captions and renders it, usually in 1-3 minutes. Uses 1 video from the user's plan. Returns a project_id — then call kivoedit_get_video to check progress and get the download link.",
     inputSchema: {
       type: "object",
       properties: { video_urls: { type: "array", items: { type: "string", description: "e.g. https://drive.google.com/file/d/…/view" }, minItems: 1, maxItems: 10, description: "Links to the raw clips, in story order." }, ...editOptionsProps },
@@ -105,10 +107,10 @@ const TOOLS = [
     annotations: { ...WRITE, openWorldHint: true },
   },
   {
-    name: "editmax_upload_files",
+    name: "kivoedit_upload_files",
     title: "Upload local video files",
     description:
-      "For videos on the user's computer: creates a project and returns one upload URL per file. Upload each file with an HTTP PUT (e.g. curl), then call editmax_start_video with the project_id.",
+      "For videos on the user's computer: creates a project and returns one upload URL per file. Upload each file with an HTTP PUT (e.g. curl), then call kivoedit_start_video with the project_id.",
     inputSchema: {
       type: "object",
       properties: {
@@ -132,15 +134,15 @@ const TOOLS = [
     annotations: WRITE,
   },
   {
-    name: "editmax_start_video",
+    name: "kivoedit_start_video",
     title: "Start editing uploaded files",
-    description: "Start the edit after every file from editmax_upload_files has been uploaded. Uses 1 video from the user's plan.",
+    description: "Start the edit after every file from kivoedit_upload_files has been uploaded. Uses 1 video from the user's plan.",
     inputSchema: { type: "object", properties: { project_id: projectId, ...editOptionsProps }, required: ["project_id"] },
     outputSchema: queued,
     annotations: WRITE,
   },
   {
-    name: "editmax_get_video",
+    name: "kivoedit_get_video",
     title: "Get video status",
     description: "Get the status/progress of a video and, when ready, its download link and versions. Poll every ~20 seconds while status is queued or running.",
     inputSchema: { type: "object", properties: { project_id: projectId }, required: ["project_id"] },
@@ -170,9 +172,9 @@ const TOOLS = [
     annotations: READ,
   },
   {
-    name: "editmax_edit_video",
+    name: "kivoedit_edit_video",
     title: "Change an edited video",
-    description: "Ask EditMax to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'no captions', 'switch to 1:1'. Makes a new version; earlier versions are kept.",
+    description: "Ask KivoEdit to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'no captions', 'switch to 1:1'. Makes a new version; earlier versions are kept.",
     inputSchema: {
       type: "object",
       properties: { project_id: projectId, instruction: { type: "string", description: "What to change, in plain words, e.g. 'start with the sunset shot and make it 20 seconds'." } },
@@ -182,10 +184,10 @@ const TOOLS = [
     annotations: WRITE,
   },
   {
-    name: "editmax_get_timeline",
+    name: "kivoedit_get_timeline",
     title: "Read the timeline",
     description:
-      "Get the exact edit of the latest version: numbered shots (timeline time, source clip and range, motion, transition, sound), numbered text overlays, caption settings and numbered caption words. Use it before editmax_edit_timeline.",
+      "Get the exact edit of the latest version: numbered shots (timeline time, source clip and range, motion, transition, sound), numbered text overlays, caption settings and numbered caption words. Use it before kivoedit_edit_timeline.",
     inputSchema: { type: "object", properties: { project_id: projectId }, required: ["project_id"] },
     outputSchema: {
       type: "object",
@@ -203,10 +205,10 @@ const TOOLS = [
     annotations: READ,
   },
   {
-    name: "editmax_edit_timeline",
+    name: "kivoedit_edit_timeline",
     title: "Edit the timeline precisely",
     description:
-      "Make exact edits to the latest version, like a video editor would: delete/move/trim/split shots, add a shot from a source clip, change motion/transition/speed/sound, set caption style/position/size, fix a misheard caption word, add/edit/remove text overlays (hook, callout, number, list, emphasis, cta), and set music/clip volume. Numbers refer to editmax_get_timeline's list. Rendered exactly as asked (no AI), free, usually under a minute. Then call editmax_get_video for the new version.",
+      "Make exact edits to the latest version, like a video editor would: delete/move/trim/split shots, add a shot from a source clip, change motion/transition/speed/sound, set caption style/position/size, fix a misheard caption word, add/edit/remove text overlays (hook, callout, number, list, emphasis, cta), and set music/clip volume. Numbers refer to kivoedit_get_timeline's list. Rendered exactly as asked (no AI), free, usually under a minute. Then call kivoedit_get_video for the new version.",
     inputSchema: {
       type: "object",
       properties: {
@@ -217,7 +219,7 @@ const TOOLS = [
           minItems: 1,
           maxItems: 100,
           description:
-            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"set_shot","shot":3,"fit":"blur","stabilize":true} (whole shot on a blurred fill; steady a shaky shot) · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"EditMax"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2}',
+            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"set_shot","shot":3,"fit":"blur","stabilize":true} (whole shot on a blurred fill; steady a shaky shot) · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"KivoEdit"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2}',
           items: { type: "object", properties: { op: { type: "string", enum: ["delete_shot", "move_shot", "trim_shot", "set_shot", "split_shot", "add_shot", "set_captions", "fix_caption", "add_text", "edit_text", "remove_text", "set_audio"] } }, required: ["op"] },
         },
       },
@@ -227,9 +229,9 @@ const TOOLS = [
     annotations: WRITE,
   },
   {
-    name: "editmax_list_videos",
+    name: "kivoedit_list_videos",
     title: "List my videos",
-    description: "List the user's EditMax videos, newest first, with their status. Paginated: pass offset = next_offset to get the next page.",
+    description: "List the user's KivoEdit videos, newest first, with their status. Paginated: pass offset = next_offset to get the next page.",
     inputSchema: {
       type: "object",
       properties: {
@@ -265,6 +267,7 @@ function generateInput(a: Json): GenerateInput {
     music: (a.music as GenerateInput["music"]) ?? "auto",
     variations: typeof a.variations === "number" ? Math.round(a.variations) : 1,
     mode: a.mode === "enhance" ? "enhance" : "edit",
+    design: (DESIGNS as readonly string[]).includes(String(a.look)) ? (a.look as GenerateInput["design"]) : "none",
   };
 }
 
@@ -279,29 +282,31 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
   };
 
   switch (name) {
-    case "editmax_list_styles":
+    case "kivoedit_list_styles":
       return text(
         [
-          "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (EditMax decides).",
+          "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (KivoEdit decides).",
           "Caption styles: " + CAPTION_STYLE_IDS.map((c) => `${c} (${CAPTION_STYLES[c].label})`).join(", "),
           "Formats: 9:16, 1:1, 16:9. Motion graphics: off, subtle, rich.",
+          "Looks (for someone talking to camera): depth (giant word behind the head), halo (glowing ring, chips on key words), studio (wine-red studio, gold type).",
         ].join("\n"),
         {
-          styles: [...VIBES.map((v) => ({ id: v, description: VIBE_PRESETS[v].description })), { id: "auto", description: "EditMax decides from the footage." }],
+          styles: [...VIBES.map((v) => ({ id: v, description: VIBE_PRESETS[v].description })), { id: "auto", description: "KivoEdit decides from the footage." }],
           caption_styles: CAPTION_STYLE_IDS.map((c) => ({ id: c, label: CAPTION_STYLES[c].label })),
           formats: [...ASPECTS],
           motion_graphics: [...GRAPHICS_LEVELS],
+          looks: [...DESIGNS],
         },
       );
 
-    case "editmax_list_skills": {
+    case "kivoedit_list_skills": {
       // Only skills that run today; planned ones are never offered to an agent.
       const live = SKILLS.filter((s) => s.status === "live");
       const lines = (Object.keys(SKILL_CATEGORIES) as SkillCategory[]).map((c) => `${SKILL_CATEGORIES[c]}: ${live.filter((s) => s.category === c).map((s) => s.name).join(", ")}.`);
       return text(lines.join("\n"), { skills: live.map((s) => ({ id: s.id, name: s.name, category: SKILL_CATEGORIES[s.category], description: s.description, options: s.config })) });
     }
 
-    case "editmax_create_video": {
+    case "kivoedit_create_video": {
       const urls = z.array(z.string().url().max(2000)).min(1, "Provide at least one video link in video_urls.").max(10, "Up to 10 links per video.").parse(a.video_urls);
       const input = generateInput(a);
       const id = await createProject(user.id, typeof a.prompt === "string" ? a.prompt.slice(0, 60) : undefined);
@@ -312,10 +317,10 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
         throw e;
       }
-      return text(`Started. EditMax is downloading and editing the video (usually 1-3 minutes).\nproject_id: ${id}\nCheck progress with editmax_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
+      return text(`Started. KivoEdit is downloading and editing the video (usually 1-3 minutes).\nproject_id: ${id}\nCheck progress with kivoedit_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
     }
 
-    case "editmax_upload_files": {
+    case "kivoedit_upload_files": {
       const raw = z.array(z.object({ name: z.string().min(1).max(255), size_bytes: z.number().int().positive("size_bytes must be the file's exact size in bytes") })).min(1).max(30).parse(a.files);
       const files = raw.map((x) => FileSpec.parse({ name: x.name, size: x.size_bytes, type: x.name.toLowerCase().endsWith(".mov") ? "video/quicktime" : "video/mp4" }));
       const id = await createProject(user.id);
@@ -327,20 +332,20 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         throw e;
       }
       const lines = uploads.map((u) => `- ${u.name}:\n  curl -X PUT -H "Content-Type: ${u.contentType}" --upload-file "<path to ${u.name}>" "${u.uploadUrl}"`);
-      return text(`project_id: ${id}\nUpload each file with an HTTP PUT (links expire in 3 hours):\n${lines.join("\n")}\nThen call editmax_start_video with project_id "${id}".`, {
+      return text(`project_id: ${id}\nUpload each file with an HTTP PUT (links expire in 3 hours):\n${lines.join("\n")}\nThen call kivoedit_start_video with project_id "${id}".`, {
         project_id: id,
         uploads: uploads.map((u) => ({ name: u.name, upload_url: u.uploadUrl, content_type: u.contentType })),
       });
     }
 
-    case "editmax_start_video": {
+    case "kivoedit_start_video": {
       const id = str("project_id");
       await completeUploads(user.id, id);
       await startGeneration(user.id, id, generateInput(a), "agent");
-      return text(`Editing started for ${id} (usually 1-3 minutes). Check progress with editmax_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
+      return text(`Editing started for ${id} (usually 1-3 minutes). Check progress with kivoedit_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
     }
 
-    case "editmax_get_video": {
+    case "kivoedit_get_video": {
       const id = str("project_id");
       const d = await projectDetail(id, user.id);
       const latest = d.versions.find((v) => v.id === d.currentVersionId) ?? d.versions[0];
@@ -353,7 +358,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           ? `Quality check: ${latest.quality.status === "pass" ? "passed" : latest.quality.checks.filter((c) => c.status !== "pass").map((c) => `${c.label}: ${c.detail}`).join("; ")}.${latest.quality.fits.length ? ` Ready for ${latest.quality.fits.join(", ")}.` : ""}`
           : "",
         d.versions.length > 1 ? `Versions: ${d.versions.map((v) => `v${v.number}${v.instruction ? ` (${v.instruction})` : ""}`).join(", ")}` : "",
-        lastReply ? `EditMax: ${lastReply}` : "",
+        lastReply ? `KivoEdit: ${lastReply}` : "",
         d.error ? `Last error: ${d.error}` : "",
         `Editor: ${editor(id)}`,
       ].filter(Boolean);
@@ -368,43 +373,44 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
       });
     }
 
-    case "editmax_edit_video": {
+    case "kivoedit_edit_video": {
       const id = str("project_id");
       const { charged } = await startRevision(user.id, id, { instruction: str("instruction") }, "agent");
-      return text(`EditMax is making that change${charged ? " (this used 1 video from the plan)" : ""}. Call editmax_get_video in a minute to get the new version.`, { project_id: id, status: "queued" });
+      return text(`KivoEdit is making that change${charged ? " (this used 1 video from the plan)" : ""}. Call kivoedit_get_video in a minute to get the new version.`, { project_id: id, status: "queued" });
     }
 
-    case "editmax_get_timeline": {
+    case "kivoedit_get_timeline": {
       const id = str("project_id");
       const d = await projectDetail(id, user.id);
       const versionId = d.currentVersionId ?? d.versions[0]?.id;
-      if (!versionId) throw new HttpError(400, "This video has no finished version yet. Check editmax_get_video.");
+      if (!versionId) throw new HttpError(400, "This video has no finished version yet. Check kivoedit_get_video.");
       const tl = await editableTimeline(versionId, user.id);
       return text(describeTimeline(tl), {
         project_id: id,
         version_id: tl.versionId,
         duration: tl.duration,
         shots: tl.shots.map((s, i) => ({ shot: i + 1, clip: s.assetId, start: s.in, end: s.out, speed: s.speed, effect: s.effect, transition: s.transitionIn, sound: s.keepAudio })),
-        text: tl.graphics.map((g, i) => ({ text_index: i + 1, type: g.type, text: g.text, start: g.start, end: g.end })),
+        // Rounded to the millisecond: manual edits shift times by float sums (6.5070000000000014).
+        text: tl.graphics.map((g, i) => ({ text_index: i + 1, type: g.type, text: g.text, start: Math.round(g.start * 1000) / 1000, end: Math.round(g.end * 1000) / 1000 })),
         captions: tl.captions,
         clips: tl.sources.map((s) => ({ clip: s.id, name: s.name, duration: s.duration })),
       });
     }
 
-    case "editmax_edit_timeline": {
+    case "kivoedit_edit_timeline": {
       const id = str("project_id");
       const ops = TimelineOpsSchema.parse(a.operations);
       const d = await projectDetail(id, user.id);
       const versionId = d.currentVersionId ?? d.versions[0]?.id;
-      if (!versionId) throw new HttpError(400, "This video has no finished version yet. Check editmax_get_video.");
+      if (!versionId) throw new HttpError(400, "This video has no finished version yet. Check kivoedit_get_video.");
       const tl = await editableTimeline(versionId, user.id);
       const edit = applyOps(tl, ops);
       const summary = typeof a.summary === "string" && a.summary.trim() ? a.summary.trim().slice(0, 200) : `${ops.length} timeline change${ops.length === 1 ? "" : "s"} from your AI`;
       await startRevision(user.id, id, { versionId, edit: { ...edit, summary } }, "agent");
-      return text(`Rendering your ${ops.length} change${ops.length === 1 ? "" : "s"} (no AI, free — usually under a minute). Call editmax_get_video for the new version.`, { project_id: id, status: "queued", base_version: versionId });
+      return text(`Rendering your ${ops.length} change${ops.length === 1 ? "" : "s"} (no AI, free — usually under a minute). Call kivoedit_get_video for the new version.`, { project_id: id, status: "queued", base_version: versionId });
     }
 
-    case "editmax_list_videos": {
+    case "kivoedit_list_videos": {
       const limit = Math.min(50, Math.max(1, Math.round(Number(a.limit ?? 20)) || 20));
       const offset = Math.max(0, Math.round(Number(a.offset ?? 0)) || 0);
       const [counted] = await db.select({ total: count() }).from(projects).where(eq(projects.userId, user.id));
@@ -445,9 +451,9 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
       return ok({
         protocolVersion: SUPPORTED_VERSIONS.includes(requested) ? requested : SUPPORTED_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "editmax-mcp-server", title: "EditMax — AI video editor", version: "1.1.0" },
+        serverInfo: { name: "kivoedit-mcp-server", title: "KivoEdit — AI video editor", version: "1.1.0" },
         instructions:
-          "EditMax turns raw video clips into finished, captioned, beat-synced videos with motion graphics. Use editmax_create_video for links, or editmax_upload_files + editmax_start_video for local files. Editing takes 1-3 minutes: poll editmax_get_video every ~20 seconds, then share the download link. For changes, use editmax_edit_video with plain words (the AI re-edits), or editmax_get_timeline + editmax_edit_timeline for exact cuts, caption fixes and text (rendered as asked, free).",
+          "KivoEdit turns raw video clips into finished, captioned, beat-synced videos with motion graphics. Use kivoedit_create_video for links, or kivoedit_upload_files + kivoedit_start_video for local files. Editing takes 1-3 minutes: poll kivoedit_get_video every ~20 seconds, then share the download link. For changes, use kivoedit_edit_video with plain words (the AI re-edits), or kivoedit_get_timeline + kivoedit_edit_timeline for exact cuts, caption fixes and text (rendered as asked, free).",
       });
     }
     case "ping":
@@ -455,8 +461,8 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
     case "tools/list":
       return ok({ tools: TOOLS });
     case "tools/call": {
-      // Tools were named volt_* before the EditMax rename; older agent configs keep working.
-      const name = String(msg.params?.name ?? "").replace(/^volt_/, "editmax_");
+      // Tools were named volt_* and then editmax_* before the KivoEdit rename; older agent configs keep working.
+      const name = String(msg.params?.name ?? "").replace(/^(volt|editmax)_/, "kivoedit_");
       const args = (msg.params?.arguments ?? {}) as Json;
       try {
         return ok(await callTool(name, args, user, origin));
@@ -488,8 +494,8 @@ export async function POST(req: Request) {
   }
   if (!user) {
     return Response.json(
-      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized. Create an API key in EditMax → Connections and send it as 'Authorization: Bearer em_sk_…'." } },
-      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="editmax"' } },
+      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized. Create an API key in KivoEdit → Connections and send it as 'Authorization: Bearer kv_sk_…'." } },
+      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="kivoedit"' } },
     );
   }
   let body: unknown;
@@ -511,7 +517,7 @@ export async function POST(req: Request) {
 }
 
 export async function GET() {
-  return new Response("EditMax MCP endpoint. Use POST (Streamable HTTP).", { status: 405, headers: { Allow: "POST" } });
+  return new Response("KivoEdit MCP endpoint. Use POST (Streamable HTTP).", { status: 405, headers: { Allow: "POST" } });
 }
 
 export async function DELETE() {

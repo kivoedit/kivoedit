@@ -78,7 +78,7 @@ export function NavMenu({ signedIn, trialHref }: { signedIn: boolean; trialHref:
             <div className="mt-2 grid gap-2 border-t border-edge pt-3">
               {signedIn ? (
                 <Link href="/app" onClick={() => close(false)} className={cx("btn btn-primary btn-md w-full", linkIn)}>
-                  Open EditMax
+                  Open KivoEdit
                 </Link>
               ) : (
                 <>

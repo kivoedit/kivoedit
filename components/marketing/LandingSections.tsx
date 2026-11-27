@@ -13,7 +13,7 @@ import { ShowcaseVideo } from "./media";
 import { ShowcaseClient, type ShowcaseItem } from "./ShowcaseClient";
 import { clipById } from "./showcase-data";
 
-/* ======================= 3. Videos edited by EditMax ======================= */
+/* ======================= 3. Videos edited by KivoEdit ======================= */
 
 const GFX: Record<string, string> = { off: "Off", subtle: "Subtle", rich: "Rich" };
 
@@ -41,10 +41,10 @@ export function Showcase() {
         id="videos-h"
         title={
           <>
-            Videos edited by <span className="accent">EditMax</span>
+            Videos edited by <span className="accent">KivoEdit</span>
           </>
         }
-        sub="Every clip here is a real EditMax export of free stock footage. Turn the sound on to hear the music and the cuts."
+        sub="Every clip here is a real KivoEdit export of free stock footage. Turn the sound on to hear the music and the cuts."
         className="mb-8 px-5 sm:mb-10"
       />
       <div data-reveal>
@@ -108,7 +108,7 @@ function EditIllus() {
     <Illus className="p-4">
       <div className="flex items-center justify-between">
         <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-white px-2.5 py-1 text-[11.5px] font-semibold text-snow">
-          <IconSpark className="size-3.5 animate-[spin_4s_linear_infinite]" /> EditMax is editing
+          <IconSpark className="size-3.5 animate-[spin_4s_linear_infinite]" /> KivoEdit is editing
         </span>
         <span className="font-mono text-[12px] text-faint">00:08</span>
       </div>
@@ -179,7 +179,7 @@ function PostIllus() {
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
   { title: "Drop your raw clips", text: "Phone videos, a podcast or a Google Drive link. Up to 30 clips at once.", art: <UploadIllus /> },
-  { title: "EditMax edits everything", text: "Cuts, captions, music, a hook and motion graphics, in about two minutes.", art: <EditIllus /> },
+  { title: "KivoEdit edits everything", text: "Cuts, captions, music, a hook and motion graphics, in about two minutes.", art: <EditIllus /> },
   { title: "Download and post", text: "Export in 9:16, 1:1 or 16:9. Ask for changes in plain words, any time.", art: <PostIllus /> },
 ];
 
@@ -187,7 +187,7 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
   return (
     <section id="how" aria-labelledby="how-h" className="scroll-mt-28 px-5 py-24 sm:py-28">
       <div className="mx-auto max-w-[1180px]">
-        <Head id="how-h" title="How it works in 3 steps" sub="No timeline skills, no presets to learn. You bring the footage; EditMax does the editing." />
+        <Head id="how-h" title="How it works in 3 steps" sub="No timeline skills, no presets to learn. You bring the footage; KivoEdit does the editing." />
         <ol className="grid gap-4 md:grid-cols-3">
           {STEPS.map((s, i) => (
             <li key={s.title} data-reveal style={delay(i * 100)} className="flex flex-col rounded-[24px] border border-edge bg-surface p-3 transition duration-300 hover:border-edge-2 hover:shadow-soft">
@@ -233,15 +233,15 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
               <LogoMark className="size-7" />
             </span>
             <h2 id="trial-h" className="text-[clamp(26px,2.8vw,34px)] font-semibold tracking-[-0.03em] text-snow">
-              Full-access EditMax
+              Full-access KivoEdit
             </h2>
           </div>
           <p className="mt-4 max-w-md text-[15.5px] leading-[1.6] text-fog">
-            Every {plan.name} feature for {TRIAL.days} days to test the whole EditMax workflow. Then ${plan.usd.monthly}/month unless you cancel before the trial ends.
+            Every {plan.name} feature for {TRIAL.days} days to test the whole KivoEdit workflow. Then ${plan.usd.monthly}/month unless you cancel before the trial ends.
           </p>
           <p className="mt-6 text-[clamp(48px,5vw,64px)] font-semibold leading-none tracking-[-0.05em] text-snow">Just ${TRIAL.price}</p>
           <Link href={trial} className="btn btn-primary btn-lg mt-7 w-full">
-            Try EditMax for ${TRIAL.price} <IconArrowRight className="size-4" />
+            Try KivoEdit for ${TRIAL.price} <IconArrowRight className="size-4" />
           </Link>
           <p className="mt-3 text-center text-[13px] text-faint">Secure checkout by Whop · cancel in one click</p>
         </div>

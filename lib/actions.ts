@@ -9,6 +9,7 @@ import {
   ANIMATION_LEVELS,
   ASPECTS,
   CAPTION_STYLE_IDS,
+  DESIGNS,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
   ManualEditSchema,
@@ -223,6 +224,8 @@ export const GenerateInput = z.object({
   brief: z.string().trim().max(500).optional(),
   /** The picked format's name, used as the project title when the user typed nothing. */
   format: z.string().trim().max(40).optional(),
+  /** A designed look around the person (Depth word, Halo, Studio). */
+  design: z.enum(["none", ...DESIGNS]).default("none"),
   vibe: z.enum([...VIBES, "auto"]).default("auto"),
   length: z
     .union([z.number().int().min(5).max(180), z.literal("auto")])
@@ -266,6 +269,7 @@ function resolveOptions(
     aspect: input.aspect === "auto" ? "9:16" : input.aspect,
     note: input.prompt || undefined,
     brief: input.brief || undefined,
+    design: input.design,
     resolution: plan.resolution,
     watermark: plan.watermark,
     seed: Math.floor(Math.random() * 1_000_000),
@@ -308,7 +312,7 @@ function summary(o: EditOptions, variations: number) {
 }
 
 /** Start the first edit. Reserves videos from the quota (refunded automatically if the job fails). */
-/** Where an edit request comes from: the EditMax app, or the user's own AI over MCP / the agent skill. */
+/** Where an edit request comes from: the KivoEdit app, or the user's own AI over MCP / the agent skill. */
 export type EditChannel = "app" | "agent";
 
 async function assertChannel(userId: string, via: EditChannel) {
@@ -317,7 +321,7 @@ async function assertChannel(userId: string, via: EditChannel) {
   if (!plan.appEditor) {
     throw new HttpError(
       403,
-      `Your ${plan.name} plan edits through your AI agent (Claude, Codex, Cursor or ChatGPT). Connect it in Connections, or upgrade to Creator to edit right here in EditMax.`,
+      `Your ${plan.name} plan edits through your AI agent (Claude, Codex, Cursor or ChatGPT). Connect it in Connections, or upgrade to Creator to edit right here in KivoEdit.`,
       "app_editor",
     );
   }
@@ -443,7 +447,7 @@ export const ReviseInput = z
   })
   .refine(
     (b) => b.instruction || b.fix || b.aspect || (b.edit && Object.keys(b.edit).length > 0),
-    "Tell EditMax what to change.",
+    "Tell KivoEdit what to change.",
   );
 
 /** Short description of a hand edit for the chat ("Trimmed 2 shots · Captions: Neon"). */
@@ -471,7 +475,7 @@ export async function startRevision(
   return withUserLock(userId, async (tx) => {
     const project = await getOwnedProject(projectId, userId);
     if (await activeJob(projectId, tx))
-      throw new HttpError(409, "EditMax is still working on the last change.");
+      throw new HttpError(409, "KivoEdit is still working on the last change.");
     const baseId = body.versionId ?? project.currentVersionId;
     if (!baseId)
       throw new HttpError(

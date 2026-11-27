@@ -3,7 +3,7 @@ import { SKILL_TOOLS, skillFile, type SkillTool } from "@/lib/skills";
 import { userPlan } from "@/lib/usage";
 
 /**
- * GET /api/skills/:tool — the EditMax skill for Claude, Claude Code, Cursor or Codex, with this deployment's MCP
+ * GET /api/skills/:tool — the KivoEdit skill for Claude, Claude Code, Cursor or Codex, with this deployment's MCP
  * address filled in. Included with every paid plan (Agent, Creator, Pro).
  */
 export const GET = route(async (req: Request, ctx: { params: Promise<{ tool: string }> }) => {

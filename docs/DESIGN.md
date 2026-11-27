@@ -1,8 +1,8 @@
-# EditMax design system
+# KivoEdit design system
 
 A bright, conversion-first light theme (reference: the Dropmax design system the founder chose): crisp white
 surfaces, electric-blue actions, hot pink only for promotions, near-black text, medium-weight Inter headlines with one
-bold or underlined phrase. Product shots are real EditMax edits of free stock clips (`npm run showcase`), never
+bold or underlined phrase. Product shots are real KivoEdit edits of free stock clips (`npm run showcase`), never
 AI-generated footage. Every section has to earn its scroll.
 
 ## Tokens (`app/globals.css` → `@theme`)
@@ -41,7 +41,7 @@ graphics font). Radius: 14px buttons and inputs, 16px cards, full pills for chip
 | PricingTable | `components/marketing/PricingTable.tsx` | 4 plans from `lib/plans.ts`; missing features shown crossed out |
 | PaywallHost / `openPaywall()` | `components/app/Paywall.tsx` | Upgrade dialog → Whop checkout |
 | ShowcaseVideo / SHOWCASE | `components/marketing/media.tsx` | Real Pexels clips edited by the engine (`npm run showcase`); lazy, plays only in view, obeys "Pause animations". `PhoneMock` uses one automatically for each scene that has a clip |
-| Showreel | `components/marketing/Showcase.tsx` | "Paste raw clips. AI edits everything." strip of finished EditMax exports (hooks and grades burned in) |
+| Showreel | `components/marketing/Showcase.tsx` | "Paste raw clips. AI edits everything." strip of finished KivoEdit exports (hooks and grades burned in) |
 | FormatPicker / `lib/formats.ts` | `components/FormatPicker.tsx` | Pick a format (Viral reel, Talking head, Podcast clip, Gym montage, Travel vlog, Cinematic, Aesthetic, Recipe, Polish my edit); sets style, length, pacing, captions, graphics and a brief for the AI |
 | MicButton | `components/MicButton.tsx` | Voice input: browser speech recognition, else a short recording transcribed by `/api/transcribe` (Groq) |
 | TimelineEditor, EditPanel, useDraft | `components/app/edit/*` | The app's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio. Sends one hand edit on "Render changes" |

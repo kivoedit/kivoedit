@@ -99,7 +99,7 @@ export function MicButton({ onText, className, size = "md", serverFallback = tru
     const Ctor = SR();
     if (Ctor) startSpeech(Ctor);
     else if (serverFallback) void startRecording();
-    else setHint("Voice typing works in Chrome, Edge and Safari — or inside EditMax after you sign in.");
+    else setHint("Voice typing works in Chrome, Edge and Safari — or inside KivoEdit after you sign in.");
   };
 
   const active = state === "listening" || state === "recording";

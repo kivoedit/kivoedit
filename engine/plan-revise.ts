@@ -261,7 +261,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     moments,
   };
   const prompt = [
-    "You are EditMax, an AI video editor. The user wants to change their current edit.",
+    "You are KivoEdit, an AI video editor. The user wants to change their current edit.",
     "Apply the instruction with the smallest sensible change: keep everything they didn't ask to change.",
     "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions and music.",
     "If the request is impossible (e.g. footage that doesn't exist), keep the edit and say so in the reply.",

@@ -13,14 +13,14 @@ export default function PrivacyPage() {
     ["Whop", "Checkout, subscriptions and payouts", "Handles your card details — we never see them"],
     ["Resend", "Sends sign-in links and service emails", "Your email address only"],
     ["Google (Sign-in)", "Lets you sign in with your Google account, if you choose", "Your name, email and profile photo"],
-    ["Our hosting provider", "Runs EditMax's servers and database", "Data stays in our account"],
+    ["Our hosting provider", "Runs KivoEdit's servers and database", "Data stays in our account"],
   ];
   return (
     <LegalPage
       title="Privacy Policy"
       intro={
         <>
-          This policy explains what {l.entity} (&quot;EditMax&quot;, &quot;we&quot;) collects when you use EditMax, why, who processes it for us, and the choices you have. The short version: your videos are used to make your videos,
+          This policy explains what {l.entity} (&quot;KivoEdit&quot;, &quot;we&quot;) collects when you use KivoEdit, why, who processes it for us, and the choices you have. The short version: your videos are used to make your videos,
           nothing else. We don&apos;t sell your data and we don&apos;t train AI models on your footage.
         </>
       }
@@ -37,7 +37,7 @@ export default function PrivacyPage() {
           <strong>Billing:</strong> from Whop we receive your plan, its status, renewal dates and a customer ID — never your card number.
         </li>
         <li>
-          <strong>Usage and device:</strong> IP address, browser type, pages and features used, and error logs, to keep EditMax secure and working.
+          <strong>Usage and device:</strong> IP address, browser type, pages and features used, and error logs, to keep KivoEdit secure and working.
         </li>
         <li>
           <strong>API keys:</strong> if you create one, we store only a hash of it (we can&apos;t read your key).
@@ -49,11 +49,11 @@ export default function PrivacyPage() {
 
       <h2>2. How we use it</h2>
       <ul>
-        <li>To provide EditMax: analyse your footage, transcribe speech, render and store your videos, and apply your changes.</li>
+        <li>To provide KivoEdit: analyse your footage, transcribe speech, render and store your videos, and apply your changes.</li>
         <li>To run your account and plan: sign-in, usage limits, billing and receipts.</li>
-        <li>To keep EditMax safe: rate limits, abuse and fraud prevention, and fixing errors.</li>
+        <li>To keep KivoEdit safe: rate limits, abuse and fraud prevention, and fixing errors.</li>
         <li>To talk to you: sign-in links, service and billing emails. We&apos;ll only send marketing emails if you opt in, and you can unsubscribe anytime.</li>
-        <li>To improve EditMax using aggregated, non-identifying statistics. We don&apos;t use your footage to train AI models.</li>
+        <li>To improve KivoEdit using aggregated, non-identifying statistics. We don&apos;t use your footage to train AI models.</li>
       </ul>
       <p>
         Legal bases (for the EU/UK): performing our contract with you, our legitimate interests in running a secure service, your consent where we ask for it, and legal obligations (for example tax records).
@@ -108,7 +108,7 @@ export default function PrivacyPage() {
       </p>
 
       <h2>8. Children</h2>
-      <p>EditMax isn&apos;t for anyone under 16. If you believe a child has given us personal data, contact us and we&apos;ll delete it.</p>
+      <p>KivoEdit isn&apos;t for anyone under 16. If you believe a child has given us personal data, contact us and we&apos;ll delete it.</p>
 
       <h2>9. Cookies</h2>
       <p>

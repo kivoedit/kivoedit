@@ -12,7 +12,7 @@ import { getSession } from "@/lib/api";
 
 /**
  * Landing, in the order the founder set (CutAI structure, clippfy.pro build, dropmax.io colours): hero (try it free /
- * see it in action) → reviews → videos edited by EditMax → how it works in 3 steps → plans (the $1 trial first, then
+ * see it in action) → reviews → videos edited by KivoEdit → how it works in 3 steps → plans (the $1 trial first, then
  * the monthly plans) → FAQ → footer. Reviews and numbers only ever show real data.
  */
 export default async function HomePage() {

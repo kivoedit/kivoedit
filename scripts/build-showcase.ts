@@ -1,5 +1,5 @@
 /**
- * Builds the marketing-site footage: free-license Pexels clips edited by the real EditMax engine, published as web
+ * Builds the marketing-site footage: free-license Pexels clips edited by the real KivoEdit engine, published as web
  * loops in public/showcase (+ lib/showcase.json, read by components/marketing/showcase-data.ts).
  *
  *   npm run showcase                  render every clip below
@@ -10,7 +10,7 @@
  *
  * B-roll clips get a short sample voiceover (Windows' built-in offline voice) so the engine can caption it word by
  * word, exactly as it would a creator's narration. The voice is never published: the web copy carries the edit's own
- * music track (EditMax's royalty-free library) from the same point the edit was cut to, so the beat cuts line up.
+ * music track (KivoEdit's royalty-free library) from the same point the edit was cut to, so the beat cuts line up.
  * Clips of people talking to camera have no real speech, so they get a title only: nobody is made to "say" words they
  * didn't say.
  * Raw clips live in .volt/showcase/raw (Pexels license: free for commercial use; authors credited in lib/showcase.json).
@@ -110,6 +110,10 @@ const SPECS: Spec[] = [
   { id: "skate", format: "polish", label: "Hype edit", scene: "street", hook: "LAND IT CLEAN", segments: [[SRC.kickflip, 3.2], [SRC.sunsetSkate, 11.2], [SRC.parkSkate, 3]], voice: "How to land it clean. Commit early, eyes up, knees bent, and roll away like it was easy." },
   { id: "podcast", format: "podcast", label: "Podcast clip", scene: "podcast", hook: "THE BEST ADVICE I GOT", sources: [SRC.host, SRC.guest], length: 8 },
   { id: "storytime", format: "talking", label: "Talking head", scene: "studio", hook: "STORYTIME", sources: [SRC.vlogger], length: 8 },
+  // Designed looks (the person is cut out so the graphics sit behind her). Title only: she isn't given words to say.
+  { id: "look-depth", format: "depth", label: "Depth word", hook: "CONFIDENCE", sources: [SRC.vlogger], length: 8 },
+  { id: "look-halo", format: "halo", label: "Halo", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
+  { id: "look-studio", format: "studio", label: "Studio", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
 ];
 
 /** Sample narration with Windows' offline voice (no API, no quota). Text goes through a file, never the command line. */
@@ -209,6 +213,7 @@ function optionsFor(spec: Spec, narrated: boolean): EditOptionsInput {
     resolution: "1080p",
     keepCut: narrated,
     seed: 7,
+    design: f.design ?? "none",
     // "hook: …" first: the engine uses labelled hook text exactly as written (engine/plan-rules.ts hookFromNote).
     note: [`hook: ${spec.hook}.`, f.brief].filter(Boolean).join(" "),
   };

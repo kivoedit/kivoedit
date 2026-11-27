@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Sign in" };
 /** Only allow relative in-app redirects (no open redirects). */
 const safeNext = (n: string | undefined) => (n && /^\/(?![\/\\])/.test(n) && !/[\\\s]/.test(n) && n.length < 500 ? n : "/app");
 
-/** Real EditMax edits (stock footage) fanned on the showcase side. */
+/** Real KivoEdit edits (stock footage) fanned on the showcase side. */
 const FAN: Array<[string, number, number]> = [
   ["travel", -9, 26],
   ["gym", 0, 0],
@@ -34,11 +34,11 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="grid min-h-dvh bg-canvas text-snow lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       <div className="flex flex-col px-5 py-6 sm:px-10">
-        <Link href="/" aria-label="EditMax home" className="anim-header inline-flex items-center gap-2.5 self-start">
+        <Link href="/" aria-label="KivoEdit home" className="anim-header inline-flex items-center gap-2.5 self-start">
           <span className="grid size-11 place-items-center rounded-full bg-white shadow-nav">
             <LogoMark className="size-[62%]" />
           </span>
-          <span className="text-[19px] font-extrabold tracking-[-0.04em]">EditMax</span>
+          <span className="text-[19px] font-extrabold tracking-[-0.04em]">KivoEdit</span>
         </Link>
         <div className="flex flex-1 items-center justify-center py-12">
           <div className="anim w-full max-w-[420px]" style={{ ["--d" as string]: "80ms" }}>
@@ -47,7 +47,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               videos when you sign up
             </p>
             <h1 className="text-depth mt-6 text-[clamp(34px,4vw,44px)] font-semibold leading-[1.06] tracking-[-0.04em]">
-              Welcome to <span className="accent">EditMax</span>
+              Welcome to <span className="accent">KivoEdit</span>
             </h1>
             <p className="mt-2.5 text-[16px] text-fog">Sign up or sign in. It&apos;s the same button, and it takes seconds.</p>
             {trial && (

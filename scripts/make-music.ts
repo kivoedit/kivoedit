@@ -1,5 +1,5 @@
 /**
- * EditMax starter music: royalty-free backing tracks synthesized in code (no samples, no licences, nothing downloaded).
+ * KivoEdit starter music: royalty-free backing tracks synthesized in code (no samples, no licences, nothing downloaded).
  * Every track sits on an exact beat grid (first downbeat at 0:00), so the engine can snap cuts to the beat.
  * Add licensed tracks next to these any time; the engine picks by mood.
  *
@@ -627,7 +627,7 @@ for (const song of SONGS) {
     bpm: song.bpm,
     offset: 0,
     duration: Math.round(seconds * 1000) / 1000,
-    license: "Made by EditMax (scripts/make-music.ts): royalty-free, no attribution needed",
+    license: "Made by KivoEdit (scripts/make-music.ts): royalty-free, no attribution needed",
   });
   console.log(`[music] ${song.title.padEnd(14)} ${song.bpm} bpm · ${seconds.toFixed(1)}s · ${((Date.now() - t0) / 1000).toFixed(1)}s to make`);
 }

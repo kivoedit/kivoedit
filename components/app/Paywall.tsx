@@ -24,14 +24,14 @@ const COPY: Record<PaywallReason, { title: string; body: string }> = {
   quota: { title: "You're out of videos", body: "Pick a plan to keep editing. Your projects and versions stay right where they are." },
   plan: { title: "That needs a bigger plan", body: "Upgrade to unlock more takes, longer footage and more changes per video." },
   limit: { title: "That's over your plan's limit", body: "Paid plans take more clips and longer footage per video." },
-  app_editor: { title: "Edit right here in EditMax", body: "Your Agent plan edits through your AI. Creator and Pro add the full EditMax editor: chat, timeline and quick fixes." },
+  app_editor: { title: "Edit right here in KivoEdit", body: "Your Agent plan edits through your AI. Creator and Pro add the full KivoEdit editor: chat, timeline and quick fixes." },
   watermark: { title: "Export without the watermark", body: "Paid plans export in 1080p with no watermark — including videos you've already made, on their next change." },
-  upgrade: { title: "Upgrade EditMax", body: "More videos, 1080p without a watermark, and more changes per video." },
+  upgrade: { title: "Upgrade KivoEdit", body: "More videos, 1080p without a watermark, and more changes per video." },
 };
 
 const HIGHLIGHTS: Record<Exclude<PlanId, "free">, string[]> = {
   agent: ["Edit from Claude, Codex, Cursor, ChatGPT", "1080p, no watermark", "No in-app editor"],
-  creator: ["Full EditMax editor + your AI", "1080p, no watermark", "3 takes at once"],
+  creator: ["Full KivoEdit editor + your AI", "1080p, no watermark", "3 takes at once"],
   pro: ["Everything in Creator", "Up to 30 min footage", "Priority rendering"],
 };
 

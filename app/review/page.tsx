@@ -7,7 +7,7 @@ import { hasFinishedVideo, myReview } from "@/lib/reviews";
 
 export const metadata: Metadata = { title: "Leave a review", robots: { index: false } };
 
-/** Shareable review link (editmax.video/review) for people who have made a video. */
+/** Shareable review link (kivoedit.com/review) for people who have made a video. */
 export default async function ReviewPage() {
   const session = await requireSession("/review");
   const [can, mine] = await Promise.all([hasFinishedVideo(session.user.id), myReview(session.user.id)]);
@@ -20,7 +20,7 @@ export default async function ReviewPage() {
       </div>
       <div className="flex flex-1 items-center justify-center px-5 pb-16">
         <div className="w-full max-w-[520px] rounded-[28px] border border-edge bg-white p-7 shadow-lift sm:p-9">
-          <h1 className="text-center text-[34px] font-medium leading-tight tracking-[-0.035em]">How did EditMax <span className="accent">do?</span></h1>
+          <h1 className="text-center text-[34px] font-medium leading-tight tracking-[-0.035em]">How did KivoEdit <span className="accent">do?</span></h1>
           <p className="mt-2 text-center text-[15px] text-fog">{mine ? "You can update your review any time." : "Two minutes of your time helps other creators decide."}</p>
           <div className="mt-7">
             {can ? (

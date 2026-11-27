@@ -7,7 +7,7 @@ import { Footer } from "./Footer";
  * These documents are a solid starting point, not legal advice: have a lawyer review them for your country.
  */
 export const legal = () => ({
-  entity: process.env.LEGAL_ENTITY || "[the company or person operating EditMax]",
+  entity: process.env.LEGAL_ENTITY || "[the company or person operating KivoEdit]",
   address: process.env.LEGAL_ADDRESS || "[business address]",
   jurisdiction: process.env.LEGAL_JURISDICTION || "[country / state]",
   email: process.env.SUPPORT_EMAIL || "support@example.com",

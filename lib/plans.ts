@@ -19,7 +19,7 @@ export interface Plan {
   revisionsPerVideo: number;
   priority: number;
   /**
-   * Start and change edits inside EditMax (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
+   * Start and change edits inside KivoEdit (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
    * (Claude, Codex, Cursor, ChatGPT) over MCP / the agent skill — cheaper for us, so cheaper for them.
    */
   appEditor: boolean;
@@ -34,7 +34,7 @@ export const PLANS: Record<PlanId, Plan> = {
   free: {
     id: "free",
     name: "Free",
-    tagline: "Try EditMax on your own footage",
+    tagline: "Try KivoEdit on your own footage",
     usd: { monthly: 0, yearlyPerMonth: 0 },
     inr: { monthly: 0, yearlyPerMonth: 0 },
     videos: 2,
@@ -65,12 +65,12 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 5,
     priority: 1,
     appEditor: false,
-    features: ["30 videos every month", "Your AI drives EditMax via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in EditMax (no in-app editor)"],
+    features: ["30 videos every month", "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
   },
   creator: {
     id: "creator",
     name: "Creator",
-    tagline: "The full EditMax editor, plus your AI agents",
+    tagline: "The full KivoEdit editor, plus your AI agents",
     usd: { monthly: 19, yearlyPerMonth: 9 },
     inr: { monthly: 499, yearlyPerMonth: 416 },
     videos: 30,
@@ -83,7 +83,7 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 5,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", "Edit in EditMax: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", "Captions in any language"],
+    features: ["30 videos every month", "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", "Captions in any language"],
   },
   pro: {
     id: "pro",

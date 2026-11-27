@@ -201,6 +201,7 @@ export const Composer = forwardRef<
           prompt: prompt.trim().slice(0, 1000) || undefined,
           brief: fmt.brief || undefined,
           format: fmt.id === "auto" ? undefined : fmt.label,
+          design: fmt.design ?? "none",
           vibe: style,
           length: length === "auto" ? "auto" : Number(length),
           aspect,
@@ -333,10 +334,10 @@ export const Composer = forwardRef<
 
         <div className="px-2 pt-3">
           <p className="mb-1.5 px-1 text-[12px] font-semibold text-fog">
-            Pick a style <span className="font-normal text-faint">— or leave it and the AI decides. Every card is a real EditMax edit.</span>
+            Pick a style <span className="font-normal text-faint">— or leave it and the AI decides. Every card is a real KivoEdit edit.</span>
           </p>
           <StyleCards value={formatId} onChange={pickFormat} bleed={false} small />
-          {mode === "enhance" && <p className="mt-1 px-1 text-[12px] text-fog">Your cut and audio stay exactly as they are; EditMax adds captions, punch-in zooms and motion graphics.</p>}
+          {mode === "enhance" && <p className="mt-1 px-1 text-[12px] text-fog">Your cut and audio stay exactly as they are; KivoEdit adds captions, punch-in zooms and motion graphics.</p>}
         </div>
 
         <textarea
@@ -401,7 +402,7 @@ export const Composer = forwardRef<
                 <Seg value={graphics} onChange={setGraphics} options={[{ value: "off", label: "Off" }, { value: "subtle", label: "Subtle" }, { value: "rich", label: "Rich" }]} />
               </Row>
               <Row label="Music">
-                <Seg value={music} onChange={setMusic} options={[{ value: "auto", label: "EditMax picks" }, { value: "original", label: "Original" }, { value: "none", label: "None" }]} />
+                <Seg value={music} onChange={setMusic} options={[{ value: "auto", label: "KivoEdit picks" }, { value: "original", label: "Original" }, { value: "none", label: "None" }]} />
               </Row>
               <Row label="Captions">
                 <Toggle checked={captionsOn} onChange={setCaptionsOn} label="Captions" />

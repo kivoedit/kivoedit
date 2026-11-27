@@ -1,4 +1,4 @@
-# Deploying EditMax
+# Deploying KivoEdit
 
 One server runs everything with Docker: **Caddy** (automatic HTTPS) → **web** (Next.js) + **worker** (FFmpeg renders) + **Postgres**. Videos are stored in **Cloudflare R2**. Updates are one command.
 
@@ -44,7 +44,7 @@ In Cloudflare → your domain → **DNS**:
 ```json
 [
   {
-    "AllowedOrigins": ["https://volt.example.com"],
+    "AllowedOrigins": ["https://kivoedit.com"],
     "AllowedMethods": ["PUT", "GET", "HEAD"],
     "AllowedHeaders": ["content-type"],
     "ExposeHeaders": ["ETag"],
@@ -55,13 +55,13 @@ In Cloudflare → your domain → **DNS**:
 
 ## Step 5 — Email (Resend)
 1. Sign up at resend.com → **Domains → Add domain** → add the DNS records it shows in Cloudflare → wait until **Verified**.
-2. **API Keys → Create** (sending access). Use a from-address on that domain, e.g. `EditMax <login@volt.example.com>`.
+2. **API Keys → Create** (sending access). Use a from-address on that domain, e.g. `KivoEdit <login@kivoedit.com>`.
 
 ## Step 6 — Google sign-in (optional but recommended)
-1. console.cloud.google.com → new project → **APIs & Services → OAuth consent screen**: External, app name "EditMax", your support email, then **Publish app**.
+1. console.cloud.google.com → new project → **APIs & Services → OAuth consent screen**: External, app name "KivoEdit", your support email, then **Publish app**.
 2. **Credentials → Create credentials → OAuth client ID → Web application**:
-   - Authorized JavaScript origin: `https://volt.example.com`
-   - Authorized redirect URI: `https://volt.example.com/api/auth/callback/google`
+   - Authorized JavaScript origin: `https://kivoedit.com`
+   - Authorized redirect URI: `https://kivoedit.com/api/auth/callback/google`
 3. Copy the Client ID and Client Secret.
 
 ## Step 7 — AI keys
@@ -69,12 +69,12 @@ In Cloudflare → your domain → **DNS**:
 - Groq: console.groq.com/keys.
 
 ## Step 8 — Payments (Whop, production)
-1. In your Whop company (production, not sandbox): finish payout verification, create the **EditMax** product with the Agent/Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
-2. **Developer → Webhooks → Create**: `https://volt.example.com/api/webhooks/whop` with the `membership.*` events. Copy the signing secret → `WHOP_WEBHOOK_SECRET`.
+1. In your Whop company (production, not sandbox): finish payout verification, create the **KivoEdit** product with the Agent/Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
+2. **Developer → Webhooks → Create**: `https://kivoedit.com/api/webhooks/whop` with the `membership.*` events. Copy the signing secret → `WHOP_WEBHOOK_SECRET`.
 3. **Developer → API keys → Create** → `WHOP_API_KEY`. Put the plan ids in `WHOP_PLAN_*` and set `WHOP_ENVIRONMENT=production`.
 
 ## Step 9 — Put the code on the server
-Easiest: push EditMax to a **private GitHub repo**, then on the server:
+Easiest: push KivoEdit to a **private GitHub repo**, then on the server:
 
 ```bash
 ssh root@YOUR_SERVER_IP
@@ -95,24 +95,31 @@ openssl rand -hex 24         # use for POSTGRES_PASSWORD (also inside DATABASE_U
 bash deploy/deploy.sh
 ```
 
-The first build takes ~5 minutes. Then open `https://volt.example.com/api/health` — it should say `{"ok":true,"db":"up"}`.
+The first build takes ~5 minutes. Then open `https://kivoedit.com/api/health` — it should say `{"ok":true,"db":"up"}`.
 
 If something is missing, the web/worker container stops with a clear list of missing settings:
 ```bash
 docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
 ```
 
+### Designed looks (Depth word, Halo, Studio)
+
+Nothing to set up: the Docker image installs Chromium (Puppeteer draws the look's graphics with it) and the person
+cut-out model ships in `assets/models/modnet.onnx`. They make a render heavier: roughly 10-25 s more per 15-second
+video on a 4 vCPU server, mostly the cut-out (`MATTE_THREADS`, default 4) and about 300 MB more memory while Chrome
+draws. If either is missing, the edit still renders, with the classic graphics.
+
 ## Step 11 — After launch
 - **Backups**: `crontab -e` and add
   `0 3 * * * /opt/volt/deploy/backup.sh >> /var/log/volt-backup.log 2>&1`
   (optional off-site copy: install rclone with an R2 remote named `r2`).
-- **Uptime monitoring**: add `https://volt.example.com/api/health` to UptimeRobot (free).
+- **Uptime monitoring**: add `https://kivoedit.com/api/health` to UptimeRobot (free).
 - **Updates**: `cd /opt/volt && bash deploy/deploy.sh` (pulls, rebuilds, migrates the database, restarts; running edits finish first).
 - **More rendering capacity**: `WORKERS=2 bash deploy/deploy.sh`, or move to a bigger server. Each worker renders one video at a time using `VOLT_CONCURRENCY` CPU threads of FFmpeg.
 
 ## Handling 1,000+ users
 
-EditMax keeps running when your laptop is off once it's on a server (steps above). Capacity, measured 16 Nov 2026 on a
+KivoEdit keeps running when your laptop is off once it's on a server (steps above). Capacity, measured 16 Nov 2026 on a
 laptop that was also running the dev server and a worker:
 
 | Part | Measured | What it means |
@@ -137,7 +144,7 @@ Rendering is the bottleneck, so scale workers:
 - [ ] Upload a real phone clip → edit finishes → download works (R2 CORS OK)
 - [ ] Paste a Google Drive link → it imports
 - [ ] Buy Creator on Whop production with a real card → plan upgrades → cancel → "Keep my plan" → refund it in Whop
-- [ ] Connect Claude Code with an API key → `editmax_list_videos` works
+- [ ] Connect Claude Code with an API key → `kivoedit_list_videos` works
 - [ ] Terms & Privacy reviewed by a lawyer; support email set
 - [ ] Licensed music tracks added to `assets/music/manifest.json` (otherwise edits use the clips' own audio)
 - [ ] `ALLOW_DEV_PLAN_SWITCH=false`, `ALLOW_PRIVATE_URLS=false`, `WHOP_ENVIRONMENT=production`

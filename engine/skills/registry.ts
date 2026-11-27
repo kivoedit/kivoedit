@@ -1,7 +1,7 @@
 import type { SkillManifest, SkillSource } from "./types";
 
 /**
- * The EditMax skill catalogue. Every "live" entry points at code in this repository that runs in real edits.
+ * The KivoEdit skill catalogue. Every "live" entry points at code in this repository that runs in real edits.
  * Ideas we decided not to build are not listed (docs/SKILLS.md says why); "planned" stays available for work that is
  * specified but not built yet, and such entries must never be advertised as available.
  *
@@ -9,9 +9,9 @@ import type { SkillManifest, SkillSource } from "./types";
  * art only: nothing here copies their code. Several could not be used even if we wanted to (AGPL, no licence, a
  * hosted login, a Python or headless-Chrome runtime), which is why each skill is our own FFmpeg implementation.
  */
-const OWN = "EditMax, original code (proprietary)";
+const OWN = "KivoEdit, original code (proprietary)";
 const FFMPEG = "FFmpeg 6.1 or newer; Linux, Windows and macOS workers";
-const LOCAL = { class: "local", notes: "Runs in FFmpeg on the EditMax worker. Footage never leaves the server." } as const;
+const LOCAL = { class: "local", notes: "Runs in FFmpeg on the KivoEdit worker. Footage never leaves the server." } as const;
 const WHISPER = { class: "model", notes: "Only the audio (16 kHz mono) goes to Groq Whisper. No picture leaves the server." } as const;
 const VISION = { class: "model", notes: "A small, low-resolution proxy of each clip goes to Gemini to find the usable moments." } as const;
 const PLANNER = { class: "model", notes: "Only text (the moment list, the transcript and the request) goes to the planning model." } as const;
@@ -26,6 +26,7 @@ const chatCut = src("0xsline/OpenChatCut", "AGPL-3.0");
 const storyline = src("FireRedTeam/FireRed-OpenStoryline", "Apache-2.0");
 const shortsKit = src("zaddy99999/video-editing-skills", "MIT");
 const hyperframes = src("heygen-com/hyperframes", "Apache-2.0");
+const modnet = src("ZHKKKe/MODNet (ONNX build: huggingface.co/Xenova/modnet)", "Apache-2.0");
 const remotion = src("remotion-dev/skills", "No licence on the skills repo; Remotion itself needs a paid company licence");
 
 type Draft = Omit<SkillManifest, "license" | "compatibility" | "status" | "version"> & Partial<Pick<SkillManifest, "compatibility" | "status" | "version">>;
@@ -169,6 +170,23 @@ export const SKILLS: SkillManifest[] = [
   }),
 
   /* ------------------------------ 2. Captions and subtitles ------------------------------ */
+  skill({
+    id: "motion.designed-looks",
+    name: "Designed looks",
+    description:
+      "Motion-graphics looks around the person, who is cut out of the frame: a giant word behind the head (Depth word), a glowing ring behind them with glass chips on key words (Halo), or a wine-red studio with gold type and glass cards (Studio).",
+    category: "motion",
+    entry: ["engine/design.ts#designPage", "engine/look.ts#prepareLook", "engine/html-layer.ts#renderHtmlLayer"],
+    sources: [hyperframes("The approach: motion graphics written as HTML and CSS and captured frame by frame in headless Chrome. The renderer and every template are KivoEdit's own.")],
+    dependencies: { filters: ["alphamerge", "overlay", "gblur", "noise", "fade", "trim"] },
+    input: "The edit, its hook, emphasis words, labels and numbers, and the person's matte.",
+    output: "Graphics layers (timed, looping or still) stacked behind and in front of the person.",
+    config: { "options.design": "none, depth, halo or studio (the Depth word, Halo and Studio format cards)" },
+    compatibility: "Needs Chrome (Puppeteer's headless shell in development, the system Chromium in the Docker image). If a look can't be drawn, the edit renders with the classic graphics.",
+    security: LOCAL,
+    tests: ["looks.layers", "looks.chrome"],
+  }),
+
   skill({
     id: "captions.transcription",
     name: "Automatic transcription",
@@ -588,6 +606,22 @@ export const SKILLS: SkillManifest[] = [
     tests: ["vision.sheets"],
   }),
 
+  skill({
+    id: "visual.person-cutout",
+    name: "Person cut-out",
+    description: "Finds the person in every frame (a soft matte that keeps hair and edges) so graphics can sit behind them or the background can be replaced.",
+    category: "visual",
+    entry: ["engine/segment.ts#personMatte"],
+    sources: [modnet("The trained portrait-matting model (its ONNX export, assets/models/modnet.onnx), run as is with ONNX Runtime.")],
+    dependencies: { filters: ["fps", "scale"], encoders: ["ffv1"] },
+    input: "The edit without captions or graphics.",
+    output: "A grey matte video and where the head is (centre, width, top).",
+    config: { MATTE_THREADS: "CPU threads for the model (default 4)", MATTE_MODEL: "path to the model if it isn't in assets/models" },
+    compatibility: "Runs on the worker's CPU (about 50-130 ms a frame at 224x384, 8-15 frames a second of video). No GPU or outside service.",
+    security: LOCAL,
+    tests: ["cutout.matte"],
+  }),
+
   /* ------------------------------ 6. Short-form intelligence ------------------------------ */
   skill({
     id: "shortform.hooks",
@@ -627,7 +661,7 @@ export const SKILLS: SkillManifest[] = [
     dependencies: {},
     input: "A style.",
     output: "Shot lengths, allowed effects and transitions.",
-    config: { "options.vibe": "hype, aesthetic, cinematic, funny, vlog, fitness, talking", "options.autoVibe": "let EditMax choose" },
+    config: { "options.vibe": "hype, aesthetic, cinematic, funny, vlog, fitness, talking", "options.autoVibe": "let KivoEdit choose" },
     security: LOCAL,
     tests: ["e2e.edit"],
   }),

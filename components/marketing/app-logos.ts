@@ -1,5 +1,5 @@
 /**
- * Brand marks for the apps that can drive EditMax over MCP, as 24×24 paths from Simple Icons (CC0 artwork).
+ * Brand marks for the apps that can drive KivoEdit over MCP, as 24×24 paths from Simple Icons (CC0 artwork).
  * The marks are trademarks of their owners and are shown only to say "works with"; keep them unmodified.
  */
 export const APP_LOGOS = {

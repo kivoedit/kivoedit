@@ -82,6 +82,12 @@ async function step(title: string, why: string, key: string, where: string, chec
     console.log(`   ✔ Already working (${key}).`);
     return true;
   }
+  // A saved key that works with a caveat (a slow free-tier model, say) is kept; the note says what to improve.
+  if (r.status === "warn" && process.env[key]) {
+    console.log(`   ✔ Already set (${key}), with a note:`);
+    show(r);
+    return true;
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const v = await ask(`  Paste ${key} (from ${where}), then press Enter. Enter alone skips: `, true);
     if (!v) return false;
@@ -114,12 +120,12 @@ const yes = async (q: string) => (await ask(`\n${q} [y/N] `)).toLowerCase().star
 const appUrl = (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
 
 if (picked) {
-  console.log(`EditMax setup — saving to ${path.basename(file)}\n`);
+  console.log(`KivoEdit setup — saving to ${path.basename(file)}\n`);
   console.log("  1. If this file is open in Notepad, close that tab and click \"Don't save\" first.");
   console.log("  2. Copy a value in your browser, click this window, press Ctrl+V (secrets show as dots), then Enter.");
   console.log("\n  Keys are tested live before they're saved. Press Enter to skip a step.");
 } else {
-  console.log(`EditMax setup — keys are saved to ${file}\n`);
+  console.log(`KivoEdit setup — keys are saved to ${file}\n`);
   console.log("Each key is tested with a free, read-only call before it's saved. Press Enter to skip any step.");
 }
 
@@ -153,7 +159,7 @@ if (values.google || (!picked && (await yes("Set up “Continue with Google” s
 if (values.resend || (!picked && (await yes("Set up sign-in emails (Resend) now?")))) {
   await step("Sign-in emails — Resend", "Sends magic sign-in links. Free up to 3,000 emails a month.", "RESEND_API_KEY", "resend.com/api-keys", checkResend);
   if (!process.env.EMAIL_FROM) {
-    const from = await ask('  Sender, e.g. EditMax <login@yourdomain.com> (Enter to skip): ');
+    const from = await ask('  Sender, e.g. KivoEdit <login@yourdomain.com> (Enter to skip): ');
     if (from) upsertEnv(file, "EMAIL_FROM", from);
   }
 }

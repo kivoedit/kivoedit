@@ -10,7 +10,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
   return (
     <main className="relative isolate flex min-h-dvh flex-col items-center justify-center overflow-hidden px-6 text-center text-snow">
       <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-[640px]" />
-      <Link href="/" aria-label="EditMax home" className="anim-header absolute left-1/2 top-[var(--nav-pad)] z-10 grid size-12 -translate-x-1/2 place-items-center rounded-full bg-white shadow-nav">
+      <Link href="/" aria-label="KivoEdit home" className="anim-header absolute left-1/2 top-[var(--nav-pad)] z-10 grid size-12 -translate-x-1/2 place-items-center rounded-full bg-white shadow-nav">
         <LogoMark className="size-[72%]" />
       </Link>
       <p aria-hidden className="font-pixel anim mb-6 text-[clamp(56px,9vw,112px)] leading-none text-snow/10">Error</p>

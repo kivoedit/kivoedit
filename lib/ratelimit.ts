@@ -3,7 +3,7 @@ import { HttpError } from "./api";
 /**
  * Small in-memory sliding-window rate limiter for mutation routes (one web process per server, see compose.prod.yml).
  * Protects the AI/render budget and storage from scripted abuse. Limits are per user (or per IP before sign-in).
- * If EditMax ever runs several web replicas, move this to Postgres or Redis.
+ * If KivoEdit ever runs several web replicas, move this to Postgres or Redis.
  */
 const RULES = {
   /** creating projects / registering uploads and links */

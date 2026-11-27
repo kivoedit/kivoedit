@@ -2,7 +2,7 @@
 
 ## The 11 portraits from the review-wall zip are not used
 
-They are stock photos of people who never used EditMax. The zip's own README says so and says to replace them before
+They are stock photos of people who never used KivoEdit. The zip's own README says so and says to replace them before
 the reviews are shown as real. Putting them on reviews or in the "Trusted by" rows would make those sections fake
 testimonials (the FTC's fake-review rule, EU and Indian consumer law, and Pixabay's terms all forbid it). The site
 shows real reviewers' photos only.
@@ -20,7 +20,7 @@ Put your email in `ADMIN_EMAILS` in `.env` (and in the server's environment), th
 
 ## Reviews written in the app
 
-After someone downloads a finished video, EditMax asks them for a review. They can show their Google photo or upload
+After someone downloads a finished video, KivoEdit asks them for a review. They can show their Google photo or upload
 their own. You can also send people the link `/review`. Approve them on `/app/admin/reviews`; they appear after that.
 
 ## A real review someone sent you, with a photo hosted on ImgBB

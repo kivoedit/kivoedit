@@ -5,7 +5,7 @@ import { cx } from "../ui";
 import { PhoneMock } from "./mock";
 
 /**
- * A faithful, animated picture of the EditMax editor: chat on the left, preview in the middle, style inspector on the
+ * A faithful, animated picture of the KivoEdit editor: chat on the left, preview in the middle, style inspector on the
  * right, timeline underneath. Pure markup — no video files — so the hero stays light.
  */
 
@@ -44,7 +44,7 @@ function Track({ label, children }: { label: string; children: React.ReactNode }
 
 export function EditorMock() {
   return (
-    <div className="overflow-hidden rounded-[20px] border border-edge-2 bg-night-2 text-left shadow-[0_40px_100px_-50px_rgb(0_60_160/0.45)]" aria-label="The EditMax editor" role="img">
+    <div className="overflow-hidden rounded-[20px] border border-edge-2 bg-night-2 text-left shadow-[0_40px_100px_-50px_rgb(0_60_160/0.45)]" aria-label="The KivoEdit editor" role="img">
       {/* title bar */}
       <div className="flex h-11 items-center gap-3 border-b border-edge px-4">
         <span className="flex gap-1.5" aria-hidden>
@@ -64,7 +64,7 @@ export function EditorMock() {
         {/* chat */}
         <div className="hidden flex-col gap-2.5 border-r border-edge p-4 lg:flex">
           <p className="flex items-center gap-2 text-[12px] font-semibold text-snow">
-            <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[10px] font-black text-white">E</span> EditMax AI
+            <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[10px] font-black text-white">E</span> KivoEdit AI
           </p>
           <p className="ml-auto w-fit max-w-[92%] rounded-2xl rounded-br-md bg-volt px-3 py-1.5 text-[12px] leading-snug text-white">30s gym reel, hard cuts on the beat, start with the deadlift</p>
           <p className="w-fit max-w-[92%] rounded-2xl rounded-bl-md border border-edge bg-night-3 px-3 py-1.5 text-[12px] leading-snug text-snow/85">Found 14 strong moments in 9 clips. Cut on the beat, Impact captions, hook up front.</p>
@@ -80,7 +80,7 @@ export function EditorMock() {
             ))}
           </div>
           <div className="flex items-center gap-2 rounded-xl border border-edge bg-night px-2.5 py-2 text-[11.5px] text-faint">
-            <span className="flex-1">Tell EditMax what to change…</span>
+            <span className="flex-1">Tell KivoEdit what to change…</span>
             <span className="flex size-5 items-center justify-center rounded-md bg-volt text-[11px] text-white">↑</span>
           </div>
         </div>

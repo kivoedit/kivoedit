@@ -114,7 +114,7 @@ const TRUST: Array<[AppLogo, string]> = [
   ["cursor", "Cursor"],
 ];
 
-/** The AI apps that really connect to EditMax, in black (no invented customer logos). */
+/** The AI apps that really connect to KivoEdit, in black (no invented customer logos). */
 function TrustRow() {
   return (
     <Link href="/#how" className="trust anim group inline-flex items-center rounded-full outline-offset-4" style={delay(50)} aria-label="Works with ChatGPT, Claude and Cursor. See how">
@@ -162,7 +162,7 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
             </span>
           </h1>
           <p className="anim mt-6 max-w-[32rem] text-[clamp(16px,1.4vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
-            Drop your clips. EditMax cuts, captions, adds music and motion graphics, then changes anything you ask in plain words.
+            Drop your clips. KivoEdit cuts, captions, adds music and motion graphics, then changes anything you ask in plain words.
           </p>
           <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
             <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>

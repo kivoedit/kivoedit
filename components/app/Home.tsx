@@ -82,7 +82,7 @@ export function Home({
 
       {/* Under the top bar: the mode toggle on the left, the status pill on the right. */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-5 sm:px-6">
-        <div role="radiogroup" aria-label="What EditMax does" className="anim-tile relative grid grid-cols-2 rounded-full border border-edge bg-surface p-1" style={d(300)}>
+        <div role="radiogroup" aria-label="What KivoEdit does" className="anim-tile relative grid grid-cols-2 rounded-full border border-edge bg-surface p-1" style={d(300)}>
           <span aria-hidden className={cx("absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-white shadow-[0_1px_3px_rgb(12_12_12/0.12),0_0_0_1px_rgb(12_12_12/0.06)] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]", mode === "enhance" && "translate-x-full")} />
           {(
             [
@@ -119,14 +119,14 @@ export function Home({
           <RisingWords text="What are we making today?" start={480} />
         </h1>
         <p className="anim mt-3 text-[16px] text-fog" style={d(700)}>
-          Drop raw clips, pick a format. EditMax edits everything.
+          Drop raw clips, pick a format. KivoEdit edits everything.
         </p>
 
         <div className="anim mt-8 text-left" style={d(780)}>
           {!appEditor && (
             <div className="mb-4 flex flex-col items-start gap-3 rounded-[16px] border border-edge bg-surface p-4 sm:flex-row sm:items-center">
               <p className="flex-1 text-sm text-snow">
-                You are on the <b>{plan.name}</b> plan: your AI agent (Claude, Codex, Cursor or ChatGPT) does the editing. Uploads and downloads work here; to edit inside EditMax, upgrade to Creator.
+                You are on the <b>{plan.name}</b> plan: your AI agent (Claude, Codex, Cursor or ChatGPT) does the editing. Uploads and downloads work here; to edit inside KivoEdit, upgrade to Creator.
               </p>
               <div className="flex shrink-0 gap-2">
                 <Link href="/app/connections" className="btn btn-white btn-sm">

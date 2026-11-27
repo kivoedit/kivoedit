@@ -10,7 +10,7 @@ const money = (v: number) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 /** Everything a plan includes, as plain lines (limits included, so nothing hides in small print). */
 function perks(p: Plan): string[] {
   return [
-    p.appEditor ? "Edit in EditMax: AI chat + timeline" : "Edit through your own AI (no in-app editor)",
+    p.appEditor ? "Edit in KivoEdit: AI chat + timeline" : "Edit through your own AI (no in-app editor)",
     "Works with ChatGPT, Claude, Cursor & more",
     `Up to ${p.maxFootageMinutes} min of footage per video`,
     `${p.revisionsPerVideo} free changes per video`,

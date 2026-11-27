@@ -1,5 +1,5 @@
 /**
- * Editing skills: one manifest per thing the EditMax engine can do (not to be confused with lib/skills.ts, the
+ * Editing skills: one manifest per thing the KivoEdit engine can do (not to be confused with lib/skills.ts, the
  * SKILL.md files handed to AI agents). The registry is the single list the docs, the capability check
  * (`npm run skills:check`) and the MCP "what can you do" answer are built from.
  */
@@ -30,7 +30,7 @@ export interface SkillSource {
   repo: string;
   /** Its licence as published on the day of review. */
   license: string;
-  /** What was taken: always an idea or a technique. No source code from these repositories is in EditMax. */
+  /** What was taken: always an idea or a technique. No source code from these repositories is in KivoEdit. */
   took: string;
 }
 

@@ -135,7 +135,7 @@ export function ReviewForm({
     return (
       <div className="text-center">
         <p className="text-[28px] font-extrabold tracking-[-0.035em] text-snow">Thank you!</p>
-        <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-fog">{consent ? "We read every review. Yours will appear on editmax.video once it's checked." : "We read every review. Yours stays private, as you asked."}</p>
+        <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-fog">{consent ? "We read every review. Yours will appear on kivoedit.com once it's checked." : "We read every review. Yours stays private, as you asked."}</p>
       </div>
     );
   }
@@ -183,7 +183,7 @@ export function ReviewForm({
           rows={4}
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder="What did you make, and how did EditMax do?"
+          placeholder="What did you make, and how did KivoEdit do?"
           className="mt-1.5 block w-full resize-none rounded-2xl border border-edge-2 bg-white px-4 py-3 text-[16px] text-snow outline-none placeholder:text-faint focus:border-snow/50 focus:ring-4 focus:ring-black/[0.06]"
         />
       </label>
@@ -199,7 +199,7 @@ export function ReviewForm({
       </div>
       <label className="flex items-start gap-3 rounded-2xl bg-night-3 p-3.5 text-[13.5px] leading-snug text-fog">
         <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#0c0c0c]" />
-        EditMax can show this review on its website with the name above.
+        KivoEdit can show this review on its website with the name above.
       </label>
       {consent && <PhotoPicker photo={picked} onPhoto={setPicked} show={showPhoto} onShow={setShowPhoto} />}
       {error && (

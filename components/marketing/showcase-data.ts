@@ -1,6 +1,6 @@
 import showcase from "@/lib/showcase.json";
 
-/** Real footage for the site: free-license Pexels clips edited by the EditMax engine (scripts/build-showcase.ts). */
+/** Real footage for the site: free-license Pexels clips edited by the KivoEdit engine (scripts/build-showcase.ts). */
 export interface ShowcaseClip {
   id: string;
   label: string;

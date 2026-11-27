@@ -55,12 +55,12 @@ export function checkEnv(service: "web" | "worker"): void {
   if (e.ALLOW_PRIVATE_URLS === "true") errors.push("ALLOW_PRIVATE_URLS — must be false in production (SSRF protection)");
   if (service === "web" && !e.SUPPORT_EMAIL) warnings.push("SUPPORT_EMAIL missing — the footer Contact link shows a placeholder");
   if (service === "web" && (!e.LEGAL_ENTITY || !e.LEGAL_ADDRESS || !e.LEGAL_JURISDICTION))
-    warnings.push("LEGAL_ENTITY / LEGAL_ADDRESS / LEGAL_JURISDICTION missing — Terms and Privacy show placeholders instead of who runs EditMax");
+    warnings.push("LEGAL_ENTITY / LEGAL_ADDRESS / LEGAL_JURISDICTION missing — Terms and Privacy show placeholders instead of who runs KivoEdit");
   if (e.MUSIC_DIR?.includes("samples")) warnings.push("MUSIC_DIR points at the dev test beat — add licensed tracks to assets/music");
 
   for (const w of warnings) console.warn(`[env] warning: ${w}`);
   if (errors.length) {
-    console.error(`[env] EditMax ${service} cannot start — missing or invalid settings:\n  - ${errors.join("\n  - ")}`);
+    console.error(`[env] KivoEdit ${service} cannot start — missing or invalid settings:\n  - ${errors.join("\n  - ")}`);
     throw new Error("Invalid production environment (see messages above)");
   }
 }

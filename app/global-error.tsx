@@ -6,7 +6,7 @@ export default function GlobalError({ reset }: { error: Error & { digest?: strin
     <html lang="en">
       <body style={{ margin: 0, minHeight: "100dvh", display: "grid", placeItems: "center", background: "#ffffff", color: "#0c0c0c", fontFamily: "system-ui, sans-serif", textAlign: "center" }}>
         <div>
-          <h1 style={{ fontSize: 40, fontWeight: 500, letterSpacing: "-0.03em", margin: 0 }}>EditMax hit a snag.</h1>
+          <h1 style={{ fontSize: 40, fontWeight: 500, letterSpacing: "-0.03em", margin: 0 }}>KivoEdit hit a snag.</h1>
           <p style={{ color: "#3f434b" }}>Please try again in a moment.</p>
           <button
             type="button"

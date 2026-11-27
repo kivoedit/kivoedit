@@ -20,11 +20,11 @@ const EASE = "ease-[cubic-bezier(0.16,1,0.3,1)]";
 
 function Brand() {
   return (
-    <Link href="/" className="flex items-center gap-2" aria-label="EditMax home">
+    <Link href="/" className="flex items-center gap-2" aria-label="KivoEdit home">
       <span className="grid size-8 place-items-center rounded-full border border-edge bg-white sm:size-9">
         <LogoMark className="size-[72%]" />
       </span>
-      <span className="ml-0.5 text-lg font-bold tracking-[-0.03em] text-snow sm:text-xl">EditMax</span>
+      <span className="ml-0.5 text-lg font-bold tracking-[-0.03em] text-snow sm:text-xl">KivoEdit</span>
     </Link>
   );
 }
@@ -34,7 +34,7 @@ const Back = ({ className }: { className?: string }) => <IconArrowRight classNam
 /**
  * The 404, in the site's clean light look: one viewport on the soft grey surface, a giant faint "404" stretched to the
  * window (scaleX 1.15, scaleY measured from the window height × 1.4) with a soft oval over it, masked away towards the
- * bottom; a real EditMax edit where the oval is; pill links; and a menu panel that slides in from the right with its
+ * bottom; a real KivoEdit edit where the oval is; pill links; and a menu panel that slides in from the right with its
  * items rising one after another and "Back to Home" fading in last.
  */
 export function NotFoundView() {
@@ -102,7 +102,7 @@ export function NotFoundView() {
         </button>
       </nav>
 
-      {/* A real EditMax edit where the hole of the oval sits. */}
+      {/* A real KivoEdit edit where the hole of the oval sits. */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center" style={{ marginTop: "calc(-6vh - 40px)" }}>
         <div className="flex h-[85vh] w-[120vw] items-center justify-center sm:h-[70vh] sm:w-[70vw] md:h-[78vh] md:w-[62vw]">
           {clip && (

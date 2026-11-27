@@ -35,16 +35,16 @@ export function noticeText(notices: Notice[]): string {
   if (has("no_ai"))
     out.push(
       DEV
-        ? "The AI editor isn't connected, so this edit used EditMax's basic rules (no AI hooks or smart shot picks). (Setup: add GEMINI_API_KEY to .env — free key at aistudio.google.com/apikey — and restart the worker.)"
-        : "This version was made with EditMax's basic editor.",
+        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: add GEMINI_API_KEY to .env — free key at aistudio.google.com/apikey — and restart the worker.)"
+        : "This version was made with KivoEdit's basic editor.",
     );
   else if (has("ai_quota"))
     out.push(
       DEV
-        ? "The AI hit its usage limit, so this edit used EditMax's basic editor. (Setup: the free Gemini tier allows about 20 requests per model per day — turn on billing for the key in Google AI Studio.)"
-        : "The AI is very busy right now, so I used EditMax's basic editor for this one. Ask for a new take in a few minutes.",
+        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: the free Gemini tier allows about 20 requests per model per day — turn on billing for the key in Google AI Studio.)"
+        : "The AI is very busy right now, so I used KivoEdit's basic editor for this one. Ask for a new take in a few minutes.",
     );
-  else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used EditMax's basic editor. Ask for a new take to try again.");
+  else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used KivoEdit's basic editor. Ask for a new take to try again.");
   if (has("speech_from_audio") && (has("no_asr") || has("asr_failed"))) out.push("I kept your speech whole and cut out the pauses.");
   if (has("no_music_library") && DEV) out.push("(Setup: the music library is empty, so your clips keep their own sound. Add licensed tracks to assets/music — see docs/COSTS.md.)");
   return out.join("\n\n");

@@ -13,15 +13,15 @@ export default function TermsPage() {
       title="Terms of Service"
       intro={
         <>
-          These terms are the agreement between you and {l.entity} (&quot;EditMax&quot;, &quot;we&quot;) for using EditMax — the website, the editor, the API and the MCP connection. By creating an account or using EditMax you agree to
-          them. If you don&apos;t agree, please don&apos;t use EditMax.
+          These terms are the agreement between you and {l.entity} (&quot;KivoEdit&quot;, &quot;we&quot;) for using KivoEdit — the website, the editor, the API and the MCP connection. By creating an account or using KivoEdit you agree to
+          them. If you don&apos;t agree, please don&apos;t use KivoEdit.
         </>
       }
     >
       <h2>1. Your account</h2>
       <ul>
         <li>You must be at least 16 years old, or the age of digital consent where you live if that&apos;s higher.</li>
-        <li>You sign in with an email link or with Google. Keep access to that email or Google account secure — anything done in your EditMax account is your responsibility.</li>
+        <li>You sign in with an email link or with Google. Keep access to that email or Google account secure — anything done in your KivoEdit account is your responsibility.</li>
         <li>One person per account. Don&apos;t share accounts or create several to get extra free videos or trials.</li>
       </ul>
 
@@ -50,29 +50,29 @@ export default function TermsPage() {
 
       <h2>3. Your content</h2>
       <p>
-        <strong>You own your content</strong> — the clips, audio and links you add, and the videos EditMax makes from them. You give us a limited, worldwide licence to store, process, copy and transform your content only to provide EditMax to
+        <strong>You own your content</strong> — the clips, audio and links you add, and the videos KivoEdit makes from them. You give us a limited, worldwide licence to store, process, copy and transform your content only to provide KivoEdit to
         you: to analyse your footage, transcribe speech, render your videos, keep versions and show them back to you. This licence ends when you delete the content, except for copies held in backups for a short time.
       </p>
       <p>
         To make your videos, parts of your content are processed by our service providers (for example AI providers that analyse footage and transcribe speech). See the <Link href="/privacy">Privacy Policy</Link> for who they are.
         We don&apos;t use your footage to train AI models, and we don&apos;t allow our providers to.
       </p>
-      <p>You confirm that you have the rights to everything you upload or link — including the people, music and footage in it — and that using it with EditMax doesn&apos;t break anyone&apos;s rights or any law.</p>
+      <p>You confirm that you have the rights to everything you upload or link — including the people, music and footage in it — and that using it with KivoEdit doesn&apos;t break anyone&apos;s rights or any law.</p>
 
       <h2>4. Acceptable use</h2>
-      <p>Don&apos;t use EditMax to create, upload or share:</p>
+      <p>Don&apos;t use KivoEdit to create, upload or share:</p>
       <ul>
         <li>anything illegal, or that infringes copyright, trademark, privacy or publicity rights;</li>
         <li>sexual content involving minors (reported to the authorities), or intimate content of anyone without their consent;</li>
         <li>content that harasses, threatens or promotes violence or hatred against people;</li>
         <li>deceptive media made to mislead people about real people or events;</li>
-        <li>malware, spam, or attempts to break, overload, scrape or reverse-engineer EditMax, get around limits, or access other people&apos;s accounts.</li>
+        <li>malware, spam, or attempts to break, overload, scrape or reverse-engineer KivoEdit, get around limits, or access other people&apos;s accounts.</li>
       </ul>
       <p>We may remove content and suspend or close accounts that break these rules. Where the law requires it, we&apos;ll report illegal content.</p>
 
       <h2>5. AI-generated edits</h2>
       <p>
-        EditMax edits automatically. AI can make mistakes — a misheard caption, a cut in the wrong place, a title that doesn&apos;t fit. Review your video before you publish it; you&apos;re responsible for what you publish. Similar
+        KivoEdit edits automatically. AI can make mistakes — a misheard caption, a cut in the wrong place, a title that doesn&apos;t fit. Review your video before you publish it; you&apos;re responsible for what you publish. Similar
         edits may be produced for other users, so edits aren&apos;t guaranteed to be unique.
       </p>
 
@@ -84,25 +84,25 @@ export default function TermsPage() {
 
       <h2>7. Copyright complaints</h2>
       <p>
-        If you believe content on EditMax infringes your copyright, email <a href={`mailto:${l.email}`}>{l.email}</a> with: your contact details, the work you own, where the infringing content is, a statement that you believe in good
+        If you believe content on KivoEdit infringes your copyright, email <a href={`mailto:${l.email}`}>{l.email}</a> with: your contact details, the work you own, where the infringing content is, a statement that you believe in good
         faith the use isn&apos;t authorised, and a statement that your notice is accurate and that you&apos;re the owner or allowed to act for them. We&apos;ll act on valid notices promptly.
       </p>
 
       <h2>8. The service</h2>
       <p>
-        We work hard to keep EditMax fast and reliable, but we can&apos;t promise it will always be available or error-free. We may change, add or remove features. Features marked as beta may change or stop. We&apos;ll give
+        We work hard to keep KivoEdit fast and reliable, but we can&apos;t promise it will always be available or error-free. We may change, add or remove features. Features marked as beta may change or stop. We&apos;ll give
         reasonable notice before removing something you pay for.
       </p>
 
       <h2>9. Ending your account</h2>
       <p>
-        You can stop using EditMax and delete your account at any time (email us if you need help). We may suspend or end accounts that break these terms or the law, or that we must close for legal reasons. Paid access you&apos;ve
+        You can stop using KivoEdit and delete your account at any time (email us if you need help). We may suspend or end accounts that break these terms or the law, or that we must close for legal reasons. Paid access you&apos;ve
         already bought stays until the end of the period unless the account was closed for a serious breach.
       </p>
 
       <h2>10. Disclaimers and liability</h2>
       <p>
-        EditMax is provided &quot;as is&quot; and &quot;as available&quot;. To the fullest extent the law allows, we disclaim implied warranties of merchantability, fitness for a particular purpose and non-infringement. We
+        KivoEdit is provided &quot;as is&quot; and &quot;as available&quot;. To the fullest extent the law allows, we disclaim implied warranties of merchantability, fitness for a particular purpose and non-infringement. We
         aren&apos;t liable for indirect, incidental, special or consequential losses, or for lost profits, revenue or data. Our total liability for any claim is limited to the amount you paid us in the 12 months before the claim (or
         US$50 if you haven&apos;t paid). Nothing in these terms limits liability that can&apos;t be limited by law, or your statutory consumer rights.
       </p>
@@ -115,7 +115,7 @@ export default function TermsPage() {
       </p>
 
       <h2>12. Changes to these terms</h2>
-      <p>If we make material changes we&apos;ll tell you by email or in the app at least 14 days before they apply. Continuing to use EditMax after that means you accept the new terms.</p>
+      <p>If we make material changes we&apos;ll tell you by email or in the app at least 14 days before they apply. Continuing to use KivoEdit after that means you accept the new terms.</p>
 
       <h2>13. Contact</h2>
       <p>

@@ -213,7 +213,7 @@ function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; on
     <div className="flex h-full flex-col p-3 lg:items-center lg:px-0 lg:py-4">
       <div className="flex items-center justify-between px-2 py-1 lg:px-0">
         {/* Ref 02's white logo tile in the rail; the full wordmark in the drawer. */}
-        <Link href="/app" onClick={onNavigate} aria-label="EditMax home" className="anim-tile hidden size-10 place-items-center rounded-[12px] bg-white shadow-nav lg:grid" style={rise(40)}>
+        <Link href="/app" onClick={onNavigate} aria-label="KivoEdit home" className="anim-tile hidden size-10 place-items-center rounded-[12px] bg-white shadow-nav lg:grid" style={rise(40)}>
           <LogoMark className="size-[72%]" />
         </Link>
         <Logo href="/app" className="lg:hidden" />

@@ -5,7 +5,7 @@ import { IconX } from "../icons";
 import { Button, Spinner, cx } from "../ui";
 import { PhotoChoice } from "./ReviewForm";
 
-const DISMISS_KEY = "editmax-review-dismissed";
+const DISMISS_KEY = "kivoedit-review-dismissed";
 
 /**
  * Asks for a review after someone downloads a finished video. Every rating is accepted (good or bad); the text is only
@@ -69,7 +69,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
   };
 
   return (
-    <div role="dialog" aria-label="Rate EditMax" className="absolute bottom-4 right-4 z-30 w-[min(360px,calc(100%-2rem))] rounded-[22px] border border-edge bg-white/95 p-5 text-left shadow-lift backdrop-blur-xl">
+    <div role="dialog" aria-label="Rate KivoEdit" className="absolute bottom-4 right-4 z-30 w-[min(360px,calc(100%-2rem))] rounded-[22px] border border-edge bg-white/95 p-5 text-left shadow-lift backdrop-blur-xl">
       <button type="button" onClick={dismiss} aria-label="Close" className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-full text-faint transition hover:bg-night-3 hover:text-snow">
         <IconX className="size-4" />
       </button>
@@ -83,7 +83,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
         </div>
       ) : (
         <form onSubmit={submit}>
-          <p className="pr-8 text-[17px] font-extrabold tracking-[-0.02em] text-snow">How did EditMax do?</p>
+          <p className="pr-8 text-[17px] font-extrabold tracking-[-0.02em] text-snow">How did KivoEdit do?</p>
           <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Your rating" onMouseLeave={() => setHover(0)}>
             {[1, 2, 3, 4, 5].map((n) => (
               <button
@@ -137,7 +137,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
               </div>
               <label className="flex items-start gap-2.5 text-[12.5px] leading-snug text-fog">
                 <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#0c0c0c]" />
-                EditMax can show this review on its website with the name above.
+                KivoEdit can show this review on its website with the name above.
               </label>
               {photo && consent && <PhotoChoice photo={photo} checked={showPhoto} onChange={setShowPhoto} compact />}
               {error && (

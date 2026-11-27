@@ -6,6 +6,8 @@ export const ANIMATION_LEVELS = ["minimal", "medium", "max"] as const;
 export const LENGTHS = [15, 30, 45, 60, 90] as const;
 export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
+/** Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. */
+export const DESIGNS = ["depth", "halo", "studio"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
@@ -39,11 +41,11 @@ export type GraphicType = (typeof GRAPHIC_TYPES)[number];
 /** What the user picks (or what the prompt implies). */
 export const EditOptionsSchema = z.object({
   vibe: z.enum(VIBES),
-  /** Let EditMax pick the vibe after watching the footage (speech-heavy -> vlog/talking, else hype). */
+  /** Let KivoEdit pick the vibe after watching the footage (speech-heavy -> vlog/talking, else hype). */
   autoVibe: z.boolean().default(false),
   /** Target length in seconds. */
   length: z.number().min(5).max(180),
-  /** Let EditMax pick the length from the amount of usable footage. */
+  /** Let KivoEdit pick the length from the amount of usable footage. */
   autoLength: z.boolean().default(false),
   animation: z.enum(ANIMATION_LEVELS),
   captions: CaptionsSchema,
@@ -58,6 +60,8 @@ export const EditOptionsSchema = z.object({
   note: z.string().max(1000).optional(),
   /** The chosen format's style brief ("Gym montage: hard cuts on every beat..."): guidance, never text to show. */
   brief: z.string().max(500).optional(),
+  /** A designed look around the person (none = the classic graphics). */
+  design: z.enum(["none", ...DESIGNS]).default("none"),
   resolution: z.enum(["720p", "1080p"]).default("1080p"),
   aspect: z.enum(ASPECTS).default("9:16"),
   watermark: z.boolean().default(false),
@@ -65,7 +69,7 @@ export const EditOptionsSchema = z.object({
   seed: z.number().int().default(1),
   /** Separate seed for the music pick, so "new music" doesn't reshuffle the whole edit. */
   musicSeed: z.number().int().default(1),
-  /** The user didn't pick a caption style: it follows the style (vibe), including one EditMax picks automatically. */
+  /** The user didn't pick a caption style: it follows the style (vibe), including one KivoEdit picks automatically. */
   captionsAuto: z.boolean().default(false),
   /** Enhance mode: keep the user's cut (order and timing) and only add captions, zooms, graphics and audio polish. */
   keepCut: z.boolean().default(false),
@@ -229,6 +233,8 @@ export interface EDL {
   grade?: string;
   /** How the hook graphic is drawn. */
   hookStyle?: "box" | "poster" | "cinema" | "marker" | "comic";
+  /** A designed look drawn around the person (engine/design.ts); unset = the classic graphics. */
+  design?: (typeof DESIGNS)[number];
   /** Beat times on the output timeline (music only) and how hard the picture pulses on them (0 = off). */
   beats?: number[];
   beatPulse?: number;

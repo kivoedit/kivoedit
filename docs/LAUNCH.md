@@ -1,10 +1,10 @@
-# Launching EditMax — step by step
+# Launching KivoEdit — step by step
 
 Everything in the code is done and tested locally. What's left needs your accounts, keys, money or a domain, which
 only you can create. Work top to bottom; each step ends with a check you can run.
 
 `npm run check` tests every integration live (read-only, free). `npm run setup` asks for keys, tests each one and
-saves it to `.env` only when it works. In development, **EditMax → Setup** (`/app/setup`) shows the same checks.
+saves it to `.env` only when it works. In development, **KivoEdit → Setup** (`/app/setup`) shows the same checks.
 
 ---
 
@@ -12,20 +12,22 @@ saves it to `.env` only when it works. In development, **EditMax → Setup** (`/
 
 | Key | Where | What it turns on |
 |---|---|---|
-| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Word-by-word captions, filler-word removal, exact jump cuts |
-| `GEMINI_API_KEY` | aistudio.google.com → *Get API key* → *Create API key* | Footage understanding, AI shot picks, hooks and graphics, chat changes |
+| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Word-by-word captions, filler-word removal, exact jump cuts, planning the edit, and quick AI viewing of clips when Gemini can't answer |
+| `GEMINI_API_KEY` | aistudio.google.com → *Get API key* → *Create API key* | Watching the whole video (the best footage understanding), AI shot picks, chat changes |
 
 1. Create both keys (sign in with Google for AI Studio; any email for Groq).
-2. In the EditMax folder: `npm run setup` → paste each key when asked.
-3. Restart both processes: stop and re-run `npm run dev` and `npm run worker`.
+2. In the KivoEdit folder: `npm run setup` → paste each key when asked.
+3. Restart both processes: stop and re-run `npm run dev` and `npm run worker` (both start Docker Desktop and the
+   database first if they aren't running).
 4. Test: make a video from a clip of you talking. You should get captions and a chat reply that knows the content.
 
 Free tiers are fine for testing. Before real users upload footage, turn on billing for the Gemini API key (paid tier
-content isn't used to train Google's models) and add a payment method in Groq.
+content isn't used to train Google's models) and add a payment method in Groq. On the free tiers Gemini often doesn't
+answer in time and Groq's vision model takes about 2 clips a minute, so edits with many clips are slow until then.
 
 ## 2. Music library (before launch, optional)
 
-EditMax ships only a generated test beat, which is never put into real edits. Buy or license tracks you're allowed to use
+KivoEdit ships only a generated test beat, which is never put into real edits. Buy or license tracks you're allowed to use
 inside an app (a business/SaaS licence), put the files in `assets/music/`, and add each to `assets/music/manifest.json`:
 
 ```json
@@ -52,7 +54,7 @@ The paywall, checkout, webhooks, plan switches and cancellations are built. Whop
    **$19/month** — and turn on "one per customer". The site always shows the renewal price next to the offer.
 3. Copy each plan's ID from the Whop dashboard into those seven variables.
 4. Dashboard → Developer → create an **API key** → `WHOP_API_KEY`.
-5. Dashboard → Developer → **Webhooks** → add `https://YOUR-DOMAIN/api/webhooks/whop` (membership and payment
+5. Dashboard → Developer → **Webhooks** → add `https://kivoedit.com/api/webhooks/whop` (membership and payment
    events) → copy the secret → `WHOP_WEBHOOK_SECRET`.
 6. `npm run setup` (answer **y** to Whop) or paste them into `.env`, then `npm run check` — every plan ID is looked up
    in Whop and must show ✔.
@@ -65,20 +67,20 @@ production).
 ## 4. Sign-in emails — Resend (≈15 min)
 
 1. resend.com → add your domain → add the DNS records it shows → wait for *Verified*.
-2. Create an API key → `RESEND_API_KEY`; set `EMAIL_FROM="EditMax <login@your-domain>"`.
+2. Create an API key → `RESEND_API_KEY`; set `EMAIL_FROM="KivoEdit <login@your-domain>"`.
 3. `npm run check` → Resend ✔ (it also checks the domain is verified).
 
 ## 5. Google sign-in (optional, ≈10 min)
 
 console.cloud.google.com → APIs & Services → Credentials → OAuth client (Web). Authorised redirect URIs:
-`http://localhost:3100/api/auth/callback/google` (this PC) and `https://YOUR-DOMAIN/api/auth/callback/google` (server).
+`http://localhost:3100/api/auth/callback/google` (this PC) and `https://kivoedit.com/api/auth/callback/google` (server).
 Then `npm run setup -- --google` — it tests the client ID and secret live before saving them.
 
 ## 6. Video storage — Cloudflare R2 (≈15 min)
 
 1. Cloudflare → R2 → create a bucket (e.g. `volt-media`).
 2. R2 → Manage API tokens → create a token with **Object Read & Write** on that bucket.
-3. Bucket → Settings → **CORS**: allow `PUT` and `GET` from `https://YOUR-DOMAIN` with header `Content-Type`
+3. Bucket → Settings → **CORS**: allow `PUT` and `GET` from `https://kivoedit.com` with header `Content-Type`
    (browsers upload straight to R2 with signed links).
 4. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `S3_REGION=auto`,
    `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check` → R2 ✔.
@@ -87,10 +89,12 @@ Then `npm run setup -- --google` — it tests the client ID and secret live befo
 
 Full details: [DEPLOY.md](DEPLOY.md). In short:
 
-1. Buy a domain; rent a server (4 vCPU / 8 GB, e.g. Hetzner CX32 ≈ $10–20/month) with Docker installed.
-2. Point the domain's A record at the server.
-3. Copy `.env.production.example` to `.env.production` and fill it in (everything from steps 1–6, plus
-   `APP_URL=https://your-domain`, a fresh `BETTER_AUTH_SECRET`, `SUPPORT_EMAIL`).
+1. Domain: kivoedit.com. Server: a **VPS** with Docker (4 vCPU / 8 GB or more, e.g. Hostinger KVM 4 or Hetzner
+   CX32, ≈ $10–20/month). Shared "web hosting" or Node.js app hosting can't run KivoEdit: it needs Docker for the
+   database and the FFmpeg video worker.
+2. Point kivoedit.com's A record (and `www`) at the server's IP.
+3. Copy `.env.production.example` to `.env.production` and fill it in (everything from steps 1–6; the domain,
+   `APP_URL=https://kivoedit.com`, sender and support address are already filled in; add a fresh `BETTER_AUTH_SECRET`).
 4. `docker compose -f compose.prod.yml up -d --build` (Caddy gets the HTTPS certificate automatically).
 5. `docker compose -f compose.prod.yml exec web npm run check` → all launch items ✔.
 6. Make a real video end to end, buy a plan with your own card, download, cancel.

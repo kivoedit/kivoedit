@@ -23,4 +23,4 @@ fi
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 mkdir -p /opt/volt /var/backups/volt
-echo "Server ready. Next: put the EditMax code in /opt/volt, create .env.production, run deploy/deploy.sh"
+echo "Server ready. Next: put the KivoEdit code in /opt/volt, create .env.production, run deploy/deploy.sh"

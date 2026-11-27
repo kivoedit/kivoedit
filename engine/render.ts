@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
+import { layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
 import { sfxEvents, writeSfxTrack } from "./sfx";
 import { config } from "./config";
 import { expr, ffmpeg, hdrToSdr } from "./ffmpeg";
@@ -226,7 +227,20 @@ export async function renderEdl(
     ),
   );
 
-  await writeFile(path.join(dir, "overlay.ass"), buildAss(edl, words), "utf8");
+  // A designed look (engine/design.ts): the person's matte and the graphics layers. Never fatal: without them the edit
+  // renders with the classic graphics.
+  let look: PreparedLook | null = null;
+  if (edl.design) {
+    try {
+      look = await prepareLook(edl, segFiles, dir);
+      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")}`);
+    } catch (e) {
+      console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+  // Graphics the look drew itself stay out of the caption layer.
+  const assEdl = look ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look!.handled.has(g.type)) } : edl;
+  await writeFile(path.join(dir, "overlay.ass"), buildAss(assEdl, words), "utf8");
 
   const n = segFiles.length;
   const T = edl.duration;
@@ -236,6 +250,13 @@ export async function renderEdl(
   if (edl.music) args.push("-stream_loop", "-1", "-ss", n3(edl.music.start), "-i", edl.music.file);
   const sfxIndex = n + (edl.music ? 1 : 0);
   if (hasSfx) args.push("-i", "sfx.wav");
+  let nextInput = sfxIndex + (hasSfx ? 1 : 0);
+  const lookInputs = look
+    ? {
+        matte: (args.push("-i", path.basename(look.matte)), `[${nextInput++}:v]`),
+        layers: look.layers.map((l) => (args.push(...layerInputArgs(l)), { ...l, label: `[${nextInput++}:v]` })),
+      }
+    : null;
 
   const fontsDir = config.fontsDir;
   const hasFonts = existsSync(fontsDir) && readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
@@ -243,8 +264,14 @@ export async function renderEdl(
 
   const graph: string[] = [];
   graph.push(`${segFiles.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${n}:v=1:a=1[cv][ca]`);
-  // Colour grade first, then text and graphics on top (so captions stay pure white).
-  graph.push(`[cv]${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vout]`);
+  // Colour grade first, then the look's layers around the person, then text and graphics on top (so captions stay pure white).
+  if (look && lookInputs) {
+    graph.push(`[cv]${edl.grade || "null"}[graded]`);
+    const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layers: lookInputs.layers, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    graph.push(...lk.graph, `${lk.out}ass=overlay.ass${fontsOpt}[vout]`);
+  } else {
+    graph.push(`[cv]${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vout]`);
+  }
   // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of presence).
   const voice = edl.talking ? "highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2," : "";
   graph.push(`[ca]${voice}volume=${n3(edl.originalAudioVolume)}[base]`);

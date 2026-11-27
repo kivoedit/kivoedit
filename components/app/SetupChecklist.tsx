@@ -38,11 +38,11 @@ export function SetupChecklist() {
   return (
     <div className="mx-auto max-w-3xl px-5 py-10 sm:py-14">
       <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.12em] text-faint">Development</p>
-      <h1 className="mt-2 text-[32px] font-medium tracking-[-0.03em] text-snow">Connect EditMax</h1>
+      <h1 className="mt-2 text-[32px] font-medium tracking-[-0.03em] text-snow">Connect KivoEdit</h1>
       <p className="mt-2 max-w-xl text-[15px] text-fog">Each service is tested live with the key in your .env — nothing is changed in any account, and keys never leave the server.</p>
 
       <div className="mt-6 rounded-2xl border border-edge bg-surface p-4 text-[14px] text-snow">
-        <p className="font-semibold">Fastest way: run this in a terminal in the EditMax folder</p>
+        <p className="font-semibold">Fastest way: run this in a terminal in the KivoEdit folder</p>
         <code className="mt-2 block rounded-lg bg-night px-3 py-2 font-mono text-[13px] text-snow ring-1 ring-edge">npm run setup</code>
         <p className="mt-2 text-[13px] text-fog">It asks for each key, tests it, and saves it only when it works. Then restart the app and the worker.</p>
       </div>

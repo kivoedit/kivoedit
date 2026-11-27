@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and (re)start EditMax. Run on the server from /opt/volt:  bash deploy/deploy.sh
+# Build and (re)start KivoEdit. Run on the server from /opt/volt:  bash deploy/deploy.sh
 # Add more workers for more rendering capacity:  WORKERS=2 bash deploy/deploy.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

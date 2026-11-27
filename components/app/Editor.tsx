@@ -505,8 +505,8 @@ export function Editor({ initial }: { initial: Detail }) {
                     rows={1}
                     maxLength={500}
                     disabled={!version}
-                    aria-label="Tell EditMax what to change"
-                    placeholder={version ? "Tell EditMax what to change…" : "Your first edit is on its way…"}
+                    aria-label="Tell KivoEdit what to change"
+                    placeholder={version ? "Tell KivoEdit what to change…" : "Your first edit is on its way…"}
                     className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[14.5px]"
                   />
                   <MicButton

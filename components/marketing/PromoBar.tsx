@@ -32,7 +32,7 @@ const Spark = ({ delay }: { delay: number }) => (
  */
 export function PromoBar() {
   const items: Array<[ReactNode, string, string]> = [
-    [<Bolt key="b" />, `$${TRIAL.price} trial`, `Get full-access EditMax for $${TRIAL.price}`],
+    [<Bolt key="b" />, `$${TRIAL.price} trial`, `Get full-access KivoEdit for $${TRIAL.price}`],
     [<Gift key="g" />, `${PLANS.free.videos} free videos`, "When you sign up, no card needed"],
     [<Check key="c" />, "Cancel anytime", "One click, no questions asked"],
   ];
@@ -55,7 +55,7 @@ export function PromoBar() {
     <Link
       href={`/login?next=${encodeURIComponent("/app/billing?plan=trial")}`}
       className="ribbon ribbon-live group relative z-[51] flex h-[var(--promo-h)] items-center overflow-hidden outline-offset-[-3px]"
-      aria-label={`Try EditMax for $${TRIAL.price}: every ${PLANS[TRIAL.plan].name} feature for ${TRIAL.days} days`}
+      aria-label={`Try KivoEdit for $${TRIAL.price}: every ${PLANS[TRIAL.plan].name} feature for ${TRIAL.days} days`}
     >
       <span aria-hidden className="ribbon-shine pointer-events-none absolute inset-0" />
       <div className="promo-fade flex w-full overflow-hidden">

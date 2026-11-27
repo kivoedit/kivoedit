@@ -1,12 +1,12 @@
-# EditMax editing skills
+# KivoEdit editing skills
 
-What the EditMax engine can do, where each ability came from, and how new ones get added.
+What the KivoEdit engine can do, where each ability came from, and how new ones get added.
 Reviewed 18 November 2026. Star counts, licences and dates are what the GitHub API returned that day.
 
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
-them is linked into EditMax: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
+them is linked into KivoEdit: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-EditMax's own FFmpeg code. The result is 46 skills in 7 areas, all running in every edit today; six ideas
+KivoEdit's own FFmpeg code. The result is 48 skills in 7 areas, all running in every edit today; six ideas
 that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
@@ -25,14 +25,14 @@ clip through Groq Whisper.
 Public does not mean reusable. Each repository was judged on what it really does, its licence, how alive it is, what
 it would drag into our stack and what could go wrong.
 
-| Repository | What it really is | Stack and install | Licence | Activity | Verdict for EditMax |
+| Repository | What it really is | Stack and install | Licence | Activity | Verdict for KivoEdit |
 |---|---|---|---|---|---|
 | [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) (7.7k stars) | 42 FFmpeg command-line tools with a machine-readable contract, an MCP server, capability detection (`doctor`) and output verification | Python 3.10+ standard library, FFmpeg 6.1+, Node only for the installer | MIT | Created Sep 2026, pushed 16 Nov 2026, CI on three OSes, fuzzing | **Best source of technique.** Licence allows reuse, but it is a Python CLI and we are a TypeScript service. We took the ideas: probe first, capability detection where "unknown is not missing", verify the written file, one delivery table, keep originals |
 | [WyattBlue/auto-editor](https://github.com/WyattBlue/auto-editor) (6.0k stars) | A mature command-line tool that removes silence and motionless parts by audio level or motion | Single Nim binary | Unlicense (public domain) | Since 2020, pushed 16 Nov 2026, 0 open issues | Could be shelled out to, but our planner already cuts from word timestamps, which is more precise. Took: a margin of sound around speech, and motion as a second "nothing is happening" signal |
 | [veedstudio/open-edit](https://github.com/veedstudio/open-edit) (1.8k stars) | An agent-driven pipeline: transcribe, captions, motion graphics as HTML, review, reframe | TypeScript CLI, FFmpeg, WhisperX, headless Chrome, MediaPipe (Python 3.12) | Apache-2.0 | Created Jul 2026, pushed 11 Nov 2026 | **Not usable as a dependency:** several commands need a VEED login and call VEED or fal. Took: delivery review (blank first frame matters because apps use it as the cover; dead tail after the last sound) and caption cue rules |
-| [0xsline/OpenChatCut](https://github.com/0xsline/OpenChatCut) (3.2k stars) | A local desktop editor with a multi-track timeline, a built-in agent and MCP | Electron 43, React 19, Remotion, FFmpeg | **AGPL-3.0** | Created Jul 2026, pushed 12 Nov 2026 | **Do not copy or link.** AGPL would force EditMax's own source open if any of it ran in our service. Ideas only: one tool layer shared by the built-in agent and outside agents (we already do this in `lib/actions.ts`), edits applied as real timeline changes |
+| [0xsline/OpenChatCut](https://github.com/0xsline/OpenChatCut) (3.2k stars) | A local desktop editor with a multi-track timeline, a built-in agent and MCP | Electron 43, React 19, Remotion, FFmpeg | **AGPL-3.0** | Created Jul 2026, pushed 12 Nov 2026 | **Do not copy or link.** AGPL would force KivoEdit's own source open if any of it ran in our service. Ideas only: one tool layer shared by the built-in agent and outside agents (we already do this in `lib/actions.ts`), edits applied as real timeline changes |
 | [FireRedTeam/FireRed-OpenStoryline](https://github.com/FireRedTeam/FireRed-OpenStoryline) (3.7k stars) | An agent that searches media, writes a script, picks music and voice, and edits by conversation | Python 3.11, LangChain, MCP, model downloads, Docker | Apache-2.0 | Created Feb 2026, last push 31 Jul 2026 (quiet for 3.5 months) | Heavy and slowing down. Took: a speech rough cut that drops fillers and repeats, music chosen by mood with beat-synced cuts, a saved style as a reusable skill (our seven styles) |
-| [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) (85.9k stars) | Video written as HTML with data attributes, rendered frame by frame | TypeScript, headless Chrome (Puppeteer), FFmpeg, GSAP and others | Apache-2.0 | Created Mar 2026, pushed 17 Nov 2026, very active | **The one worth adopting later**, for designer-made motion templates. Not now: it needs Chrome in the worker and roughly doubles render time and memory. Logged as `motion.html-templates` (planned) |
+| [heygen-com/hyperframes](https://github.com/heygen-com/hyperframes) (85.9k stars) | Video written as HTML with data attributes, rendered frame by frame | TypeScript, headless Chrome (Puppeteer), FFmpeg, GSAP and others | Apache-2.0 | Created Mar 2026, pushed 17 Nov 2026, very active | Its approach (motion graphics as HTML, captured frame by frame in headless Chrome) is now how `motion.designed-looks` draws, with KivoEdit's own renderer and templates. To keep render time down, a layer is drawn only as much as it changes (loops and stills are repeated by FFmpeg) |
 | [remotion-dev/skills](https://github.com/remotion-dev/skills) (7.4k stars) | Instruction files that teach coding agents to write Remotion (React) videos | Remotion, React, a bundler, headless Chrome | None on the skills repo; Remotion itself is source-available and needs a paid licence for companies above three people | Pushed 16 Nov 2026 | **Ruled out on licence and weight.** HyperFrames covers the same need under Apache-2.0 |
 | [zaddy99999/video-editing-skills](https://github.com/zaddy99999/video-editing-skills) (0 stars) | Eight agent skills with Node scripts: auto-cut, hook overlay, captions, audio polish, loops, render QC, YouTube publish | Node 18+, FFmpeg, sharp, faster-whisper (Python) | MIT | Three weeks old, one author, no users | Too new to depend on. Its render QC (size, frame rate, length, loudness, true peak, black and frozen frames) and hard rules (never cut inside a word, short fades at every cut, captions last) are sound and we built our own |
 | [prathameshp107/video-editing](https://github.com/prathameshp107/video-editing) (1 star) | A folder of 16 agent skills and project templates for local editing | Python 3.10+, Pillow, FFmpeg | **No licence** | One push, Oct 2026 | **Cannot be reused at all:** no licence means all rights reserved. Nothing taken beyond the general idea of a brief and a shot log |
@@ -64,7 +64,7 @@ From [topic: video-editing](https://github.com/topics/video-editing) and [topic:
 ## 2. The catalogue
 
 Every skill below runs in real edits today and is proven by `npm run skills:check`. Ideas we decided not to build
-are listed in section 4 with the reason, so nobody re-adds them by accident (`editmax_list_skills` returns live
+are listed in section 4 with the reason, so nobody re-adds them by accident (`kivoedit_list_skills` returns live
 skills only).
 
 ### 1. Intelligent cutting
@@ -104,6 +104,7 @@ skills only).
 | `motion.overlays` Dynamic overlays | Live | A progress bar, the watermark on free videos, and sound effects that land with each graphic. | On our worker | `options.watermark`, `options.sfx` |
 | `motion.intro-outro` Intro and outro | Live | A hook card to open and a call to action to close, in the style's own look. | On our worker | `options.note` |
 | `motion.text-story` On-screen story for silent clips | Live | Footage with no talking still tells a story: a hook that matches the first shot, labels that name each moment as it happens, a big word on the strongest beat and an end card. | Worker + AI provider | `options.graphics` |
+| `motion.designed-looks` Designed looks | Live | Motion-graphics looks around the person, who is cut out of the frame: a giant word behind the head (Depth word), a glowing ring behind them with glass chips on key words (Halo), or a wine-red studio with gold type and glass cards (Studio). If a look can't be drawn, the edit renders with the classic graphics. | On our worker (Chrome) | `options.design` |
 
 ### 4. Audio editing
 
@@ -128,6 +129,7 @@ skills only).
 | `visual.upscale` Sharp upscaling | Live | Small or cropped footage is scaled with Lanczos and lightly sharpened so it holds up at 1080p. | On our worker | `options.resolution` |
 | `visual.stabilize` Video stabilisation | Live | Shaky handheld moments are smoothed automatically, with a slight push-in that hides the moving edge. One switch per shot in the editor. | Worker + AI provider | `shot.stabilize` |
 | `visual.blur-fill` Blurred background fill | Live | Sideways or wide clips can show the whole shot inside a vertical video, over a soft blurred copy of themselves, instead of being cropped. | On our worker | `shot.fit` |
+| `visual.person-cutout` Person cut-out | Live | Finds the person in every frame (a soft matte that keeps hair and edges) so graphics can sit behind them or the background can be replaced. MODNet (Apache-2.0) run with ONNX Runtime on the worker's CPU. | On our worker | `MATTE_THREADS` |
 | `visual.quick-view` Quick AI viewing | Live | When Gemini is slow, out of quota or not set up, a vision model on Groq reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit still opens on a real hook, skips unusable footage and crops around the subject. | Worker + AI provider (12 still frames per clip) | `VISION_MODEL` |
 
 ### 6. Short-form intelligence
@@ -151,7 +153,7 @@ skills only).
 ## 3. How skills are built in
 
 Skills are not plugins loaded at runtime. Each one is a manifest that points at engine code, so the list of what
-EditMax can do is always the list of what the code does.
+KivoEdit can do is always the list of what the code does.
 
 ```
 engine/skills/types.ts      the manifest shape
@@ -167,7 +169,7 @@ Every manifest carries:
 | Field | Meaning |
 |---|---|
 | `id` | Stable identifier, `<category>.<name>` |
-| `name`, `description` | Plain words, shown to agents by `editmax_list_skills` |
+| `name`, `description` | Plain words, shown to agents by `kivoedit_list_skills` |
 | `category` | One of the seven areas above |
 | `version` | Bumped when the skill's output changes |
 | `status` | `live` or `planned` |
@@ -188,7 +190,7 @@ Every manifest carries:
 - **The editor.** A finished version shows a "Quality checked" chip, or the number of things to look at, with the full
   list and the platforms the file is ready for.
 - **The chat.** If the check finds something, the assistant says so in the same message as "Your edit is ready".
-- **AI agents (MCP).** `editmax_list_skills` lists the live skills and their options. `editmax_get_video` returns the
+- **AI agents (MCP).** `kivoedit_list_skills` lists the live skills and their options. `kivoedit_get_video` returns the
   quality result with the download link.
 
 ### Adding a skill
@@ -228,7 +230,7 @@ need a runtime we have not cleared. Revisit only with a real need.
 |---|---|
 | Multilingual subtitles (translation) | Captions already follow the spoken language; translation adds a step few of our creators asked for |
 | HTML motion templates | Needs headless Chrome on the worker for an effect our own drawn graphics already cover |
-| Separate-microphone or multi-camera sync | Only matters for multi-camera projects, which EditMax does not take |
+| Separate-microphone or multi-camera sync | Only matters for multi-camera projects, which KivoEdit does not take |
 | Custom LUT upload | Each style already has its own grade; a file upload and parser for a rarely used option |
 | Background removal | Needs a segmentation model: licence, GPU cost and privacy review first |
 | Face detection for graphics | Needs a face model; captions and labels already keep clear of the speaker in talking videos |

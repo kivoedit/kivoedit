@@ -12,7 +12,7 @@ const COLS: Array<[string, Array<[string, string]>]> = [
 const real = (v: string) => (v && !v.startsWith("[") && !v.endsWith("example.com") ? v : null);
 
 /**
- * The footer every product site has, in clippfy.pro's layout: the logo and a line about EditMax, three link columns,
+ * The footer every product site has, in clippfy.pro's layout: the logo and a line about KivoEdit, three link columns,
  * the copyright row, and the brand name set huge and faint underneath.
  */
 export function Footer({ embedded: _embedded }: { embedded?: boolean } = {}) {
@@ -44,13 +44,13 @@ export function Footer({ embedded: _embedded }: { embedded?: boolean } = {}) {
           </div>
         </div>
         <div className="mt-14 flex flex-col gap-2 border-t border-edge pt-6 text-[13px] text-faint md:flex-row md:items-center md:justify-between">
-          <p>© {new Date().getFullYear()} EditMax. All rights reserved.</p>
+          <p>© {new Date().getFullYear()} KivoEdit. All rights reserved.</p>
           <p>{line || "Made for people who post every day"}</p>
         </div>
-        <p className="mt-3 text-[12px] leading-relaxed text-faint/80">Videos on this site are EditMax edits of free Pexels footage; captions come from sample voiceovers.</p>
+        <p className="mt-3 text-[12px] leading-relaxed text-faint/80">Videos on this site are KivoEdit edits of free Pexels footage; captions come from sample voiceovers.</p>
       </div>
       <p aria-hidden className="pointer-events-none mx-auto -mb-[0.2em] mt-6 select-none whitespace-nowrap text-center text-[clamp(84px,19vw,270px)] font-semibold leading-none tracking-[-0.06em] text-night-4">
-        EditMax
+        KivoEdit
       </p>
     </footer>
   );

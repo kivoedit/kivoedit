@@ -6,10 +6,10 @@ import { cn } from "@/lib/utils";
 /**
  * The founder's chosen button set (21st.dev "Liquid Glass" button, plus its Button and MetalButton), kept as close to
  * the original as possible. Two differences: no extra packages (`cva` and Radix `Slot` are replaced by the small
- * helpers below, with the same behaviour), and the shadcn colour names (primary, ring, …) map to EditMax's own
+ * helpers below, with the same behaviour), and the shadcn colour names (primary, ring, …) map to KivoEdit's own
  * palette in app/globals.css, so nothing here adds a colour.
  *
- * Every other EditMax button gets the same liquid-glass rim through CSS (`.btn`, `.btn-glow`, `.glass-light`,
+ * Every other KivoEdit button gets the same liquid-glass rim through CSS (`.btn`, `.btn-glow`, `.glass-light`,
  * `.glass-dark` in app/globals.css), and <GlassFilter /> is mounted once in the root layout for the distortion.
  */
 

@@ -14,11 +14,11 @@ const mono = Geist_Mono({ subsets: ["latin"], variable: "--ff-mono", display: "s
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3100"),
-  title: { default: "EditMax: the AI video editor for your raw clips", template: "%s · EditMax" },
+  title: { default: "KivoEdit: the AI video editor for your raw clips", template: "%s · KivoEdit" },
   description:
-    "Drop your raw clips and EditMax cuts, captions, adds motion graphics and syncs everything to the beat in minutes. Change anything by chatting, or let Claude, ChatGPT and Cursor edit for you.",
-  applicationName: "EditMax",
-  openGraph: { title: "EditMax: raw clips in, scroll-stopping videos out", siteName: "EditMax", type: "website" },
+    "Drop your raw clips and KivoEdit cuts, captions, adds motion graphics and syncs everything to the beat in minutes. Change anything by chatting, or let Claude, ChatGPT and Cursor edit for you.",
+  applicationName: "KivoEdit",
+  openGraph: { title: "KivoEdit: raw clips in, scroll-stopping videos out", siteName: "KivoEdit", type: "website" },
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light", width: "device-width", initialScale: 1 };

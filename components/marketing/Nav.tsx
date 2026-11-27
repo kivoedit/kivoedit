@@ -24,7 +24,7 @@ export async function Nav() {
         <div className="flex shrink-0 items-center gap-2">
           {signedIn ? (
             <Link href="/app" className="btn btn-primary btn-sm h-11 px-5">
-              Open EditMax <IconArrowRight className="size-4" />
+              Open KivoEdit <IconArrowRight className="size-4" />
             </Link>
           ) : (
             <>

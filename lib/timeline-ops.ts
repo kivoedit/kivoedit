@@ -5,7 +5,7 @@ import type { EditableTimeline } from "./projects";
 
 /**
  * Precise timeline operations for agents (MCP) — the same hand edits the timeline editor makes. Shots, text and
- * caption words are numbered from 1 as editmax_get_timeline lists them; all numbers refer to the timeline *before*
+ * caption words are numbered from 1 as kivoedit_get_timeline lists them; all numbers refer to the timeline *before*
  * the operations run, and operations apply in order. The result is one hand edit: rendered exactly, no AI, free.
  */
 const n = z.number().int().min(1);

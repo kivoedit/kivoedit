@@ -7,21 +7,21 @@ export const metadata: Metadata = { title: "Cookie Policy" };
 export default function CookiesPage() {
   const l = legal();
   const cookies: Array<[string, string, string]> = [
-    ["better-auth.session_token (__Secure- prefix on https)", "Keeps you signed in. Secure, HTTP-only, can't be read by scripts.", "30 days, renewed while you use EditMax"],
+    ["better-auth.session_token (__Secure- prefix on https)", "Keeps you signed in. Secure, HTTP-only, can't be read by scripts.", "30 days, renewed while you use KivoEdit"],
     ["Sign-in security cookies (better-auth state / verification)", "Protect Google sign-in and email links against forgery.", "Minutes — deleted after sign-in"],
   ];
   const storage: Array<[string, string]> = [
-    ["editmax-cookie-notice", "Remembers that you've seen the cookie notice."],
+    ["kivoedit-cookie-notice", "Remembers that you've seen the cookie notice."],
     ["Motion preference", "Remembers if you paused the moving videos and animations."],
     ["Editor drafts", "Keeps an unsent prompt or a half-made edit if you reload."],
   ];
   return (
     <LegalPage
       title="Cookie Policy"
-      intro={<>EditMax uses as few cookies as possible: only the ones needed to sign you in and keep your account secure. No advertising cookies, no tracking, no analytics cookies.</>}
+      intro={<>KivoEdit uses as few cookies as possible: only the ones needed to sign you in and keep your account secure. No advertising cookies, no tracking, no analytics cookies.</>}
     >
       <h2>Cookies we set</h2>
-      <p>These are strictly necessary, so they don&apos;t need consent — EditMax can&apos;t keep you signed in without them.</p>
+      <p>These are strictly necessary, so they don&apos;t need consent — KivoEdit can&apos;t keep you signed in without them.</p>
       <table>
         <thead>
           <tr>
@@ -63,12 +63,12 @@ export default function CookiesPage() {
       <h2>Other sites</h2>
       <p>
         When you pay, you&apos;re taken to Whop&apos;s checkout, and Google sign-in happens on Google&apos;s page. Those sites set their own cookies under their own policies. We don&apos;t load ads, social widgets or third-party
-        trackers on EditMax&apos;s pages.
+        trackers on KivoEdit&apos;s pages.
       </p>
 
       <h2>Your choices</h2>
       <p>
-        You can block or delete cookies in your browser settings. If you block EditMax&apos;s essential cookies you won&apos;t be able to stay signed in. If we ever add optional cookies (like analytics), we&apos;ll ask for your consent
+        You can block or delete cookies in your browser settings. If you block KivoEdit&apos;s essential cookies you won&apos;t be able to stay signed in. If we ever add optional cookies (like analytics), we&apos;ll ask for your consent
         first and update this page.
       </p>
 

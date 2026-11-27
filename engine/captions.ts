@@ -132,6 +132,6 @@ export function buildAss(edl: EDL, words: Word[]): string {
   }
 
   lines.push(...graphicsEvents(edl, edl.graphics ?? []));
-  if (edl.watermark) lines.push(dialogue(9, 0, edl.duration, "Mark", "{\\alpha&H60&}Made with EditMax"));
+  if (edl.watermark) lines.push(dialogue(9, 0, edl.duration, "Mark", "{\\alpha&H60&}Made with KivoEdit"));
   return lines.join("\n") + "\n";
 }

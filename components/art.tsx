@@ -6,7 +6,7 @@ import { cx } from "./ui";
 
 /* ---------------- brand ---------------- */
 
-/** EditMax mark: an "E" built from three timeline clips, with a pink playhead dot. */
+/** KivoEdit mark: an "E" built from three timeline clips, with a pink playhead dot. */
 export function LogoMark({ className, dark }: { className?: string; dark?: boolean }) {
   return (
     // Solid design.md colours (no gradient, so no shared SVG id that a hidden copy of the logo could break).
@@ -22,10 +22,10 @@ export function LogoMark({ className, dark }: { className?: string; dark?: boole
 
 export function Logo({ href = "/", dark, className, invert }: { href?: string; dark?: boolean; className?: string; invert?: boolean }) {
   return (
-    <Link href={href} className={cx("inline-flex min-h-11 items-center gap-2", className)} aria-label="EditMax home">
+    <Link href={href} className={cx("inline-flex min-h-11 items-center gap-2", className)} aria-label="KivoEdit home">
       <LogoMark dark={dark} />
       <span className={cx("text-[21px] font-extrabold leading-none tracking-[-0.04em]", invert ? "text-white" : "text-snow")}>
-        EditMax
+        KivoEdit
       </span>
     </Link>
   );

@@ -39,7 +39,7 @@ function FloatingCard({ f, px, py }: { f: Float; px: MotionValue<number>; py: Mo
 }
 
 /**
- * Four real EditMax edits at the hero's four sides (tablet and up), each at its own depth: they lean toward the
+ * Four real KivoEdit edits at the hero's four sides (tablet and up), each at its own depth: they lean toward the
  * pointer (spring-smoothed) and bob slowly. Phones get <HeroFan /> at the top of the hero instead.
  */
 export function HeroPhones() {
@@ -92,7 +92,7 @@ export function HeroFan() {
   );
 }
 
-/* ---------------- "See it in action": one raw clip, and what EditMax made of it ---------------- */
+/* ---------------- "See it in action": one raw clip, and what KivoEdit made of it ---------------- */
 
 export function SeeItInAction({ className, style }: { className?: string; style?: CSSProperties }) {
   const [open, setOpen] = useState(false);
@@ -182,7 +182,7 @@ function DemoModal({ onClose }: { onClose: () => void }) {
               </button>
             </div>
             <figcaption className="mt-3 text-[14px] text-fog">
-              Edited by EditMax · <b className="font-semibold text-snow">0:08</b>
+              Edited by KivoEdit · <b className="font-semibold text-snow">0:08</b>
             </figcaption>
           </figure>
         </div>

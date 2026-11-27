@@ -216,5 +216,50 @@
         "page": "https://www.pexels.com/video/36931662/"
       }
     ]
+  },
+  {
+    "id": "look-depth",
+    "label": "Depth word",
+    "scene": null,
+    "src": "/showcase/look-depth.mp4",
+    "poster": "/showcase/look-depth.jpg",
+    "shots": 1,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-halo",
+    "label": "Halo",
+    "scene": null,
+    "src": "/showcase/look-halo.mp4",
+    "poster": "/showcase/look-halo.jpg",
+    "shots": 2,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-studio",
+    "label": "Studio",
+    "scene": null,
+    "src": "/showcase/look-studio.mp4",
+    "poster": "/showcase/look-studio.jpg",
+    "shots": 1,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
   }
 ]

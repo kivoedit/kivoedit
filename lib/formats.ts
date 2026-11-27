@@ -1,7 +1,7 @@
-import type { AnimationLevel, CaptionStyleId, GraphicsLevel, Vibe } from "@/engine/types";
+import type { AnimationLevel, CaptionStyleId, DESIGNS, GraphicsLevel, Vibe } from "@/engine/types";
 
 /**
- * Formats: pick what kind of video you want and EditMax sets everything else — style, length, pacing, captions,
+ * Formats: pick what kind of video you want and KivoEdit sets everything else — style, length, pacing, captions,
  * graphics — plus a short brief for the AI. No typing needed; anything the user types is added on top.
  * `clip` is the showcase loop used as the card's thumbnail.
  */
@@ -17,10 +17,12 @@ export interface Format {
   captions: CaptionStyleId | "auto";
   mode: "edit" | "enhance";
   brief: string;
+  /** A designed look around the person (engine/design.ts): they're cut out so graphics can sit behind them. */
+  design?: (typeof DESIGNS)[number];
 }
 
 export const FORMATS: Format[] = [
-  { id: "auto", label: "AI decides", blurb: "EditMax watches and picks", clip: null, vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "edit", brief: "" },
+  { id: "auto", label: "AI decides", blurb: "KivoEdit watches and picks", clip: null, vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "edit", brief: "" },
   {
     id: "viral",
     label: "Viral reel",
@@ -46,6 +48,48 @@ export const FORMATS: Format[] = [
     captions: "bold",
     mode: "edit",
     brief: "Talking video: remove pauses and filler words, keep every sentence, add punch-ins and clear captions, hook at the start.",
+  },
+  {
+    id: "depth",
+    label: "Depth word",
+    blurb: "A giant word behind your head",
+    clip: "look-depth",
+    vibe: "talking",
+    length: "auto",
+    animation: "medium",
+    graphics: "subtle",
+    captions: "bold",
+    mode: "edit",
+    design: "depth",
+    brief: "Talking reel with a giant word behind the speaker: remove pauses and filler words, keep every sentence, a one-word hook that names the topic, and an emphasis word on the two or three strongest moments.",
+  },
+  {
+    id: "halo",
+    label: "Halo",
+    blurb: "Glowing ring, words pop as you talk",
+    clip: "look-halo",
+    vibe: "talking",
+    length: "auto",
+    animation: "medium",
+    graphics: "rich",
+    captions: "neon",
+    mode: "edit",
+    design: "halo",
+    brief: "Premium talking reel with a glowing ring behind the speaker: remove pauses and filler words, a short hook, and a short label or number on each key point as it's said.",
+  },
+  {
+    id: "studio",
+    label: "Studio",
+    blurb: "Wine-red studio, gold type, glass cards",
+    clip: "look-studio",
+    vibe: "talking",
+    length: "auto",
+    animation: "medium",
+    graphics: "rich",
+    captions: "karaoke",
+    mode: "edit",
+    design: "studio",
+    brief: "Talking reel in a wine-red studio: remove pauses and filler words, an elegant hook title, and a short label or number on each key point as it's said.",
   },
   {
     id: "podcast",

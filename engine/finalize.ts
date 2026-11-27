@@ -186,7 +186,12 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
   const hooks: Graphic[] = draft.texts.map((x) => ({ type: "hook", start: x.start, end: x.end, text: x.text }));
   const spoken = planner === "ai" ? [] : timelineWords({ shots }, ctx.analyses);
   const planned = flowOn ? placeGraphics(pinGraphics(draft.graphics ?? [], draft.shots), shots) : (draft.graphics ?? []);
-  const graphics = sanitizeGraphics([...planned, ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics, Boolean(draft.jumpCut));
+  // Times are stored to the millisecond: timeline readers (the editor, agents over MCP) see 6.507, not 6.5070000000000014.
+  const graphics = sanitizeGraphics([...planned, ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics, Boolean(draft.jumpCut)).map((g) => ({
+    ...g,
+    start: round3(g.start),
+    end: round3(g.end),
+  }));
 
   const size = outputSize(options.aspect, options.resolution);
   return {
@@ -200,6 +205,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     accent: LOOKS[options.vibe].accent,
     grade: options.colorGrade ? LOOKS[options.vibe].grade : "",
     hookStyle: options.hookStyle ?? LOOKS[options.vibe].hook,
+    ...(options.design !== "none" ? { design: options.design } : {}),
     beats: music && ctx.beats ? ctx.beats.filter((b) => b <= duration + 0.01) : undefined,
     beatPulse: options.animation === "minimal" ? 0 : LOOKS[options.vibe].beatPulse * (options.animation === "max" ? 1 : 0.6),
     sfx: options.sfx,

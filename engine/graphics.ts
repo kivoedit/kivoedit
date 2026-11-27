@@ -30,7 +30,7 @@ const NUM_RE = /^[$₹€£]?\d[\d,.]*(k|m|b|%|x|\+)?$/i;
 const STOP = new Set(["the", "a", "an", "and", "of", "to", "in", "on", "for", "is", "it", "that", "my", "i", "we", "you", "before", "after", "per", "every", "by", "with", "at", "from", "than", "about", "around", "this", "today", "so", "then"]);
 const clean = (t: string) => t.replace(/^[“"']+|[.,!?;:"”']+$/g, "");
 
-/** Graphics EditMax can place without AI: spoken numbers become count-ups; "rich" adds a progress bar and an end card. */
+/** Graphics KivoEdit can place without AI: spoken numbers become count-ups; "rich" adds a progress bar and an end card. */
 export function rulesGraphics(duration: number, words: Word[], level: GraphicsLevel): Graphic[] {
   if (level === "off") return [];
   const out: Graphic[] = [];

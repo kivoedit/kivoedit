@@ -39,18 +39,18 @@ const APPS: App[] = [
     label: "Claude Code",
     file: "Terminal",
     how: "Run this in your terminal, then start Claude Code.",
-    code: (e, k) => `claude mcp add --transport http editmax ${e} --header "Authorization: Bearer ${k}"`,
-    skill: { id: "claude-code", file: "SKILL.md", how: "Save it as ~/.claude/skills/editmax-video-editor/SKILL.md" },
+    code: (e, k) => `claude mcp add --transport http kivoedit ${e} --header "Authorization: Bearer ${k}"`,
+    skill: { id: "claude-code", file: "SKILL.md", how: "Save it as ~/.claude/skills/kivoedit-video-editor/SKILL.md" },
   },
   {
     id: "claude",
     logo: "claude",
     label: "Claude",
     file: "Connector URL",
-    how: "In Claude (web or desktop): Settings → Connectors → Add custom connector. Name it EditMax and paste this URL.",
+    how: "In Claude (web or desktop): Settings → Connectors → Add custom connector. Name it KivoEdit and paste this URL.",
     code: (e, k) => `${e}?key=${k}`,
     cloud: true,
-    skill: { id: "claude", file: "editmax-video-editor.zip", how: "Upload it in Settings → Capabilities → Skills" },
+    skill: { id: "claude", file: "kivoedit-video-editor.zip", how: "Upload it in Settings → Capabilities → Skills" },
   },
   {
     id: "chatgpt",
@@ -66,7 +66,7 @@ const APPS: App[] = [
     logo: "perplexity",
     label: "Perplexity",
     file: "Connector URL",
-    how: "In Perplexity (Pro or Max plan): Settings → Connectors → add a custom connector and choose Remote. Name it EditMax, paste this URL and set authentication to None.",
+    how: "In Perplexity (Pro or Max plan): Settings → Connectors → add a custom connector and choose Remote. Name it KivoEdit, paste this URL and set authentication to None.",
     code: (e, k) => `${e}?key=${k}`,
     cloud: true,
   },
@@ -76,8 +76,8 @@ const APPS: App[] = [
     label: "Cursor",
     file: "~/.cursor/mcp.json",
     how: "Paste this into ~/.cursor/mcp.json (or Settings → MCP → Add new server) and save.",
-    code: (e, k) => json({ mcpServers: { editmax: { url: e, headers: bearer(k) } } }),
-    skill: { id: "cursor", file: "editmax.mdc", how: "Save it as .cursor/rules/editmax.mdc in your project" },
+    code: (e, k) => json({ mcpServers: { kivoedit: { url: e, headers: bearer(k) } } }),
+    skill: { id: "cursor", file: "kivoedit.mdc", how: "Save it as .cursor/rules/kivoedit.mdc in your project" },
   },
   {
     id: "vscode",
@@ -85,7 +85,7 @@ const APPS: App[] = [
     label: "VS Code",
     file: "mcp.json",
     how: "Run “MCP: Open User Configuration” from the Command Palette, paste this and save. Then use Copilot in Agent mode.",
-    code: (e, k) => json({ servers: { editmax: { type: "http", url: e, headers: bearer(k) } } }),
+    code: (e, k) => json({ servers: { kivoedit: { type: "http", url: e, headers: bearer(k) } } }),
   },
   {
     id: "windsurf",
@@ -93,7 +93,7 @@ const APPS: App[] = [
     label: "Windsurf",
     file: "mcp_config.json",
     how: "Paste this into ~/.codeium/windsurf/mcp_config.json (Cascade → MCP servers → View raw config), then refresh.",
-    code: (e, k) => json({ mcpServers: { editmax: { serverUrl: e, headers: bearer(k) } } }),
+    code: (e, k) => json({ mcpServers: { kivoedit: { serverUrl: e, headers: bearer(k) } } }),
   },
   {
     id: "codex",
@@ -101,7 +101,7 @@ const APPS: App[] = [
     label: "Codex",
     file: "~/.codex/config.toml",
     how: "Add this to ~/.codex/config.toml, then restart Codex (CLI or IDE extension).",
-    code: (e, k) => `[mcp_servers.editmax]\nurl = "${e}"\nhttp_headers = { "Authorization" = "Bearer ${k}" }`,
+    code: (e, k) => `[mcp_servers.kivoedit]\nurl = "${e}"\nhttp_headers = { "Authorization" = "Bearer ${k}" }`,
     skill: { id: "codex", file: "AGENTS.md", how: "Paste it into AGENTS.md (your project, or ~/.codex/AGENTS.md)" },
   },
   {
@@ -110,7 +110,7 @@ const APPS: App[] = [
     label: "Gemini CLI",
     file: "Terminal",
     how: "Run this in your terminal, then start Gemini CLI.",
-    code: (e, k) => `gemini mcp add --scope user --transport http editmax ${e} --header "Authorization: Bearer ${k}"`,
+    code: (e, k) => `gemini mcp add --scope user --transport http kivoedit ${e} --header "Authorization: Bearer ${k}"`,
   },
   {
     id: "other",
@@ -122,19 +122,19 @@ const APPS: App[] = [
   },
 ];
 
-const PROMPTS = ["Use EditMax to turn these clips into a 30-second reel: <links>", "Make the hook bigger and switch the captions to Boxed", "Cut the first shot and add a title at the start"];
+const PROMPTS = ["Use KivoEdit to turn these clips into a 30-second reel: <links>", "Make the hook bigger and switch the captions to Boxed", "Cut the first shot and add a title at the start"];
 
 const TOOLS: Array<[string, string]> = [
-  ["editmax_create_video", "Make a video from Drive, Dropbox or video links"],
-  ["editmax_upload_files", "Upload files from your computer"],
-  ["editmax_start_video", "Start editing uploaded files"],
-  ["editmax_get_video", "Check progress, get the download link"],
-  ["editmax_edit_video", "Change a video in plain words"],
-  ["editmax_get_timeline", "Read the exact edit: shots, text, captions"],
-  ["editmax_edit_timeline", "Trim, move or split shots, fix captions, add text"],
-  ["editmax_list_videos", "List your recent videos"],
-  ["editmax_list_styles", "See styles, caption looks and formats"],
-  ["editmax_list_skills", "See everything the editor does to a video"],
+  ["kivoedit_create_video", "Make a video from Drive, Dropbox or video links"],
+  ["kivoedit_upload_files", "Upload files from your computer"],
+  ["kivoedit_start_video", "Start editing uploaded files"],
+  ["kivoedit_get_video", "Check progress, get the download link"],
+  ["kivoedit_edit_video", "Change a video in plain words"],
+  ["kivoedit_get_timeline", "Read the exact edit: shots, text, captions"],
+  ["kivoedit_edit_timeline", "Trim, move or split shots, fix captions, add text"],
+  ["kivoedit_list_videos", "List your recent videos"],
+  ["kivoedit_list_styles", "See styles, caption looks and formats"],
+  ["kivoedit_list_skills", "See everything the editor does to a video"],
 ];
 
 function ago(iso: string) {
@@ -206,9 +206,9 @@ function SkillRow({ skill, plan }: { skill: NonNullable<App["skill"]>; plan: str
     <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-edge bg-night-2 p-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <p className="text-[13.5px] font-semibold text-snow">
-          Optional: the EditMax skill <span className="font-mono text-[12px] font-normal text-faint">{skill.file}</span>
+          Optional: the KivoEdit skill <span className="font-mono text-[12px] font-normal text-faint">{skill.file}</span>
         </p>
-        <p className="mt-0.5 text-[12.5px] text-fog">Teaches your AI EditMax&apos;s styles, caption fonts and exact edits. {skill.how}.</p>
+        <p className="mt-0.5 text-[12.5px] text-fog">Teaches your AI KivoEdit&apos;s styles, caption fonts and exact edits. {skill.how}.</p>
       </div>
       {plan === null ? (
         <span className="h-9 w-32 animate-pulse rounded-xl bg-night-3" />
@@ -282,7 +282,7 @@ export function Connections({ endpoint }: { endpoint: string }) {
       </header>
 
       <ol className="mt-10">
-        <Step n={1} title="Create a key" hint="Your AI signs in to EditMax with it. Revoke it any time.">
+        <Step n={1} title="Create a key" hint="Your AI signs in to KivoEdit with it. Revoke it any time.">
           <form onSubmit={create} className="flex flex-col gap-2 sm:flex-row">
             <label className="flex h-11 min-w-0 items-center gap-2 rounded-xl sm:flex-1 border border-edge-2 bg-white px-3 focus-within:border-snow/50 focus-within:ring-4 focus-within:ring-black/[0.06]">
               <IconKey className="size-4 shrink-0 text-faint" />
@@ -327,7 +327,7 @@ export function Connections({ endpoint }: { endpoint: string }) {
           )}
         </Step>
 
-        <Step n={2} title="Add EditMax to your app">
+        <Step n={2} title="Add KivoEdit to your app">
           <div role="tablist" aria-label="Your AI app" className="flex flex-wrap gap-1.5">
             {APPS.map((a) => (
               <button
@@ -347,17 +347,17 @@ export function Connections({ endpoint }: { endpoint: string }) {
           </div>
           <div role="tabpanel" className="mt-4">
             <p className="text-[14px] text-snow/85">{app.how}</p>
-            <Code label={app.file}>{app.code(endpoint, fresh ?? "em_sk_YOUR_KEY")}</Code>
+            <Code label={app.file}>{app.code(endpoint, fresh ?? "kv_sk_YOUR_KEY")}</Code>
             <div className="mt-2 space-y-1 text-[12.5px] text-fog">
               {!fresh && <p>Create a key in step 1 and it fills in here.</p>}
               {app.cloud && <p>The key is part of this URL, so keep it private like a password.</p>}
-              {app.cloud && localhost && <p>{app.label} connects from the cloud, so this works once EditMax is live on https (not on localhost).</p>}
+              {app.cloud && localhost && <p>{app.label} connects from the cloud, so this works once KivoEdit is live on https (not on localhost).</p>}
             </div>
             {app.skill && <SkillRow skill={app.skill} plan={plan} />}
           </div>
         </Step>
 
-        <Step n={3} title="Ask for a video" hint="Your AI edits it in EditMax and sends you the link. It shows up in Projects too.">
+        <Step n={3} title="Ask for a video" hint="Your AI edits it in KivoEdit and sends you the link. It shows up in Projects too.">
           <ul className="flex flex-wrap gap-2">
             {PROMPTS.map((p) => (
               <li key={p} className="rounded-2xl border border-edge bg-night-2 px-3.5 py-2 text-[13.5px] text-snow/85">

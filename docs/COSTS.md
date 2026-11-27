@@ -1,4 +1,4 @@
-# EditMax — API setup, running costs and unit economics
+# KivoEdit — API setup, running costs and unit economics
 
 Prices checked 15 November 2026 on each provider's own pricing page. AI prices change often — check again before launch.
 
@@ -21,13 +21,13 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 to the paid tier before real users upload footage (paid-tier content is not used for training). Groq's free tier is
 limited to roughly 20 requests/minute and a few hours of audio per day — enough for testing, not for launch.
 
-**Music:** the repo only contains a generated 120 BPM test beat for engine development. EditMax never puts it into real
+**Music:** the repo only contains a generated 120 BPM test beat for engine development. KivoEdit never puts it into real
 edits. Add tracks you are licensed to use in apps (for example a business/SaaS licence from a music library) to
 `assets/music` with a `manifest.json` entry (`id`, `file`, `title`, `moods`, `bpm`, `offset`, `duration`, `license`).
 
 ## 2. Per-service prices
 
-| Service | What EditMax uses it for | Price |
+| Service | What KivoEdit uses it for | Price |
 |---|---|---|
 | Google Gemini 3.8 Flash (`gemini-3.8-flash`, default) | Watching footage (low media resolution), planning, chat changes | $0.75 / 1M input tokens (text, image, video) and $3.75 / 1M output tokens until 31 Dec 2026; input rises to $1.50 / 1M from 1 Jan 2027 |
 | Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`, budget option) | Same, a little less clever | $0.30 / 1M input, $2.50 / 1M output |
@@ -39,7 +39,7 @@ edits. Add tracks you are licensed to use in apps (for example a business/SaaS l
 | Server (VPS, 4 vCPU / 8 GB) | Web app, worker (FFmpeg rendering), Postgres | ~$20–40 / month |
 | Domain | volt.yourdomain | ~$10–12 / year |
 
-Hand edits in the timeline editor and agents' `editmax_edit_timeline` calls use **no AI at all** — they only cost render
+Hand edits in the timeline editor and agents' `kivoedit_edit_timeline` calls use **no AI at all** — they only cost render
 time on your own server.
 
 ## 3. AI cost per video (estimates, Gemini 3.8 Flash + Groq)
@@ -63,12 +63,12 @@ hash), so they never pay to watch the clips again. From January 2027 the input p
 | Watching footage | **Gemini 3.8 Flash, paid tier** | Native video + audio understanding, ~$0.005 per clip | Gemini free tier: ~20 requests per model per day and the newest models are queued ~2 min — testing only | Groq lists no vision model, so nothing cheaper watches video natively |
 | Planning the edit (text) | **Groq gpt-oss-120b** (`PLANNER_PROVIDER=groq`) | $0.15 / $0.60 per 1M tokens (~5× cheaper than Gemini) and 3–7 s per plan vs 15–25 s | Groq's free tier (limits per account; far above Gemini's free tier) | Copy is a little less polished than Gemini's; Gemini is the automatic fallback |
 | Captions | **Groq Whisper Large v3 Turbo** | $0.04 per audio hour, word timestamps, ~99 languages | Free tier: 2,000 requests and 28,800 audio seconds a day | — |
-| Music | **Lyria 3.5** (Gemini API, paid only) to generate EditMax's own library once | ~$0.08 per song; Google's terms claim no ownership of generated output | None | ~40 tracks ≈ $3 one-time; every track carries a SynthID watermark |
+| Music | **Lyria 3.5** (Gemini API, paid only) to generate KivoEdit's own library once | ~$0.08 per song; Google's terms claim no ownership of generated output | None | ~40 tracks ≈ $3 one-time; every track carries a SynthID watermark |
 | Self-hosted (Ollama, whisper.cpp) | Not at launch | Free per call, but needs a GPU server (≈$200+/month) to be fast enough | — | Worth revisiting at very high volume |
 
 Measured on 16 Nov 2026 (five test edits, Groq planning + Gemini analysis): **$0.0035–$0.013 per edit**, planning in 3–7 s.
 Every AI call has a deadline and falls back down a chain (main model → `GEMINI_FALLBACK_MODEL` list → the other
-provider → EditMax's rule-based editor), so a slow, busy or out-of-quota model never fails an edit.
+provider → KivoEdit's rule-based editor), so a slow, busy or out-of-quota model never fails an edit.
 
 ## 4. Margin per plan (worst case: every included video used, ~5 min footage, 2 AI changes each)
 
@@ -84,9 +84,9 @@ percent more in Whop fees.
 
 ## 5. Why the Agent plan is cheaper
 
-On the Agent plan the user's own AI (Claude, Codex, Cursor, ChatGPT) runs the conversation through EditMax's MCP server and
-agent skill. EditMax still watches, plans and renders, but there's no in-app editor or EditMax chat to support, so it's priced
-lower to win users who already live in those tools. Editing inside EditMax (AI chat + timeline editor) comes with Free, Creator and Pro.
+On the Agent plan the user's own AI (Claude, Codex, Cursor, ChatGPT) runs the conversation through KivoEdit's MCP server and
+agent skill. KivoEdit still watches, plans and renders, but there's no in-app editor or KivoEdit chat to support, so it's priced
+lower to win users who already live in those tools. Editing inside KivoEdit (AI chat + timeline editor) comes with Free, Creator and Pro.
 
 ## 6. Fixed monthly cost at launch
 

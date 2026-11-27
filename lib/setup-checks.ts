@@ -4,7 +4,7 @@ import path from "node:path";
 import { sql } from "drizzle-orm";
 
 /**
- * Live setup checks: every integration EditMax needs, tested with a free, read-only call using the keys in the
+ * Live setup checks: every integration KivoEdit needs, tested with a free, read-only call using the keys in the
  * environment. Used by `npm run check`, the `npm run setup` wizard and the development Setup page.
  * Nothing here changes any account, and no secret is ever returned — only whether it works.
  */
@@ -101,13 +101,18 @@ export async function checkGemini({ probe = false }: { probe?: boolean } = {}): 
       status: "missing",
       detail: env("GROQ_API_KEY")
         ? "No key — Groq still plans the edits and views clips from still frames, but the AI can't watch the video itself."
-        : "No key — edits use EditMax's basic rules (no AI shot picks, hooks or graphics).",
+        : "No key — edits use KivoEdit's basic rules (no AI shot picks, hooks or graphics).",
       fix: "Create a key at aistudio.google.com/apikey and paste it as GEMINI_API_KEY.",
     };
   const r = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`, { "x-goog-api-key": key });
   if (r.status === 200 && probe) {
     const p = await probeGemini(key, model);
-    const slowFix = "Google queues its newest models on the free tier. Turn on billing for this key, or set GEMINI_MODEL=gemini-3.6-flash.";
+    // Suggest an older model only when it's a different one (the engine falls back to these on its own anyway).
+    const alt = (env("GEMINI_FALLBACK_MODEL") || "gemini-3.5-flash,gemini-3.5-flash-lite")
+      .split(",")
+      .map((m) => m.trim())
+      .find((m) => m && m !== model);
+    const slowFix = `Google queues its newest models on the free tier. Turn on billing for this key${alt ? `, or set GEMINI_MODEL=${alt} (older, usually quicker on the free tier)` : ""}.`;
     if (p.status === 0) return { ...base, status: "warn", keyOk: true, detail: `Key works, but ${model} didn't answer a tiny request within ${PROBE_MS / 1000}s.`, fix: slowFix };
     if (p.status === 429) return { ...base, status: "warn", keyOk: true, detail: `Key works, but ${model} is over its quota for this key.`, fix: "Turn on billing for this key in AI Studio, or wait for the quota to reset." };
     if (p.status !== 200) return { ...base, status: "error", keyOk: true, detail: `Key works, but ${model} answered ${p.status}${p.message ? `: ${p.message.slice(0, 100)}` : ""}.` };
@@ -174,7 +179,7 @@ export async function checkResend(): Promise<CheckResult> {
     /* keep empty */
   }
   const d = domains.find((x) => x.name.toLowerCase() === from);
-  if (!from) return { ...base, status: "warn", detail: "Key works; EMAIL_FROM isn't set.", fix: 'Set EMAIL_FROM, e.g. "EditMax <login@yourdomain.com>".' };
+  if (!from) return { ...base, status: "warn", detail: "Key works; EMAIL_FROM isn't set.", fix: 'Set EMAIL_FROM, e.g. "KivoEdit <login@yourdomain.com>".' };
   if (!d) return { ...base, status: "warn", detail: `Key works, but ${from} isn't added in Resend.`, fix: `Add and verify ${from} in Resend → Domains.` };
   return { ...base, status: d.status === "verified" ? "ok" : "warn", detail: d.status === "verified" ? `Key works; ${from} is verified.` : `Key works; ${from} is ${d.status} (add the DNS records Resend shows).` };
 }

@@ -3,7 +3,7 @@ import { twMerge } from "tailwind-merge";
 
 /**
  * Joins class names and settles Tailwind conflicts (the last class wins), the helper every shadcn-style component
- * imports. EditMax's own components use the simpler `cx` in components/ui.tsx.
+ * imports. KivoEdit's own components use the simpler `cx` in components/ui.tsx.
  */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));

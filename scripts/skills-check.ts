@@ -5,7 +5,7 @@
  *   npm run skills:check            offline: no API keys used, nothing sent anywhere
  *   npm run skills:check -- --live  also transcribes one generated clip (needs GROQ_API_KEY)
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
@@ -18,6 +18,9 @@ import { platformsFor } from "../engine/platforms";
 import { parseInstruction } from "../engine/plan-revise";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
+import { designData, designPage, keyWord, layerPlan } from "../engine/design";
+import { renderHtmlLayer } from "../engine/html-layer";
+import { matteAvailable, personMatte } from "../engine/segment";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
 import { makeProxy } from "../engine/ingest";
 import { VIBE_PRESETS } from "../engine/presets";
@@ -73,7 +76,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -257,6 +260,37 @@ await test("vision.sheets", async () => {
   for (const s of sheets) assert(existsSync(s), `missing ${s}`);
   return `${times.length} frames → ${sheets.length} numbered contact sheet${sheets.length > 1 ? "s" : ""}`;
 });
+await test("cutout.matte", async () => {
+  // Runs the cut-out model on a generated clip (nobody in it, so the matte is empty): proves the model loads and runs.
+  if (!matteAvailable()) throw new Error("assets/models/modnet.onnx is missing");
+  const src = await clip("cutout-src", "testsrc2=size=1080x1920:rate=30", "anullsrc=r=48000:cl=stereo");
+  const out = path.join(dir, "cutout.mkv");
+  const m = await personMatte(src, out, { width: 1080, height: 1920, duration: 1, fps: 5 });
+  assert(existsSync(out), "no matte file was written");
+  assert(m.width === 224 && m.height === 384, `unexpected matte size ${m.width}x${m.height}`);
+  return `MODNet ran on ${Math.round(m.fps)} frames a second at ${m.width}x${m.height}`;
+});
+await test("looks.layers", () => {
+  const base = { ...(edl as EDL), width: 1080, height: 1920, duration: 10, graphics: [
+    { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
+    { type: "emphasis", start: 4, end: 4.8, text: "power" },
+    { type: "number", start: 6, end: 7.5, text: "steps a day", value: "10K" },
+  ] as Graphic[] };
+  assert(keyWord("3 things I wish I knew") === "THINGS", `keyWord picked ${keyWord("3 things I wish I knew")}`);
+  const kinds = (look: "depth" | "halo" | "studio") => layerPlan(designData(base, look, null, "behind"), 30).map((l) => `${l.name}:${l.kind}`).join(",");
+  assert(kinds("depth") === "behind:timed", `depth layers: ${kinds("depth")}`);
+  assert(kinds("halo") === "behind:loop,front:timed", `halo layers: ${kinds("halo")}`);
+  assert(kinds("studio") === "bg:still,behind:timed,front:timed", `studio layers: ${kinds("studio")}`);
+  return "depth = 1 timed layer, halo = ring loop + chips, studio = still set + title + cards";
+});
+await test("looks.chrome", async () => {
+  // Draws the studio set once in Chrome: proves Puppeteer finds a browser and the fonts and CSS load.
+  const out = path.join(dir, "studio-still.png");
+  const data = designData({ ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [] }, "studio", null, "bg");
+  await renderHtmlLayer({ html: designPage(), data, width: 540, height: 960, fps: 1, duration: 1, out, dir, still: true });
+  assert(existsSync(out) && statSync(out).size > 5000, "Chrome didn't draw the studio set");
+  return "Chrome drew the studio set";
+});
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";
   if (!groqKey) return "skip: GROQ_API_KEY is not set";
@@ -273,7 +307,7 @@ await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 /* ------------------------------ Report ------------------------------ */
 const ICON: Record<Outcome, string> = { pass: "✔", fail: "✘", skip: "·" };
 const width = Math.max(...results.map((r) => r.id.length));
-console.log("\nEditMax skills check\n");
+console.log("\nKivoEdit skills check\n");
 for (const r of results) console.log(`  ${ICON[r.outcome]} ${r.id.padEnd(width)}  ${r.detail}`);
 const failed = new Set(results.filter((r) => r.outcome === "fail").map((r) => r.id));
 const skipped = new Set(results.filter((r) => r.outcome === "skip").map((r) => r.id));

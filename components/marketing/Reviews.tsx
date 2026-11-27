@@ -177,7 +177,7 @@ export async function ReviewWall() {
           What creators <span className="accent">say</span>
         </H2>
         <p className="mx-auto mt-4 max-w-lg text-[17px] leading-[1.55] text-fog">
-          From people who made their videos with EditMax.
+          From people who made their videos with KivoEdit.
           {avg !== null && (
             <>
               {" "}

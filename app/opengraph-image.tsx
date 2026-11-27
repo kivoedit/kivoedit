@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
-export const alt = "EditMax: turn your raw footage into fully edited videos in just minutes";
+export const alt = "KivoEdit: turn your raw footage into fully edited videos in just minutes";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -14,7 +14,7 @@ const file = (...p: string[]) => {
   }
 };
 
-/** Social share card (links on X, WhatsApp, LinkedIn, iMessage…), in the landing page's look: the hero line and three real EditMax edits. */
+/** Social share card (links on X, WhatsApp, LinkedIn, iMessage…), in the landing page's look: the hero line and three real KivoEdit edits. */
 export default function OpengraphImage() {
   const posters = ["party", "gym", "travel"].map((n) => {
     const b = file("showcase", `${n}.jpg`);
@@ -70,7 +70,7 @@ export default function OpengraphImage() {
                 <circle cx="22.4" cy="16" r="2.3" fill="#ffffff" />
                 <rect x="8" y="19.8" width="16" height="4.2" rx="2.1" fill="#ffffff" />
               </svg>
-              <span style={{ fontFamily: "Poppins", fontWeight: 800, fontSize: 32, letterSpacing: -1.2, color: "#0c0c0c" }}>EditMax</span>
+              <span style={{ fontFamily: "Poppins", fontWeight: 800, fontSize: 32, letterSpacing: -1.2, color: "#0c0c0c" }}>KivoEdit</span>
             </div>
             <div style={{ display: "flex", flexDirection: "column", fontFamily: "Poppins", fontSize: 46, lineHeight: 1.14, letterSpacing: -1.6, color: "#0c0c0c" }}>
               <span style={{ fontWeight: 600 }}>Turn your raw footage into</span>

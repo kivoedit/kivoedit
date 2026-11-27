@@ -9,7 +9,7 @@ import { GRADES, Scene, type Grade, type SceneId } from "../scenes";
 import { cx } from "../ui";
 import { clipFor, ShowcaseVideo } from "./media";
 
-/** Real EditMax-edited footage for a setting when we have it, else the illustrated scene. */
+/** Real KivoEdit-edited footage for a setting when we have it, else the illustrated scene. */
 function SceneMedia({ id, grade }: { id: SceneId; grade: Grade }) {
   const clip = clipFor(id);
   if (!clip) return <Scene id={id} grade={grade} />;

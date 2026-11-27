@@ -1,6 +1,6 @@
-# EditMax — MVP Spec & Architecture
+# KivoEdit — MVP Spec & Architecture
 
-> Working name: **EditMax**. Status: draft v1 (2026-11-10). Owner: founder + Claude (eng/CEO).
+> Working name: **KivoEdit**. Status: draft v1 (2026-11-10). Owner: founder + Claude (eng/CEO).
 > Launch budget: **< $200 total** (domain, servers, AI, first users).
 
 ---
@@ -9,7 +9,7 @@
 
 **Drop your raw clips. Pick a vibe, a length and how much animation. Get a ready-to-post reel in minutes.**
 
-EditMax is a fully automatic AI video editor for short-form creators. It is built for the footage other tools handle badly: **many raw phone clips with little or no talking**, such as vlogs, gym, travel, food, day-in-the-life and events.
+KivoEdit is a fully automatic AI video editor for short-form creators. It is built for the footage other tools handle badly: **many raw phone clips with little or no talking**, such as vlogs, gym, travel, food, day-in-the-life and events.
 
 ## 2. Problem & evidence
 
@@ -291,7 +291,7 @@ The UI says clearly that raw clips are deleted after 48 h.
 Auth · upload with browser compression · options screen · job status · preview · fix buttons · download · free tier with watermark · usage ledger.
 
 ### Phase 2 — Launch (weeks 7–8)
-Payments + regional pricing · one-click cancel · affiliate program · landing page · first 20 SEO pages ("AI gym reel editor", "AI travel vlog editor", …) · a before/after demo content engine (we post EditMax edits of real raw footage daily).
+Payments + regional pricing · one-click cancel · affiliate program · landing page · first 20 SEO pages ("AI gym reel editor", "AI travel vlog editor", …) · a before/after demo content engine (we post KivoEdit edits of real raw footage daily).
 
 ### Phase 3 — Grow (after first 50 paying users)
 More vibes · PWA polish · direct posting · brand kit · AI B-roll (as a feature) · team plan.
@@ -322,7 +322,7 @@ More vibes · PWA polish · direct posting · brand kit · AI B-roll (as a featu
 
 ## 17. Open questions (founder to decide)
 
-1. **Final name + domain.** "EditMax" is a working name; check trademark and domain availability.
+1. **Final name + domain.** "KivoEdit" is a working name; check trademark and domain availability.
 2. **Payment provider.** Decided: Whop. Verify payout setup for an India-based founder and tax handling in target countries before launch.
 3. **Music library.** Which licensed royalty-free source, and the budget for it.
 4. **Phase 0 creators.** Names of the first 10 creators willing to send raw footage.

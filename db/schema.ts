@@ -69,7 +69,7 @@ export const verification = pgTable("verification", {
   updatedAt: now("updated_at"),
 });
 
-/* ---------------- EditMax ---------------- */
+/* ---------------- KivoEdit ---------------- */
 
 export const projects = pgTable(
   "projects",
@@ -272,10 +272,10 @@ export const reviews = pgTable(
   "reviews",
   {
     id: text("id").primaryKey(),
-    /** The EditMax user who wrote it in the app (null for a real review an admin added from elsewhere). */
+    /** The KivoEdit user who wrote it in the app (null for a real review an admin added from elsewhere). */
     userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
     projectId: text("project_id"),
-    /** Where it came from: "app" (written in EditMax) or where the admin received it ("WhatsApp", "Email", "X"…). */
+    /** Where it came from: "app" (written in KivoEdit) or where the admin received it ("WhatsApp", "Email", "X"…). */
     source: text("source").notNull().default("app"),
     /** Link to the original post or message, when there is one. */
     sourceUrl: text("source_url"),

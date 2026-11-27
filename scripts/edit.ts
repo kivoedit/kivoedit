@@ -1,5 +1,5 @@
 /**
- * EditMax CLI — Phase 0 tool. Edit a folder of raw clips into a finished vertical video.
+ * KivoEdit CLI — Phase 0 tool. Edit a folder of raw clips into a finished vertical video.
  *
  *   npm run edit -- ./my-clips --vibe hype --length 30 --animation max
  *   npm run edit -- clip1.mp4 clip2.mov --vibe vlog --captions karaoke --note "start with the sunset"
@@ -14,7 +14,7 @@ import { VIBE_PRESETS } from "../engine/presets";
 import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, MUSIC_MODES, VIBES, type CaptionStyleId, type Vibe } from "../engine/types";
 
 const HELP = `
-EditMax — raw clips in, finished vertical video out.
+KivoEdit — raw clips in, finished vertical video out.
 
 Usage: npm run edit -- <folder or files...> [options]
 
@@ -24,6 +24,7 @@ Usage: npm run edit -- <folder or files...> [options]
   --captions    ${CAPTION_STYLE_IDS.join(" | ")} | off | auto (default: auto = vibe's style)
   --music       ${MUSIC_MODES.join(" | ")}                         (default: auto)
   --note        free text for the AI, e.g. "start with the sunset shot"
+  --design      depth | halo | studio: a designed look around the person (needs the cut-out model)
   --brief       a format's style brief (what the app's format cards send), e.g. "Gym montage: hard cuts on every beat"
   --res         1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark
@@ -61,6 +62,7 @@ async function main() {
       music: { type: "string", default: "auto" },
       note: { type: "string" },
       brief: { type: "string" },
+      design: { type: "string" },
       res: { type: "string", default: "1080p" },
       watermark: { type: "boolean", default: false },
       seed: { type: "string", default: "1" },
@@ -108,6 +110,7 @@ async function main() {
       music: values.music as (typeof MUSIC_MODES)[number],
       note: values.note,
       brief: values.brief,
+      ...(values.design ? { design: values.design as "depth" | "halo" | "studio" } : {}),
       resolution: values.res as "720p" | "1080p",
       watermark: values.watermark,
       seed: Number(values.seed),

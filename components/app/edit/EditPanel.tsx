@@ -602,7 +602,7 @@ function AudioTab({ api }: { api: DraftApi }) {
           <span className="text-sm text-snow">Music</span>
           <Toggle checked={draft.music.enabled} onChange={(v) => actions.setMusic({ enabled: v }, v ? "Music on" : "Music off")} label="Music" />
         </div>
-        {!hadMusic && draft.music.enabled && <p className="text-[11px] text-fog">EditMax picks a track that matches the style when you render.</p>}
+        {!hadMusic && draft.music.enabled && <p className="text-[11px] text-fog">KivoEdit picks a track that matches the style when you render.</p>}
         <label className={cx("block", !draft.music.enabled && "pointer-events-none opacity-40")}>
           <span className="mb-1 flex justify-between text-[11px] text-fog">
             <span>Music volume</span>

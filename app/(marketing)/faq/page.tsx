@@ -4,7 +4,7 @@ import { PageHero, TopLight } from "@/components/marketing/Landing";
 import { FaqList } from "@/components/marketing/Sections";
 import { Footer } from "@/components/marketing/Footer";
 
-export const metadata: Metadata = { title: "FAQ", description: "Answers about EditMax: footage, editing time, chat edits, motion graphics, MCP, plans and privacy." };
+export const metadata: Metadata = { title: "FAQ", description: "Answers about KivoEdit: footage, editing time, chat edits, motion graphics, MCP, plans and privacy." };
 
 export default function FaqPage() {
   const groups = [...new Set(FAQ.map((f) => f.group))];

@@ -30,7 +30,7 @@ function interleave(sorted: Candidate[]): Candidate[] {
 
 const FILLERS = new Set(["um", "uh", "uhm", "umm", "erm", "er", "ah", "hmm", "mm", "mhm"]);
 
-/** Longest a talking-head shot runs before EditMax cuts to a new framing (keeps energy up on long takes). */
+/** Longest a talking-head shot runs before KivoEdit cuts to a new framing (keeps energy up on long takes). */
 const MAX_TALK_SHOT = 5.5;
 
 /**
