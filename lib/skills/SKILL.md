@@ -80,7 +80,7 @@ Two ways to change a finished video:
   (source seconds), `{"op":"split_shot","shot":4,"at":1.2}`, `{"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash"}`,
   `{"op":"add_shot","clip":"a2","start":10,"end":13,"after":4}`, `{"op":"set_captions","style":"neon","position":"top"}`,
   `{"op":"fix_caption","word":17,"text":"KivoEdit"}`, `{"op":"add_text","type":"hook","text":"…","start":0,"end":2.4}`,
-  `{"op":"edit_text","text_index":1,"text":"…"}`, `{"op":"remove_text","text_index":2}`, `{"op":"set_audio","music":false}`.
+  `{"op":"edit_text","text_index":1,"text":"…"}`, `{"op":"remove_text","text_index":2}`, `{"op":"set_audio","music":false}`, `{"op":"set_finish","broll":true,"emojis":true,"zooms":true}` (B-roll cutaways, 3D emojis on captions, zooms on key words).
   All numbers refer to the timeline as listed, before the operations run. Exact edits are rendered as asked (no AI),
   are free and usually take under a minute. Prefer them for precise requests ("cut the last shot", "fix the word
   'bolt' to 'KivoEdit'", "move the hook to 1 s").

@@ -9,3 +9,6 @@ out/
 .next/
 *.tsbuildinfo
 .env.production
+
+# Downloaded by `npm run sfx:kit` (the Docker build runs it); not kept in git.
+assets/sfx/wyzowl/

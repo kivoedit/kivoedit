@@ -47,6 +47,7 @@ export function noticeText(notices: Notice[]): string {
   else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used KivoEdit's basic editor. Ask for a new take to try again.");
   if (has("speech_from_audio") && (has("no_asr") || has("asr_failed"))) out.push("I kept your speech whole and cut out the pauses.");
   if (has("no_music_library") && DEV) out.push("(Setup: the music library is empty, so your clips keep their own sound. Add licensed tracks to assets/music — see docs/COSTS.md.)");
+  if (has("no_broll_source") && DEV) out.push("(Setup: B-roll is on but no stock source is connected. Add PEXELS_API_KEY or PIXABAY_API_KEY to .env (both free), or point BROLL_DIR at a folder of clips — see docs/APIS.md.)");
   return out.join("\n\n");
 }
 

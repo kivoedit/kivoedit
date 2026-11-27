@@ -621,9 +621,35 @@ function AudioTab({ api }: { api: DraftApi }) {
       </label>
 
       <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
-        <span className="text-sm text-snow">Sound effects on cuts</span>
+        <span className="text-sm text-snow">Sound effects</span>
         <Toggle checked={draft.sfx} onChange={actions.setSfx} label="Sound effects" />
       </div>
+      {([
+        ["broll", "B-roll cutaways", "Stock footage when you name something you can see"],
+        ["emojis", "Emojis on captions", "3D emojis pop up on words that have one"],
+        ["zooms", "Auto zooms", "Zooms land on your key words"],
+      ] as const).map(([key, label, hint]) => (
+        <div key={key} className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-night-3 px-3 py-2.5">
+          <span className="min-w-0">
+            <span className="block text-sm text-snow">{label}</span>
+            <span className="block text-[11px] text-fog">{hint}</span>
+          </span>
+          <Toggle checked={draft.finish[key]} onChange={(v) => actions.setFinish(key, v)} label={label} />
+        </div>
+      ))}
+      {tl.finish.credits.length > 0 && (
+        <p className="px-1 text-[11px] leading-relaxed text-fog">
+          B-roll: {tl.finish.credits.join(" · ")}. Stock footage from{" "}
+          <a className="underline" href="https://www.pexels.com" target="_blank" rel="noreferrer">
+            Pexels
+          </a>{" "}
+          and{" "}
+          <a className="underline" href="https://pixabay.com" target="_blank" rel="noreferrer">
+            Pixabay
+          </a>
+          .
+        </p>
+      )}
     </>
   );
 }

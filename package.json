@@ -27,7 +27,10 @@
     "showcase": "tsx scripts/build-showcase.ts",
     "check": "tsx scripts/check.ts",
     "skills:check": "tsx scripts/skills-check.ts",
-    "setup": "tsx scripts/setup.ts"
+    "setup": "tsx scripts/setup.ts",
+    "sfx:kit": "tsx scripts/sfx-kit.ts",
+    "sfx:library": "tsx scripts/sfx-library.ts",
+    "emoji:fetch": "tsx scripts/emoji-fetch.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",

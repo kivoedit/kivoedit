@@ -3,19 +3,59 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
 import { layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
-import { sfxEvents, writeSfxTrack } from "./sfx";
+import { writeSfxTrack } from "./sfx";
+import { designSound, PALETTES, speechSpans } from "./sound-design";
+import { canvasFor } from "./ass";
+import { renderBroll } from "./broll";
+import { CAPTION_STYLES } from "./captionStyles";
+import { emojiFile } from "./emoji";
 import { config } from "./config";
 import { expr, ffmpeg, hdrToSdr } from "./ffmpeg";
-import { shotDuration, type Asset, type EDL, type Shot, type Word } from "./types";
+import { shotDuration, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
 import { clamp, limiter } from "./util";
 
 const n3 = (v: number) => v.toFixed(3);
+
+/** Where emojis sit: just above the captions (below them when captions are at the top), and how big (output px). */
+function emojiPlacement(edl: EDL): { y: number; size: number } {
+  const cv = canvasFor(edl);
+  const cap = CAPTION_STYLES[edl.captions.style];
+  const s = edl.height / cv.h;
+  const size = Math.round((Math.min(edl.width, edl.height) * 0.17) / 2) * 2;
+  const textH = cap.size * cv.text * (edl.captions.size ?? 1) * 1.25 * s;
+  const gap = 22 * s + size / 2;
+  const pos = edl.captions.position ?? "bottom";
+  if (pos === "top") return { y: Math.round(cv.h * 0.13 * s + textH + gap), size };
+  const top = pos === "middle" ? (cv.h / 2) * s - textH / 2 : (cv.h - cap.marginV * cv.margin) * s - textH;
+  return { y: Math.round(Math.max(size / 2 + 10, top - gap)), size };
+}
 
 /**
  * Video filter chain for one shot, on a frame already cropped/scaled to W x H.
  * Zoom is done with a per-frame `scale` (eval=frame) + `crop`, which is smooth (no zoompan jitter).
  */
-function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number[] = [], amp = 0): string {
+/** A speech-driven zoom on the shot's own clock: in at s, out by e, to scale 1+k; a punch snaps in, a push eases in. */
+export interface LocalZoom {
+  s: number;
+  e: number;
+  k: number;
+  push: boolean;
+}
+
+/** Zoom factor over time for the shot's speech-driven zooms (1 outside them): eased in, held, eased out over 0.3 s. */
+function zoomExpr(zooms: LocalZoom[]): string | null {
+  if (!zooms.length) return null;
+  const terms = zooms.map((z) => {
+    const rise = z.push ? Math.max(0.4, z.e - z.s - 0.35) : 0.12;
+    const x = `clip((t-${n3(z.s)})/${n3(rise)},0,1)`;
+    const y = `clip((${n3(z.e)}-t)/0.3,0,1)`;
+    const ein = z.push ? `(${x}*${x}*(3-2*${x}))` : `(1-pow(1-${x},3))`;
+    return `${n3(z.k)}*${ein}*(${y}*${y}*(3-2*${y}))`;
+  });
+  return `(1+${terms.join("+")})`;
+}
+
+function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number[] = [], amp = 0, zooms: LocalZoom[] = []): string {
   const s = shot.strength;
   let staticZoom = 1;
   let zoom: string | null = null;
@@ -80,11 +120,14 @@ function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number
   // Beat hits: a quick zoom bump that decays in ~0.2 s on every beat inside this shot (music edits only).
   const hits = amp > 0 && pulses.length ? `(1+${n3(amp)}*(${pulses.slice(0, 8).map((b) => `gte(t,${n3(b)})*exp(-16*(t-${n3(b)}))`).join("+")}))` : null;
   if (hits && staticZoom < 1.04) staticZoom = 1.04; // headroom so the bump never shows the frame edge
+  // Speech zooms push towards the face (a little above the middle), not the centre of the frame.
+  const speech = zoomExpr(zooms);
+  if (speech && shot.effect !== "shake" && shot.effect !== "pan_left" && shot.effect !== "pan_right") y = `(in_h-out_h)*${n3(Math.min(0.55, Math.max(0.3, shot.cy)))}`;
 
   const chain: string[] = [];
-  const dynamic = zoom !== null || trans !== null || hits !== null;
+  const dynamic = zoom !== null || trans !== null || hits !== null || speech !== null;
   if (dynamic) {
-    const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${hits ?? "1"}`;
+    const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${hits ?? "1"}*${speech ?? "1"}`;
     chain.push(`scale=w=${expr(`trunc(${W}*${Z}/2)*2`)}:h=${expr(`trunc(${H}*${Z}/2)*2`)}:eval=frame`);
   } else if (staticZoom > 1) {
     chain.push(`scale=${Math.round((W * staticZoom) / 2) * 2}:${Math.round((H * staticZoom) / 2) * 2}`);
@@ -97,7 +140,7 @@ function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number
 }
 
 /** Render one shot to a normalized clip: W x H, 30 fps, yuv420p, 48 kHz stereo audio (silence if muted). */
-async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = []): Promise<void> {
+async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = [], zooms: LocalZoom[] = []): Promise<void> {
   const { width: W, height: H, fps } = edl;
   const srcLen = shot.out - shot.in;
   const D = shotDuration(shot);
@@ -141,13 +184,14 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
     `[0:v]${hdrToSdr(asset.hdr)}setpts=(PTS-STARTPTS)/${n3(shot.speed)},fps=${fps},` +
     framing +
     steady +
-    effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0) +
+    effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0, zooms) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
 
+  const clean = shot.keepAudio && asset.cleanAudio && existsSync(asset.cleanAudio) ? asset.cleanAudio : null;
   const a =
     shot.keepAudio && asset.hasAudio
-      ? `[0:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,` +
+      ? `[${clean ? 1 : 0}:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,` +
         `afade=t=in:st=0:d=0.03,afade=t=out:st=${n3(Math.max(0, D - 0.04))}:d=0.04,apad,atrim=end=${n3(D)}[a]`
       : `anullsrc=r=48000:cl=stereo,atrim=end=${n3(D)}[a]`;
 
@@ -158,6 +202,7 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
     n3(srcLen + 0.1),
     "-i",
     asset.path,
+    ...(clean ? ["-ss", n3(shot.in), "-t", n3(srcLen + 0.1), "-i", clean] : []),
     "-filter_complex",
     `${v};${a}`,
     "-map",
@@ -215,17 +260,39 @@ export async function renderEdl(
     const b = a + shotDuration(edl.shots[i]!);
     return (edl.beats ?? []).filter((x) => x > a + 0.06 && x < b - 0.06).map((x) => x - a);
   };
+  const zoomsIn = (i: number): LocalZoom[] => {
+    const a = starts[i]!;
+    const b = a + shotDuration(edl.shots[i]!);
+    return (edl.zooms ?? []).filter((z) => z.start < b - 0.1 && z.end > a + 0.1).map((z) => ({ s: z.start - a, e: Math.min(z.end, b) - a, k: z.scale - 1, push: z.style === "push" }));
+  };
 
+  // B-roll cutaways are prepared alongside the shots (footage that went missing from the cache is skipped).
+  const brolls = (edl.broll ?? []).filter((b) => b.file && existsSync(b.file) && b.end - b.start >= 0.5 && b.start < edl.duration - 0.3);
+  const total = edl.shots.length + brolls.length + 1;
+  const brollJobs = brolls.map((b, i) =>
+    run(async () => {
+      const file = path.join(dir, `broll_${String(i).padStart(2, "0")}.mp4`);
+      try {
+        await renderBroll(b, edl.width, edl.height, edl.fps, file);
+        onProgress?.(++done, total);
+        return { b, file };
+      } catch (e) {
+        console.warn(`[broll] "${b.query}" left out: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+        return null;
+      }
+    }),
+  );
   const segFiles = await Promise.all(
     edl.shots.map((shot, i) =>
       run(async () => {
         const file = path.join(dir, `seg_${String(i).padStart(3, "0")}.mp4`);
-        await renderShot(shot, byId.get(shot.assetId)!, edl, file, beatsIn(i));
-        onProgress?.(++done, edl.shots.length + 1);
+        await renderShot(shot, byId.get(shot.assetId)!, edl, file, beatsIn(i), zoomsIn(i));
+        onProgress?.(++done, total);
         return file;
       }),
     ),
   );
+  const cutaways = (await Promise.all(brollJobs)).filter((x): x is { b: Broll; file: string } => Boolean(x));
 
   // A designed look (engine/design.ts): the person's matte and the graphics layers. Never fatal: without them the edit
   // renders with the classic graphics.
@@ -233,7 +300,7 @@ export async function renderEdl(
   if (edl.design) {
     try {
       look = await prepareLook(edl, segFiles, dir);
-      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")}`);
+      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.captured} frames drawn`);
     } catch (e) {
       console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
@@ -244,7 +311,23 @@ export async function renderEdl(
 
   const n = segFiles.length;
   const T = edl.duration;
-  const hasSfx = edl.sfx !== false && (await writeSfxTrack(sfxEvents(edl), T, path.join(dir, "sfx.wav")));
+  // Sound design: an effect for each thing that happens on screen (cuts, zooms, B-roll, text, emojis, numbers) and
+  // for the odd word worth underlining. A designed look brings a sound for every beat it draws.
+  let hasSfx = false;
+  if (edl.sfx !== false) {
+    const events = designSound({ edl, lookEvents: look?.sfx });
+    const vibe = edl.vibe ?? (edl.talking ? "talking" : "hype");
+    const mixed = await writeSfxTrack(events, T, path.join(dir, "sfx.wav"), {
+      seed: Math.round(T * 1000) + edl.shots.length,
+      speech: speechSpans(words),
+      // Music-driven edits have no voice to sit under: effects come up to meet the music.
+      busDb: PALETTES[vibe].bus + (edl.music && !edl.talking ? 2 : 0),
+    });
+    hasSfx = mixed.written;
+    edl.sfxLog = mixed.placed;
+    if (mixed.aiError) console.warn(`[sfx] AI sounds unavailable, used the library: ${mixed.aiError}`);
+    console.log(`[sfx] ${mixed.placed.length} effects${mixed.aiMade || mixed.aiCached ? ` (${mixed.aiMade} AI-made, ${mixed.aiCached} from cache)` : ""}`);
+  }
   const args: string[] = [];
   for (const f of segFiles) args.push("-i", path.basename(f));
   if (edl.music) args.push("-stream_loop", "-1", "-ss", n3(edl.music.start), "-i", edl.music.file);
@@ -257,23 +340,57 @@ export async function renderEdl(
         layers: look.layers.map((l) => (args.push(...layerInputArgs(l)), { ...l, label: `[${nextInput++}:v]` })),
       }
     : null;
+  const brollInputs = cutaways.map((c) => (args.push("-i", path.basename(c.file)), { ...c, label: `[${nextInput++}:v]` }));
+  // Emojis: each image looped for as long as it shows (absolute paths: the pass runs inside the render folder).
+  const pops = (edl.emojis ?? []).filter((e) => e.end - e.start >= 0.3 && e.start < edl.duration && existsSync(emojiFile(e.emoji)));
+  const popInputs = pops.map((e) => (args.push("-loop", "1", "-framerate", String(edl.fps), "-t", n3(e.end - e.start), "-i", emojiFile(e.emoji)), { ...e, label: `[${nextInput++}:v]` }));
 
   const fontsDir = config.fontsDir;
   const hasFonts = existsSync(fontsDir) && readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
   const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
 
   const graph: string[] = [];
-  graph.push(`${segFiles.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${n}:v=1:a=1[cv][ca]`);
+  graph.push(`${segFiles.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${n}:v=1:a=1[cv0][ca]`);
+  // B-roll cutaways over the speaker (graded with everything else, captions still on top).
+  let cv = "[cv0]";
+  brollInputs.forEach((c, i) => {
+    // A card sits centred near the top (the speaker stays visible below it); full cutaways cover the frame.
+    const card = c.b.layout === "card";
+    const x = card ? Math.round((edl.width - Math.round((edl.width * 0.86) / 2) * 2) / 2) : 0;
+    const y = card ? Math.round(edl.height * 0.08) : 0;
+    graph.push(`${c.label}setpts=PTS-STARTPTS+${n3(c.b.start)}/TB[brl${i}]`, `${cv}[brl${i}]overlay=${x}:${y}:eof_action=pass[cvb${i}]`);
+    cv = `[cvb${i}]`;
+  });
   // Colour grade first, then the look's layers around the person, then text and graphics on top (so captions stay pure white).
   if (look && lookInputs) {
-    graph.push(`[cv]${edl.grade || "null"}[graded]`);
-    const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layers: lookInputs.layers, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
-    graph.push(...lk.graph, `${lk.out}ass=overlay.ass${fontsOpt}[vout]`);
+    graph.push(`${cv}${edl.grade || "null"}[graded]`);
+    const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    graph.push(...lk.graph, `${lk.out}ass=overlay.ass${fontsOpt}[vass]`);
   } else {
-    graph.push(`[cv]${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vout]`);
+    graph.push(`${cv}${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vass]`);
   }
-  // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of presence).
-  const voice = edl.talking ? "highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2," : "";
+  // Emojis spring up above the captions (overshoot, settle, a gentle float, shrink away).
+  let vo = "[vass]";
+  if (popInputs.length) {
+    const place = emojiPlacement(edl);
+    popInputs.forEach((e, i) => {
+      const d = e.end - e.start;
+      const P = `if(lt(t,0.1),0.3+9.5*t,if(lt(t,0.22),1.25-2.08*(t-0.1),if(gt(t,${n3(d - 0.12)}),max(0.15,1-(t-${n3(d - 0.12)})*7),1+0.025*sin(8.2*(t-0.22)))))`;
+      const S = expr(`max(2,trunc(${place.size}*(${P})/2)*2)`);
+      graph.push(
+        `${e.label}format=rgba,scale=w=${S}:h=${S}:eval=frame,setpts=PTS-STARTPTS+${n3(e.start)}/TB[emj${i}]`,
+        `${vo}[emj${i}]overlay=x=${expr("(W-w)/2")}:y=${expr(`${place.y}-h/2`)}:eval=frame:eof_action=pass:format=auto[vem${i}]`,
+      );
+      vo = `[vem${i}]`;
+    });
+  }
+  graph.push(`${vo}null[vout]`);
+  // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of
+  // presence), then bring it to -16 LUFS so music and effects always sit at the same distance under it.
+  const isolated = assets.some((a) => a.cleanAudio);
+  const voice = edl.talking
+    ? (isolated ? "highpass=f=70," : "highpass=f=80,afftdn=nf=-25,") + "acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2,deesser=i=0.3,loudnorm=I=-16:TP=-3:LRA=9,aresample=48000,"
+    : "";
   graph.push(`[ca]${voice}volume=${n3(edl.originalAudioVolume)}[base]`);
   if (edl.music) {
     const m = edl.music;

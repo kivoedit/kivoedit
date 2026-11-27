@@ -1,6 +1,7 @@
 import { endingMin, maxHold, pinGraphics, placeGraphics, shotFlow, storySlot } from "./flow";
 import { offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, LOOKS } from "./presets";
+import { fillBeats, sequenceBeats } from "./beats";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
 import { shotDuration, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot, type TextOverlay } from "./types";
@@ -183,11 +184,16 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
   // 5. Motion graphics: AI graphics + legacy texts (as hooks), then de-cluttered. Spoken numbers become count-ups only
   //    when no AI planned the graphics (the AI labels them properly; the rules can't tell "11 labs" from a number).
   //    Overlays the planner tied to a shot follow that shot's footage to wherever the flow pass put it.
+  //    A designed look puts a beat on every key phrase: the gaps the planner left are filled from the transcript and
+  //    the beats play one at a time.
   const hooks: Graphic[] = draft.texts.map((x) => ({ type: "hook", start: x.start, end: x.end, text: x.text }));
-  const spoken = planner === "ai" ? [] : timelineWords({ shots }, ctx.analyses);
+  const dense = options.design !== "none" && options.graphics !== "off";
+  const spoken = planner === "ai" && !dense ? [] : timelineWords({ shots }, ctx.analyses);
   const planned = flowOn ? placeGraphics(pinGraphics(draft.graphics ?? [], draft.shots), shots) : (draft.graphics ?? []);
+  let pool = [...planned, ...hooks, ...rulesGraphics(duration, planner === "ai" ? [] : spoken, options.graphics)];
+  if (dense) pool = sequenceBeats(fillBeats(sequenceBeats(pool), spoken, duration, options.graphics === "rich" ? 2.6 : 3.4));
   // Times are stored to the millisecond: timeline readers (the editor, agents over MCP) see 6.507, not 6.5070000000000014.
-  const graphics = sanitizeGraphics([...planned, ...hooks, ...rulesGraphics(duration, spoken, options.graphics)], duration, options.graphics, Boolean(draft.jumpCut)).map((g) => ({
+  const graphics = sanitizeGraphics(pool, duration, options.graphics, Boolean(draft.jumpCut), dense).map((g) => ({
     ...g,
     start: round3(g.start),
     end: round3(g.end),
@@ -216,5 +222,8 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     planner,
     title: draft.title.slice(0, 80),
     talking: Boolean(draft.jumpCut),
+    vibe: options.vibe,
+    ...(draft.broll?.length ? { broll: draft.broll } : {}),
+    ...(draft.sounds?.length ? { sounds: draft.sounds.filter((c) => c.t >= 0 && c.t < duration) } : {}),
   };
 }

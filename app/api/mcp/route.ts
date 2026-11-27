@@ -7,6 +7,7 @@ import { VIBE_PRESETS } from "@/engine/presets";
 import { SKILLS } from "@/engine/skills/registry";
 import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
 import { ASPECTS, CAPTION_STYLE_IDS, DESIGNS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
+import { FORMATS } from "@/lib/formats";
 import { addLinks, addUploads, completeUploads, createProject, FileSpec, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
 import { HttpError } from "@/lib/api";
 import { userFromApiKey } from "@/lib/apikeys";
@@ -43,7 +44,7 @@ const editOptionsProps = {
   music: { type: "string", enum: ["auto", "original", "none"], description: "auto = KivoEdit picks a track; original = keep clip audio." },
   variations: { type: "integer", minimum: 1, maximum: 5, description: "How many different takes to make (each counts as a video)." },
   mode: { type: "string", enum: ["edit", "enhance"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics." },
-  look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera (they're cut out so graphics sit behind them): depth = a giant word behind the head, halo = a glowing ring behind them with chips on key words, studio = a wine-red studio with gold type. Default none." },
+  look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera (they're cut out so graphics sit behind them, and something lands on every key phrase): depth = giant words behind the head, halo = a glowing ring with glass chips, cards and count-ups, studio = studio sets that change each section with gold headings and glass cards, explainer = paper and marker with sticky notes and drawn arrows, ribbon = scrolling ribbons behind them with bold slabs, collage = a paper collage with a sticker cut-out, ransom-note titles and stamps. Default none." },
 };
 
 const projectId = { type: "string", description: "The project_id returned by kivoedit_create_video, kivoedit_upload_files or kivoedit_list_videos, e.g. 'p_4zKizvXLASL4'." };
@@ -219,8 +220,8 @@ const TOOLS = [
           minItems: 1,
           maxItems: 100,
           description:
-            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"set_shot","shot":3,"fit":"blur","stabilize":true} (whole shot on a blurred fill; steady a shaky shot) · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"KivoEdit"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2}',
-          items: { type: "object", properties: { op: { type: "string", enum: ["delete_shot", "move_shot", "trim_shot", "set_shot", "split_shot", "add_shot", "set_captions", "fix_caption", "add_text", "edit_text", "remove_text", "set_audio"] } }, required: ["op"] },
+            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"set_shot","shot":3,"fit":"blur","stabilize":true} (whole shot on a blurred fill; steady a shaky shot) · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"KivoEdit"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2} · {"op":"set_finish","broll":true,"emojis":false,"zooms":true} (B-roll cutaways, emojis on captions, auto zooms)',
+          items: { type: "object", properties: { op: { type: "string", enum: ["delete_shot", "move_shot", "trim_shot", "set_shot", "split_shot", "add_shot", "set_captions", "fix_caption", "add_text", "edit_text", "remove_text", "set_audio", "set_finish"] } }, required: ["op"] },
         },
       },
       required: ["project_id", "operations"],
@@ -257,17 +258,28 @@ const TOOLS = [
 
 function generateInput(a: Json): GenerateInput {
   const captionsOn = a.captions === undefined ? undefined : Boolean(a.captions);
+  const design = (DESIGNS as readonly string[]).includes(String(a.look)) ? (a.look as NonNullable<GenerateInput["design"]>) : "none";
+  // A look brings its format card's settings (caption style, a beat on every key phrase, the brief), unless the agent set them.
+  const card = design !== "none" ? FORMATS.find((f) => f.design === design) : undefined;
   return {
     prompt: typeof a.prompt === "string" ? a.prompt : undefined,
-    vibe: (a.style as GenerateInput["vibe"]) ?? "auto",
+    vibe: (a.style as GenerateInput["vibe"]) ?? (card && card.vibe !== "auto" ? card.vibe : "auto"),
     length: typeof a.length_seconds === "number" ? Math.round(a.length_seconds) : "auto",
     aspect: (a.format as GenerateInput["aspect"]) ?? "auto",
-    captions: captionsOn === false ? { enabled: false, style: "bold" } : a.caption_style ? { enabled: true, style: a.caption_style as "bold" } : undefined,
-    graphics: (a.motion_graphics as GenerateInput["graphics"]) ?? "subtle",
+    captions:
+      captionsOn === false
+        ? { enabled: false, style: "bold" }
+        : a.caption_style
+          ? { enabled: true, style: a.caption_style as "bold" }
+          : card && card.captions !== "auto"
+            ? { enabled: true, style: card.captions }
+            : undefined,
+    graphics: (a.motion_graphics as GenerateInput["graphics"]) ?? card?.graphics ?? "subtle",
     music: (a.music as GenerateInput["music"]) ?? "auto",
     variations: typeof a.variations === "number" ? Math.round(a.variations) : 1,
     mode: a.mode === "enhance" ? "enhance" : "edit",
-    design: (DESIGNS as readonly string[]).includes(String(a.look)) ? (a.look as GenerateInput["design"]) : "none",
+    design,
+    ...(card ? { brief: card.brief, format: card.label } : {}),
   };
 }
 

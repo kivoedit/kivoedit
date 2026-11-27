@@ -109,6 +109,10 @@ export function buildAss(edl: EDL, words: Word[]): string {
   if (edl.captions.enabled && words.length) {
     const highlight = cap.highlight.toUpperCase() !== cap.color.toUpperCase();
     const glow = cap.glow ? `\\blur${cap.glow}` : "";
+    // Key words (numbers, names, the point of the sentence) stay in the style's second colour, a touch bigger.
+    const keys = new Set(cap.keyword ? (edl.keywords ?? []) : []);
+    const isKey = (w: Word) => keys.size > 0 && "assetId" in w && keys.has(`${(w as TimelineWord).assetId}@${(w as TimelineWord).src}`);
+    const keyed = (t: string) => `{\\c${inlineColor(cap.keyword!)}\\fscx108\\fscy108}${t}{\\c${inlineColor(cap.color)}\\fscx100\\fscy100}`;
     // Keep every chunk on one line: estimate the text width from the em size (condensed faces are ~0.46 em per
     // capital, heavy capitals ~0.68, mixed case ~0.58) against the space between the side margins.
     const em = cap.size * cv.text * scale;
@@ -118,13 +122,15 @@ export function buildAss(edl: EDL, words: Word[]): string {
       const texts = chunk.words.map((w) => escapeText(cap.uppercase ? w.text.toUpperCase() : w.text));
       const pop = cap.pop ? "\\fscx82\\fscy82\\t(0,90,\\fscx100\\fscy100)" : "\\fad(60,0)";
       if (!highlight) {
-        lines.push(dialogue(1, chunk.words[0]!.start, chunk.end, "Caption", `{${glow}${pop}}${texts.join(" ")}`));
+        lines.push(dialogue(1, chunk.words[0]!.start, chunk.end, "Caption", `{${glow}${pop}}${texts.map((t, j) => (isKey(chunk.words[j]!) ? keyed(t) : t)).join(" ")}`));
         continue;
       }
       chunk.words.forEach((w, k) => {
         const end = k < chunk.words.length - 1 ? chunk.words[k + 1]!.start : chunk.end;
         if (end <= w.start) return;
-        const body = texts.map((t, j) => (j === k ? `{\\c${inlineColor(cap.highlight)}}${t}{\\c${inlineColor(cap.color)}}` : t)).join(" ");
+        const body = texts
+          .map((t, j) => (isKey(chunk.words[j]!) ? keyed(t) : j === k ? `{\\c${inlineColor(cap.highlight)}}${t}{\\c${inlineColor(cap.color)}}` : t))
+          .join(" ");
         const tags = `${glow}${k === 0 ? pop : ""}`;
         lines.push(dialogue(1, w.start, end, "Caption", `${tags ? `{${tags}}` : ""}${body}`));
       });

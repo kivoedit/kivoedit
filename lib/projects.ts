@@ -92,6 +92,7 @@ export async function editableTimeline(versionId: string, userId: string) {
     music: edl.music ? { trackId: edl.music.trackId, volume: edl.music.volume } : null,
     originalAudioVolume: edl.originalAudioVolume,
     sfx: edl.sfx !== false,
+    finish: { broll: edl.finish?.broll ?? true, emojis: edl.finish?.emojis ?? true, zooms: edl.finish?.zooms ?? true, brollCount: edl.broll?.length ?? 0, emojiCount: edl.emojis?.length ?? 0, zoomCount: edl.zooms?.length ?? 0, credits: [...new Set((edl.broll ?? []).map((b) => b.credit).filter((c): c is string => Boolean(c)))] },
     sources: edl.sources ?? names.map((name, i) => ({ id: `a${i + 1}`, name, duration: 0, width: 0, height: 0, hasAudio: true })),
     strip: edl.strip ? { url: await storage.presignGet(edl.strip.key, { expiresSec: 6 * 3600 }), count: edl.strip.count, w: edl.strip.w, h: edl.strip.h } : null,
     transcriptAvailable: Boolean(edl.words?.length),

@@ -15,6 +15,8 @@ import type { DraftPlan, PlanContext } from "./plan-common";
 import { planRules } from "./plan-rules";
 import { planSpeechWithAi } from "./plan-speech";
 import { applyPatch, parseInstruction, patchForFix, planRevision, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
+import { enhanceEdl } from "./enhance";
+import { isolatedVoice, voiceIsolationOn } from "./voice-isolate";
 import { VIBE_PRESETS, type VibePreset } from "./presets";
 import { inspectRender } from "./qc";
 import { renderEdl } from "./render";
@@ -45,7 +47,7 @@ import { detectVoice, type VoiceResult } from "./voice";
  * Things the user should know about how a video was made. The worker turns these into chat notes
  * (with setup hints in development). Kept as codes so the wording lives in one place.
  */
-export type Notice = "no_asr" | "asr_failed" | "no_ai" | "ai_failed" | "ai_quota" | "no_music_library" | "speech_from_audio";
+export type Notice = "no_asr" | "asr_failed" | "no_ai" | "ai_failed" | "ai_quota" | "no_music_library" | "speech_from_audio" | "no_broll_source";
 
 export { RevisionNotUnderstood, type Fix, type OptionsPatch };
 
@@ -389,6 +391,25 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     preset = VIBE_PRESETS[options.vibe];
   }
 
+  // 4b. Studio sound (opt-in): the voice isolator cleans each talking clip once (cached by file hash).
+  if (voiceIsolationOn() && preset.keepSpeech) {
+    report("transcribe", "Cleaning up the voice", 0.5);
+    await timed("isolate", () =>
+      Promise.all(
+        speechAssets.map((a) =>
+          run(async () => {
+            try {
+              const f = await isolatedVoice(a, cacheDir, jobDir);
+              if (f) a.cleanAudio = f;
+            } catch (e) {
+              warnings.push(`Studio sound failed for ${a.name}, kept the original sound: ${errorMessage(e).slice(0, 160)}`);
+            }
+          }),
+        ),
+      ),
+    );
+  }
+
   // 5. Music
   const random = seededRandom(options.seed * 7919 + options.length);
   const chosen = await chooseMusic(options, preset);
@@ -447,6 +468,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   });
   edl.words = timelineWords(edl, analyses, options.captionEdits);
   edl.sources = sourcesOf(assets);
+  // The finishing layer: key words in colour, zooms on them, emojis, and B-roll when something visual is named.
+  report("plan", "Adding zooms, emojis and B-roll", 0.53);
+  const enhanced = await timed("enhance", () => enhanceEdl(edl, options, warnings));
+  if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
   // Talking edits are as long as what's said (pauses and fillers removed), so a shorter result is expected there.
   if (edl.duration < options.length - 1 && !edl.talking) {
     warnings.push(`Not enough usable footage for ${options.length}s: the video is ${edl.duration.toFixed(1)}s.`);
@@ -464,6 +489,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   );
   report("render", "Checking the video", 0.99);
   await timed("qc", () => qualityCheck(edl, output, warnings));
+  // Saved again with what the render added (the effects it placed, the quality report).
+  await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
 
   const costUsd = estimateCost(usage);
   const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply };
@@ -590,11 +617,14 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   const { assets } = await ingestFiles(input.files, config.concurrency);
   timingsMs.ingest = Math.round(performance.now() - t0);
   const byId = new Map(assets.map((a) => [a.id, a]));
+  // Voices the isolator already cleaned stay clean in hand edits (no new isolator calls here).
+  if (voiceIsolationOn()) for (const a of assets) if (existsSync(path.join(cacheDir, `voice-iso-${a.sha256}.wav`))) a.cleanAudio = path.join(cacheDir, `voice-iso-${a.sha256}.wav`);
 
   if (edit.captions) options = { ...options, captions: { ...options.captions, ...edit.captions }, captionsAuto: edit.captions.style ? false : options.captionsAuto };
   if (edit.captionEdits?.length) options = { ...options, captionEdits: mergeCaptionEdits(options.captionEdits, edit.captionEdits) };
   if (edit.aspect) options = { ...options, aspect: edit.aspect };
   if (edit.sfx !== undefined) options = { ...options, sfx: edit.sfx };
+  if (edit.finish) options = { ...options, ...edit.finish };
 
   // Music first, because turning it off brings back the sound of every clip.
   let music = prev.music;
@@ -674,6 +704,11 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     manual: true,
   };
   edl.words = timelineWords(edl, analyses, options.captionEdits);
+  // Zooms, emojis and key words follow the new cut; B-roll keeps its footage and follows its words (no new searches).
+  if (edl.talking) {
+    const enhanced = await enhanceEdl(edl, options, warnings, { fetch: edit.finish?.broll === true });
+    if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
+  }
 
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.2);

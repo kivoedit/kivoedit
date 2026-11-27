@@ -1,5 +1,5 @@
 import type { VibePreset } from "./presets";
-import type { Asset, ClipAnalysis, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word } from "./types";
+import type { Asset, ClipAnalysis, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word, Broll, SoundCue } from "./types";
 import { clamp, overlap, weightedPick } from "./util";
 
 export interface PlanContext {
@@ -26,6 +26,10 @@ export interface DraftPlan {
   graphics?: Graphic[];
   /** Shots were built word-by-word for a talking-head edit (keep them exactly). */
   jumpCut?: boolean;
+  /** B-roll moments the planner chose (anchored to words; footage is found after finalising). */
+  broll?: Broll[];
+  /** Extra sound cues the planner asked for. */
+  sounds?: SoundCue[];
 }
 
 /** Subject position at a time in a clip (from the analysis), for reframing. */

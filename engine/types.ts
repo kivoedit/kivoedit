@@ -7,7 +7,7 @@ export const LENGTHS = [15, 30, 45, 60, 90] as const;
 export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
 /** Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. */
-export const DESIGNS = ["depth", "halo", "studio"] as const;
+export const DESIGNS = ["depth", "halo", "studio", "explainer", "ribbon", "collage"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
@@ -75,6 +75,12 @@ export const EditOptionsSchema = z.object({
   keepCut: z.boolean().default(false),
   /** Title style override (otherwise the style's own look decides). */
   hookStyle: z.enum(["box", "poster", "cinema", "marker", "comic"]).optional(),
+  /** Stock B-roll cut over the speaker when they name something you can see (needs a Pexels/Pixabay key or BROLL_DIR). */
+  broll: z.boolean().default(true),
+  /** 3D emojis popping above the captions on words that have one. */
+  emojis: z.boolean().default(true),
+  /** Zooms that land on key words in talking videos. */
+  zooms: z.boolean().default(true),
   /** Footage ranges the user removed. */
   exclude: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number() })).default([]),
 });
@@ -92,6 +98,8 @@ export interface Asset {
   fps: number;
   hasAudio: boolean;
   hdr: boolean;
+  /** The voice cleaned by the isolator (engine/voice-isolate.ts), used in place of the clip's own sound. */
+  cleanAudio?: string;
 }
 
 export interface Word {
@@ -186,8 +194,51 @@ export const GraphicSchema = z.object({
   value: z.string().max(24).optional(),
   /** list: up to 5 short items. */
   items: z.array(z.string().max(48)).max(5).optional(),
+  /** Designed looks: an icon drawn next to the text (engine/icons.ts names, e.g. "money", "clock"). */
+  icon: z.string().max(24).optional(),
 });
 export type Graphic = z.infer<typeof GraphicSchema>;
+
+/** A speech-driven zoom inside a shot (output seconds): it eases or snaps in, holds, and eases back out. */
+export const ZoomSchema = z.object({
+  start: z.number(),
+  end: z.number(),
+  /** 1.08 = a gentle push, 1.25 = a hard punch. */
+  scale: z.number().min(1).max(1.6),
+  /** punch = snaps in fast (on a key word), push = slow move in (building a point). */
+  style: z.enum(["punch", "push"]).default("punch"),
+  /** What it lands on (a word or phrase), for the editor and the sound designer. */
+  word: z.string().max(60).optional(),
+});
+export type Zoom = z.infer<typeof ZoomSchema>;
+
+/** An emoji that pops above the captions on a word (Fluent Emoji 3D, MIT; engine/emoji.ts). */
+export const EmojiPopSchema = z.object({ start: z.number(), end: z.number(), emoji: z.string().max(40), word: z.string().max(60).optional() });
+export type EmojiPop = z.infer<typeof EmojiPopSchema>;
+
+/** A B-roll cutaway over the speaker (their voice keeps playing): stock footage found for what's being said. */
+export const BrollSchema = z.object({
+  start: z.number(),
+  end: z.number(),
+  /** What was searched for. */
+  query: z.string().max(80),
+  /** Where it came from: pexels, pixabay, local (the user's folder). */
+  source: z.string().max(20).optional(),
+  /** Cached file on the worker (set when the footage is fetched). */
+  file: z.string().max(400).optional(),
+  /** The page to credit (Pexels and Pixabay ask for a credit where results are shown). */
+  credit: z.string().max(160).optional(),
+  url: z.string().max(400).optional(),
+  /** full = covers the frame; card = a rounded card over the top half, the speaker stays visible below. */
+  layout: z.enum(["full", "card"]).default("full"),
+  /** The spoken word it starts on ("a1@12.34": clip and second in it), so it follows that word through later edits. */
+  anchor: z.string().max(40).optional(),
+});
+export type Broll = z.infer<typeof BrollSchema>;
+
+/** A sound the planner (or the user) asked for at a moment, beyond the automatic ones. */
+export const SoundCueSchema = z.object({ t: z.number(), kind: z.string().max(24).optional(), prompt: z.string().max(200).optional(), word: z.string().max(60).optional() });
+export type SoundCue = z.infer<typeof SoundCueSchema>;
 
 export interface MusicChoice {
   trackId: string;
@@ -240,6 +291,22 @@ export interface EDL {
   beatPulse?: number;
   /** What the quality check found in the rendered file (set after the render). */
   qc?: QcReport;
+  /** The style it was cut in (sets the sound palette). */
+  vibe?: Vibe;
+  /** Speech-driven zooms (talking edits). */
+  zooms?: Zoom[];
+  /** Emojis popping above the captions. */
+  emojis?: EmojiPop[];
+  /** B-roll cutaways. */
+  broll?: Broll[];
+  /** Extra sounds asked for by the planner or the user (the automatic ones are designed at render time). */
+  sounds?: SoundCue[];
+  /** Key words drawn in the highlight colour in the captions (lower case). */
+  keywords?: string[];
+  /** Which finishing touches are switched on (B-roll, emojis, zooms), whether or not any landed this time. */
+  finish?: { broll: boolean; emojis: boolean; zooms: boolean };
+  /** The sound effects the last render placed (for the editor and agents). */
+  sfxLog?: Array<{ t: number; kind: string; id: string; why?: string }>;
 }
 
 /** A change made by hand in the timeline editor (or by an agent over MCP). Every field is optional. */
@@ -253,6 +320,8 @@ export const ManualEditSchema = z.object({
   music: z.object({ enabled: z.boolean().optional(), volume: z.number().min(0).max(1.5).optional(), reroll: z.boolean().optional() }).optional(),
   originalAudioVolume: z.number().min(0).max(2).optional(),
   sfx: z.boolean().optional(),
+  /** Finishing touches on or off (turning B-roll on searches for footage again). */
+  finish: z.object({ broll: z.boolean(), emojis: z.boolean(), zooms: z.boolean() }).partial().optional(),
   aspect: z.enum(ASPECTS).optional(),
   /** What changed, in a few words (shown in the chat and version list). */
   summary: z.string().max(200).optional(),

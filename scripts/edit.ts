@@ -11,7 +11,7 @@ import { loadEnv } from "../engine/config";
 import { VIDEO_EXTENSIONS } from "../engine/ingest";
 import { runEdit } from "../engine/pipeline";
 import { VIBE_PRESETS } from "../engine/presets";
-import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, MUSIC_MODES, VIBES, type CaptionStyleId, type Vibe } from "../engine/types";
+import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, DESIGNS, MUSIC_MODES, VIBES, type CaptionStyleId, type Vibe } from "../engine/types";
 
 const HELP = `
 KivoEdit — raw clips in, finished vertical video out.
@@ -24,7 +24,7 @@ Usage: npm run edit -- <folder or files...> [options]
   --captions    ${CAPTION_STYLE_IDS.join(" | ")} | off | auto (default: auto = vibe's style)
   --music       ${MUSIC_MODES.join(" | ")}                         (default: auto)
   --note        free text for the AI, e.g. "start with the sunset shot"
-  --design      depth | halo | studio: a designed look around the person (needs the cut-out model)
+  --design      depth | halo | studio | explainer | ribbon | collage: a designed look around the person
   --brief       a format's style brief (what the app's format cards send), e.g. "Gym montage: hard cuts on every beat"
   --res         1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark
@@ -110,7 +110,7 @@ async function main() {
       music: values.music as (typeof MUSIC_MODES)[number],
       note: values.note,
       brief: values.brief,
-      ...(values.design ? { design: values.design as "depth" | "halo" | "studio" } : {}),
+      ...(values.design ? { design: values.design as (typeof DESIGNS)[number] } : {}),
       resolution: values.res as "720p" | "1080p",
       watermark: values.watermark,
       seed: Number(values.seed),

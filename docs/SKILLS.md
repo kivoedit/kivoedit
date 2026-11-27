@@ -1,7 +1,7 @@
 # KivoEdit editing skills
 
 What the KivoEdit engine can do, where each ability came from, and how new ones get added.
-Reviewed 18 November 2026. Star counts, licences and dates are what the GitHub API returned that day.
+Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words added 28 November 2026 (sources and APIs in docs/APIS.md). Star counts, licences and dates are what the GitHub API returned that day.
 
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into KivoEdit: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
@@ -92,6 +92,8 @@ skills only).
 | `captions.styles` Caption styles | Live | Twelve built-in looks, from clean to boxed to neon, each with its own font and motion. | On our worker | `options.captions.style` |
 | `captions.positioning` Subtitle positioning | Live | Captions sit at the bottom, middle or top, inside the area that phone apps don't cover. | On our worker | `options.captions.position` |
 | `captions.sync` Subtitle synchronisation | Live | Captions follow the cut: when a shot is trimmed, moved or sped up, its words move with it. | On our worker | automatic |
+| `captions.emoji` Emoji pops | Live | A 3D emoji (Fluent Emoji, MIT) springs up above the captions on a word that has one, settles with a float and shrinks away, with a light pop. Loud caption styles only, about one every three seconds at most. | On our worker | `options.emojis` |
+| `captions.keywords` Key-word captions | Live | About one word per phrase (a number, a name, the point) stays in the style's second colour, a touch bigger, while the spoken word still lights up. | On our worker | `options.captions.style` |
 
 ### 3. Motion graphics
 
@@ -101,10 +103,10 @@ skills only).
 | `motion.callouts` Lower thirds and callouts | Live | Short labels that name what is on screen, placed clear of faces in talking videos. | On our worker | `options.graphics` |
 | `motion.text-animation` Text animations | Live | Numbers count up, lists build line by line and key words get emphasis as they are said. | Worker + AI provider | `options.graphics` |
 | `motion.transitions` Transitions | Live | Cut, flash, dip, zoom, whip and glitch, chosen per style and never more than the style allows. | On our worker | `options.animation` |
-| `motion.overlays` Dynamic overlays | Live | A progress bar, the watermark on free videos, and sound effects that land with each graphic. | On our worker | `options.watermark`, `options.sfx` |
+| `motion.overlays` Dynamic overlays | Live | A progress bar and the watermark on free videos (their sounds come from `audio.sound-design`). | On our worker | `options.watermark` |
 | `motion.intro-outro` Intro and outro | Live | A hook card to open and a call to action to close, in the style's own look. | On our worker | `options.note` |
 | `motion.text-story` On-screen story for silent clips | Live | Footage with no talking still tells a story: a hook that matches the first shot, labels that name each moment as it happens, a big word on the strongest beat and an end card. | Worker + AI provider | `options.graphics` |
-| `motion.designed-looks` Designed looks | Live | Motion-graphics looks around the person, who is cut out of the frame: a giant word behind the head (Depth word), a glowing ring behind them with glass chips on key words (Halo), or a wine-red studio with gold type and glass cards (Studio). If a look can't be drawn, the edit renders with the classic graphics. | On our worker (Chrome) | `options.design` |
+| `motion.designed-looks` Designed looks | Live | Motion-graphics looks around the person, who is cut out of the frame, with a beat on every key phrase (labels with icons, count-ups, checklists, giant words, headings), a sound on every beat and a scene change each section: Depth word (giant words behind the head), Halo (a glowing ring that changes colour per section, glass chips and cards), Studio (studio sets that change per section, gold headings, glass cards), Explainer (paper and grid, marker headings with a highlighter, sticky notes with drawn arrows), Ribbon (scrolling ribbons behind the person, bold slabs) and Collage (paper collage, sticker cut-out, ransom-note titles, stamps). If a look can't be drawn, the edit renders with the classic graphics. | On our worker (Chrome) | `options.design`, `LOOK_TABS` |
 
 ### 4. Audio editing
 
@@ -117,6 +119,10 @@ skills only).
 | `audio.voice-enhancement` Voice enhancement | Live | Evens out the level of a voice and adds a little presence, the way a podcast editor would. | On our worker | automatic |
 | `audio.music-sync` Music synchronisation | Live | Picks a track that matches the mood, starts it on a strong bar and lands the cuts on its beats. | On our worker | `options.music`, `options.musicSeed` |
 | `audio.joins` Click-free joins and fades | Live | Every cut gets a few milliseconds of fade so there are no clicks, and the music fades out at the end. | On our worker | automatic |
+| `audio.sound-design` Sound design | Live | Every effect belongs to something on screen (a transition, a zoom, a B-roll cutaway, a title, an emoji, a number landing, list steps rising in pitch) or to a word worth underlining (a till on "money", a shutter on "photo"); placed on its sync point, levelled, lowered under speech, thinned so structure wins. Hype edits get a riser into a bass drop. | On our worker | `options.sfx`, `options.vibe` |
+| `audio.sound-library` Sound effects library | Live | 58 kinds of sound from the best source on the machine: an ElevenLabs pro library, else SFX Kit by Wyzowl (194 CC0 sounds with sync points and levels), else sounds designed in code. | On our worker | `npm run sfx:kit`, `npm run sfx:library` |
+| `audio.ai-sound-effects` AI sound effects | Live | A specific sound the planner asks for ("glass shattering") is made by ElevenLabs once and cached. | Worker + ElevenLabs (text prompt only) | `ELEVENLABS_API_KEY`, `SFX_AI`, `SFX_AI_MAX` |
+| `audio.studio-sound` Studio sound | Live (opt-in) | Talking clips cleaned to just the voice by ElevenLabs' voice isolator, then levelled to -16 LUFS. | Worker + ElevenLabs (audio) | `VOICE_ISOLATION=elevenlabs` |
 
 ### 5. Visual enhancement
 
@@ -130,6 +136,8 @@ skills only).
 | `visual.stabilize` Video stabilisation | Live | Shaky handheld moments are smoothed automatically, with a slight push-in that hides the moving edge. One switch per shot in the editor. | Worker + AI provider | `shot.stabilize` |
 | `visual.blur-fill` Blurred background fill | Live | Sideways or wide clips can show the whole shot inside a vertical video, over a soft blurred copy of themselves, instead of being cropped. | On our worker | `shot.fit` |
 | `visual.person-cutout` Person cut-out | Live | Finds the person in every frame (a soft matte that keeps hair and edges) so graphics can sit behind them or the background can be replaced. MODNet (Apache-2.0) run with ONNX Runtime on the worker's CPU. | On our worker | `MATTE_THREADS` |
+| `visual.broll` AI B-roll | Live | When the speaker names something you can see, matching stock footage cuts over them while they keep talking; the planner picks the moments and search words, each cutaway follows its word through later edits. | Worker + Pexels/Pixabay (search words only) | `options.broll`, `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `BROLL_DIR` |
+| `visual.auto-zoom` Auto zooms | Live | A punch on an emphasis, a number or a key word, a slow push on a new point; inside one shot, towards the face, never a soft crop. | On our worker | `options.zooms` |
 | `visual.quick-view` Quick AI viewing | Live | When Gemini is slow, out of quota or not set up, a vision model on Groq reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit still opens on a real hook, skips unusable footage and crops around the subject. | Worker + AI provider (12 still frames per clip) | `VISION_MODEL` |
 
 ### 6. Short-form intelligence

@@ -24,6 +24,7 @@ export interface Draft {
   music: { enabled: boolean; volume: number };
   originalAudioVolume: number;
   sfx: boolean;
+  finish: { broll: boolean; emojis: boolean; zooms: boolean };
 }
 
 let seq = 0;
@@ -41,6 +42,7 @@ function fromTimeline(tl: TL): Draft {
     music: { enabled: Boolean(tl.music), volume: tl.music?.volume ?? 0.8 },
     originalAudioVolume: tl.originalAudioVolume,
     sfx: tl.sfx,
+    finish: { broll: tl.finish.broll, emojis: tl.finish.emojis, zooms: tl.finish.zooms },
   };
 }
 
@@ -54,6 +56,7 @@ const shape = (d: Draft) =>
     music: d.music,
     originalAudioVolume: d.originalAudioVolume,
     sfx: d.sfx,
+    finish: d.finish,
   });
 
 export function useDraft(versionId: string | null) {
@@ -187,6 +190,8 @@ export function useDraft(versionId: string | null) {
       setMusic: (patch: Partial<Draft["music"]>, label: string) => change(label, (d) => ({ ...d, music: { ...d.music, ...patch } })),
       setOriginalVolume: (v: number) => change("Clip volume", (d) => ({ ...d, originalAudioVolume: v })),
       setSfx: (v: boolean) => change(v ? "Sound effects on" : "Sound effects off", (d) => ({ ...d, sfx: v })),
+      setFinish: (key: keyof Draft["finish"], v: boolean) =>
+        change(`${{ broll: "B-roll", emojis: "Emojis", zooms: "Auto zooms" }[key]} ${v ? "on" : "off"}`, (d) => ({ ...d, finish: { ...d.finish, [key]: v } })),
       reset: () => {
         if (base.current) setDraft(base.current.draft);
         log.current = [];
@@ -210,6 +215,8 @@ export function useDraft(versionId: string | null) {
     if (draft.music.enabled !== b.music.enabled || draft.music.volume !== b.music.volume) edit.music = { enabled: draft.music.enabled, volume: draft.music.volume };
     if (draft.originalAudioVolume !== b.originalAudioVolume) edit.originalAudioVolume = draft.originalAudioVolume;
     if (draft.sfx !== b.sfx) edit.sfx = draft.sfx;
+    const finish = (Object.keys(draft.finish) as Array<keyof Draft["finish"]>).filter((k) => draft.finish[k] !== b.finish[k]);
+    if (finish.length) edit.finish = Object.fromEntries(finish.map((k) => [k, draft.finish[k]]));
     if (!Object.keys(edit).length) return null;
     const labels = log.current.filter(Boolean);
     const summary = labels.length > 3 ? `${labels.slice(-3).join(" · ")} +${labels.length - 3} more` : labels.join(" · ") || "Edited the timeline";

@@ -223,7 +223,7 @@
     "scene": null,
     "src": "/showcase/look-depth.mp4",
     "poster": "/showcase/look-depth.jpg",
-    "shots": 1,
+    "shots": 2,
     "narrated": false,
     "credits": [
       {
@@ -253,6 +253,51 @@
     "scene": null,
     "src": "/showcase/look-studio.mp4",
     "poster": "/showcase/look-studio.jpg",
+    "shots": 1,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-explainer",
+    "label": "Explainer",
+    "scene": null,
+    "src": "/showcase/look-explainer.mp4",
+    "poster": "/showcase/look-explainer.jpg",
+    "shots": 2,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-ribbon",
+    "label": "Ribbon",
+    "scene": null,
+    "src": "/showcase/look-ribbon.mp4",
+    "poster": "/showcase/look-ribbon.jpg",
+    "shots": 2,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-collage",
+    "label": "Collage",
+    "scene": null,
+    "src": "/showcase/look-collage.mp4",
+    "poster": "/showcase/look-collage.jpg",
     "shots": 1,
     "narrated": false,
     "credits": [

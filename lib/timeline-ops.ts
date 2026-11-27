@@ -24,6 +24,7 @@ export const TimelineOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("edit_text"), text_index: n, text: z.string().max(80).optional(), start: sec.optional(), end: sec.optional() }),
   z.object({ op: z.literal("remove_text"), text_index: n }),
   z.object({ op: z.literal("set_audio"), music: z.boolean().optional(), music_volume: z.number().min(0).max(1.5).optional(), clip_volume: z.number().min(0).max(2).optional(), sfx: z.boolean().optional() }),
+  z.object({ op: z.literal("set_finish"), broll: z.boolean().optional(), emojis: z.boolean().optional(), zooms: z.boolean().optional() }),
 ]);
 export type TimelineOp = z.infer<typeof TimelineOpSchema>;
 export const TimelineOpsSchema = z.array(TimelineOpSchema).min(1, "Give at least one operation.").max(100);
@@ -131,6 +132,9 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
         if (op.clip_volume !== undefined) edit.originalAudioVolume = op.clip_volume;
         if (op.sfx !== undefined) edit.sfx = op.sfx;
         break;
+      case "set_finish":
+        edit.finish = { ...edit.finish, ...(op.broll !== undefined && { broll: op.broll }), ...(op.emojis !== undefined && { emojis: op.emojis }), ...(op.zooms !== undefined && { zooms: op.zooms }) };
+        break;
     }
   }
   if (touched.shots) {
@@ -162,5 +166,6 @@ export function describeTimeline(tl: EditableTimeline): string {
     `Captions: ${tl.captions.enabled ? `on, style ${tl.captions.style}, ${tl.captions.position}, size ${tl.captions.size}` : "off"}`,
     tl.words.length ? `Caption words (number:text${tl.words.length > 400 ? ", first 400" : ""}): ${words.join(" ")}` : "No caption words (no speech recognised in this version).",
     `Audio: music ${tl.music ? `on (${Math.round(tl.music.volume * 100)}%)` : "off"}, clip sound ${Math.round(tl.originalAudioVolume * 100)}%, sound effects ${tl.sfx ? "on" : "off"}`,
+    `Finishing: B-roll ${tl.finish.broll ? `on (${tl.finish.brollCount} cutaway${tl.finish.brollCount === 1 ? "" : "s"})` : "off"}, emojis ${tl.finish.emojis ? `on (${tl.finish.emojiCount})` : "off"}, auto zooms ${tl.finish.zooms ? `on (${tl.finish.zoomCount})` : "off"}`,
   ].join("\n");
 }

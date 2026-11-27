@@ -16,6 +16,8 @@ RUN npm ci --no-audit --no-fund
 FROM deps AS build
 COPY . .
 RUN npm run build
+# Sound effects: SFX Kit by Wyzowl (CC0), pinned and checksummed. Without it the engine falls back to its built-in sounds.
+RUN npx tsx scripts/sfx-kit.ts || echo "SFX Kit download failed: edits will use the built-in sounds"
 
 # ---- runtime ----
 FROM base AS runner
@@ -39,7 +41,7 @@ COPY engine ./engine
 COPY lib ./lib
 COPY worker ./worker
 COPY scripts ./scripts
-COPY assets ./assets
+COPY --from=build /app/assets ./assets
 
 RUN mkdir -p /app/.volt && chown -R node:node /app/.volt /app/.next
 USER node

@@ -84,6 +84,9 @@ export const Composer = forwardRef<
   const [mode, setMode] = useState<"edit" | "enhance">(initialMode);
   const [music, setMusic] = useState<MusicMode>("auto");
   const [sfx, setSfx] = useState(true);
+  const [broll, setBroll] = useState(true);
+  const [emojis, setEmojis] = useState(true);
+  const [zooms, setZooms] = useState(true);
   const [variations, setVariations] = useState(1);
 
   const [formatId, setFormatId] = useState(initialFormat ?? (initialMode === "enhance" ? "polish" : "auto"));
@@ -209,6 +212,9 @@ export const Composer = forwardRef<
           graphics,
           music,
           sfx,
+          broll,
+          emojis,
+          zooms,
           variations,
           mode,
           captions: captionStyle === "auto" && captionsOn ? undefined : { enabled: captionsOn, style: captionStyle === "auto" ? "bold" : captionStyle },
@@ -424,6 +430,15 @@ export const Composer = forwardRef<
               )}
               <Row label="Sound effects">
                 <Toggle checked={sfx} onChange={setSfx} label="Sound effects" />
+              </Row>
+              <Row label="B-roll cutaways">
+                <Toggle checked={broll} onChange={setBroll} label="B-roll cutaways" />
+              </Row>
+              <Row label="Emojis on captions">
+                <Toggle checked={emojis} onChange={setEmojis} label="Emojis on captions" />
+              </Row>
+              <Row label="Auto zooms">
+                <Toggle checked={zooms} onChange={setZooms} label="Auto zooms" />
               </Row>
               <Row label={`Variations · up to ${plan.maxVariations}`}>
                 <div className="flex items-center gap-2">

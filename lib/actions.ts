@@ -238,6 +238,10 @@ export const GenerateInput = z.object({
   aspect: z.enum([...ASPECTS, "auto"]).default("auto"),
   graphics: z.enum(GRAPHICS_LEVELS).default("subtle"),
   sfx: z.boolean().default(true),
+  /** Stock B-roll over the speaker, 3D emojis on captions, zooms on key words (talking videos). */
+  broll: z.boolean().default(true),
+  emojis: z.boolean().default(true),
+  zooms: z.boolean().default(true),
   variations: z.number().int().min(1).max(10).default(1),
   /** edit = cut raw clips into a new video; enhance = keep the user's finished cut, add captions, zooms, graphics. */
   mode: z.enum(["edit", "enhance"]).default("edit"),
@@ -266,6 +270,9 @@ function resolveOptions(
     captionsAuto: !input.captions,
     graphics: input.graphics,
     sfx: input.mode === "enhance" ? false : input.sfx,
+    broll: input.broll,
+    emojis: input.emojis,
+    zooms: input.zooms,
     aspect: input.aspect === "auto" ? "9:16" : input.aspect,
     note: input.prompt || undefined,
     brief: input.brief || undefined,
@@ -459,6 +466,7 @@ export function describeEdit(edit: ManualEdit): string {
   if (edit.captions) parts.push("Caption settings");
   if (edit.captionEdits?.length) parts.push(`${edit.captionEdits.length} caption fix${edit.captionEdits.length === 1 ? "" : "es"}`);
   if (edit.music || edit.originalAudioVolume !== undefined || edit.sfx !== undefined) parts.push("Audio changes");
+  if (edit.finish) parts.push("Finishing touches");
   if (edit.aspect) parts.push(`Format ${edit.aspect}`);
   return parts.join(" · ") || "Edit";
 }

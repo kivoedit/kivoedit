@@ -269,8 +269,62 @@ async function checkDatabase(): Promise<CheckResult> {
   }
 }
 
+/** Stock B-roll: Pexels (free key). */
+export async function checkPexels(): Promise<CheckResult> {
+  const base = { id: "pexels", name: "Pexels — B-roll footage", need: "optional" as const, envs: ["PEXELS_API_KEY"], href: "https://www.pexels.com/api/" };
+  const key = env("PEXELS_API_KEY");
+  if (!key) return { ...base, status: env("PIXABAY_API_KEY") ? "warn" : "missing", detail: env("PIXABAY_API_KEY") ? "Not set; Pixabay is used for B-roll." : "No key — talking videos get no B-roll cutaways.", fix: "Free key at pexels.com/api (instant). Paste it as PEXELS_API_KEY." };
+  const r = await get("https://api.pexels.com/v1/videos/search?query=coffee&orientation=portrait&per_page=1", { Authorization: key });
+  if (r.status === 200) return { ...base, status: "ok", detail: "Key works. B-roll searches Pexels first (200 requests an hour, cached)." };
+  if (r.status === 401 || r.status === 403) return { ...base, status: "error", detail: "Pexels rejected this key.", fix: "Copy the key again from pexels.com/api (your account → API)." };
+  return { ...base, status: "error", detail: r.status ? `Pexels answered ${r.status}.` : `Couldn't reach Pexels (${r.body.slice(0, 80)}).` };
+}
+
+/** Stock B-roll: Pixabay (free key), the second source. */
+export async function checkPixabay(): Promise<CheckResult> {
+  const base = { id: "pixabay", name: "Pixabay — more B-roll footage", need: "optional" as const, envs: ["PIXABAY_API_KEY"], href: "https://pixabay.com/api/docs/" };
+  const key = env("PIXABAY_API_KEY");
+  if (!key) return { ...base, status: "missing", detail: "Not set (optional second B-roll source).", fix: "Log in at pixabay.com, open pixabay.com/api/docs and copy your key as PIXABAY_API_KEY." };
+  const r = await get(`https://pixabay.com/api/videos/?key=${encodeURIComponent(key)}&q=coffee&per_page=3`, {});
+  if (r.status === 200) return { ...base, status: "ok", detail: "Key works (searches cached 24 h, as Pixabay asks)." };
+  if (r.status === 400 || r.status === 401 || r.status === 403) return { ...base, status: "error", detail: "Pixabay rejected this key.", fix: "Copy the key again from pixabay.com/api/docs while logged in." };
+  return { ...base, status: "error", detail: r.status ? `Pixabay answered ${r.status}.` : `Couldn't reach Pixabay (${r.body.slice(0, 80)}).` };
+}
+
+/** ElevenLabs: AI sound effects, the pro sound library and studio sound. The free plan can't be used commercially. */
+export async function checkElevenLabs(): Promise<CheckResult> {
+  const base = { id: "elevenlabs", name: "ElevenLabs — AI sound effects & studio sound", need: "optional" as const, envs: ["ELEVENLABS_API_KEY"], href: "https://elevenlabs.io/app/settings/api-keys" };
+  const key = env("ELEVENLABS_API_KEY");
+  if (!key) return { ...base, status: "missing", detail: "Not set — edits use the built-in sound library (SFX Kit), with no AI-made sounds.", fix: "Subscribe to Starter ($6/mo) or higher (the free plan is non-commercial), then create a key with Sound Effects (and Voice Isolator) access." };
+  const r = await get("https://api.elevenlabs.io/v1/user/subscription", { "xi-api-key": key });
+  if (r.status === 200) {
+    let tier = "";
+    try {
+      tier = String((JSON.parse(r.body) as { tier?: string }).tier ?? "");
+    } catch {
+      /* not JSON */
+    }
+    if (tier === "free") return { ...base, status: "warn", keyOk: true, detail: "Key works, but this is the free plan: its sounds can't be used in customers' videos.", fix: "Upgrade to Starter ($6/mo) or higher for a commercial licence." };
+    return { ...base, status: "ok", detail: `Key works${tier ? ` (${tier} plan)` : ""}. AI sound effects are on (SFX_AI_MAX per edit, cached).` };
+  }
+  if (r.status === 401) return { ...base, status: "warn", detail: "ElevenLabs refused the account check: the key is wrong, or it lacks the User read permission.", fix: "Create a key at elevenlabs.io/app/settings/api-keys with Sound Effects, Voice Isolator and User (read) access." };
+  return { ...base, status: "error", detail: r.status ? `ElevenLabs answered ${r.status}.` : `Couldn't reach ElevenLabs (${r.body.slice(0, 80)}).` };
+}
+
+/** The sound library on disk: SFX Kit (CC0) downloaded, and the emoji images. */
+export function checkSounds(): CheckResult {
+  const base = { id: "sounds", name: "Sound effects & emoji library", need: "launch" as const, envs: [] as string[] };
+  const kit = path.resolve(process.env.SFX_KIT_DIR || "assets/sfx/wyzowl", "sounds.json");
+  const emoji = path.resolve(process.env.EMOJI_DIR || "assets/emoji", "fire.png");
+  const pro = path.resolve(process.env.SFX_PRO_DIR || "assets/sfx/pro", "manifest.json");
+  const parts = [existsSync(pro) ? "ElevenLabs pro library" : null, existsSync(kit) ? "SFX Kit (CC0)" : null].filter(Boolean);
+  if (!existsSync(kit)) return { ...base, status: "warn", detail: "SFX Kit not downloaded: edits use the simpler built-in sounds.", fix: "Run `npm run sfx:kit` (downloads ~40 MB of CC0 sounds, checksummed)." };
+  if (!existsSync(emoji)) return { ...base, status: "warn", detail: `${parts.join(" + ")} ready, but the emoji images are missing.`, fix: "Run `npm run emoji:fetch`." };
+  return { ...base, status: "ok", detail: `${parts.join(" + ")} and 3D emojis ready.` };
+}
+
 /** `probe` also times a tiny Gemini request (a few seconds; the CLI uses it, the dev Setup page skips it). */
 export async function runSetupChecks({ probe = false }: { probe?: boolean } = {}): Promise<CheckResult[]> {
-  const results = await Promise.all([checkDatabase(), checkFfmpeg(), checkGroq(), checkGemini({ probe }), checkWhop(), checkResend(), checkStorage(), checkGoogle()]);
-  return [...results, checkMusic()];
+  const results = await Promise.all([checkDatabase(), checkFfmpeg(), checkGroq(), checkGemini({ probe }), checkWhop(), checkResend(), checkStorage(), checkGoogle(), checkPexels(), checkPixabay(), checkElevenLabs()]);
+  return [...results, checkMusic(), checkSounds()];
 }

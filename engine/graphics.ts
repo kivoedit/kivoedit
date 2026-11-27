@@ -61,8 +61,11 @@ export function rulesGraphics(duration: number, words: Word[], level: GraphicsLe
 
 /** Clamp, de-overlap and cap graphics so the screen never gets cluttered. */
 /** `talking`: labels, numbers, lists and emphasis share the top band on talking videos, so they never overlap there. */
-export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel, talking = false): Graphic[] {
+/** `dense`: a designed look, which puts a beat on every key phrase (they arrive already one at a time). */
+export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel, talking = false, dense = false): Graphic[] {
   if (level === "off") return [];
+  const minDur = (t: Graphic["type"]) => (dense && t !== "hook" && t !== "cta" && t !== "progress" ? Math.min(MIN_DUR[t], 0.9) : MIN_DUR[t]);
+  const limit = dense ? Math.max(LIMITS[level], Math.ceil(duration / 2) + 3) : LIMITS[level];
   const sorted = graphics
     .map((g) => ({
       ...g,
@@ -72,7 +75,7 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
       start: clamp(g.start, 0, duration),
       end: clamp(g.end, 0, duration),
     }))
-    .map((g) => (g.end - g.start < MIN_DUR[g.type] ? { ...g, end: Math.min(duration, g.start + MIN_DUR[g.type]) } : g))
+    .map((g) => (g.end - g.start < minDur(g.type) ? { ...g, end: Math.min(duration, g.start + minDur(g.type)) } : g))
     .filter((g) => g.end - g.start >= 0.5)
     .filter((g) => (g.type === "number" ? Boolean(g.value) : g.type === "list" ? Boolean(g.items?.length) : g.type === "progress" ? true : Boolean(g.text)))
     .sort((a, b) => a.start - b.start);
@@ -89,11 +92,11 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
       continue;
     }
     if (g.type !== "hook" && g.type !== "cta" && g.start < hookEnd) {
-      const len = Math.max(g.end - g.start, MIN_DUR[g.type]);
+      const len = Math.max(g.end - g.start, minDur(g.type));
       if (g.type !== "callout" || hookEnd + 0.15 + len > duration) continue;
       g = { ...g, start: hookEnd + 0.15, end: hookEnd + 0.15 + len };
     }
-    if (count >= LIMITS[level]) continue;
+    if (count >= limit) continue;
     // Never two centre graphics, two hooks or two callouts on screen at once (on talking videos, nothing in the top band).
     const band = (type: Graphic["type"]) => CENTER.has(type) || (talking && type === "callout");
     const clash = out.some((x) => x.start < g.end && g.start < x.end && (x.type === g.type || (band(x.type) && band(g.type))));

@@ -18,14 +18,26 @@ import { platformsFor } from "../engine/platforms";
 import { parseInstruction } from "../engine/plan-revise";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
-import { designData, designPage, keyWord, layerPlan } from "../engine/design";
-import { renderHtmlLayer } from "../engine/html-layer";
+import { fillBeats } from "../engine/beats";
+import { designBeats, designData, designPage, designScenes, designSfx, keyWord, layerPlan, type Design } from "../engine/design";
+import { renderHtmlLayers } from "../engine/html-layer";
 import { matteAvailable, personMatte } from "../engine/segment";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
 import { makeProxy } from "../engine/ingest";
 import { VIBE_PRESETS } from "../engine/presets";
 import { doctor, SKILL_CATEGORIES, SKILLS } from "../engine/skills";
 import { transcribe } from "../engine/transcribe";
+import { soundLibrary, pickSound } from "../engine/sfx-library";
+import { SOUND_CATEGORIES } from "../engine/sfx-catalog";
+import { writeSfxTrack } from "../engine/sfx";
+import { designSound } from "../engine/sound-design";
+import { planKeywords, planZooms } from "../engine/enhance";
+import { emojiAvailable, planEmojis } from "../engine/emoji";
+import { aiSound } from "../engine/sfx-ai";
+import { readWav, rng } from "../engine/dsp";
+import { ingestFiles } from "../engine/ingest";
+import { renderEdl } from "../engine/render";
+import { readFile } from "node:fs/promises";
 import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, ShotSchema, shotDuration, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
@@ -34,6 +46,10 @@ const groqKey = process.env.GROQ_API_KEY ?? "";
 // Offline by design: the end-to-end edit must not spend anyone's AI quota.
 process.env.GEMINI_API_KEY = "";
 process.env.GROQ_API_KEY = "";
+// Paid and stock services stay out of the offline run too (AI sounds, studio sound, B-roll searches).
+const elevenKey = process.env.ELEVENLABS_API_KEY ?? "";
+for (const k of ["ELEVENLABS_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
+process.env.VOICE_ISOLATION = "off";
 
 const dir = path.join(config.workDir, "skills-check");
 type Outcome = "pass" | "fail" | "skip";
@@ -76,7 +92,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "sfx.ai"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -271,25 +287,198 @@ await test("cutout.matte", async () => {
   return `MODNet ran on ${Math.round(m.fps)} frames a second at ${m.width}x${m.height}`;
 });
 await test("looks.layers", () => {
-  const base = { ...(edl as EDL), width: 1080, height: 1920, duration: 10, graphics: [
-    { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
-    { type: "emphasis", start: 4, end: 4.8, text: "power" },
-    { type: "number", start: 6, end: 7.5, text: "steps a day", value: "10K" },
-  ] as Graphic[] };
-  assert(keyWord("3 things I wish I knew") === "THINGS", `keyWord picked ${keyWord("3 things I wish I knew")}`);
-  const kinds = (look: "depth" | "halo" | "studio") => layerPlan(designData(base, look, null, "behind"), 30).map((l) => `${l.name}:${l.kind}`).join(",");
-  assert(kinds("depth") === "behind:timed", `depth layers: ${kinds("depth")}`);
-  assert(kinds("halo") === "behind:loop,front:timed", `halo layers: ${kinds("halo")}`);
-  assert(kinds("studio") === "bg:still,behind:timed,front:timed", `studio layers: ${kinds("studio")}`);
-  return "depth = 1 timed layer, halo = ring loop + chips, studio = still set + title + cards";
+  // A 20-second talk: the planner's beats plus the gaps filled from the transcript, then what each look makes of them.
+  const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
+  const words = said.map((text, i) => ({ text, start: 0.3 + i * 0.47, end: 0.3 + i * 0.47 + 0.4 }));
+  const base = {
+    ...(edl as EDL),
+    width: 1080,
+    height: 1920,
+    duration: 20,
+    words: words.map((w) => ({ ...w, assetId: "a1", src: w.start })),
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
+      { type: "callout", start: 3, end: 5, text: "Morning light", icon: "sun" },
+      { type: "emphasis", start: 6, end: 6.8, text: "power" },
+      { type: "number", start: 8, end: 9.5, text: "minutes a day", value: "10" },
+      { type: "callout", start: 11, end: 13, text: "2 · Sleep early" },
+      { type: "list", start: 14, end: 18, text: "Do this", items: ["Light", "Water", "Walk"] },
+    ] as Graphic[],
+  };
+  // Giant words skip filler ("everything", "things") and keep the word that carries the phrase.
+  assert(keyWord("Morning light changes everything") === "MORNING", `keyWord picked ${keyWord("Morning light changes everything")}`);
+  assert(keyWord("focus") === "FOCUS", `keyWord picked ${keyWord("focus")}`);
+  const filled = fillBeats([{ type: "hook", start: 0, end: 2.4, text: "x" }], words, 20, 2.6).filter((g) => g.type === "callout");
+  assert(filled.length >= 4, `only ${filled.length} beats filled a 17-second gap`);
+  assert(filled.every((g) => words.some((w) => Math.abs(w.start - 0.06 - g.start) < 0.02)), "a filled beat doesn't land on a spoken word");
+  const look = (d: Design) => {
+    const beats = designBeats(base, d);
+    const scenes = designScenes(beats, words, base.duration, d);
+    return { beats, scenes, layers: layerPlan(d, beats, scenes, 30, base.duration), sfx: designSfx(d, beats, scenes) };
+  };
+  const depth = look("depth");
+  assert(depth.beats.length >= 5 && depth.beats.every((b) => b.kind === "big" && b.z === "behind"), "depth should be giant words behind the person");
+  assert(depth.layers.map((l) => l.part).join(",") === "behind", `depth layers: ${depth.layers.map((l) => l.name).join(",")}`);
+  const halo = look("halo");
+  assert(halo.layers.filter((l) => l.kind === "loop").length === halo.scenes.length && halo.scenes.length >= 2, "halo should draw its ring once per section");
+  assert(["title", "chip", "number", "list", "big"].every((k) => halo.beats.some((b) => b.kind === k)), `halo beats: ${halo.beats.map((b) => b.kind).join(",")}`);
+  const studio = look("studio");
+  assert(studio.beats.some((b) => b.kind === "heading" && b.text === "Sleep early"), "a numbered point should become a studio heading");
+  assert(studio.layers.filter((l) => l.part === "bg").length === studio.scenes.length, "studio should have one set per section");
+  const collage = look("collage");
+  assert(collage.sfx.some((e) => e.kind === "stamp") && collage.sfx.some((e) => e.kind === "paper"), "collage should stamp numbers and rustle paper");
+  const ribbon = look("ribbon");
+  assert(new Set(ribbon.layers.filter((l) => l.kind === "loop").map((l) => l.art)).size === ribbon.scenes.length, "each ribbon section carries its own words");
+  return `${halo.beats.length} beats in 20 s, ${halo.scenes.length} sections; depth ${depth.beats.length} giant words; ${halo.sfx.length} sounds`;
 });
 await test("looks.chrome", async () => {
-  // Draws the studio set once in Chrome: proves Puppeteer finds a browser and the fonts and CSS load.
-  const out = path.join(dir, "studio-still.png");
-  const data = designData({ ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [] }, "studio", null, "bg");
-  await renderHtmlLayer({ html: designPage(), data, width: 540, height: 960, fps: 1, duration: 1, out, dir, still: true });
-  assert(existsSync(out) && statSync(out).size > 5000, "Chrome didn't draw the studio set");
-  return "Chrome drew the studio set";
+  // Draws a studio set, an explainer page and a moment of halo beats in Chrome: proves Puppeteer finds a browser and
+  // the fonts and CSS load.
+  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light", icon: "sun" }] as Graphic[] };
+  const job = (d: Design, part: "bg" | "front", name: string, still: boolean) => ({ html: designPage(), data: designData(tiny, d, null, part), width: 540, height: 960, fps: 10, duration: 1, out: path.join(dir, name), dir, still });
+  const jobs = [job("studio", "bg", "studio-still.png", true), job("explainer", "bg", "paper-still.png", true), job("halo", "front", "halo-front.mov", false)];
+  const stats = await renderHtmlLayers(jobs, 2);
+  for (const j of jobs) assert(existsSync(j.out) && statSync(j.out).size > 3000, `Chrome didn't draw ${path.basename(j.out)}`);
+  return `Chrome drew 2 sets and ${stats[2]!.captured} frames of beats`;
+});
+
+/* ------------------------------ Sound design, finishing touches ------------------------------ */
+const mkShot = (assetId: string, a: number, b: number, transitionIn: Shot["transitionIn"] = "cut"): Shot => ({ assetId, in: a, out: b, speed: 1, cx: 0.5, cy: 0.45, effect: "none", strength: 0.5, transitionIn, keepAudio: true });
+await test("sfx.library", async () => {
+  const lib = await soundLibrary();
+  const missing = SOUND_CATEGORIES.filter((c) => !pickSound(lib, c, { random: rng(1) }));
+  assert(!missing.length, `no sound for ${missing.join(", ")}`);
+  for (const x of lib.sounds) assert(x.sync >= 0 && x.sync <= x.duration + 0.05, `${x.id}: its sync point is outside the sound`);
+  if (lib.counts.kit) {
+    const steps = [0, 1, 2].map((i) => pickSound(lib, "step", { random: rng(1), index: i })!.id);
+    assert(new Set(steps).size === 3, "list steps should rise through different notes");
+  }
+  const parts = Object.entries(lib.counts)
+    .filter(([, n]) => n)
+    .map(([k, n]) => `${n} ${k}`)
+    .join(", ");
+  return `${lib.sounds.length} sounds (${parts}), all ${SOUND_CATEGORIES.length} categories covered`;
+});
+await test("sfx.mix", async () => {
+  const file = path.join(dir, "sfx.wav");
+  const r = await writeSfxTrack([{ t: 1, kind: "impact" }, { t: 2.5, kind: "whoosh" }, { t: 3.2, kind: "pop" }], 4, file, { seed: 1, speech: [[2.9, 3.6]] });
+  assert(r.written && r.placed.length === 3, `placed ${r.placed.length} of 3`);
+  const st = await readWav(file);
+  assert(Math.abs(st.L.length / 48000 - 4) < 0.01, "the effects track isn't the edit's length");
+  const rms = (a: number, b: number) => {
+    let e = 0;
+    for (let i = Math.round(a * 48000); i < Math.round(b * 48000); i++) e += st.L[i]! ** 2;
+    return Math.sqrt(e / ((b - a) * 48000));
+  };
+  assert(rms(0.98, 1.1) > 4 * rms(0.4, 0.9) && rms(0.98, 1.1) > 0.001, "the impact doesn't land on its time");
+  let peak = 0;
+  for (let i = 0; i < st.L.length; i++) peak = Math.max(peak, Math.abs(st.L[i]!), Math.abs(st.R[i]!));
+  assert(peak < 0.99, "the effects bus clips");
+  return `3 effects on their sync points, peak ${(20 * Math.log10(peak)).toFixed(1)} dBFS`;
+});
+await test("sfx.design", () => {
+  // Words in the clear: "money" between the hook and the first label, "photo" after the list.
+  const said: Array<[string, number]> = [["Here", 1.0], ["is", 1.3], ["my", 1.6], ["money", 1.9], ["plan.", 2.3], ["First", 3.4], ["stop", 3.8], ["buying", 4.2], ["coffee.", 4.6], ["Take", 15.9], ["a", 16.2], ["photo", 16.4], ["of", 16.9], ["everything.", 17.2]];
+  const words = said.map(([text, start]) => ({ text, start, end: start + 0.28, assetId: "a1", src: start }));
+  const e: EDL = {
+    ...(edl as EDL),
+    duration: 20,
+    vibe: "talking",
+    talking: true,
+    music: null,
+    beats: undefined,
+    design: undefined,
+    shots: [mkShot("a1", 0, 5), mkShot("a1", 5, 10, "whip"), mkShot("a1", 10, 20)],
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "How I saved" },
+      { type: "callout", start: 3, end: 5, text: "Stop buying coffee" },
+      { type: "emphasis", start: 6, end: 6.8, text: "SAVED" },
+      { type: "number", start: 8, end: 9.5, text: "days", value: "30" },
+      { type: "list", start: 14, end: 18, text: "Do this", items: ["Track", "Cut", "Save"] },
+    ] as Graphic[],
+    zooms: [{ start: 11, end: 12.4, scale: 1.24, style: "punch" }],
+    emojis: [{ start: 12.8, end: 14, emoji: "fire" }],
+    broll: [{ start: 18.6, end: 19.8, query: "coffee", layout: "full" }],
+    words,
+  };
+  const ev = designSound({ edl: e });
+  assert(ev.some((x) => x.why === "whip transition" && Math.abs(x.t - 5) < 0.01), "the whip cut has no whoosh on it");
+  assert(ev.some((x) => x.kind === "countup") && ev.some((x) => x.kind === "number-land"), "numbers should count up and land");
+  assert(ev.filter((x) => x.kind === "step").length === 3, "one rising step per list item");
+  assert(ev.some((x) => x.why?.startsWith("zoom") && Math.abs(x.t - 11.1) < 0.05), "the zoom lands without a sound");
+  assert(ev.some((x) => x.why?.startsWith("B-roll")), "the B-roll cutaway has no sound");
+  assert(ev.some((x) => x.kind === "cash" || x.kind === "shutter"), "no sound for a word that has one (money, photo)");
+  const deco = ev.filter((x) => (x.priority ?? 1) <= 1);
+  for (const d of deco) assert(!ev.some((o) => o !== d && Math.abs(o.t - d.t) < 0.7), `a word sound at ${d.t.toFixed(2)}s crowds another effect`);
+  return `${ev.length} effects for a 20 s talk (${[...new Set(ev.map((x) => x.kind))].join(", ")})`;
+});
+await test("enhance.plan", () => {
+  const said = "I made my first ten thousand dollars with one simple idea. Most people never try it. Here is the secret nobody tells you about money and time.".split(" ");
+  const words = said.map((text, i) => ({ text, start: 0.4 + i * 0.42, end: 0.4 + i * 0.42 + 0.36, assetId: "a1", src: 0.4 + i * 0.42 }));
+  const keywords = planKeywords(words, ["ten thousand"], 12);
+  assert(keywords.length >= 2, `only ${keywords.length} key words`);
+  const e: EDL = { ...(edl as EDL), duration: 12, talking: true, shots: [mkShot("a1", 0, 12)], graphics: [{ type: "emphasis", start: 6, end: 6.8, text: "SECRET" }] as Graphic[], words, broll: undefined };
+  const zooms = planZooms(e, words, new Set(keywords));
+  assert(zooms.length >= 1, "no zooms planned");
+  for (const z of zooms) assert(z.end - z.start >= 0.7 && z.scale <= 1.32 && z.end <= 12, `zoom ${JSON.stringify(z)} is out of bounds`);
+  for (const a of zooms) for (const b of zooms) if (a !== b) assert(Math.abs(a.start - b.start) >= 3.1, "two zooms land too close together");
+  const emojis = planEmojis(words, e.graphics, 12, { keywords: new Set(keywords) });
+  assert(emojis.length >= 1, "no emojis on words that have one (money, idea, secret)");
+  return `${keywords.length} key words, ${zooms.length} zooms, emojis: ${emojis.map((x) => x.emoji).join(", ")}`;
+});
+await test("enhance.render", async () => {
+  if (!emojiAvailable()) return "skip: emoji images missing (npm run emoji:fetch)";
+  const src = await clip("talk", "testsrc2=size=540x960:rate=30", VOICE_LIKE);
+  const cut = await clip("coffee cup", "mandelbrot=size=540x960:rate=30", "anullsrc=r=48000:cl=stereo");
+  const { assets } = await ingestFiles([src], 2);
+  const id = assets[0]!.id;
+  const words = ["Here", "is", "the", "money", "secret"].map((text, i) => ({ text, start: 0.5 + i * 0.8, end: 0.5 + i * 0.8 + 0.6, assetId: id, src: 0.5 + i * 0.8 }));
+  const e: EDL = {
+    ...(edl as EDL),
+    width: 540,
+    height: 960,
+    fps: 30,
+    duration: 5,
+    shots: [mkShot(id, 0, 5)],
+    graphics: [],
+    music: null,
+    beats: undefined,
+    beatPulse: 0,
+    design: undefined,
+    talking: true,
+    vibe: "talking",
+    captions: { enabled: true, style: "bold" },
+    words,
+    keywords: [`${id}@2.9`],
+    zooms: [{ start: 2.3, end: 3.6, scale: 1.24, style: "punch" }],
+    emojis: [{ start: 2.9, end: 4.2, emoji: "money-bag" }],
+    broll: [{ start: 1, end: 2.2, query: "coffee", layout: "full", file: cut, source: "local" }],
+  };
+  const out = path.join(dir, "enhanced.mp4");
+  await renderEdl(e, assets, words, path.join(dir, "enh-job"), out);
+  const qc = await inspectRender(out, { width: 540, height: 960, fps: 30, duration: 5 });
+  assert(qc.status !== "fail", `quality check failed: ${qc.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
+  const frame = async (t: number) => {
+    const f = path.join(dir, `frame-${t}.raw`);
+    await ffmpeg(["-v", "error", "-ss", String(t), "-i", out, "-frames:v", "1", "-vf", "scale=16:16,format=gray", "-f", "rawvideo", f]);
+    return readFile(f);
+  };
+  const [a, b] = [await frame(0.4), await frame(1.6)];
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff += Math.abs(a[i]! - b[i]!);
+  assert(diff / a.length > 12, "the B-roll cutaway doesn't show");
+  const log = e.sfxLog ?? [];
+  assert(log.some((x) => x.why?.startsWith("zoom")) && log.some((x) => x.why?.startsWith("B-roll")) && log.some((x) => x.why?.startsWith("emoji")), "the zoom, emoji or cutaway has no sound");
+  return `zoom, emoji, key word and B-roll rendered; ${log.length} effects; QC ${qc.status}`;
+});
+await test("sfx.ai", async () => {
+  if (!live) return "skip: run with --live to make one AI sound effect (needs ELEVENLABS_API_KEY, ~200 credits)";
+  if (!elevenKey) return "skip: ELEVENLABS_API_KEY is not set";
+  process.env.ELEVENLABS_API_KEY = elevenKey;
+  const r = await aiSound("single glass bottle clinking on a wooden table", "click", 1.5);
+  process.env.ELEVENLABS_API_KEY = "";
+  assert(r && existsSync(r.sound.file), "no sound came back");
+  return `${r!.generated ? "made" : "from cache"}: ${r!.sound.duration.toFixed(2)} s, ${r!.sound.lufs.toFixed(1)} LUFS`;
 });
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";

@@ -4,7 +4,10 @@ import { addUsage, generate, ThinkingLevel } from "./ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { looseText } from "./plan-ai";
 import { hookFromNote, jumpCut } from "./plan-rules";
-import { GRAPHIC_TYPES, shotDuration, type EDL, type Graphic, type Shot, type Usage, type Word } from "./types";
+import { ICON_NAMES, isIcon } from "./icons";
+import { brollAvailable } from "./broll";
+import { aiSfxAvailable } from "./sfx-ai";
+import { GRAPHIC_TYPES, shotDuration, type Broll, type EDL, type Graphic, type Shot, type SoundCue, type Usage, type Word } from "./types";
 import { clamp } from "./util";
 
 /**
@@ -71,10 +74,45 @@ export function buildSentences(ctx: PlanContext): Sentence[] {
 
 const SPEECH_GRAPHICS = GRAPHIC_TYPES.filter((t) => t !== "hook" && t !== "progress");
 
-function responseSchema(fixedCut: boolean) {
+function responseSchema(fixedCut: boolean, dense: boolean, extras: { broll: boolean; sounds: boolean } = { broll: false, sounds: false }) {
   return {
     type: "object",
     properties: {
+      ...(extras.broll
+        ? {
+            broll: {
+              type: "array",
+              description: "B-roll cutaways: stock footage shown while the speaker keeps talking.",
+              items: {
+                type: "object",
+                properties: {
+                  sentence: { type: "string", description: "Id of the sentence." },
+                  word: { type: "string", description: "The spoken word the cutaway starts on (the thing named)." },
+                  query: { type: "string", description: "2-5 word English stock-footage search for what the shot shows." },
+                  seconds: { type: "number", description: "1.5 to 3." },
+                },
+                required: ["sentence", "word", "query"],
+              },
+            },
+          }
+        : {}),
+      ...(extras.sounds
+        ? {
+            sounds: {
+              type: "array",
+              description: "Specific sound effects for moments that call for one.",
+              items: {
+                type: "object",
+                properties: {
+                  sentence: { type: "string" },
+                  word: { type: "string", description: "The spoken word it lands on." },
+                  prompt: { type: "string", description: "Short English description of the sound for a text-to-sound generator." },
+                },
+                required: ["sentence", "word", "prompt"],
+              },
+            },
+          }
+        : {}),
       title: { type: "string", description: "Short internal title for this edit (max 6 words)." },
       ...(fixedCut
         ? {}
@@ -90,10 +128,14 @@ function responseSchema(fixedCut: boolean) {
           properties: {
             type: { type: "string", enum: SPEECH_GRAPHICS },
             sentence: { type: "string", description: "Id of the sentence it belongs to." },
-            word: { type: "string", description: "number only: the spoken word the number appears on, e.g. '4,289' or 'thousand'." },
+            word: {
+              type: "string",
+              description: dense ? "The spoken word the graphic lands on: for a number the word it's said with, for a callout or emphasis the first spoken word of its phrase." : "number only: the spoken word the number appears on, e.g. '4,289' or 'thousand'.",
+            },
             text: { type: "string", description: "callout / emphasis / cta text, the number's 1-3 word label, or the list title. Max 7 words." },
             value: { type: "string", description: "number only: e.g. $4,289, 10K, 73%." },
             items: { type: "array", items: { type: "string" }, description: "list only: 2-5 items, max 5 words each." },
+            ...(dense ? { icon: { type: "string", enum: ICON_NAMES, description: "callout / number / cta: the icon that fits the phrase." } } : {}),
           },
           required: ["type", "sentence", "text"],
         },
@@ -118,8 +160,17 @@ const ResponseSchema = z.object({
         text: looseText(90).transform((t) => t ?? ""),
         value: looseText(24),
         items: z.preprocess((v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 5) : undefined), z.array(z.string()).optional()),
+        icon: looseText(24),
       }),
     )
+    .catch([])
+    .default([]),
+  broll: z
+    .array(z.object({ sentence: z.coerce.string(), word: looseText(40), query: looseText(80), seconds: z.coerce.number().optional().catch(undefined) }))
+    .catch([])
+    .default([]),
+  sounds: z
+    .array(z.object({ sentence: z.coerce.string(), word: looseText(40), prompt: looseText(200) }))
     .catch([])
     .default([]),
 });
@@ -161,6 +212,13 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const speechTotal = sentences.reduce((s, x) => s + (x.end - x.start), 0);
   const target = options.length;
   const fixedCut = Boolean(fixedShots);
+  // A designed look (Depth word, Halo, Studio…) wants a beat on every key phrase, not a few graphics per video.
+  const dense = options.design !== "none" && options.graphics !== "off";
+  const beatCount = Math.max(4, Math.round(Math.min(target, speechTotal) / (options.graphics === "rich" ? 2.6 : 3.4)));
+  // B-roll and AI sound cues are only asked for when they can be delivered (a stock source / an ElevenLabs key).
+  const wantBroll = options.broll && options.design === "none" && brollAvailable();
+  const wantSounds = options.sfx && aiSfxAvailable();
+  const brollCount = Math.max(1, Math.min(6, Math.round(Math.min(target, speechTotal) / (options.graphics === "rich" ? 9 : 12))));
   const revision = revise
     ? [
         "This is a change to an existing edit.",
@@ -188,12 +246,30 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const prompt = [
     "You are an expert short-form video editor (Reels, TikTok, Shorts) cutting a talking video from its transcript.",
     ...rules,
-    `Motion graphics: '${options.graphics}' ('off' = none, 'subtle' = up to 3, 'rich' = up to 6). Anchor each to the sentence it belongs to:`,
-    "- callout: when the speaker counts points ('first', 'second', 'number one', 'tip 2'), one callout per point on that sentence, numbered with a 2-4 word summary (e.g. '1 · Hook beats camera'). Also for a place, person or product.",
-    "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
-    "- list: when the speaker lists tips or steps (title + items).",
-    "- emphasis: ONE word from or about what is said, at a peak or funny moment. Use sparingly.",
+    ...(dense
+      ? [
+          `Motion graphics: this edit uses a designed motion-graphics look, so it needs a beat on every key phrase: about one graphic every ${options.graphics === "rich" ? "2-3" : "3-4"} seconds of kept speech (about ${beatCount} in total, spread evenly from start to end). Anchor each to the sentence it belongs to and set word to the spoken word it lands on:`,
+          "- callout: the key phrase of that moment in 1-4 words, taken from what is said (the claim, thing, name or result the sentence is about), with the icon that fits it. When the speaker counts points ('first', 'number one', 'tip 2'), the callout for that point starts with its number and ' · ' followed by a 2-4 word summary.",
+          "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
+          "- list: only when several short items are named in one breath (title + items). When the speaker explains points one at a time, use the numbered callouts instead, never both.",
+          "- emphasis: ONE word for a punchline or the strongest moments, about two or three per minute.",
+        ]
+      : [
+          `Motion graphics: '${options.graphics}' ('off' = none, 'subtle' = up to 3, 'rich' = up to 6). Anchor each to the sentence it belongs to:`,
+          "- callout: when the speaker counts points ('first', 'second', 'number one', 'tip 2'), one callout per point on that sentence, numbered with a 2-4 word summary (e.g. '1 · Hook beats camera'). Also for a place, person or product.",
+          "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
+          "- list: when the speaker lists tips or steps (title + items).",
+          "- emphasis: ONE word from or about what is said, at a peak or funny moment. Use sparingly.",
+        ]),
     "- cta: only for 'rich', on the last kept sentence: a short ask that fits the video (follow, save, try it). Write every text for THIS video; never reuse wording from these instructions.",
+    ...(wantBroll
+      ? [
+          `B-roll: pick up to ${brollCount} moments (about one every 10-14 seconds of kept speech, spread out) where the speaker names something concrete a camera could film: a place, an object, an activity or a scene. For each: the sentence, the word it starts on, a 2-5 word English stock-footage search describing the shot (what you would see, e.g. an activity or a scene, never an abstract idea), and 1.5-3 seconds. Not in the first 3 seconds or on the last sentence, never for people's names or logos.`,
+        ]
+      : []),
+    ...(wantSounds
+      ? ["Sounds: up to 3 moments where a specific sound effect would land (a door slamming, a crowd gasping, glass breaking): the sentence, the word, and a short English description of the sound. Only when it clearly matches what is said; whooshes, pops and hits are added automatically, so never ask for those."]
+      : []),
     "Never invent facts, names or numbers that aren't in the transcript.",
     ...revision,
     "",
@@ -209,13 +285,14 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const { res, provider } = await generate({
     model: config.plannerModel,
     contents: prompt,
-    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut), temperature: 0.5, seed: options.seed },
+    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut, dense, { broll: wantBroll, sounds: wantSounds }), temperature: 0.5, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
   });
   addUsage(usage, provider, res);
   if (!res.text) throw new Error("The speech planner returned an empty response");
   const plan = ResponseSchema.parse(JSON.parse(res.text));
+  if (process.env.DEBUG_PLAN) console.log("[plan-speech]", JSON.stringify({ broll: plan.broll, sounds: plan.sounds, wantBroll, wantSounds }));
 
   // 1. The story: chosen sentences in the order they were said, with the optional teaser moved to the front.
   const byId = new Map(sentences.map((s) => [s.id, s]));
@@ -253,6 +330,23 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const graphics: Graphic[] = [];
   const hook = hookFromNote(options.note) ?? plan.hook.trim();
   if (hook && options.graphics !== "off") graphics.push({ type: "hook", start: 0, end: Math.min(2.6, duration), text: hook });
+  // The spoken word a callout or emphasis names (designed looks): the first word of its phrase, matched in the sentence.
+  const phraseAnchor = (s: Sentence, word: string): number | null => {
+    const want = word
+      .toLowerCase()
+      .split(/\s+/)
+      .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
+      .find((w) => w.length >= 2);
+    if (!want) return null;
+    for (const w of s.words) {
+      const d = w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      if (d === want || (want.length >= 4 && d.startsWith(want.slice(0, Math.max(4, want.length - 2))))) {
+        const t = outputTime(shots, s.assetId, w.start);
+        if (t !== null) return t;
+      }
+    }
+    return null;
+  };
   const anchorOf = (s: Sentence, word?: string): number | null => {
     const want = word ? digits(word) : "";
     const matches = (w: Word) => {
@@ -276,12 +370,41 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
       graphics.push({ type, start: Math.max(0, duration - 2.2), end: duration, text: g.text });
       continue;
     }
-    const start = anchorOf(s, type === "number" ? (g.word ?? g.value) : undefined);
+    const start = (dense && g.word && type !== "number" && type !== "list" ? phraseAnchor(s, g.word) : null) ?? anchorOf(s, type === "number" ? (g.word ?? g.value) : undefined);
     if (start === null) continue;
     const sentenceEnd = outputTime(shots, s.assetId, s.end) ?? start + 2.5;
-    const length = { number: 2, callout: 2.2, emphasis: 1, list: clamp(sentenceEnd - start, 2.5, 5) }[type as "number" | "callout" | "emphasis" | "list"] ?? 2;
-    graphics.push({ type, start, end: Math.min(duration, start + length), text: g.text, value: g.value, items: g.items });
+    const length = { number: 2, callout: dense ? 2 : 2.2, emphasis: dense ? 1.2 : 1, list: clamp(sentenceEnd - start, 2.5, 5) }[type as "number" | "callout" | "emphasis" | "list"] ?? 2;
+    graphics.push({ type, start, end: Math.min(duration, start + length), text: g.text, value: g.value, items: g.items, ...(isIcon(g.icon) ? { icon: g.icon } : {}) });
   }
 
-  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true };
+  // 4. B-roll and sound cues, anchored to the word they start on (so they follow it through later edits).
+  const wordIn = (s: Sentence, word: string | undefined): Word | undefined => {
+    const want = (word ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    if (!want) return undefined;
+    return s.words.find((w) => {
+      const d = w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      return d === want || (want.length >= 4 && d.startsWith(want.slice(0, Math.max(4, want.length - 2))));
+    });
+  };
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const broll: Broll[] = [];
+  for (const b of wantBroll ? plan.broll : []) {
+    const s = byId.get(b.sentence);
+    if (!s || !chosen.includes(s) || !b.query?.trim()) continue;
+    const w = wordIn(s, b.word) ?? s.words[0]!;
+    const t = outputTime(shots, s.assetId, w.start);
+    if (t === null || t < 2.5 || t > duration - 2) continue;
+    const start = Math.max(0, t - 0.12);
+    broll.push({ start: r3(start), end: r3(Math.min(duration - 0.5, start + clamp(b.seconds ?? 2.2, 1.4, 3))), query: b.query.trim().slice(0, 80), layout: "full", anchor: `${s.assetId}@${r3(w.start)}` });
+  }
+  const sounds: SoundCue[] = [];
+  for (const c of wantSounds ? plan.sounds.slice(0, 3) : []) {
+    const s = byId.get(c.sentence);
+    if (!s || !chosen.includes(s) || !c.prompt?.trim()) continue;
+    const w = wordIn(s, c.word) ?? s.words[0]!;
+    const t = outputTime(shots, s.assetId, w.start);
+    if (t !== null) sounds.push({ t: r3(t), prompt: c.prompt.trim().slice(0, 200), word: c.word?.slice(0, 60) });
+  }
+
+  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true, broll, sounds };
 }
