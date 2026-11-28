@@ -1,0 +1,8 @@
+{
+  "name": "clippfy-reviews",
+  "version": "1.0.0",
+  "description": "The reviews section from clippfy.pro, extracted standalone",
+  "scripts": {
+    "start": "npx serve ."
+  }
+}
