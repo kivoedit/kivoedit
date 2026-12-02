@@ -102,14 +102,14 @@ If something is missing, the web/worker container stops with a clear list of mis
 docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
 ```
 
-### Designed looks (Depth word, Halo, Studio, Explainer, Ribbon, Collage)
+### Depth word
 
-Nothing to set up: the Docker image installs Chromium (Puppeteer draws the look's graphics with it) and the person
-cut-out model ships in `assets/models/modnet.onnx`. They make a render heavier: a beat lands every 2-3 seconds, so
-expect roughly 30-60 s more per 30-second video on a 4 vCPU server (the cut-out, `MATTE_THREADS`, default 4, and
-Chrome drawing the beats). Chrome uses about 250 MB per browser while it draws; `LOOK_TABS` sets how many draw at once
-(default a third of the CPU threads, 1-4). A new version of the same cut (new text, music or graphics) reuses the
-cut-out. If Chrome or the model is missing, the edit still renders, with the classic graphics.
+Nothing to set up: the Docker image installs Chromium (Puppeteer draws the giant words with it) and the person cut-out
+model ships in `assets/models/modnet.onnx`. It makes a render heavier: roughly 20-40 s more per 30-second video on a
+4 vCPU server (the cut-out, `MATTE_THREADS`, default 4, runs only while a word is behind the person, while Chrome
+draws the words). Chrome uses about 250 MB while it draws; `LOOK_TABS` sets how many browsers draw at once (default a
+third of the CPU threads, 1-4). A new version of the same cut (new text, music or graphics) reuses the cut-out. If
+Chrome or the model is missing, the edit still renders, with the classic graphics.
 
 ## Step 11 — After launch
 - **Backups**: `crontab -e` and add

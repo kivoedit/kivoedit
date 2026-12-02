@@ -3,8 +3,8 @@ import type { SoundCategory } from "./sfx-catalog";
 
 /**
  * KivoEdit's built-in sound library, designed in code: layered, stereo sounds with room tails (ours, CC0). It is the
- * floor every edit can rely on with no keys and no downloads. A recorded or AI-generated library (Freesound CC0 or
- * ElevenLabs, built by scripts/sfx-library.ts) takes over every category it covers.
+ * floor every edit can rely on with no keys and no downloads. A recorded library (SFX Kit by Wyzowl, or our own
+ * pack) takes over every category it covers.
  */
 
 type Mono = Float32Array;

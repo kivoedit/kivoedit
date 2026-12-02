@@ -3,13 +3,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
-import { VIBE_PRESETS } from "@/engine/presets";
-import { CAPTION_STYLE_IDS, VIBES, type AnimationLevel, type CaptionStyleId, type GraphicsLevel, type MusicMode, type Vibe } from "@/engine/types";
+import { CAPTION_LANGUAGES, LANGUAGE_NAMES, type AnimationLevel, type CaptionLanguage, type CaptionStyleId, type GraphicsLevel, type MusicMode, type Vibe } from "@/engine/types";
 import { api, ApiError, uploadFile } from "@/lib/client-api";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
-import { StyleCards } from "../StyleCards";
 import { MicButton } from "../MicButton";
 import { IconArrowUp, IconFilm, IconLink, IconSliders, IconUpload, IconX } from "../icons";
 import { Progress, Spinner, cx } from "../ui";
@@ -30,12 +28,16 @@ export interface ComposerPlan {
   remaining: number;
 }
 
+/** What the composer makes: a new edit from raw clips, captions on the user's own cut, or Shorts from one long video. */
+export type ComposerMode = "edit" | "enhance" | "shorts";
+
 export interface ComposerHandle {
   apply: (p: { style?: Vibe | "auto"; prompt?: string }) => void;
-  /** Home-page quick actions: the same controls as the composer's own buttons. */
   openFiles: () => void;
   openLink: () => void;
   pickFormat: (id: string) => void;
+  pickCaption: (id: CaptionStyleId | "auto") => void;
+  setMode: (mode: ComposerMode) => void;
 }
 
 const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -55,14 +57,47 @@ function readDuration(url: string): Promise<number | null> {
 type Length = "auto" | "15" | "30" | "45" | "60" | "90";
 type Aspect = "auto" | "9:16" | "1:1" | "16:9";
 
-/** The composer: clips + links + prompt + style/format/length + advanced options -> a new edit. */
+const MODES: Array<{ id: ComposerMode; label: string; short: string; hint: string }> = [
+  { id: "edit", label: "AI edit", short: "AI edit", hint: "Raw clips in, a finished video out: cuts, captions, zooms, music and sound." },
+  { id: "enhance", label: "Add captions", short: "Captions", hint: "Keep your own cut. KivoEdit adds captions, key words, emojis and zooms." },
+  { id: "shorts", label: "Long video → Shorts", short: "Shorts", hint: "One podcast, vlog or YouTube video in; several captioned Shorts out, each a different moment." },
+];
+
+/** One-tap requests, added to the prompt as plain words (the editor understands them like typed ones). */
+const QUICK: Record<ComposerMode, string[]> = {
+  edit: ["Cut the pauses and filler words", "Start with the strongest moment", "Make it 30 seconds", "Big bold captions", "Add music and sound effects", "More zooms and energy", "Add B-roll"],
+  enhance: ["Highlight the key words", "Captions at the top", "Bigger captions", "No emojis", "Calm, minimal look"],
+  shorts: ["The most useful tips", "The funniest moments", "Strong hooks only", "Stories that stand alone"],
+};
+
+const DROP: Record<ComposerMode, { title: string; sub: string }> = {
+  edit: { title: "Drop your raw clips here", sub: "or click to choose files · paste a link with the 🔗 button" },
+  enhance: { title: "Drop your finished video here", sub: "your cut and sound stay exactly as they are" },
+  shorts: { title: "Drop one long video here", sub: "a podcast, interview, vlog or YouTube video · up to your plan's minutes" },
+};
+
+const PLACEHOLDER: Record<ComposerMode, string> = {
+  edit: "Tell the AI what you want, or just hit Create. e.g. “30-second reel, open on the funniest part, big captions”",
+  enhance: "Anything specific? e.g. “highlight key words in yellow” or “captions at the top”",
+  shorts: "What should the Shorts be about? Optional, e.g. “the best tips” or “funniest moments”",
+};
+
+/** The composer: a mode, clips or links, a prompt with quick requests, and the few settings worth showing. */
 export const Composer = forwardRef<
   ComposerHandle,
-  { plan: ComposerPlan; initialPrompt?: string; initialStyle?: Vibe | "auto"; initialLink?: string; initialCaption?: CaptionStyleId; initialMode?: "edit" | "enhance"; initialFormat?: string; onModeChange?: (mode: "edit" | "enhance") => void }
->(function Composer(
-  { plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange },
-  ref,
-) {
+  {
+    plan: ComposerPlan;
+    initialPrompt?: string;
+    initialStyle?: Vibe | "auto";
+    initialLink?: string;
+    initialCaption?: CaptionStyleId;
+    initialMode?: "edit" | "enhance";
+    initialFormat?: string;
+    onModeChange?: (mode: ComposerMode) => void;
+    onFormatChange?: (id: string) => void;
+    onCaptionChange?: (id: CaptionStyleId | "auto") => void;
+  }
+>(function Composer({ plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange, onFormatChange, onCaptionChange }, ref) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
@@ -81,18 +116,20 @@ export const Composer = forwardRef<
   const [graphics, setGraphics] = useState<GraphicsLevel>("subtle");
   const [captionsOn, setCaptionsOn] = useState(true);
   const [captionStyle, setCaptionStyle] = useState<CaptionStyleId | "auto">(initialCaption ?? "auto");
-  const [mode, setMode] = useState<"edit" | "enhance">(initialMode);
+  const [language, setLanguage] = useState<CaptionLanguage | "original">("original");
+  const [mode, setModeState] = useState<ComposerMode>(initialMode);
   const [music, setMusic] = useState<MusicMode>("auto");
   const [sfx, setSfx] = useState(true);
   const [broll, setBroll] = useState(true);
   const [emojis, setEmojis] = useState(true);
   const [zooms, setZooms] = useState(true);
   const [variations, setVariations] = useState(1);
+  const [shortsCount, setShortsCount] = useState(3);
 
   const [formatId, setFormatId] = useState(initialFormat ?? (initialMode === "enhance" ? "polish" : "auto"));
   const voiceBase = useRef<string | null>(null);
 
-  /** A format sets everything at once; the Options menu can still fine-tune it. */
+  /** A style card sets everything at once; Options can still fine-tune it. */
   const pickFormat = useCallback((f: Format) => {
     setFormatId(f.id);
     setStyle(f.vibe);
@@ -101,15 +138,33 @@ export const Composer = forwardRef<
     setGraphics(f.graphics);
     setCaptionsOn(true);
     setCaptionStyle(f.captions);
-    setMode(f.mode);
+    setModeState(f.mode);
   }, []);
+  const setMode = useCallback(
+    (m: ComposerMode) => {
+      if (m === "enhance") pickFormat(formatById("polish"));
+      else if (m === "edit") {
+        if (formatById(formatId).mode !== "edit") pickFormat(formatById("auto"));
+        setModeState("edit");
+      } else {
+        // Shorts: KivoEdit finds the moments; the style follows the footage, 45-second Shorts unless asked.
+        setFormatId("auto");
+        setStyle("auto");
+        setLength("auto");
+        setAnimation("medium");
+        setGraphics("subtle");
+        setCaptionsOn(true);
+        setModeState("shorts");
+      }
+    },
+    [formatId, pickFormat],
+  );
   useEffect(() => {
     if (initialFormat) pickFormat(formatById(initialFormat));
   }, [initialFormat, pickFormat]);
-  // Lets the page's mode toggle (Ref 02's segmented control) follow whatever the composer is set to.
-  useEffect(() => {
-    onModeChange?.(mode);
-  }, [mode, onModeChange]);
+  useEffect(() => onModeChange?.(mode), [mode, onModeChange]);
+  useEffect(() => onFormatChange?.(formatId), [formatId, onFormatChange]);
+  useEffect(() => onCaptionChange?.(captionStyle), [captionStyle, onCaptionChange]);
 
   const [phase, setPhase] = useState<"idle" | "creating" | "uploading" | "starting">("idle");
   const [progress, setProgress] = useState<Record<string, number>>({});
@@ -124,10 +179,12 @@ export const Composer = forwardRef<
     openFiles: () => inputRef.current?.click(),
     // The link box focuses itself when it appears.
     openLink: () => setShowLink(true),
-    pickFormat: (id) => {
-      pickFormat(formatById(id));
-      textRef.current?.focus();
+    pickFormat: (id) => pickFormat(formatById(id)),
+    pickCaption: (id) => {
+      setCaptionsOn(true);
+      setCaptionStyle(id);
     },
+    setMode,
   }));
 
   useEffect(() => () => clips.forEach((c) => URL.revokeObjectURL(c.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -159,25 +216,36 @@ export const Composer = forwardRef<
     setLinkDraft("");
   };
 
+  const addQuick = (text: string) => {
+    setPrompt((p) => {
+      const t = p.trim();
+      if (t.toLowerCase().includes(text.toLowerCase())) return p;
+      return t ? `${t.replace(/[.,;]$/, "")}, ${text.charAt(0).toLowerCase()}${text.slice(1)}` : text;
+    });
+    textRef.current?.focus();
+  };
+
+  const takes = mode === "shorts" ? shortsCount : variations;
   const total = clips.reduce((s, c) => s + (c.duration ?? 0), 0);
   const tooMuch = total > plan.maxFootageMinutes * 60;
   const tooMany = clips.length + links.length > plan.maxClips;
   const busy = phase !== "idle";
   const hasMedia = clips.length + links.length > 0;
-  const outOfVideos = plan.remaining < variations;
+  const outOfVideos = plan.remaining < takes;
   const canSubmit = hasMedia && !busy && !tooMuch && !tooMany && !outOfVideos && (links.length === 0 || rights);
   const overall = useMemo(() => {
     const sum = clips.reduce((s, c) => s + c.file.size, 0) || 1;
     return clips.reduce((s, c) => s + c.file.size * (progress[c.key] ?? 0), 0) / sum;
   }, [clips, progress]);
+  const fmtCard = formatById(formatId);
 
   const submit = async () => {
     if (!canSubmit) return;
     setError(null);
     try {
       setPhase("creating");
-      const fmt = formatById(formatId);
-      const title = (prompt.trim() || (fmt.id !== "auto" ? fmt.label : "")).slice(0, 60);
+      const fmt = mode === "shorts" ? null : fmtCard;
+      const title = (prompt.trim() || (mode === "shorts" ? "Shorts" : fmt && fmt.id !== "auto" ? fmt.label : "")).slice(0, 60);
       const { id } = await api<{ id: string }>("/api/projects", { body: { title: title || undefined } });
       if (clips.length) {
         const { uploads } = await api<{ uploads: Array<{ assetId: string; uploadUrl: string; contentType: string }> }>(`/api/projects/${id}/uploads`, {
@@ -200,14 +268,14 @@ export const Composer = forwardRef<
       setPhase("starting");
       await api(`/api/projects/${id}/generate`, {
         body: {
-          // What the user said, and the format's brief as separate guidance (never shown as their words or on screen).
+          // What the user said, and the style's brief as separate guidance (never shown as their words or on screen).
           prompt: prompt.trim().slice(0, 1000) || undefined,
-          brief: fmt.brief || undefined,
-          format: fmt.id === "auto" ? undefined : fmt.label,
-          design: fmt.design ?? "none",
+          brief: fmt?.brief || undefined,
+          format: fmt && fmt.id !== "auto" ? fmt.label : mode === "shorts" ? "Shorts" : undefined,
+          design: fmt?.design ?? "none",
           vibe: style,
           length: length === "auto" ? "auto" : Number(length),
-          aspect,
+          aspect: mode === "shorts" ? "9:16" : aspect,
           animation,
           graphics,
           music,
@@ -215,8 +283,9 @@ export const Composer = forwardRef<
           broll,
           emojis,
           zooms,
-          variations,
+          variations: takes,
           mode,
+          captionLanguage: captionsOn && language !== "original" ? language : undefined,
           captions: captionStyle === "auto" && captionsOn ? undefined : { enabled: captionsOn, style: captionStyle === "auto" ? "bold" : captionStyle },
         },
       });
@@ -229,12 +298,15 @@ export const Composer = forwardRef<
     }
   };
 
+  const modeInfo = MODES.find((m) => m.id === mode)!;
+  const createLabel =
+    phase === "creating" ? "Preparing" : phase === "uploading" ? `Uploading ${Math.round(overall * 100)}%` : phase === "starting" ? "Starting" : mode === "shorts" ? `Create ${shortsCount} Shorts` : variations > 1 ? `Create ${variations}` : "Create";
+
   return (
     <div className="w-full">
       <div
         className={cx(
-          // Ref 02: the composer sits in a gradient hairline; dropping files turns it solid blue.
-          "relative rounded-[16px] p-2 shadow-[0_30px_80px_-40px_rgb(12_12_12/0.18)] transition",
+          "relative rounded-[22px] p-2 shadow-[0_30px_80px_-40px_rgb(12_12_12/0.2)] transition",
           dragging ? "border-[1.2px] border-snow bg-night-2 ring-4 ring-black/[0.06]" : "hairline",
         )}
         onDragOver={(e) => {
@@ -251,12 +323,34 @@ export const Composer = forwardRef<
         }}
       >
         {dragging && (
-          <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center rounded-[12px] border-2 border-dashed border-snow/40 bg-white/90 text-snow">
+          <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center rounded-[16px] border-2 border-dashed border-snow/40 bg-white/90 text-snow">
             <IconUpload className="size-8" />
-            <p className="mt-2 text-sm font-medium">Drop your clips</p>
+            <p className="mt-2 text-sm font-medium">Drop your {mode === "shorts" ? "video" : "clips"}</p>
           </div>
         )}
-        <input ref={inputRef} type="file" accept="video/*,.mov,.mkv" multiple hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
+        <input ref={inputRef} type="file" accept="video/*,.mov,.mkv" multiple={mode !== "shorts"} hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
+
+        {/* What KivoEdit makes: three modes, each with its own gallery below the composer. */}
+        <div role="tablist" aria-label="What do you want to make?" className="no-scrollbar flex gap-1 overflow-x-auto rounded-[16px] bg-surface p-1">
+          {MODES.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              role="tab"
+              aria-selected={mode === m.id}
+              disabled={busy}
+              onClick={() => mode !== m.id && setMode(m.id)}
+              className={cx(
+                "h-10 flex-1 shrink-0 whitespace-nowrap rounded-[12px] px-3.5 text-[14px] font-semibold transition",
+                mode === m.id ? "bg-white text-snow shadow-[0_1px_3px_rgb(12_12_12/0.12),0_0_0_1px_rgb(12_12_12/0.06)]" : "text-faint hover:text-snow",
+              )}
+            >
+              <span className="sm:hidden">{m.short}</span>
+              <span className="hidden sm:inline">{m.label}</span>
+            </button>
+          ))}
+        </div>
+        <p className="px-3 pb-1 pt-2.5 text-[13px] text-fog">{modeInfo.hint}</p>
 
         {(clips.length > 0 || links.length > 0) && (
           <div className="no-scrollbar flex gap-2 overflow-x-auto px-2 pb-1 pt-2">
@@ -297,7 +391,7 @@ export const Composer = forwardRef<
                 )}
               </div>
             ))}
-            {!busy && (
+            {!busy && mode !== "shorts" && (
               <button type="button" onClick={() => inputRef.current?.click()} className="flex h-[103px] w-[58px] shrink-0 items-center justify-center rounded-lg border border-dashed border-edge-2 text-fog hover:border-fog hover:text-snow" aria-label="Add more clips">
                 +
               </button>
@@ -328,22 +422,24 @@ export const Composer = forwardRef<
             type="button"
             onClick={() => inputRef.current?.click()}
             disabled={busy}
-            className="mx-2 mt-2 flex w-[calc(100%-1rem)] flex-col items-center justify-center rounded-[20px] border-2 border-dashed border-edge-2 bg-night-3/60 px-4 py-7 text-center transition hover:border-snow/30 hover:bg-surface"
+            className="mx-2 mt-1 flex w-[calc(100%-1rem)] flex-col items-center justify-center rounded-[18px] border-2 border-dashed border-edge-2 bg-night-3/60 px-4 py-8 text-center transition hover:border-snow/30 hover:bg-surface"
           >
             <span className="flex size-11 items-center justify-center rounded-2xl bg-volt text-white btn-glow">
               <IconUpload className="size-5" />
             </span>
-            <span className="mt-3 text-[15px] font-semibold text-snow">Drop your raw clips here</span>
-            <span className="mt-0.5 text-[13px] text-fog">or click to choose files · paste a link with the 🔗 button</span>
+            <span className="mt-3 text-[15px] font-semibold text-snow">{DROP[mode].title}</span>
+            <span className="mt-0.5 text-[13px] text-fog">{DROP[mode].sub}</span>
           </button>
         )}
 
-        <div className="px-2 pt-3">
-          <p className="mb-1.5 px-1 text-[12px] font-semibold text-fog">
-            Pick a style <span className="font-normal text-faint">— or leave it and the AI decides. Every card is a real KivoEdit edit.</span>
-          </p>
-          <StyleCards value={formatId} onChange={pickFormat} bleed={false} small />
-          {mode === "enhance" && <p className="mt-1 px-1 text-[12px] text-fog">Your cut and audio stay exactly as they are; KivoEdit adds captions, punch-in zooms and motion graphics.</p>}
+        {/* What's chosen so far, in words: the style card (or the caption look) the gallery below sets. */}
+        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3 text-[13px]">
+          {mode === "edit" && (
+            <Chip label="Style" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
+          )}
+          {mode !== "edit" && <Chip label="Captions" value={!captionsOn ? "Off" : captionStyle === "auto" ? "Match my video" : CAPTION_STYLES[captionStyle].label} onClear={captionStyle === "auto" ? undefined : () => setCaptionStyle("auto")} />}
+          {language !== "original" && captionsOn && <Chip label="Language" value={LANGUAGE_NAMES[language]} onClear={() => setLanguage("original")} />}
+          {mode === "shorts" && <Chip label="Shorts" value={`${shortsCount} × ${length === "auto" ? "~45" : length}s`} />}
         </div>
 
         <textarea
@@ -353,13 +449,26 @@ export const Composer = forwardRef<
           onKeyDown={enterToSubmit(() => void submit(), { modifier: true })}
           rows={2}
           maxLength={1000}
-          placeholder="How do you want to edit your video? Optional — e.g. “start with the deadlift”. Or tap the mic and say it."
-          aria-label="Anything specific (optional)"
-          // Three lines on phones, where the hint wraps to three; two from sm up.
-          className="block min-h-[92px] w-full resize-none bg-transparent px-3.5 pb-2 pt-3 text-[16px] text-snow outline-none placeholder:text-faint sm:min-h-0 sm:text-[15px]"
+          placeholder={PLACEHOLDER[mode]}
+          aria-label="What you want (optional)"
+          className="block min-h-[84px] w-full resize-none bg-transparent px-3.5 pb-1 pt-2.5 text-[16px] text-snow outline-none placeholder:text-faint sm:min-h-0 sm:text-[15px]"
         />
 
-        <div className="flex flex-wrap items-center gap-1.5 px-1.5 pb-1">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-2.5 pb-2.5">
+          {QUICK[mode].map((q) => (
+            <button
+              key={q}
+              type="button"
+              onClick={() => addQuick(q)}
+              disabled={busy}
+              className="shrink-0 rounded-full border border-edge bg-white px-3 py-1.5 text-[12.5px] text-snow/80 transition hover:border-edge-2 hover:text-snow"
+            >
+              + {q}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-edge px-1.5 pb-1 pt-2">
           <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="flex size-8 items-center justify-center rounded-full border border-edge bg-night-3 text-snow/80 hover:border-edge-2 hover:text-snow" aria-label="Upload clips" title="Upload clips">
             <IconUpload className="size-4" />
           </button>
@@ -375,22 +484,49 @@ export const Composer = forwardRef<
             }}
           />
           <span className="mx-0.5 h-5 w-px bg-edge" />
+          {/* Shorts are always vertical. */}
+          {mode !== "shorts" && (
+            <Menu
+              value={aspect}
+              onChange={setAspect}
+              label={(v) => (v === "auto" ? "Auto format" : v)}
+              options={[
+                { value: "auto", label: "Auto", hint: "Vertical unless you say otherwise" },
+                { value: "9:16", label: "9:16", hint: "Reels · TikTok · Shorts" },
+                { value: "1:1", label: "1:1", hint: "Feed posts" },
+                { value: "16:9", label: "16:9", hint: "YouTube" },
+              ]}
+            />
+          )}
+          {mode === "edit" && (
+            <Menu
+              value={length}
+              onChange={setLength}
+              label={(v) => (v === "auto" ? "Auto length" : `${v}s`)}
+              options={[{ value: "auto", label: "Auto", hint: "Based on your footage" }, ...(["15", "30", "45", "60", "90"] as const).map((v) => ({ value: v, label: `${v} seconds` }))]}
+            />
+          )}
+          {mode === "shorts" && (
+            <>
+              <Menu
+                value={String(shortsCount) as "2" | "3" | "4" | "5"}
+                onChange={(v) => setShortsCount(Number(v))}
+                label={(v) => `${v} Shorts`}
+                options={(["2", "3", "4", "5"] as const).map((v) => ({ value: v, label: `${v} Shorts`, hint: `${v} videos from your plan` }))}
+              />
+              <Menu
+                value={length}
+                onChange={setLength}
+                label={(v) => (v === "auto" ? "~45s each" : `${v}s each`)}
+                options={[{ value: "auto", label: "About 45 seconds", hint: "Each moment as long as it needs" }, ...(["30", "45", "60"] as const).map((v) => ({ value: v, label: `${v} seconds each` }))]}
+              />
+            </>
+          )}
           <Menu
-            value={aspect}
-            onChange={setAspect}
-            label={(v) => (v === "auto" ? "Auto format" : v)}
-            options={[
-              { value: "auto", label: "Auto", hint: "Vertical unless you say otherwise" },
-              { value: "9:16", label: "9:16", hint: "Reels · TikTok · Shorts" },
-              { value: "1:1", label: "1:1", hint: "Feed posts" },
-              { value: "16:9", label: "16:9", hint: "YouTube" },
-            ]}
-          />
-          <Menu
-            value={length}
-            onChange={setLength}
-            label={(v) => (v === "auto" ? "Auto length" : `${v}s`)}
-            options={[{ value: "auto", label: "Auto", hint: "Based on your footage" }, ...(["15", "30", "45", "60", "90"] as const).map((v) => ({ value: v, label: `${v} seconds` }))]}
+            value={language}
+            onChange={setLanguage}
+            label={(v) => (v === "original" ? "Captions: as spoken" : `Captions: ${LANGUAGE_NAMES[v]}`)}
+            options={[{ value: "original", label: "As spoken", hint: "Captions in the language of the video" }, ...CAPTION_LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l], hint: "Translated captions" }))]}
           />
           <Popover
             className="w-[320px]"
@@ -401,9 +537,11 @@ export const Composer = forwardRef<
             )}
           >
             <div className="space-y-4 text-sm">
-              <Row label="Animation">
-                <Seg value={animation} onChange={setAnimation} options={[{ value: "minimal", label: "Calm" }, { value: "medium", label: "Medium" }, { value: "max", label: "Max" }]} />
-              </Row>
+              {mode !== "enhance" && (
+                <Row label="Animation">
+                  <Seg value={animation} onChange={setAnimation} options={[{ value: "minimal", label: "Calm" }, { value: "medium", label: "Medium" }, { value: "max", label: "Max" }]} />
+                </Row>
+              )}
               <Row label="Motion graphics">
                 <Seg value={graphics} onChange={setGraphics} options={[{ value: "off", label: "Off" }, { value: "subtle", label: "Subtle" }, { value: "rich", label: "Rich" }]} />
               </Row>
@@ -413,24 +551,11 @@ export const Composer = forwardRef<
               <Row label="Captions">
                 <Toggle checked={captionsOn} onChange={setCaptionsOn} label="Captions" />
               </Row>
-              {captionsOn && (
-                <div className="flex flex-wrap gap-1.5">
-                  {(["auto", ...CAPTION_STYLE_IDS] as const).map((id) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setCaptionStyle(id)}
-                      style={id !== "auto" && CAPTION_STYLES[id].family ? { fontFamily: `"${CAPTION_STYLES[id].family}"` } : undefined}
-                      className={cx("rounded-full border px-2.5 py-1 text-xs transition", captionStyle === id ? "border-snow bg-snow text-white" : "border-edge-2 text-snow/75 hover:text-snow")}
-                    >
-                      {id === "auto" ? "Match style" : CAPTION_STYLES[id].label}
-                    </button>
-                  ))}
-                </div>
+              {mode !== "enhance" && (
+                <Row label="Sound effects">
+                  <Toggle checked={sfx} onChange={setSfx} label="Sound effects" />
+                </Row>
               )}
-              <Row label="Sound effects">
-                <Toggle checked={sfx} onChange={setSfx} label="Sound effects" />
-              </Row>
               <Row label="B-roll cutaways">
                 <Toggle checked={broll} onChange={setBroll} label="B-roll cutaways" />
               </Row>
@@ -440,17 +565,19 @@ export const Composer = forwardRef<
               <Row label="Auto zooms">
                 <Toggle checked={zooms} onChange={setZooms} label="Auto zooms" />
               </Row>
-              <Row label={`Variations · up to ${plan.maxVariations}`}>
-                <div className="flex items-center gap-2">
-                  <button type="button" className="size-7 rounded-full border border-edge-2 disabled:opacity-40" disabled={variations <= 1} onClick={() => setVariations(variations - 1)} aria-label="Fewer variations">
-                    −
-                  </button>
-                  <span className="w-5 text-center font-medium">{variations}</span>
-                  <button type="button" className="size-7 rounded-full border border-edge-2 disabled:opacity-40" disabled={variations >= plan.maxVariations} onClick={() => setVariations(variations + 1)} aria-label="More variations">
-                    +
-                  </button>
-                </div>
-              </Row>
+              {mode === "edit" && (
+                <Row label={`Variations · up to ${plan.maxVariations}`}>
+                  <div className="flex items-center gap-2">
+                    <button type="button" className="size-7 rounded-full border border-edge-2 disabled:opacity-40" disabled={variations <= 1} onClick={() => setVariations(variations - 1)} aria-label="Fewer variations">
+                      −
+                    </button>
+                    <span className="w-5 text-center font-medium">{variations}</span>
+                    <button type="button" className="size-7 rounded-full border border-edge-2 disabled:opacity-40" disabled={variations >= plan.maxVariations} onClick={() => setVariations(variations + 1)} aria-label="More variations">
+                      +
+                    </button>
+                  </div>
+                </Row>
+              )}
             </div>
           </Popover>
           <button
@@ -460,7 +587,7 @@ export const Composer = forwardRef<
             className="btn-primary ml-auto flex h-9 items-center gap-2 rounded-full pl-4 pr-3 text-sm font-semibold text-white transition disabled:bg-night-4 disabled:text-fog disabled:shadow-none"
           >
             {busy ? <Spinner className="size-3.5" /> : null}
-            {phase === "creating" ? "Preparing" : phase === "uploading" ? `Uploading ${Math.round(overall * 100)}%` : phase === "starting" ? "Starting" : variations > 1 ? `Create ${variations}` : "Create"}
+            {createLabel}
             {!busy && <IconArrowUp className="size-4" />}
           </button>
         </div>
@@ -490,7 +617,7 @@ export const Composer = forwardRef<
           <p className="text-danger">The {plan.name} plan allows {plan.maxClips} clips or links per video.</p>
         ) : outOfVideos ? (
           <p className="text-fog">
-            You&apos;re out of videos on this plan.{" "}
+            {mode === "shorts" ? `${shortsCount} Shorts use ${shortsCount} videos and you have ${plan.remaining} left.` : "You're out of videos on this plan."}{" "}
             <Link href="/app/billing" className="text-snow underline">
               Upgrade
             </Link>
@@ -501,6 +628,7 @@ export const Composer = forwardRef<
             {clips.length > 0 && `${clips.length} clip${clips.length > 1 ? "s" : ""} · ${fmtDur(total)}`}
             {clips.length > 0 && links.length > 0 && " · "}
             {links.length > 0 && `${links.length} link${links.length > 1 ? "s" : ""}`}
+            {mode === "shorts" && ` · ${shortsCount} Shorts use ${shortsCount} videos`}
             {phase === "uploading" ? " · keep this tab open while uploading" : " · ⌘/Ctrl + Enter to create"}
           </p>
         ) : null}
@@ -508,6 +636,22 @@ export const Composer = forwardRef<
     </div>
   );
 });
+
+function Chip({ label, value, onClear }: { label: string; value: string; onClear?: () => void }) {
+  return (
+    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-night-3 pl-2.5 pr-1 text-[12.5px] ring-1 ring-edge">
+      <span className="text-faint">{label}</span>
+      <span className="font-semibold text-snow">{value}</span>
+      {onClear ? (
+        <button type="button" onClick={onClear} aria-label={`Clear ${label.toLowerCase()}`} className="flex size-5 items-center justify-center rounded-full text-fog hover:bg-white hover:text-snow">
+          <IconX className="size-3" />
+        </button>
+      ) : (
+        <span className="w-1" />
+      )}
+    </span>
+  );
+}
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (

@@ -1,13 +1,11 @@
 import { writeFile } from "node:fs/promises";
-import { config } from "./config";
 import { SR, dbToGain, encodeWav, panGains, resample, rng, type Stereo } from "./dsp";
-import { aiSfxAvailable, aiSound } from "./sfx-ai";
 import { CATEGORY, type Intensity, type SoundCategory } from "./sfx-catalog";
-import { levelGain, pickSound, soundLibrary, soundPcm, type SoundFile } from "./sfx-library";
+import { levelGain, pickSound, soundLibrary, soundPcm } from "./sfx-library";
 
 /**
  * The sound-effects mix: every effect the sound designer placed (engine/sound-design.ts), taken from the sound library
- * (engine/sfx-library.ts: ElevenLabs, SFX Kit or built-in), lined up on its sync point, levelled, lowered under speech,
+ * (engine/sfx-library.ts: SFX Kit or built-in), lined up on its sync point, levelled, lowered under speech,
  * and rendered into one stereo WAV that the final pass mixes under the music.
  */
 export type { SoundCategory };
@@ -23,8 +21,6 @@ export interface SfxEvent {
   intensity?: Intensity;
   /** -1 left … 1 right. Unset: whooshes drift across the stereo field, everything else sits in the centre. */
   pan?: number;
-  /** Make this sound with AI from a description (ElevenLabs); `kind` is the fallback. */
-  prompt?: string;
   /** Position in a sequence (list steps rise in order). */
   index?: number;
   /** For thinning crowded moments: 3 structure (cuts, hook, drop), 2 graphics and zooms, 1 decoration. */
@@ -41,18 +37,12 @@ export interface SfxMixOptions {
   speech?: Array<[number, number]>;
   /** dB on the whole effects bus. */
   busDb?: number;
-  /** Allow AI-made sounds for events with a prompt (needs ELEVENLABS_API_KEY). */
-  ai?: boolean;
 }
 
 export interface SfxMixResult {
   written: boolean;
   /** What was used, in time order. */
   placed: Array<{ t: number; kind: SoundCategory; id: string; why?: string }>;
-  /** AI sounds made for this edit (paid) and taken from the cache (free). */
-  aiMade: number;
-  aiCached: number;
-  aiError?: string;
 }
 
 const MOVING = new Set<SoundCategory>(["whoosh", "swoosh", "whoosh-deep", "swipe", "zoom-in", "zoom-out"]);
@@ -61,43 +51,12 @@ function overlapsSpeech(speech: Array<[number, number]> | undefined, a: number, 
   return Boolean(speech?.some(([s, e]) => s < b && e > a));
 }
 
-/** Resolve AI prompts first (a few at a time), so the mix itself never waits on the network per event. */
-async function aiSounds(events: SfxEvent[], allow: boolean, max: number): Promise<{ map: Map<string, SoundFile>; made: number; cached: number; error?: string }> {
-  const map = new Map<string, SoundFile>();
-  let made = 0;
-  let cached = 0;
-  let error: string | undefined;
-  if (!allow) return { map, made, cached };
-  const prompts = [...new Map(events.filter((e) => e.prompt).map((e) => [e.prompt!.trim().toLowerCase(), e])).values()].slice(0, max);
-  const queue = [...prompts];
-  await Promise.all(
-    Array.from({ length: 3 }, async () => {
-      for (let e = queue.shift(); e; e = queue.shift()) {
-        try {
-          const r = await aiSound(e.prompt!, e.kind, e.span && e.span > 0.6 ? e.span : undefined);
-          if (!r) continue;
-          map.set(e.prompt!.trim().toLowerCase(), r.sound);
-          if (r.generated) made++;
-          else cached++;
-        } catch (err) {
-          error = err instanceof Error ? err.message.slice(0, 200) : String(err);
-        }
-      }
-    }),
-  );
-  return { map, made, cached, error };
-}
-
 /** Mix the events into a stereo 16-bit WAV of the edit's length. `written` is false when there was nothing to add. */
 export async function writeSfxTrack(events: SfxEvent[], duration: number, file: string, o: SfxMixOptions = {}): Promise<SfxMixResult> {
-  const result: SfxMixResult = { written: false, placed: [], aiMade: 0, aiCached: 0 };
+  const result: SfxMixResult = { written: false, placed: [] };
   const list = events.filter((e) => e.t >= -0.5 && e.t < duration).sort((a, b) => a.t - b.t);
   if (!list.length) return result;
   const lib = await soundLibrary();
-  const ai = await aiSounds(list, o.ai !== false && aiSfxAvailable(), config.sfxAiMax);
-  result.aiMade = ai.made;
-  result.aiCached = ai.cached;
-  if (ai.error) result.aiError = ai.error;
 
   const random = rng(o.seed ?? 1);
   const total = Math.ceil(SR * duration);
@@ -108,7 +67,7 @@ export async function writeSfxTrack(events: SfxEvent[], duration: number, file: 
 
   for (const e of list) {
     const intensity = e.intensity ?? "medium";
-    const sound = (e.prompt && ai.map.get(e.prompt.trim().toLowerCase())) || pickSound(lib, e.kind, { intensity, span: e.span, index: e.index, random, recent });
+    const sound = pickSound(lib, e.kind, { intensity, span: e.span, index: e.index, random, recent });
     if (!sound) continue;
     recent.push(sound.id);
     if (recent.length > 4) recent.shift();

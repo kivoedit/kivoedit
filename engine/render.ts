@@ -2,7 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
-import { layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
+import { lookGraph, prepareLook, type PreparedLook } from "./look";
+import { translateWords } from "./translate";
 import { writeSfxTrack } from "./sfx";
 import { designSound, PALETTES, speechSpans } from "./sound-design";
 import { canvasFor } from "./ass";
@@ -113,6 +114,15 @@ function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number
       x = `${x}+(in_w-out_w)/2*0.8*sin(t*157)*lt(t,0.16)`;
       post.push(`rgbashift=rh=-16:bh=16:gv=6:enable=${expr("lt(t,0.16)")}`);
       break;
+    case "blur":
+      // The shot comes into focus over a quarter of a second while it settles from a slight push.
+      trans = "(1+0.06*max(0,1-t/0.24))";
+      post.push(`gblur=sigma=22:enable=${expr("lt(t,0.08)")}`, `gblur=sigma=10:enable=${expr("between(t,0.08,0.16)")}`, `gblur=sigma=4:enable=${expr("between(t,0.16,0.24)")}`);
+      break;
+    case "leak":
+      // A warm light-leak flash: the shot rises out of amber light.
+      post.push("fade=t=in:st=0:d=0.34:color=#FFB36B");
+      break;
     case "cut":
       break;
   }
@@ -188,10 +198,9 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
 
-  const clean = shot.keepAudio && asset.cleanAudio && existsSync(asset.cleanAudio) ? asset.cleanAudio : null;
   const a =
     shot.keepAudio && asset.hasAudio
-      ? `[${clean ? 1 : 0}:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,` +
+      ? `[0:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,` +
         `afade=t=in:st=0:d=0.03,afade=t=out:st=${n3(Math.max(0, D - 0.04))}:d=0.04,apad,atrim=end=${n3(D)}[a]`
       : `anullsrc=r=48000:cl=stereo,atrim=end=${n3(D)}[a]`;
 
@@ -202,7 +211,6 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
     n3(srcLen + 0.1),
     "-i",
     asset.path,
-    ...(clean ? ["-ss", n3(shot.in), "-t", n3(srcLen + 0.1), "-i", clean] : []),
     "-filter_complex",
     `${v};${a}`,
     "-map",
@@ -294,7 +302,7 @@ export async function renderEdl(
   );
   const cutaways = (await Promise.all(brollJobs)).filter((x): x is { b: Broll; file: string } => Boolean(x));
 
-  // A designed look (engine/design.ts): the person's matte and the graphics layers. Never fatal: without them the edit
+  // Depth word (engine/design.ts): the person's matte and the layer of giant words. Never fatal: without them the edit
   // renders with the classic graphics.
   let look: PreparedLook | null = null;
   if (edl.design) {
@@ -307,7 +315,10 @@ export async function renderEdl(
   }
   // Graphics the look drew itself stay out of the caption layer.
   const assEdl = look ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look!.handled.has(g.type)) } : edl;
-  await writeFile(path.join(dir, "overlay.ass"), buildAss(assEdl, words), "utf8");
+  // Captions in another language: the same timing, translated words (engine/translate.ts). Speech spans and sounds
+  // still follow the words as spoken.
+  const captionWords = edl.captions.enabled && edl.captions.language ? await translateWords(words, edl.captions.language, (m) => console.warn(`[captions] ${m}`)) : words;
+  await writeFile(path.join(dir, "overlay.ass"), buildAss(assEdl, captionWords), "utf8");
 
   const n = segFiles.length;
   const T = edl.duration;
@@ -325,8 +336,7 @@ export async function renderEdl(
     });
     hasSfx = mixed.written;
     edl.sfxLog = mixed.placed;
-    if (mixed.aiError) console.warn(`[sfx] AI sounds unavailable, used the library: ${mixed.aiError}`);
-    console.log(`[sfx] ${mixed.placed.length} effects${mixed.aiMade || mixed.aiCached ? ` (${mixed.aiMade} AI-made, ${mixed.aiCached} from cache)` : ""}`);
+    console.log(`[sfx] ${mixed.placed.length} effects`);
   }
   const args: string[] = [];
   for (const f of segFiles) args.push("-i", path.basename(f));
@@ -337,7 +347,7 @@ export async function renderEdl(
   const lookInputs = look
     ? {
         matte: (args.push("-i", path.basename(look.matte)), `[${nextInput++}:v]`),
-        layers: look.layers.map((l) => (args.push(...layerInputArgs(l)), { ...l, label: `[${nextInput++}:v]` })),
+        layer: (args.push("-i", path.basename(look.layer)), `[${nextInput++}:v]`),
       }
     : null;
   const brollInputs = cutaways.map((c) => (args.push("-i", path.basename(c.file)), { ...c, label: `[${nextInput++}:v]` }));
@@ -364,7 +374,7 @@ export async function renderEdl(
   // Colour grade first, then the look's layers around the person, then text and graphics on top (so captions stay pure white).
   if (look && lookInputs) {
     graph.push(`${cv}${edl.grade || "null"}[graded]`);
-    const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layer: lookInputs.layer, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     graph.push(...lk.graph, `${lk.out}ass=overlay.ass${fontsOpt}[vass]`);
   } else {
     graph.push(`${cv}${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vass]`);
@@ -387,9 +397,8 @@ export async function renderEdl(
   graph.push(`${vo}null[vout]`);
   // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of
   // presence), then bring it to -16 LUFS so music and effects always sit at the same distance under it.
-  const isolated = assets.some((a) => a.cleanAudio);
   const voice = edl.talking
-    ? (isolated ? "highpass=f=70," : "highpass=f=80,afftdn=nf=-25,") + "acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2,deesser=i=0.3,loudnorm=I=-16:TP=-3:LRA=9,aresample=48000,"
+    ? "highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2,deesser=i=0.3,loudnorm=I=-16:TP=-3:LRA=9,aresample=48000,"
     : "";
   graph.push(`[ca]${voice}volume=${n3(edl.originalAudioVolume)}[base]`);
   if (edl.music) {

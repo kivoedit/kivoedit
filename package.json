@@ -29,7 +29,6 @@
     "skills:check": "tsx scripts/skills-check.ts",
     "setup": "tsx scripts/setup.ts",
     "sfx:kit": "tsx scripts/sfx-kit.ts",
-    "sfx:library": "tsx scripts/sfx-library.ts",
     "emoji:fetch": "tsx scripts/emoji-fetch.ts"
   },
   "dependencies": {

@@ -75,26 +75,6 @@ export const config = {
   get musicDir() {
     return path.resolve(/*turbopackIgnore: true*/ process.env.MUSIC_DIR || "assets/music");
   },
-  /** ElevenLabs: AI sound effects (and optionally voice isolation). Any paid plan allows commercial use. */
-  get elevenLabsKey() {
-    return process.env.ELEVENLABS_API_KEY ?? "";
-  },
-  /** Text-to-sound model (v2 is retired on 2027-03-01). */
-  get sfxModel() {
-    return process.env.ELEVENLABS_SFX_MODEL || "eleven_text_to_sound_v3";
-  },
-  /** SFX_AI=off keeps every edit on the library sounds even with an ElevenLabs key. */
-  get sfxAi() {
-    return process.env.SFX_AI !== "off";
-  },
-  /** Most AI-made sounds in one edit (each new prompt costs ~200 ElevenLabs credits; repeats are cached). */
-  get sfxAiMax() {
-    return Math.max(0, num(process.env.SFX_AI_MAX, 3));
-  },
-  /** VOICE_ISOLATION=elevenlabs cleans talking clips with ElevenLabs' voice isolator (about $0.12 a minute of source). */
-  get voiceIsolation(): "off" | "elevenlabs" {
-    return process.env.VOICE_ISOLATION === "elevenlabs" && this.elevenLabsKey ? "elevenlabs" : "off";
-  },
   /** Stock footage for AI B-roll: free keys from pexels.com/api and pixabay.com/api/docs. */
   get pexelsKey() {
     return process.env.PEXELS_API_KEY ?? "";

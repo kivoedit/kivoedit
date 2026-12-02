@@ -31,8 +31,6 @@ const remotion = src("remotion-dev/skills", "No licence on the skills repo; Remo
 const sfxKit = src("wyzowl/sfx-kit (SFX Kit by Wyzowl, v1.0.0)", "CC0-1.0");
 const fluent = src("microsoft/fluentui-emoji (Fluent Emoji 3D)", "MIT");
 const videoUse = src("browser-use/video-use", "MIT");
-const ELEVEN = { class: "model", notes: "Only a short text description of the sound goes to ElevenLabs. Nothing from the footage is sent." } as const;
-const ISOLATE = { class: "model", notes: "Opt-in (VOICE_ISOLATION=elevenlabs): the clip's audio, as a compact MP3, goes to ElevenLabs' voice isolator. No picture leaves the server." } as const;
 const STOCK = { class: "model", notes: "Only the 2-5 search words go to Pexels or Pixabay. No footage, audio or transcript leaves the server; clips come back to our disk." } as const;
 
 type Draft = Omit<SkillManifest, "license" | "compatibility" | "status" | "version"> & Partial<Pick<SkillManifest, "compatibility" | "status" | "version">>;
@@ -178,17 +176,17 @@ export const SKILLS: SkillManifest[] = [
   /* ------------------------------ 2. Captions and subtitles ------------------------------ */
   skill({
     id: "motion.designed-looks",
-    name: "Designed looks",
+    name: "Depth word",
     description:
-      "Motion-graphics looks around the person, who is cut out of the frame, with a beat on every key phrase (labels with icons, count-ups, checklists, giant words, headings), a sound on every beat and a scene change each section: Depth word (giant words behind the head), Halo (a glowing ring that changes colour per section, glass chips and cards), Studio (studio sets that change per section, gold headings, glass cards), Explainer (paper and grid, marker headings with a highlighter, sticky notes with drawn arrows), Ribbon (scrolling ribbons behind the person, bold slabs) and Collage (paper collage, sticker cut-out, ransom-note titles, stamps).",
+      "A giant word behind the person's head on every key phrase, like a magazine cover: the person is cut out of the frame only while a word is behind them, the fill changes each section, and each word lands with a deep hit.",
     category: "motion",
     entry: ["engine/design.ts#designBeats", "engine/design-page.ts#designPage", "engine/look.ts#prepareLook", "engine/html-layer.ts#renderHtmlLayers"],
-    sources: [hyperframes("The approach: motion graphics written as HTML and CSS and captured frame by frame in headless Chrome. The renderer and every template are KivoEdit's own.")],
-    dependencies: { filters: ["alphamerge", "overlay", "gblur", "noise", "fade", "trim", "loop", "dilation", "colorchannelmixer", "vignette"] },
-    input: "The edit's beats (hook, labels with icons, numbers, lists, emphasis words; gaps filled from the transcript), the words as spoken, and the person's matte.",
-    output: "Section sets and loops, graphics layers behind and in front of the person (only the rows they use), and a sound for every beat.",
-    config: { "options.design": "none, depth, halo, studio, explainer, ribbon or collage (the format cards of the same names)", LOOK_TABS: "browsers drawing at once (default a third of the CPU threads, 1-4)" },
-    compatibility: "Needs Chrome (Puppeteer's headless shell in development, the system Chromium in the Docker image). If a look can't be drawn, the edit renders with the classic graphics.",
+    sources: [hyperframes("The approach: motion graphics written as HTML and CSS and captured frame by frame in headless Chrome. The renderer and the template are KivoEdit's own.")],
+    dependencies: { filters: ["alphamerge", "overlay", "gblur", "lut", "trim"] },
+    input: "The edit's beats (hook, labels, numbers, lists, emphasis words; gaps filled from the transcript), the words as spoken, and the person's matte.",
+    output: "A layer of giant words between the footage and the person, and a sound for every word.",
+    config: { "options.design": "none or depth (the Depth word format card)", LOOK_TABS: "browsers drawing at once (default a third of the CPU threads, 1-4)" },
+    compatibility: "Needs Chrome (Puppeteer's headless shell in development, the system Chromium in the Docker image). If the look can't be drawn, the edit renders with the classic graphics.",
     security: LOCAL,
     tests: ["looks.layers", "looks.chrome"],
   }),
@@ -293,6 +291,22 @@ export const SKILLS: SkillManifest[] = [
     tests: ["enhance.plan", "enhance.render"],
   }),
   skill({
+    id: "captions.translate",
+    name: "Translated captions",
+    description:
+      "Captions in another language (English, Spanish, Portuguese, French, German, Italian, Indonesian or Hindi): each spoken sentence is translated as a whole, then laid over the time it was said, longer words getting more time, so the captions still pop with the speech. Ask in the composer or in chat (\"captions in Spanish\").",
+    category: "captions",
+    entry: ["engine/translate.ts#translateWords", "engine/translate.ts#captionLanguageRequest", "engine/render.ts#renderEdl"],
+    sources: [],
+    dependencies: { services: ["planner-llm"], filters: ["ass"] },
+    input: "The words as spoken, with their timings, and the language to show.",
+    output: "The caption track in that language, timed to the speech.",
+    config: { "options.captions.language": "en, es, pt, fr, de, it, id or hi (unset = the language spoken)" },
+    compatibility: `${FFMPEG}. Needs GROQ_API_KEY or GEMINI_API_KEY; without one the captions stay in the spoken language.`,
+    security: PLANNER,
+    tests: ["captions.translate"],
+  }),
+  skill({
     id: "captions.positioning",
     name: "Subtitle positioning",
     description: "Captions sit at the bottom, middle or top, inside the area that phone apps don't cover.",
@@ -367,7 +381,7 @@ export const SKILLS: SkillManifest[] = [
   skill({
     id: "motion.transitions",
     name: "Transitions",
-    description: "Cut, flash, dip, zoom, whip and glitch, chosen per style and never more than the style allows.",
+    description: "Cut, flash, dip, zoom, whip, glitch, blur-in and a warm light leak, chosen per style and never more than the style allows, each with its own sound.",
     category: "motion",
     entry: ["engine/presets.ts#allowedTransitions", "engine/render.ts#renderEdl"],
     sources: [ffmpegSkill("Normalise size, frame rate and audio layout before joining clips.")],
@@ -540,47 +554,17 @@ export const SKILLS: SkillManifest[] = [
     id: "audio.sound-library",
     name: "Sound effects library",
     description:
-      "58 kinds of sound (whooshes, hits, booms, risers, pops, clicks, typing, dings, count-ups, money, camera, phone, glitches, applause…) from the best source available: an ElevenLabs pro library if one was made, else SFX Kit by Wyzowl (194 CC0 sounds with sync points and levels), else sounds designed in code. Repeats get a slightly different speed so nothing sounds copied.",
+      "58 kinds of sound (whooshes, hits, booms, risers, pops, clicks, typing, dings, count-ups, money, camera, phone, glitches, applause…) from the best source available: our own pack if one is installed, else SFX Kit by Wyzowl (194 CC0 sounds with sync points and levels), else sounds designed in code. Repeats get a slightly different speed so nothing sounds copied.",
     category: "audio",
     entry: ["engine/sfx-library.ts#soundLibrary", "engine/sfx-library.ts#pickSound", "engine/sfx-synth.ts#DESIGNS"],
     sources: [sfxKit("The sounds themselves (CC0, no credit required), downloaded pinned and checksummed by scripts/sfx-kit.ts.")],
     dependencies: { assets: ["assets/sfx/wyzowl/sounds.json"] },
     input: "A category, an intensity and the length of the moment.",
     output: "A sound file with its sync point and loudness.",
-    config: { "npm run sfx:kit": "downloads the CC0 kit (the Docker build runs it)", "npm run sfx:library": "builds an ElevenLabs pro library (paid plan)" },
-    compatibility: "Works with no download (built-in sounds); the kit and the pro library replace them category by category.",
+    config: { "npm run sfx:kit": "downloads the CC0 kit (the Docker build runs it)", SFX_PRO_DIR: "a sound pack we own (default assets/sfx/pro, with its manifest.json)" },
+    compatibility: "Works with no download (built-in sounds); the kit and our own pack replace them category by category.",
     security: LOCAL,
     tests: ["sfx.library"],
-  }),
-  skill({
-    id: "audio.ai-sound-effects",
-    name: "AI sound effects",
-    description: "When a moment calls for a specific sound the library doesn't have (\"glass shattering\", \"a crowd gasping\"), the AI planner describes it and ElevenLabs makes it. Each prompt is made once and cached; a few per edit at most.",
-    category: "audio",
-    entry: ["engine/sfx-ai.ts#aiSound"],
-    sources: [],
-    dependencies: { services: ["elevenlabs", "planner-llm"] },
-    input: "A short description of the sound and how long it should last.",
-    output: "A 48 kHz sound placed and levelled like every other effect.",
-    config: { ELEVENLABS_API_KEY: "a paid plan (Starter and up) for commercial use", SFX_AI: "off keeps edits on library sounds", SFX_AI_MAX: "most AI sounds per edit (default 3)" },
-    compatibility: "Needs ELEVENLABS_API_KEY; without it the library sound for the same moment is used.",
-    security: ELEVEN,
-    tests: ["sfx.ai"],
-  }),
-  skill({
-    id: "audio.studio-sound",
-    name: "Studio sound",
-    description: "Talking clips are cleaned to just the voice (no echo, traffic, fans or background music) by ElevenLabs' voice isolator before editing, then levelled to -16 LUFS so music and effects always sit at the same distance under it.",
-    category: "audio",
-    entry: ["engine/voice-isolate.ts#isolatedVoice", "engine/render.ts#renderEdl"],
-    sources: [],
-    dependencies: { services: ["elevenlabs"], filters: ["loudnorm", "deesser"] },
-    input: "A talking clip (up to 10 minutes).",
-    output: "The clip's voice, cleaned, used in place of its own sound.",
-    config: { VOICE_ISOLATION: "elevenlabs to turn it on (about $0.12 per source minute, cached per clip)" },
-    compatibility: "Opt-in. Without it, the FFmpeg voice clean-up runs as before.",
-    security: ISOLATE,
-    tests: ["sfx.ai"],
   }),
 
   /* ------------------------------ 5. Visual enhancement ------------------------------ */
@@ -719,7 +703,7 @@ export const SKILLS: SkillManifest[] = [
     id: "visual.quick-view",
     name: "Quick AI viewing",
     description:
-      "When Gemini is slow, out of quota or not set up, a vision model reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit still opens on a real hook, skips unusable footage and crops around the subject.",
+      "A vision model reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit opens on a real hook, skips unusable footage and crops around the subject. It views every clip where someone talks (those are edited from the transcript, so Gemini isn't needed there), and any clip Gemini can't watch (slow, out of quota or not set up).",
     category: "visual",
     entry: ["engine/analyze-vision.ts#analyzeVision", "engine/analyze-vision.ts#contactSheets"],
     sources: [ffmpegSkill("Contact sheets with select, pad, drawtext and tile.")],
@@ -776,6 +760,22 @@ export const SKILLS: SkillManifest[] = [
     config: { "options.length": "target length" },
     security: PLANNER,
     tests: ["live.transcribe"],
+  }),
+  skill({
+    id: "shortform.long-to-shorts",
+    name: "Long video → Shorts",
+    description:
+      "One long talking video (a podcast, interview, vlog or YouTube video) becomes two to five Shorts in one go, each a different self-contained moment that opens on its strongest line, cut tight and captioned. Each Short avoids the footage the ones before it used, and each has its own title.",
+    category: "shortform",
+    entry: ["worker/process.ts#runGenerate", "engine/plan-speech.ts#usableSentences", "engine/plan-speech.ts#planSpeechWithAi"],
+    sources: [shortsKit("Start on a hook, end on a full sentence.")],
+    dependencies: { services: ["groq-whisper", "planner-llm"] },
+    input: "One long video with speech, how many Shorts and how long each may be.",
+    output: "That many versions of the project, each one Short.",
+    config: { mode: "shorts (the composer's Long video → Shorts tab)", variations: "how many Shorts (2-5; each is one video from the plan)", "options.length": "the longest a Short may be (30-60 s)" },
+    compatibility: `${FFMPEG}. Needs GROQ_API_KEY for the transcript and the planner. Past 15 minutes the audio goes to Whisper as compact Opus.`,
+    security: PLANNER,
+    tests: ["shorts.exclude"],
   }),
   skill({
     id: "shortform.pacing",

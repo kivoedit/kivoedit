@@ -33,16 +33,16 @@ interface Palette {
   density: number;
 }
 
-const CUTS_HARD: Palette["cut"] = { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell" };
+const CUTS_HARD: Palette["cut"] = { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell", blur: "whoosh", leak: "shine" };
 
 export const PALETTES: Record<Vibe, Palette> = {
   hype: { intensity: "hard", hook: ["impact", "whoosh"], cut: CUTS_HARD, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "impact", push: "whoosh-deep" }, broll: "whoosh", cta: "notify", drop: true, playful: false, contextual: 6, bus: 2.5, density: 0.9 },
   fitness: { intensity: "hard", hook: ["impact", "whoosh"], cut: CUTS_HARD, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "impact", push: "whoosh-deep" }, broll: "whoosh", cta: "notify", drop: true, playful: false, contextual: 6, bus: 2.5, density: 0.9 },
-  funny: { intensity: "medium", hook: ["pop"], cut: { whip: "swoosh", zoom: "swoosh", flash: "pop", glitch: "glitch", dip: "swell" }, emphasis: "boing", callout: "pop", number: "countup", list: "step", emoji: "bubble", zoom: { punch: "zoom-in", push: "swoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 4, bus: 2, density: 0.75 },
-  cinematic: { intensity: "medium", hook: ["whoosh-deep"], cut: { whip: "whoosh-deep", zoom: "whoosh-deep", flash: "impact", glitch: "glitch", dip: "swell" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "whoosh-deep", push: "whoosh-deep" }, broll: "whoosh-deep", cta: "sting", drop: false, playful: false, contextual: 0, bus: 0.5, density: 0.5 },
-  aesthetic: { intensity: "soft", hook: ["shine"], cut: { whip: "swoosh", zoom: "swoosh", flash: "shine", glitch: "swoosh", dip: "swell" }, emphasis: "chime", callout: "swipe", number: "chime", list: "step", emoji: "bubble", zoom: { punch: "swoosh", push: "swoosh" }, broll: "swoosh", cta: "chime", drop: false, playful: false, contextual: 0, bus: -0.5, density: 0.45 },
-  vlog: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "shutter", glitch: "glitch", dip: "swell" }, emphasis: "impact", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 5, bus: 2, density: 0.7 },
-  talking: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: false, contextual: 5, bus: 2, density: 0.7 },
+  funny: { intensity: "medium", hook: ["pop"], cut: { whip: "swoosh", zoom: "swoosh", flash: "pop", glitch: "glitch", dip: "swell", blur: "swoosh", leak: "shine" }, emphasis: "boing", callout: "pop", number: "countup", list: "step", emoji: "bubble", zoom: { punch: "zoom-in", push: "swoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 4, bus: 2, density: 0.75 },
+  cinematic: { intensity: "medium", hook: ["whoosh-deep"], cut: { whip: "whoosh-deep", zoom: "whoosh-deep", flash: "impact", glitch: "glitch", dip: "swell", blur: "whoosh-deep", leak: "shine" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "whoosh-deep", push: "whoosh-deep" }, broll: "whoosh-deep", cta: "sting", drop: false, playful: false, contextual: 0, bus: 0.5, density: 0.5 },
+  aesthetic: { intensity: "soft", hook: ["shine"], cut: { whip: "swoosh", zoom: "swoosh", flash: "shine", glitch: "swoosh", dip: "swell", blur: "swoosh", leak: "shine" }, emphasis: "chime", callout: "swipe", number: "chime", list: "step", emoji: "bubble", zoom: { punch: "swoosh", push: "swoosh" }, broll: "swoosh", cta: "chime", drop: false, playful: false, contextual: 0, bus: -0.5, density: 0.45 },
+  vlog: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "shutter", glitch: "glitch", dip: "swell", blur: "whoosh", leak: "shine" }, emphasis: "impact", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 5, bus: 2, density: 0.7 },
+  talking: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell", blur: "whoosh", leak: "shine" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: false, contextual: 5, bus: 2, density: 0.7 },
 };
 
 /* ---------------- words worth a sound ---------------- */
@@ -203,15 +203,14 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
     }
   }
 
-  // 7. Sounds the planner or the user asked for (an AI-made sound when a prompt is given and a key is set).
+  // 7. Sounds the user asked for: the library sound any word of the description names, else a pop.
   for (const c of edl.sounds ?? []) {
-    // The fallback if no AI sound can be made: the library sound any word of the description names, else a pop.
     const named = (c.prompt ?? "")
       .split(/\s+/)
       .map((w) => wordSound(w))
       .find((k): k is SoundCategory => Boolean(k));
     const kind = isCategory(c.kind) ? c.kind : (named ?? "pop");
-    add({ t: c.t, kind, prompt: c.prompt, priority: 1.5, why: c.prompt ? `asked for: ${c.prompt}` : `asked for: ${kind}` });
+    add({ t: c.t, kind, priority: 1.5, why: c.prompt ? `asked for: ${c.prompt}` : `asked for: ${kind}` });
   }
 
   return thin(ev, D, p.density);

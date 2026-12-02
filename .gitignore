@@ -12,3 +12,6 @@ out/
 
 # Downloaded by `npm run sfx:kit` (the Docker build runs it); not kept in git.
 assets/sfx/wyzowl/
+
+# Internal test renders (computer voice over stock footage): never published
+public/showcase/inaction-*

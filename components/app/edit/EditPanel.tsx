@@ -26,6 +26,8 @@ const TRANSITIONS: Array<{ id: Transition; label: string }> = [
   { id: "zoom", label: "Zoom" },
   { id: "whip", label: "Whip" },
   { id: "glitch", label: "Glitch" },
+  { id: "blur", label: "Blur" },
+  { id: "leak", label: "Light leak" },
 ];
 const SPEEDS = ["0.5", "0.75", "1", "1.25", "1.5", "2"] as const;
 const SIZES = [

@@ -6,7 +6,7 @@ import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { SKILLS } from "@/engine/skills/registry";
 import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
-import { ASPECTS, CAPTION_STYLE_IDS, DESIGNS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
+import { ASPECTS, CAPTION_LANGUAGES, CAPTION_STYLE_IDS, DESIGNS, GRAPHICS_LEVELS, VIBES } from "@/engine/types";
 import { FORMATS } from "@/lib/formats";
 import { addLinks, addUploads, completeUploads, createProject, FileSpec, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
 import { HttpError } from "@/lib/api";
@@ -43,8 +43,9 @@ const editOptionsProps = {
   motion_graphics: { type: "string", enum: [...GRAPHICS_LEVELS], description: "Kinetic hooks, number reveals, callouts (default subtle)." },
   music: { type: "string", enum: ["auto", "original", "none"], description: "auto = KivoEdit picks a track; original = keep clip audio." },
   variations: { type: "integer", minimum: 1, maximum: 5, description: "How many different takes to make (each counts as a video)." },
-  mode: { type: "string", enum: ["edit", "enhance"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics." },
-  look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera (they're cut out so graphics sit behind them, and something lands on every key phrase): depth = giant words behind the head, halo = a glowing ring with glass chips, cards and count-ups, studio = studio sets that change each section with gold headings and glass cards, explainer = paper and marker with sticky notes and drawn arrows, ribbon = scrolling ribbons behind them with bold slabs, collage = a paper collage with a sticker cut-out, ransom-note titles and stamps. Default none." },
+  mode: { type: "string", enum: ["edit", "enhance", "shorts"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics. shorts = one long talking video (podcast, interview, vlog) becomes several Shorts, each a different moment; set variations to how many (2-5, each counts as a video) and length_seconds to the longest one may be." },
+  caption_language: { type: "string", enum: [...CAPTION_LANGUAGES], description: "Show the captions translated into this language (en, es, pt, fr, de, it, id, hi). Omit for the language spoken." },
+  look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera: depth = a giant word behind their head on every key phrase (they're cut out of the frame so the word sits behind them). Default none." },
 };
 
 const projectId = { type: "string", description: "The project_id returned by kivoedit_create_video, kivoedit_upload_files or kivoedit_list_videos, e.g. 'p_4zKizvXLASL4'." };
@@ -277,7 +278,8 @@ function generateInput(a: Json): GenerateInput {
     graphics: (a.motion_graphics as GenerateInput["graphics"]) ?? card?.graphics ?? "subtle",
     music: (a.music as GenerateInput["music"]) ?? "auto",
     variations: typeof a.variations === "number" ? Math.round(a.variations) : 1,
-    mode: a.mode === "enhance" ? "enhance" : "edit",
+    mode: a.mode === "enhance" ? "enhance" : a.mode === "shorts" ? "shorts" : "edit",
+    ...((CAPTION_LANGUAGES as readonly string[]).includes(String(a.caption_language)) ? { captionLanguage: a.caption_language as NonNullable<GenerateInput["captionLanguage"]> } : {}),
     design,
     ...(card ? { brief: card.brief, format: card.label } : {}),
   };
@@ -300,7 +302,9 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (KivoEdit decides).",
           "Caption styles: " + CAPTION_STYLE_IDS.map((c) => `${c} (${CAPTION_STYLES[c].label})`).join(", "),
           "Formats: 9:16, 1:1, 16:9. Motion graphics: off, subtle, rich.",
-          "Looks (for someone talking to camera): depth (giant word behind the head), halo (glowing ring, chips on key words), studio (wine-red studio, gold type).",
+          "Looks (for someone talking to camera): depth (a giant word behind the head on every key phrase).",
+          "Modes: edit (raw clips into a new video), enhance (keep the cut, add captions), shorts (one long talking video into 2-5 Shorts).",
+          "Caption languages: " + CAPTION_LANGUAGES.join(", ") + " (translated captions; omit for the language spoken).",
         ].join("\n"),
         {
           styles: [...VIBES.map((v) => ({ id: v, description: VIBE_PRESETS[v].description })), { id: "auto", description: "KivoEdit decides from the footage." }],
@@ -308,6 +312,8 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           formats: [...ASPECTS],
           motion_graphics: [...GRAPHICS_LEVELS],
           looks: [...DESIGNS],
+          modes: ["edit", "enhance", "shorts"],
+          caption_languages: [...CAPTION_LANGUAGES],
         },
       );
 

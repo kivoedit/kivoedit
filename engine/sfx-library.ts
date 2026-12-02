@@ -9,7 +9,8 @@ import { DESIGNS } from "./sfx-synth";
 /**
  * The sound library the effects mix draws from. Three sources fill the same categories, best first:
  *
- *  pro      assets/sfx/pro: sounds generated once with ElevenLabs (scripts/sfx-library.ts), if the user made them
+ *  pro      assets/sfx/pro: a sound pack KivoEdit owns (commissioned with the copyright transferred, or made in-house),
+ *           listed in its manifest.json
  *  kit      assets/sfx/wyzowl: SFX Kit by Wyzowl, 320 sounds, CC0 (scripts/sfx-kit.ts downloads it, checksummed),
  *           each with its sync point, loudness and how far it comes down under speech
  *  builtin  sounds designed in code (engine/sfx-synth.ts), generated once into the work dir: the floor that always works
@@ -29,7 +30,7 @@ export interface SoundFile {
   /** dB to come down where the sound's body overlaps speech. */
   underVoice: number;
   intensity: Intensity;
-  source: "pro" | "kit" | "builtin" | "ai";
+  source: "pro" | "kit" | "builtin";
   /** Playback-rate range that still sounds right (tuned sounds are [1, 1]). */
   rate: [number, number];
   /** For build-ups: the length of moment it fits (its sync point for risers, its length for runs). */
@@ -149,7 +150,7 @@ async function loadKit(): Promise<SoundFile[]> {
   return out;
 }
 
-/** A sound made by scripts/sfx-library.ts (ElevenLabs), described in assets/sfx/pro/manifest.json. */
+/** A sound in our own pack, described in assets/sfx/pro/manifest.json (sync and lufs measured like the kit's). */
 interface ProRecord {
   id: string;
   category: string;
@@ -243,7 +244,7 @@ export function soundLibrary(): Promise<SoundLibrary> {
       }
     }
     const sounds = [...byCategory.values()].flat();
-    const counts = { pro: 0, kit: 0, builtin: 0, ai: 0 } as Record<SoundFile["source"], number>;
+    const counts = { pro: 0, kit: 0, builtin: 0 } as Record<SoundFile["source"], number>;
     for (const s of sounds) counts[s.source]++;
     return { sounds, byCategory, counts };
   })();

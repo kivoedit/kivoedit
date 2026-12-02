@@ -51,7 +51,7 @@ const FIXES: Array<{ fix: string; label: string; when?: (o: EditOptions | null) 
   { fix: "captions_on", label: "Captions on", when: (o) => o?.captions?.enabled === false },
   { fix: "regenerate", label: "New take" },
 ];
-const SUGGESTIONS = ["Add a hook at the start", "Show the numbers I mention", "Make it 20 seconds", "Start with the best shot", "Switch to square", "Remove the motion graphics"];
+const SUGGESTIONS = ["Add a hook at the start", "Make it 20 seconds", "Captions in Spanish", "Start with the best shot", "Bigger captions", "Switch to square", "Remove the motion graphics"];
 
 const STAGES = [
   { key: "ingest", label: "Reading your clips" },
@@ -152,6 +152,9 @@ export function Editor({ initial }: { initial: Detail }) {
 
   const version = d.versions.find((v) => v.id === selected) ?? d.versions[0] ?? null;
   const vOptions = (version?.options ?? d.options) as EditOptions | null;
+  // A batch of Shorts from one long video: every take is its own Short.
+  const shortsBatch = Boolean((d.options as EditOptions | null)?.shorts);
+  const shortTakes = shortsBatch ? d.versions.filter((v) => v.kind === "generate" || v.kind === "variation").sort((a, b) => a.number - b.number) : [];
   // The timeline editor works on the version on screen; a new render switches it to the new version.
   const draftApi = useDraft(panel === "edit" && version && !active ? version.id : null);
   const editing = panel === "edit" && Boolean(draftApi.draft);
@@ -211,7 +214,7 @@ export function Editor({ initial }: { initial: Detail }) {
           <IconChevronLeft className="size-5" />
         </Link>
         <h1 className="min-w-0 max-w-[44vw] truncate text-[15px] font-semibold tracking-[-0.01em] text-snow sm:max-w-[30vw]">{d.title}</h1>
-        {version && <VersionMenu versions={d.versions} current={version} onPick={setSelected} />}
+        {version && <VersionMenu versions={d.versions} current={version} onPick={setSelected} shorts={shortsBatch} />}
         {active ? (
           <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
             <span className="size-1.5 animate-blink rounded-full bg-snow" /> Editing
@@ -245,6 +248,36 @@ export function Editor({ initial }: { initial: Detail }) {
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_392px]">
         {/* Viewer + timeline */}
         <div className="flex min-h-0 min-w-0 flex-col gap-3 p-3">
+          {shortTakes.length > 1 && (
+            <nav aria-label="Your Shorts" className="no-scrollbar -mb-1 flex gap-2 overflow-x-auto">
+              {shortTakes.map((v, i) => {
+                const on = version?.id === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setSelected(v.id)}
+                    aria-current={on ? "true" : undefined}
+                    className={cx(
+                      "flex shrink-0 items-center gap-2.5 rounded-[14px] border p-1.5 pr-3 text-left transition",
+                      on ? "border-snow bg-white shadow-[0_8px_20px_-12px_rgb(12_12_12/0.35)]" : "border-edge bg-surface hover:border-edge-2",
+                    )}
+                  >
+                    {v.thumbUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={v.thumbUrl} alt="" className="h-11 w-[25px] rounded-md object-cover" />
+                    ) : (
+                      <span className="h-11 w-[25px] rounded-md bg-night-4" />
+                    )}
+                    <span className="min-w-0">
+                      <span className="font-label block text-[12.5px] font-semibold text-snow">Short {i + 1}</span>
+                      <span className="block max-w-[150px] truncate text-[12px] text-fog">{v.title || fmt(v.duration)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
           <div ref={stageRef} className="relative flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[22px] border border-edge bg-surface">
             <div className="relative flex min-h-0 flex-1 items-center justify-center p-4 sm:p-6">
               <ReviewPrompt open={askReview && !active} projectId={d.id} onClose={() => setAskReview(false)} />
@@ -530,17 +563,28 @@ export function Editor({ initial }: { initial: Detail }) {
 }
 
 /** Every render of this video, newest first. Lives in the toolbar so the timeline keeps its room. */
-function VersionMenu({ versions, current, onPick }: { versions: Version[]; current: Version; onPick: (id: string) => void }) {
+/** A batch of Shorts numbers its takes "Short 1…N" (oldest first); later chat edits keep their version number. */
+function shortNumber(versions: Version[], v: Version): number | null {
+  const takes = versions.filter((x) => x.kind === "generate" || x.kind === "variation").sort((a, b) => a.number - b.number);
+  const i = takes.findIndex((x) => x.id === v.id);
+  return i >= 0 ? i + 1 : null;
+}
+
+function VersionMenu({ versions, current, onPick, shorts = false }: { versions: Version[]; current: Version; onPick: (id: string) => void; shorts?: boolean }) {
+  const name = (v: Version) => {
+    const n = shorts ? shortNumber(versions, v) : null;
+    return n ? `Short ${n}` : `v${v.number}`;
+  };
   if (versions.length < 2) {
-    return <span className="font-label inline-flex h-7 items-center rounded-full bg-night-3 px-2.5 text-[12px] font-semibold text-fog">v{current.number}</span>;
+    return <span className="font-label inline-flex h-7 items-center rounded-full bg-night-3 px-2.5 text-[12px] font-semibold text-fog">{name(current)}</span>;
   }
   return (
     <Popover
       side="bottom"
       className="w-[min(300px,calc(100vw-2rem))] p-1.5!"
       trigger={(open) => (
-        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Version ${current.number} of ${versions.length}. Choose a version`} className="font-label inline-flex h-8 items-center gap-1 rounded-full border border-edge bg-night-3 pl-3 pr-2 text-[12.5px] font-semibold text-snow transition hover:border-edge-2">
-          v{current.number}
+        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${name(current)} of ${versions.length}. Choose a version`} className="font-label inline-flex h-8 items-center gap-1 rounded-full border border-edge bg-night-3 pl-3 pr-2 text-[12.5px] font-semibold text-snow transition hover:border-edge-2">
+          {name(current)}
           <IconChevronDown className={cx("size-3.5 text-fog transition", open && "rotate-180")} />
         </button>
       )}
@@ -567,10 +611,10 @@ function VersionMenu({ versions, current, onPick }: { versions: Version[]; curre
                 )}
                 <span className="min-w-0 flex-1">
                   <span className={cx("font-label block text-[13.5px] font-semibold", v.id === current.id ? "text-snow" : "text-fog")}>
-                    Version {v.number} · {fmt(v.duration)}
+                    {name(v).startsWith("Short") ? name(v) : `Version ${v.number}`} · {fmt(v.duration)}
                   </span>
-                  <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? undefined}>
-                    {v.instruction ?? KIND[v.kind] ?? v.kind}
+                  <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? v.title ?? undefined}>
+                    {v.instruction ?? (shorts && v.title ? v.title : (KIND[v.kind] ?? v.kind))}
                   </span>
                 </span>
               </button>

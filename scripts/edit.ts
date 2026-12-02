@@ -24,7 +24,7 @@ Usage: npm run edit -- <folder or files...> [options]
   --captions    ${CAPTION_STYLE_IDS.join(" | ")} | off | auto (default: auto = vibe's style)
   --music       ${MUSIC_MODES.join(" | ")}                         (default: auto)
   --note        free text for the AI, e.g. "start with the sunset shot"
-  --design      depth | halo | studio | explainer | ribbon | collage: a designed look around the person
+  --design      depth: giant words behind the person (Depth word)
   --brief       a format's style brief (what the app's format cards send), e.g. "Gym montage: hard cuts on every beat"
   --res         1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark

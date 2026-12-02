@@ -112,11 +112,6 @@ const SPECS: Spec[] = [
   { id: "storytime", format: "talking", label: "Talking head", scene: "studio", hook: "STORYTIME", sources: [SRC.vlogger], length: 8 },
   // Designed looks (the person is cut out so the graphics sit behind her). Title only: she isn't given words to say.
   { id: "look-depth", format: "depth", label: "Depth word", hook: "CONFIDENCE", sources: [SRC.vlogger], length: 8 },
-  { id: "look-halo", format: "halo", label: "Halo", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
-  { id: "look-studio", format: "studio", label: "Studio", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
-  { id: "look-explainer", format: "explainer", label: "Explainer", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
-  { id: "look-ribbon", format: "ribbon", label: "Ribbon", hook: "CONFIDENCE", sources: [SRC.vlogger], length: 8 },
-  { id: "look-collage", format: "collage", label: "Collage", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
 ];
 
 /** Sample narration with Windows' offline voice (no API, no quota). Text goes through a file, never the command line. */

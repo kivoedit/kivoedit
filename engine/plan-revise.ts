@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { captionLanguageRequest, LANGUAGE_NAMES } from "./translate";
 import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, type DraftPlan, type PlanContext } from "./plan-common";
@@ -21,9 +22,56 @@ import {
 } from "./types";
 import { clamp, overlap } from "./util";
 
-export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics">> & {
+export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx">> & {
   captions?: Partial<EditOptions["captions"]>;
 };
+
+/**
+ * Requests about the captions and the finishing switches that plain words settle on their own: the captions' language,
+ * size and place, and emojis, zooms, B-roll and sound effects on or off. They're applied whichever editor (AI or rules)
+ * answers the rest of the request. `done` lists what changed, for the reply.
+ */
+export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch; done: string[] } {
+  const t = text.toLowerCase();
+  const patch: OptionsPatch = {};
+  const done: string[] = [];
+  const caps = "(caption|captions|subtitle|subtitles|subs|text)";
+  const lang = captionLanguageRequest(text);
+  if (lang) {
+    patch.captions = { ...patch.captions, enabled: true, language: lang === "original" ? undefined : lang };
+    done.push(lang === "original" ? "captions in the spoken language" : `captions in ${LANGUAGE_NAMES[lang]}`);
+  }
+  const size = o.captions.size ?? 1;
+  if (new RegExp(`\\b(bigger|larger|huge|giant|bolder)\\b.*\\b${caps}\\b|\\b${caps}\\b.*\\b(bigger|larger)\\b`).test(t)) {
+    patch.captions = { ...patch.captions, enabled: true, size: Math.min(1.6, Math.round(size * 1.25 * 100) / 100) };
+    done.push("bigger captions");
+  } else if (new RegExp(`\\b(smaller|tiny|less big)\\b.*\\b${caps}\\b|\\b${caps}\\b.*\\bsmaller\\b`).test(t)) {
+    patch.captions = { ...patch.captions, enabled: true, size: Math.max(0.6, Math.round((size / 1.25) * 100) / 100) };
+    done.push("smaller captions");
+  }
+  const at = t.match(new RegExp(`\\b${caps}\\b[^.]*\\b(?:at|to|on|in) the (top|middle|center|centre|bottom)\\b|\\b(top|middle|center|centre|bottom) ${caps}\\b`));
+  if (at) {
+    const where = (at[2] ?? at[3] ?? "").replace(/center|centre/, "middle") as "top" | "middle" | "bottom";
+    if (where) {
+      patch.captions = { ...patch.captions, enabled: true, position: where };
+      done.push(`captions at the ${where}`);
+    }
+  }
+  const toggle = (key: "emojis" | "zooms" | "broll" | "sfx", words: string, label: string) => {
+    if (new RegExp(`\\b(no|remove|without|turn off|hide|stop)\\b[^.]*\\b(${words})\\b`).test(t)) {
+      patch[key] = false;
+      done.push(`no ${label}`);
+    } else if (new RegExp(`\\b(add|more|turn on|with|put)\\b[^.]*\\b(${words})\\b`).test(t) && !o[key]) {
+      patch[key] = true;
+      done.push(label);
+    }
+  };
+  toggle("emojis", "emoji|emojis", "emojis");
+  toggle("zooms", "zoom|zooms|zoom-ins|punch-ins", "zooms");
+  toggle("broll", "b-roll|broll|b roll|cutaways|stock footage", "B-roll");
+  toggle("sfx", "sound effects|sfx|sounds", "sound effects");
+  return { patch, done };
+}
 
 export type Fix = "shorter" | "longer" | "more_animation" | "less_animation" | "new_music" | "captions_on" | "captions_off" | "regenerate";
 
@@ -111,6 +159,10 @@ export function parseInstruction(text: string, o: EditOptions): { patch: Options
     patch.captions = { enabled: true };
     done.push("captions on");
   }
+  const quick = quickTweaks(text, o);
+  Object.assign(patch, { ...quick.patch, captions: { ...patch.captions, ...quick.patch.captions } });
+  if (!quick.patch.captions) delete patch.captions;
+  done.push(...quick.done);
   for (const style of CAPTION_STYLE_IDS) {
     if (new RegExp(`\\b${style}\\b.*\\b(caption|captions|style)\\b|\\b(caption|captions)\\b.*\\b${style}\\b`).test(t)) {
       patch.captions = { ...patch.captions, enabled: true, style };

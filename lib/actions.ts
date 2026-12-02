@@ -9,6 +9,7 @@ import {
   ANIMATION_LEVELS,
   ASPECTS,
   CAPTION_STYLE_IDS,
+  CAPTION_LANGUAGES,
   DESIGNS,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
@@ -224,8 +225,8 @@ export const GenerateInput = z.object({
   brief: z.string().trim().max(500).optional(),
   /** The picked format's name, used as the project title when the user typed nothing. */
   format: z.string().trim().max(40).optional(),
-  /** A designed look around the person (Depth word, Halo, Studio). */
-  design: z.enum(["none", ...DESIGNS]).default("none"),
+  /** A designed look around the person (Depth word). Retired looks become none. */
+  design: z.enum(["none", ...DESIGNS]).default("none").catch("none"),
   vibe: z.enum([...VIBES, "auto"]).default("auto"),
   length: z
     .union([z.number().int().min(5).max(180), z.literal("auto")])
@@ -243,9 +244,15 @@ export const GenerateInput = z.object({
   emojis: z.boolean().default(true),
   zooms: z.boolean().default(true),
   variations: z.number().int().min(1).max(10).default(1),
-  /** edit = cut raw clips into a new video; enhance = keep the user's finished cut, add captions, zooms, graphics. */
-  mode: z.enum(["edit", "enhance"]).default("edit"),
+  /** edit = cut raw clips into a new video; enhance = keep the user's finished cut, add captions, zooms, graphics;
+   *  shorts = cut several Shorts (each a different moment) out of one long video, one per `variations`. */
+  mode: z.enum(["edit", "enhance", "shorts"]).default("edit"),
+  /** Captions translated into this language (unset = the language spoken). */
+  captionLanguage: z.enum(CAPTION_LANGUAGES).optional(),
 });
+
+/** Shorts per batch: each is one video from the plan's allowance. */
+export const MAX_SHORTS = 5;
 export type GenerateInput = z.input<typeof GenerateInput>;
 
 /** Turn UI choices + the free-text prompt into engine options. Explicit choices win; the prompt fills in "auto" and toggles. */
@@ -253,10 +260,11 @@ function resolveOptions(
   input: z.infer<typeof GenerateInput>,
   plan: Awaited<ReturnType<typeof quota>>["plan"],
 ): EditOptions {
-  const vibe = input.vibe === "auto" ? "hype" : input.vibe;
+  const vibe = input.vibe === "auto" ? (input.mode === "shorts" ? "talking" : "hype") : input.vibe;
   let options = EditOptionsSchema.parse({
     vibe,
-    autoVibe: input.vibe === "auto",
+    // Shorts are cut from speech, so they keep the talking style rather than guessing one from the picture.
+    autoVibe: input.vibe === "auto" && input.mode !== "shorts",
     length: input.length === "auto" ? 30 : input.length,
     autoLength: input.length === "auto",
     animation: input.animation,
@@ -267,6 +275,7 @@ function resolveOptions(
     // Enhancing a finished video keeps its own audio unless music was asked for explicitly.
     music: input.mode === "enhance" && input.music === "auto" ? "original" : input.music,
     keepCut: input.mode === "enhance",
+    shorts: input.mode === "shorts",
     captionsAuto: !input.captions,
     graphics: input.graphics,
     sfx: input.mode === "enhance" ? false : input.sfx,
@@ -282,6 +291,9 @@ function resolveOptions(
     seed: Math.floor(Math.random() * 1_000_000),
     musicSeed: 1,
   });
+  if (input.captionLanguage) options.captions = { ...options.captions, language: input.captionLanguage };
+  // A Short is 30-60 seconds: "auto" picks 45.
+  if (input.mode === "shorts" && input.length === "auto") options = { ...options, length: 45, autoLength: false };
   if (input.prompt) {
     const parsed = parseInstruction(input.prompt, options);
     if (parsed) {
@@ -307,6 +319,7 @@ function resolveOptions(
 function summary(o: EditOptions, variations: number) {
   return [
     o.keepCut ? "Enhance (keeps your cut)" : null,
+    o.shorts ? `${variations} Shorts from one video` : null,
     o.autoVibe ? "Auto style" : VIBE_PRESETS[o.vibe].label,
     o.keepCut ? null : o.autoLength ? "auto length" : `${o.length}s`,
     o.aspect,
@@ -359,7 +372,10 @@ export async function startGeneration(
       throw new HttpError(400, "Add at least one clip or link first.");
 
     const q = await quota(userId, tx);
-    if (input.variations > q.plan.maxVariations) {
+    if (input.mode === "shorts" && input.variations > MAX_SHORTS) {
+      throw new HttpError(400, `Up to ${MAX_SHORTS} Shorts at a time.`, "limit");
+    }
+    if (input.mode !== "shorts" && input.variations > q.plan.maxVariations) {
       throw new HttpError(
         403,
         `Your plan makes up to ${q.plan.maxVariations} variation${q.plan.maxVariations > 1 ? "s" : ""} at once.`,

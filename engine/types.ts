@@ -6,14 +6,18 @@ export const ANIMATION_LEVELS = ["minimal", "medium", "max"] as const;
 export const LENGTHS = [15, 30, 45, 60, 90] as const;
 export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
-/** Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. */
-export const DESIGNS = ["depth", "halo", "studio", "explainer", "ribbon", "collage"] as const;
+/** Designed looks (engine/design.ts): Depth word, giant words behind the person, who is cut out of the frame. */
+export const DESIGNS = ["depth"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
-export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch"] as const;
+export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 export const GRAPHICS_LEVELS = ["off", "subtle", "rich"] as const;
 export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
+/** Languages captions can be translated into (engine/translate.ts): the ones the caption fonts can draw. */
+export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"] as const;
+export type CaptionLanguage = (typeof CAPTION_LANGUAGES)[number];
+export const LANGUAGE_NAMES: Record<CaptionLanguage, string> = { en: "English", es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it: "Italian", id: "Indonesian", hi: "Hindi" };
 export type CaptionPosition = (typeof CAPTION_POSITIONS)[number];
 
 /** A caption word the user corrected (or removed with text ""), keyed by where it is spoken in the source clip. */
@@ -26,6 +30,8 @@ export const CaptionsSchema = z.object({
   position: z.enum(CAPTION_POSITIONS).default("bottom"),
   /** Size multiplier on the style's own size. */
   size: z.number().min(0.6).max(1.6).default(1),
+  /** Show the captions translated into this language (unset = the language spoken). */
+  language: z.enum(CAPTION_LANGUAGES).optional().catch(undefined),
 });
 
 export type Vibe = (typeof VIBES)[number];
@@ -60,8 +66,8 @@ export const EditOptionsSchema = z.object({
   note: z.string().max(1000).optional(),
   /** The chosen format's style brief ("Gym montage: hard cuts on every beat..."): guidance, never text to show. */
   brief: z.string().max(500).optional(),
-  /** A designed look around the person (none = the classic graphics). */
-  design: z.enum(["none", ...DESIGNS]).default("none"),
+  /** A designed look around the person (none = the classic graphics). Retired looks on saved edits become none. */
+  design: z.enum(["none", ...DESIGNS]).default("none").catch("none"),
   resolution: z.enum(["720p", "1080p"]).default("1080p"),
   aspect: z.enum(ASPECTS).default("9:16"),
   watermark: z.boolean().default(false),
@@ -73,6 +79,8 @@ export const EditOptionsSchema = z.object({
   captionsAuto: z.boolean().default(false),
   /** Enhance mode: keep the user's cut (order and timing) and only add captions, zooms, graphics and audio polish. */
   keepCut: z.boolean().default(false),
+  /** One Short cut from a longer video: a single self-contained moment (each Short of a batch avoids the others' footage through `exclude`). */
+  shorts: z.boolean().default(false),
   /** Title style override (otherwise the style's own look decides). */
   hookStyle: z.enum(["box", "poster", "cinema", "marker", "comic"]).optional(),
   /** Stock B-roll cut over the speaker when they name something you can see (needs a Pexels/Pixabay key or BROLL_DIR). */
@@ -98,8 +106,6 @@ export interface Asset {
   fps: number;
   hasAudio: boolean;
   hdr: boolean;
-  /** The voice cleaned by the isolator (engine/voice-isolate.ts), used in place of the clip's own sound. */
-  cleanAudio?: string;
 }
 
 export interface Word {
@@ -194,8 +200,6 @@ export const GraphicSchema = z.object({
   value: z.string().max(24).optional(),
   /** list: up to 5 short items. */
   items: z.array(z.string().max(48)).max(5).optional(),
-  /** Designed looks: an icon drawn next to the text (engine/icons.ts names, e.g. "money", "clock"). */
-  icon: z.string().max(24).optional(),
 });
 export type Graphic = z.infer<typeof GraphicSchema>;
 
@@ -266,7 +270,7 @@ export interface EDL {
   sfx: boolean;
   music: MusicChoice | null;
   originalAudioVolume: number;
-  captions: { enabled: boolean; style: CaptionStyleId; position?: CaptionPosition; size?: number };
+  captions: { enabled: boolean; style: CaptionStyleId; position?: CaptionPosition; size?: number; language?: CaptionLanguage };
   watermark: boolean;
   planner: "ai" | "rules";
   title: string;

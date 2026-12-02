@@ -120,6 +120,8 @@ export async function projectDetail(id: string, userId: string) {
       id: v.id,
       number: v.number,
       kind: v.kind,
+      /** The planner's name for this cut (each Short of a batch has its own). */
+      title: (v.edl as EDL).title ?? null,
       instruction: v.instruction,
       duration: v.duration,
       planner: v.planner,

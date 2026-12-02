@@ -14,9 +14,8 @@ import { planWithAi } from "./plan-ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { planRules } from "./plan-rules";
 import { planSpeechWithAi } from "./plan-speech";
-import { applyPatch, parseInstruction, patchForFix, planRevision, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
+import { applyPatch, parseInstruction, patchForFix, planRevision, quickTweaks, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
 import { enhanceEdl } from "./enhance";
-import { isolatedVoice, voiceIsolationOn } from "./voice-isolate";
 import { VIBE_PRESETS, type VibePreset } from "./presets";
 import { inspectRender } from "./qc";
 import { renderEdl } from "./render";
@@ -209,7 +208,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   const { assets, warnings: ingestWarnings } = await timed("ingest", () => ingestFiles(input.files, config.concurrency));
   warnings.push(...ingestWarnings);
 
-  // 2. Understand each clip (cached by content hash)
+  // 2. Understand each clip (cached by content hash). Listen first (from the audio, no API, cached): it decides
+  //    which viewer each clip gets.
+  report("analyze", "Listening to your clips", 0.05);
+  const voice = await timed("voice", () => detectVoiceAll(assets, cacheDir, run));
   report("analyze", "Watching your clips", 0.08);
   let analyzed = 0;
   let quotaHit = false;
@@ -226,12 +228,16 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
             const c = await readJson<CachedAnalysis>(file);
             return c ? fromCache(asset, c) : null;
           };
+          // Gemini watches footage without talking (montages, B-roll), where picking the best shots is the whole edit.
+          // Talking footage is edited from its transcript, so quick frame viewing is enough there and Gemini's cost and
+          // wait are saved.
+          const geminiHere = useGemini && !(useVision && voice.get(asset.id)?.speechLike);
           let result: ClipAnalysis | null = await cachedIn(geminiCache);
-          if (!result && !useGemini) result = useVision ? await cachedIn(visionCache) : await cachedIn(heuristicCache);
+          if (!result && !geminiHere) result = useVision ? await cachedIn(visionCache) : await cachedIn(heuristicCache);
           if (!result) {
             const proxy = path.join(jobDir, "proxy", `${asset.id}.mp4`);
             await makeProxy(asset, proxy);
-            if (useGemini) {
+            if (geminiHere) {
               try {
                 result = await analyzeGemini(asset, proxy, usage, useVision);
                 await writeFile(geminiCache, JSON.stringify(toCache(result)));
@@ -268,10 +274,9 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     notices.add("no_ai");
   } else if (analyses.some((a) => a.source === "heuristic")) notices.add(quotaHit ? "ai_quota" : "ai_failed");
 
-  // 3. Speech, from the audio first (no API, cached): decides which clips to transcribe when the footage analysis
-  //    is basic, and keeps talking footage whole (cut at pauses) when there's no transcript.
+  // 3. Speech: the audio check above decides which clips to transcribe when the footage analysis is basic, and keeps
+  //    talking footage whole (cut at pauses) when there's no transcript.
   report("transcribe", "Listening for speech", 0.46);
-  const voice = await timed("voice", () => detectVoiceAll(assets, cacheDir, run));
   const speechAssets = assets.filter((a) => {
     if (!a.hasAudio) return false;
     const an = analyses.find((x) => x.assetId === a.id)!;
@@ -351,6 +356,9 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       reply = f.reply;
     }
     if (r.instruction) {
+      // Caption language, size and place and the finishing switches are set straight from the words ("captions in
+      // Spanish", "bigger captions", "no emojis"), whichever editor answers the rest.
+      patch = mergePatch(patch, quickTweaks(r.instruction, options).patch);
       let aiError: string | null = null;
       if (usePlanner) {
         try {
@@ -389,25 +397,6 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     if (patch.captions?.style) options = { ...options, captionsAuto: false };
     else if (patch.vibe && captionsWereAuto) options = { ...options, captions: { ...options.captions, style: VIBE_PRESETS[options.vibe].defaultCaption } };
     preset = VIBE_PRESETS[options.vibe];
-  }
-
-  // 4b. Studio sound (opt-in): the voice isolator cleans each talking clip once (cached by file hash).
-  if (voiceIsolationOn() && preset.keepSpeech) {
-    report("transcribe", "Cleaning up the voice", 0.5);
-    await timed("isolate", () =>
-      Promise.all(
-        speechAssets.map((a) =>
-          run(async () => {
-            try {
-              const f = await isolatedVoice(a, cacheDir, jobDir);
-              if (f) a.cleanAudio = f;
-            } catch (e) {
-              warnings.push(`Studio sound failed for ${a.name}, kept the original sound: ${errorMessage(e).slice(0, 160)}`);
-            }
-          }),
-        ),
-      ),
-    );
   }
 
   // 5. Music
@@ -617,8 +606,6 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   const { assets } = await ingestFiles(input.files, config.concurrency);
   timingsMs.ingest = Math.round(performance.now() - t0);
   const byId = new Map(assets.map((a) => [a.id, a]));
-  // Voices the isolator already cleaned stay clean in hand edits (no new isolator calls here).
-  if (voiceIsolationOn()) for (const a of assets) if (existsSync(path.join(cacheDir, `voice-iso-${a.sha256}.wav`))) a.cleanAudio = path.join(cacheDir, `voice-iso-${a.sha256}.wav`);
 
   if (edit.captions) options = { ...options, captions: { ...options.captions, ...edit.captions }, captionsAuto: edit.captions.style ? false : options.captionsAuto };
   if (edit.captionEdits?.length) options = { ...options, captionEdits: mergeCaptionEdits(options.captionEdits, edit.captionEdits) };

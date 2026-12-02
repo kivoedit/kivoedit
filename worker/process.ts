@@ -215,8 +215,12 @@ async function runGenerate(job: Job) {
 
   let failedTakes = 0;
   const notices = new Set<Notice>();
+  const shorts = payload.options.shorts;
+  // Shorts from one long video: each one avoids the footage the earlier ones used.
+  const used: EditOptions["exclude"] = [];
   for (let i = 0; i < payload.variations; i++) {
-    const options: EditOptions = { ...payload.options, seed: payload.options.seed + i * 101 };
+    const base: EditOptions = { ...payload.options, seed: payload.options.seed + i * 101 };
+    const options: EditOptions = shorts ? { ...base, exclude: [...base.exclude, ...used] } : base;
     const span: [number, number] = [i / payload.variations, (i + 1) / payload.variations];
     let result: EditJobResult;
     try {
@@ -234,6 +238,7 @@ async function runGenerate(job: Job) {
       break;
     }
     logResult(job, result);
+    if (shorts) for (const s of result.edl.shots) used.push({ assetId: s.assetId, start: s.in, end: s.out });
     for (const n of result.notices) notices.add(n);
     if (result.edl.duration < result.options.length - 1 && !result.edl.talking) {
       shortNote = `There was only enough usable footage for ${Math.round(result.edl.duration)}s (you asked for ${result.options.length}s) — add more clips for a longer video.`;
@@ -251,7 +256,9 @@ async function runGenerate(job: Job) {
     .where(eq(projects.id, job.projectId));
   await say(
     job.projectId,
-    (created.length > 1
+    (shorts && created.length > 1
+      ? `Your ${created.length} Shorts are ready, each a different moment of your video. Switch between them above the player, then ask me for changes to the one on screen.`
+      : created.length > 1
       ? `Your ${created.length} versions are ready. Pick one, then ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
       (shortNote ? `\n\n${shortNote}` : "") +

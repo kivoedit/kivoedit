@@ -19,7 +19,9 @@ import { parseInstruction } from "../engine/plan-revise";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
-import { designBeats, designData, designPage, designScenes, designSfx, keyWord, layerPlan, type Design } from "../engine/design";
+import { designBeats, designData, designPage, designScenes, designSfx, keyWord, matteRanges } from "../engine/design";
+import { captionLanguageRequest, translateInternals } from "../engine/translate";
+import { usableSentences } from "../engine/plan-speech";
 import { renderHtmlLayers } from "../engine/html-layer";
 import { matteAvailable, personMatte } from "../engine/segment";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
@@ -33,7 +35,6 @@ import { writeSfxTrack } from "../engine/sfx";
 import { designSound } from "../engine/sound-design";
 import { planKeywords, planZooms } from "../engine/enhance";
 import { emojiAvailable, planEmojis } from "../engine/emoji";
-import { aiSound } from "../engine/sfx-ai";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl } from "../engine/render";
@@ -47,8 +48,7 @@ const groqKey = process.env.GROQ_API_KEY ?? "";
 process.env.GEMINI_API_KEY = "";
 process.env.GROQ_API_KEY = "";
 // Paid and stock services stay out of the offline run too (AI sounds, studio sound, B-roll searches).
-const elevenKey = process.env.ELEVENLABS_API_KEY ?? "";
-for (const k of ["ELEVENLABS_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
+for (const k of ["PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
 process.env.VOICE_ISOLATION = "off";
 
 const dir = path.join(config.workDir, "skills-check");
@@ -92,7 +92,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "sfx.ai"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -233,7 +233,15 @@ await test("revise.parse", () => {
   assert(shorter?.patch.length && shorter.patch.length < 30, "“make it shorter” should shorten the edit");
   const square = parseInstruction("make it square", options);
   assert(square?.patch.aspect === "1:1", "“make it square” should switch to 1:1");
-  return "plain-word requests are understood without AI";
+  const big = parseInstruction("Bigger captions", options);
+  assert(big?.patch.captions?.size === 1.25, `“Bigger captions” should grow them, got ${big?.patch.captions?.size}`);
+  const top = parseInstruction("Captions at the top", options);
+  assert(top?.patch.captions?.position === "top", "“Captions at the top” should move them up");
+  const quiet = parseInstruction("no emojis and no sound effects", options);
+  assert(quiet?.patch.emojis === false && quiet?.patch.sfx === false, "“no emojis and no sound effects” should switch both off");
+  const es = parseInstruction("captions in Spanish", options);
+  assert(es?.patch.captions?.language === "es", "“captions in Spanish” should translate them");
+  return "plain-word requests are understood without AI (length, format, caption size, place and language, switches)";
 });
 await test("flow.stutter", () => {
   // The stutter planners produce: three clips, each sliced into back-to-back 0.4 s pieces.
@@ -298,7 +306,7 @@ await test("looks.layers", () => {
     words: words.map((w) => ({ ...w, assetId: "a1", src: w.start })),
     graphics: [
       { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
-      { type: "callout", start: 3, end: 5, text: "Morning light", icon: "sun" },
+      { type: "callout", start: 3, end: 5, text: "Morning light" },
       { type: "emphasis", start: 6, end: 6.8, text: "power" },
       { type: "number", start: 8, end: 9.5, text: "minutes a day", value: "10" },
       { type: "callout", start: 11, end: 13, text: "2 · Sleep early" },
@@ -311,35 +319,56 @@ await test("looks.layers", () => {
   const filled = fillBeats([{ type: "hook", start: 0, end: 2.4, text: "x" }], words, 20, 2.6).filter((g) => g.type === "callout");
   assert(filled.length >= 4, `only ${filled.length} beats filled a 17-second gap`);
   assert(filled.every((g) => words.some((w) => Math.abs(w.start - 0.06 - g.start) < 0.02)), "a filled beat doesn't land on a spoken word");
-  const look = (d: Design) => {
-    const beats = designBeats(base, d);
-    const scenes = designScenes(beats, words, base.duration, d);
-    return { beats, scenes, layers: layerPlan(d, beats, scenes, 30, base.duration), sfx: designSfx(d, beats, scenes) };
-  };
-  const depth = look("depth");
-  assert(depth.beats.length >= 5 && depth.beats.every((b) => b.kind === "big" && b.z === "behind"), "depth should be giant words behind the person");
-  assert(depth.layers.map((l) => l.part).join(",") === "behind", `depth layers: ${depth.layers.map((l) => l.name).join(",")}`);
-  const halo = look("halo");
-  assert(halo.layers.filter((l) => l.kind === "loop").length === halo.scenes.length && halo.scenes.length >= 2, "halo should draw its ring once per section");
-  assert(["title", "chip", "number", "list", "big"].every((k) => halo.beats.some((b) => b.kind === k)), `halo beats: ${halo.beats.map((b) => b.kind).join(",")}`);
-  const studio = look("studio");
-  assert(studio.beats.some((b) => b.kind === "heading" && b.text === "Sleep early"), "a numbered point should become a studio heading");
-  assert(studio.layers.filter((l) => l.part === "bg").length === studio.scenes.length, "studio should have one set per section");
-  const collage = look("collage");
-  assert(collage.sfx.some((e) => e.kind === "stamp") && collage.sfx.some((e) => e.kind === "paper"), "collage should stamp numbers and rustle paper");
-  const ribbon = look("ribbon");
-  assert(new Set(ribbon.layers.filter((l) => l.kind === "loop").map((l) => l.art)).size === ribbon.scenes.length, "each ribbon section carries its own words");
-  return `${halo.beats.length} beats in 20 s, ${halo.scenes.length} sections; depth ${depth.beats.length} giant words; ${halo.sfx.length} sounds`;
+  const beats = designBeats(base);
+  assert(beats.length >= 5 && beats.every((b) => b.kind === "big" && b.z === "behind"), `depth should be giant words behind the person: ${beats.map((b) => b.text).join(", ")}`);
+  assert(beats.some((b) => b.text === "10") && beats.some((b) => b.text === "POWER"), `depth should show the number and the emphasis word: ${beats.map((b) => b.text).join(", ")}`);
+  assert(beats.every((b, i) => i === 0 || b.start >= beats[i - 1]!.end), "two giant words overlap");
+  const scenes = designScenes(words, base.duration);
+  assert(scenes.length >= 2 && scenes.every((s) => s.end - s.start <= 9.6), `the fill should change at least every ~9 s: ${scenes.map((s) => s.start.toFixed(1)).join(", ")}`);
+  const ranges = matteRanges(beats);
+  assert(beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
+  const sfx = designSfx(beats, scenes);
+  assert(beats.every((b) => sfx.some((e) => e.kind === "impact" && Math.abs(e.t - b.start) < 0.01)), "every giant word should land with a hit");
+  return `${beats.length} giant words in 20 s, ${scenes.length} fills, cut-out on ${ranges.reduce((t, [a, e]) => t + e - a, 0).toFixed(1)} s, ${sfx.length} sounds`;
 });
 await test("looks.chrome", async () => {
-  // Draws a studio set, an explainer page and a moment of halo beats in Chrome: proves Puppeteer finds a browser and
-  // the fonts and CSS load.
-  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light", icon: "sun" }] as Graphic[] };
-  const job = (d: Design, part: "bg" | "front", name: string, still: boolean) => ({ html: designPage(), data: designData(tiny, d, null, part), width: 540, height: 960, fps: 10, duration: 1, out: path.join(dir, name), dir, still });
-  const jobs = [job("studio", "bg", "studio-still.png", true), job("explainer", "bg", "paper-still.png", true), job("halo", "front", "halo-front.mov", false)];
-  const stats = await renderHtmlLayers(jobs, 2);
-  for (const j of jobs) assert(existsSync(j.out) && statSync(j.out).size > 3000, `Chrome didn't draw ${path.basename(j.out)}`);
-  return `Chrome drew 2 sets and ${stats[2]!.captured} frames of beats`;
+  // Draws a moment of Depth word in Chrome: proves Puppeteer finds a browser and the font and CSS load.
+  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
+  const out = path.join(dir, "depth-behind.mov");
+  const [stats] = await renderHtmlLayers([{ html: designPage(), data: designData(tiny, "depth", null), width: 540, height: 960, fps: 10, duration: 1.5, out, dir }], 1);
+  assert(existsSync(out) && statSync(out).size > 3000, "Chrome didn't draw the giant word");
+  assert(stats!.captured > 0, "no frames were captured");
+  return `Chrome drew ${stats!.captured} frames of a giant word`;
+});
+
+await test("captions.translate", () => {
+  // The words of a request, the sentence split and the timing: offline (the translation itself is an AI call).
+  assert(captionLanguageRequest("put the captions in Spanish please") === "es", "Spanish request not understood");
+  assert(captionLanguageRequest("translate the subtitles to hindi") === "hi", "Hindi request not understood");
+  assert(captionLanguageRequest("captions back to the original language") === "original", "original-language request not understood");
+  assert(captionLanguageRequest("make it 30 seconds") === null, "a length request was read as a language");
+  const said = "Every day I wake up at six. Before I touch my phone, I drink water.".split(" ").map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.35 }));
+  const parts = translateInternals.phrases(said);
+  assert(parts.length === 2, `expected 2 sentences, got ${parts.length}`);
+  const laid = translateInternals.spread(parts[0]!, "Todos los días me levanto a las seis.");
+  assert(laid.length === 8 && Math.abs(laid[0]!.start - parts[0]![0]!.start) < 1e-6 && laid[laid.length - 1]!.end <= parts[0]![parts[0]!.length - 1]!.end + 1e-6, "the translated words don't fill the sentence's time");
+  assert(laid.every((w, i) => i === 0 || w.start >= laid[i - 1]!.end - 1e-6), "translated words overlap");
+  return `${parts.length} sentences; "${laid.map((w) => w.text).join(" ")}" laid over ${(parts[0]![parts[0]!.length - 1]!.end - parts[0]![0]!.start).toFixed(1)} s`;
+});
+await test("shorts.exclude", () => {
+  // A second Short never gets sentences the first one used.
+  const said = "This is the first story about money. It ends here. Now a second story about focus. It also ends. Finally a third about sleep. Goodnight.".split(" ");
+  const words = said.map((text, i) => ({ text, start: i * 0.45, end: i * 0.45 + 0.38 }));
+  const base = { ...(edl as EDL) };
+  const ctx = (exclude: Array<{ assetId: string; start: number; end: number }>) =>
+    ({ assets: [{ id: "a1" }], analyses: [{ assetId: "a1", words }], options: { exclude } }) as unknown as Parameters<typeof usableSentences>[0];
+  const all = usableSentences(ctx([]));
+  assert(all.length >= 5, `expected the talk to split into sentences, got ${all.length}`);
+  const first = all.slice(0, 2);
+  const rest = usableSentences(ctx(first.map((s) => ({ assetId: "a1", start: s.start, end: s.end }))));
+  assert(rest.length === all.length - 2 && rest.every((s) => !first.some((f) => f.id === s.id)), "the second Short could reuse the first one's sentences");
+  void base;
+  return `${all.length} sentences; after the first Short, ${rest.length} left for the next`;
 });
 
 /* ------------------------------ Sound design, finishing touches ------------------------------ */
@@ -470,15 +499,6 @@ await test("enhance.render", async () => {
   const log = e.sfxLog ?? [];
   assert(log.some((x) => x.why?.startsWith("zoom")) && log.some((x) => x.why?.startsWith("B-roll")) && log.some((x) => x.why?.startsWith("emoji")), "the zoom, emoji or cutaway has no sound");
   return `zoom, emoji, key word and B-roll rendered; ${log.length} effects; QC ${qc.status}`;
-});
-await test("sfx.ai", async () => {
-  if (!live) return "skip: run with --live to make one AI sound effect (needs ELEVENLABS_API_KEY, ~200 credits)";
-  if (!elevenKey) return "skip: ELEVENLABS_API_KEY is not set";
-  process.env.ELEVENLABS_API_KEY = elevenKey;
-  const r = await aiSound("single glass bottle clinking on a wooden table", "click", 1.5);
-  process.env.ELEVENLABS_API_KEY = "";
-  assert(r && existsSync(r.sound.file), "no sound came back");
-  return `${r!.generated ? "made" : "from cache"}: ${r!.sound.duration.toFixed(2)} s, ${r!.sound.lufs.toFixed(1)} LUFS`;
 });
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";
