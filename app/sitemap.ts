@@ -7,7 +7,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const base = (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
   const pages: Array<[string, number]> = [
     ["", 1],
-    ["/styles", 0.8],
+    ["/templates", 0.8],
     ["/pricing", 0.9],
     ["/faq", 0.6],
     ["/terms", 0.2],

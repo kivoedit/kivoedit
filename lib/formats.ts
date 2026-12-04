@@ -203,7 +203,21 @@ export const FORMATS: Format[] = [
     design: "depth",
     brief: "Talking reel with giant words behind the speaker: remove pauses and filler words, keep every sentence, a one-word hook that names the topic, and a key word on every point as it's said.",
   },
-  { id: "polish", label: "Polish my edit", blurb: "Keep your cut, add captions", clip: "skate", vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "enhance", brief: "" },
+  { id: "polish", label: "Add captions", blurb: "Keep your cut, add captions and zooms", clip: "skate", vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "enhance", brief: "" },
 ];
 
 export const formatById = (id: string | null | undefined) => FORMATS.find((f) => f.id === id) ?? FORMATS[0]!;
+
+const GRADE_NAMES: Record<NonNullable<Fx["grade"]>, string> = { teal: "teal grade", film: "film grade", punch: "red grade", mono: "black and white", neon: "neon grade" };
+
+/** The template's effects in plain words ("Speed ramps, flashes, shake, teal grade"), or its blurb when it has none. */
+export function effectsOf(f: Format): string {
+  const fx = f.fx ?? {};
+  const parts = [fx.velocity && "speed ramps", fx.flash && "flashes", fx.shake && "beat shake", fx.letterbox && "cinema bars", fx.grade && GRADE_NAMES[fx.grade]].filter(Boolean) as string[];
+  if (!parts.length) return f.blurb;
+  const text = parts.join(", ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The templates shown as cards (the gallery, the landing, the templates page). */
+export const TEMPLATES = FORMATS.filter((f) => f.category);

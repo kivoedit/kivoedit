@@ -1,8 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
-import { VIBE_PRESETS } from "@/engine/presets";
-import { FORMATS } from "@/lib/formats";
+import { effectsOf, FORMATS, TEMPLATE_CATEGORIES } from "@/lib/formats";
 import { PLANS, TRIAL } from "@/lib/plans";
 import showcase from "@/lib/showcase.json";
 import { LogoMark } from "../art";
@@ -15,8 +14,6 @@ import { clipById } from "./showcase-data";
 
 /* ======================= 3. Videos edited by KivoEdit ======================= */
 
-const GFX: Record<string, string> = { off: "Off", subtle: "Subtle", rich: "Rich" };
-
 export function Showcase() {
   const items: ShowcaseItem[] = FORMATS.filter((f) => f.clip && clipById(f.clip)).map((f) => {
     const clip = clipById(f.clip!)!;
@@ -27,10 +24,10 @@ export function Showcase() {
       src: clip.src,
       poster: clip.poster,
       facts: [
-        ["Style", f.vibe === "auto" ? "AI picks" : VIBE_PRESETS[f.vibe].label],
+        ["Template", TEMPLATE_CATEGORIES.find((c) => c.id === f.category)?.label ?? (f.mode === "enhance" ? "Your own cut" : "AI picks")],
+        ["Effects", effectsOf(f)],
         ["Captions", f.captions === "auto" ? "AI picks" : CAPTION_STYLES[f.captions].label],
         ["Length", f.length === "auto" ? "Fits your footage" : `${f.length} seconds`],
-        ["Motion graphics", GFX[f.graphics] ?? f.graphics],
       ],
       href: login(`/app?format=${f.id}`),
     };
@@ -44,7 +41,7 @@ export function Showcase() {
             Videos edited by <span className="accent">KivoEdit</span>
           </>
         }
-        sub="Every clip here is a real KivoEdit export of free stock footage. Turn the sound on to hear the music and the cuts."
+        sub="Pick a template, drop your footage, get this. Every clip is a real KivoEdit export of free stock footage: turn the sound on to hear the music and the cuts."
         className="mb-8 px-5 sm:mb-10"
       />
       <div data-reveal>
@@ -179,8 +176,8 @@ function PostIllus() {
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
   { title: "Drop your raw clips", text: "Phone videos, a podcast or a Google Drive link. Up to 30 clips at once.", art: <UploadIllus /> },
-  { title: "KivoEdit edits everything", text: "Cuts, captions, music, a hook and motion graphics, in about two minutes.", art: <EditIllus /> },
-  { title: "Download and post", text: "Export in 9:16, 1:1 or 16:9. Ask for changes in plain words, any time.", art: <PostIllus /> },
+  { title: "Pick a template, or just say it", text: "Car edit, podcast clip, film look and more, or describe the edit in plain words. Cuts, captions, music and effects in about two minutes.", art: <EditIllus /> },
+  { title: "Download and post", text: "Export in 9:16, 1:1 or 16:9, with captions in 8 languages. Ask for changes in plain words, any time.", art: <PostIllus /> },
 ];
 
 export function Steps({ signedIn }: { signedIn: boolean }) {
@@ -255,7 +252,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
             ))}
           </div>
           <ul className="mt-6 grid gap-x-4 gap-y-2.5 text-[14px] text-fog sm:grid-cols-2">
-            {["All 12 caption styles", "Full editor and AI chat", "Music and motion graphics", "Changes in plain words"].map((t) => (
+            {["Every template and caption style", "Full editor and AI chat", "Shorts from long videos", "Changes in plain words"].map((t) => (
               <li key={t} className="flex items-center gap-2">
                 <IconCheck className="size-4 shrink-0 text-snow" />
                 {t}

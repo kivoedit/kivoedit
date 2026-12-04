@@ -15,7 +15,8 @@ function perks(p: Plan): string[] {
     `Up to ${p.maxFootageMinutes} min of footage per video`,
     `${p.revisionsPerVideo} free changes per video`,
     p.watermark ? `${p.resolution} export with watermark` : `${p.resolution} export, no watermark`,
-    "All 12 caption styles, music & motion graphics",
+    "Every template, all 12 caption styles, music & effects",
+    "Shorts from long videos, captions in 8 languages",
     ...(p.maxVariations > 1 ? [`${p.maxVariations} versions of a video at once`] : []),
     ...(p.priority >= 3 ? ["Priority rendering"] : []),
   ];

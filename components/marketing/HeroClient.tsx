@@ -17,7 +17,7 @@ type Float = { id: string; className: string; rotate: number; depth: number; bob
 // tablet (the text column narrows there, see Hero) to desktop, so the cards never touch the words.
 const SIDES: Float[] = [
   { id: "party", className: "left-[2%] top-[9%] w-[clamp(92px,13vw,200px)] lg:left-[3%] lg:top-[10%]", rotate: -6, depth: 22, bob: 0 },
-  { id: "travel", className: "left-[4%] top-[58%] w-[clamp(80px,10vw,156px)] lg:left-[9%] lg:top-[57%]", rotate: 4, depth: 12, bob: 1.6 },
+  { id: "car-edit", className: "left-[4%] top-[58%] w-[clamp(80px,10vw,156px)] lg:left-[9%] lg:top-[57%]", rotate: 4, depth: 12, bob: 1.6 },
   { id: "gym", className: "right-[2%] top-[8%] w-[clamp(92px,13vw,200px)] lg:right-[3%] lg:top-[9%]", rotate: 6, depth: 20, bob: 0.8 },
   { id: "cooking", className: "right-[4%] top-[57%] w-[clamp(80px,10vw,156px)] lg:right-[9%] lg:top-[56%]", rotate: -4, depth: 10, bob: 2.2 },
 ];
@@ -72,7 +72,7 @@ export function HeroPhones() {
 
 /** Phones: the same four edits as a small fanned deck at the top of the hero (the sides are too narrow there). */
 export function HeroFan() {
-  const ids = ["party", "travel", "gym", "cooking"] as const;
+  const ids = ["party", "car-edit", "gym", "cooking"] as const;
   return (
     <div aria-hidden className="mb-7 flex justify-center sm:hidden">
       {ids.map((id, k) => {

@@ -3,7 +3,7 @@ import { Logo } from "../art";
 import { legal } from "./Legal";
 
 const COLS: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["/#reviews", "Reviews"], ["/#videos", "Videos"], ["/#how", "How it works"], ["/pricing", "Pricing"], ["/styles", "Styles"]]],
+  ["Product", [["/#reviews", "Reviews"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/pricing", "Pricing"], ["/templates", "Templates"]]],
   ["Company", [["/faq", "FAQ"], ["mailto:SUPPORT", "Contact"], ["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/refunds", "Refund policy"], ["/cookies", "Cookies"]]],
   ["Works with", [["/app/connections", "ChatGPT"], ["/app/connections", "Claude"], ["/app/connections", "Cursor"], ["/app/connections", "Any MCP app"]]],
 ];

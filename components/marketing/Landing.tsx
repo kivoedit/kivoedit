@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { liveSkills } from "@/engine/skills/registry";
-import { ASPECTS, CAPTION_STYLE_IDS, VIBES } from "@/engine/types";
-import { FORMATS } from "@/lib/formats";
+import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
+import { FORMATS, TEMPLATES } from "@/lib/formats";
 import { PLANS } from "@/lib/plans";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
@@ -142,9 +142,9 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
     { value: liveSkills().length, label: "Editing skills built in" },
+    { value: TEMPLATES.length, label: "Templates, face or faceless" },
     { value: CAPTION_STYLE_IDS.length, label: "Caption styles" },
-    { value: VIBES.length, label: "Editing styles" },
-    { value: ASPECTS.length, label: "Formats: 9:16, 1:1, 16:9" },
+    { value: CAPTION_LANGUAGES.length, label: "Caption languages" },
   ];
   return (
     <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
@@ -162,7 +162,7 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
             </span>
           </h1>
           <p className="anim mt-6 max-w-[32rem] text-[clamp(16px,1.4vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
-            Drop your clips. KivoEdit cuts, captions, adds music and motion graphics, then changes anything you ask in plain words.
+            Talking videos or faceless edits like cars, gym and travel. Pick a template or just say what you want: KivoEdit cuts, captions, adds music and effects, then changes anything you ask in plain words.
           </p>
           <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
             <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
