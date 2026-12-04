@@ -10,7 +10,7 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
 import { config, loadEnv } from "../engine/config";
-import { ffmpeg } from "../engine/ffmpeg";
+import { ffmpeg, probe } from "../engine/ffmpeg";
 import { graphicsEvents } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
@@ -37,9 +37,9 @@ import { planKeywords, planZooms } from "../engine/enhance";
 import { emojiAvailable, planEmojis } from "../engine/emoji";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
-import { renderEdl } from "../engine/render";
+import { renderEdl, velocityPts } from "../engine/render";
 import { readFile } from "node:fs/promises";
-import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, ShotSchema, shotDuration, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -92,7 +92,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -188,6 +188,35 @@ await test("e2e.edit", async () => {
   assert(qc.measured.width === 720 && qc.measured.height === 1280, `expected 720×1280, got ${qc.measured.width}×${qc.measured.height}`);
   const warns = qc.checks.filter((c) => c.status === "warn").map((c) => c.id);
   return `${r.edl.shots.length} shots, ${r.edl.duration.toFixed(1)} s, ${r.edl.music ? "library music" : "no music"}, ${qc.measured.lufs?.toFixed(1)} LUFS, QC ${qc.status}${warns.length ? ` (${warns.join(", ")})` : ""}`;
+});
+
+await test("fx.velocity", async () => {
+  // A velocity shot of 2 s on screen uses VELOCITY_GAIN x 2 s of footage; the ramp expression must map exactly that.
+  const shot = ShotSchema.parse({ assetId: "a", in: 0, out: 2 * VELOCITY_GAIN, velocity: true });
+  assert(Math.abs(shotDuration(shot) - 2) < 1e-9, `a velocity shot lasts ${shotDuration(shot)} s, not 2 s`);
+  const out = path.join(dir, "velocity.mp4");
+  // -t before -i: it limits the footage read in, the way a shot's render reads only its own stretch of the clip.
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-t", (2 * VELOCITY_GAIN).toFixed(3), "-i", "testsrc2=size=320x240:rate=60", "-vf", `${velocityPts(2)},fps=30`, "-an", out]);
+  const p = await probe(out);
+  assert(Math.abs(p.duration - 2) < 0.12, `the ramp made ${p.duration.toFixed(2)} s from ${(2 * VELOCITY_GAIN).toFixed(2)} s of footage, not 2 s`);
+  return `${(2 * VELOCITY_GAIN).toFixed(2)} s of footage → ${p.duration.toFixed(2)} s on screen (fast, then slow motion)`;
+});
+await test("fx.render", async () => {
+  // An edit with every template effect on: velocity ramps, beat shakes and flashes, cinema bars, a template grade.
+  const beep = "sine=frequency=220:beep_factor=4:sample_rate=48000";
+  const sources = [await clip("fx-a", "testsrc2=size=1280x720:rate=60", beep), await clip("fx-b", "mandelbrot=size=1280x720:rate=60", beep)];
+  const r = await runEdit({
+    files: sources,
+    jobDir: path.join(dir, "job-fx"),
+    options: { vibe: "hype", length: 8, animation: "max", captions: { enabled: false, style: "bold" }, music: "auto", musicMood: "car", resolution: "720p", fx: { velocity: true, flash: true, shake: true, letterbox: true, grade: "teal" } },
+  });
+  assert(existsSync(r.output), "no output file");
+  const ramped = r.edl.shots.filter((s) => s.velocity).length;
+  assert(ramped >= 1, "no shot got a velocity ramp");
+  assert(r.edl.fx?.shake && r.edl.fx.flash && r.edl.fx.letterbox, "the beat effects and bars didn't reach the edit");
+  assert(r.edl.music?.trackId === "em-drift", `the car feel should pick the drift track, got ${r.edl.music?.trackId}`);
+  assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
+  return `${r.edl.shots.length} shots (${ramped} ramped), ${r.edl.duration.toFixed(1)} s, drift track, shakes, flashes, bars, teal grade; QC ${r.edl.qc?.status}`;
 });
 
 /* ------------------------------ Pure functions: captions, graphics, music, chat edits ------------------------------ */

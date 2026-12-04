@@ -1,7 +1,8 @@
 "use client";
+import { useState } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_STYLE_IDS, type CaptionStyleId } from "@/engine/types";
-import { FORMATS } from "@/lib/formats";
+import { FORMATS, TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/formats";
 import { CaptionSample } from "../art";
 import { IconSpark, IconWand } from "../icons";
 import { clipById, ShowcaseVideo } from "../marketing/media";
@@ -31,31 +32,59 @@ function Label({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-/** Edit styles: every card is a real KivoEdit edit of free stock footage, playing muted while on screen. */
+/**
+ * The template library: every card is a real KivoEdit edit of free stock footage, playing muted while on screen.
+ * Viral edits (cars, sport, gym, parties) need no one talking; creator templates cut someone talking to camera.
+ */
 export function StyleGrid({ value, onPick }: { value: string; onPick: (id: string) => void }) {
-  const items = FORMATS.filter((f) => f.mode === "edit" && f.clip && clipById(f.clip));
+  const [cat, setCat] = useState<TemplateCategory | "all">("all");
+  const all = FORMATS.filter((f) => f.mode === "edit" && f.category && f.clip && clipById(f.clip));
+  const items = cat === "all" ? all : all.filter((f) => f.category === cat);
+  const tabs: Array<{ id: TemplateCategory | "all"; label: string; count: number }> = [
+    { id: "all", label: "All", count: all.length + 1 },
+    ...TEMPLATE_CATEGORIES.map((c) => ({ ...c, count: all.filter((f) => f.category === c.id).length })),
+  ];
   return (
-    <div role="radiogroup" aria-label="Edit style" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-      <button type="button" role="radio" aria-checked={value === "auto"} onClick={() => onPick("auto")} className={cx(tile(value === "auto"), "bg-surface")}>
-        <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-snow shadow-[0_8px_24px_-12px_rgb(12_12_12/0.35)] ring-1 ring-black/5">
-            <IconSpark className="size-6" />
-          </span>
-          <span className="text-[13px] leading-snug text-fog">KivoEdit watches your footage and picks the style</span>
-        </span>
-        {value === "auto" && <Check />}
-        <Label title="AI decides" sub="Best for most videos" />
-      </button>
-      {items.map((f) => {
-        const on = value === f.id;
-        return (
-          <button key={f.id} type="button" role="radio" aria-checked={on} aria-label={`${f.label}: ${f.blurb}`} onClick={() => onPick(on ? "auto" : f.id)} className={cx(tile(on), "bg-volt-soft")}>
-            <ShowcaseVideo clip={clipById(f.clip!)!} />
-            {on && <Check />}
-            <Label title={f.label} sub={f.blurb} />
+    <div>
+      <div role="tablist" aria-label="Template type" className="no-scrollbar -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1">
+        {tabs.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            role="tab"
+            aria-selected={cat === c.id}
+            onClick={() => setCat(c.id)}
+            className={cx("h-9 shrink-0 rounded-full px-4 text-[13.5px] font-semibold transition", cat === c.id ? "bg-deep text-white" : "border border-edge bg-white text-fog hover:text-snow")}
+          >
+            {c.label}
+            <span className={cx("ml-1.5 text-[12px] font-medium", cat === c.id ? "text-white/60" : "text-faint")}>{c.count}</span>
           </button>
-        );
-      })}
+        ))}
+      </div>
+      <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {cat === "all" && (
+          <button type="button" role="radio" aria-checked={value === "auto"} onClick={() => onPick("auto")} className={cx(tile(value === "auto"), "bg-surface")}>
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-snow shadow-[0_8px_24px_-12px_rgb(12_12_12/0.35)] ring-1 ring-black/5">
+                <IconSpark className="size-6" />
+              </span>
+              <span className="text-[13px] leading-snug text-fog">KivoEdit watches your footage and picks the template</span>
+            </span>
+            {value === "auto" && <Check />}
+            <Label title="AI decides" sub="Best for most videos" />
+          </button>
+        )}
+        {items.map((f) => {
+          const on = value === f.id;
+          return (
+            <button key={f.id} type="button" role="radio" aria-checked={on} aria-label={`${f.label}: ${f.blurb}`} onClick={() => onPick(on ? "auto" : f.id)} className={cx(tile(on), "bg-volt-soft")}>
+              <ShowcaseVideo clip={clipById(f.clip!)!} />
+              {on && <Check />}
+              <Label title={f.label} sub={f.blurb} />
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

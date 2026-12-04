@@ -1,6 +1,9 @@
 import type { SfxEvent } from "./sfx";
 import { isCategory, type Intensity, type SoundCategory } from "./sfx-catalog";
-import { shotDuration, type EDL, type Transition, type Vibe, type Word } from "./types";
+import { shotDuration, VELOCITY, type EDL, type Transition, type Vibe, type Word } from "./types";
+
+/** Where a velocity shot drops into slow motion (fraction of its time on screen): the end of its fast pieces. */
+const VELOCITY_SLAM = VELOCITY.slice(0, -1).reduce((s, p) => s + p.frac, 0);
 
 /**
  * The sound designer: decides which effect goes where, the way an editor would. The rule the best editors (and
@@ -134,6 +137,8 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
       const kind = p.cut[s.transitionIn];
       if (kind) add({ t, kind, priority: 3, why: `${s.transitionIn} transition` });
     }
+    // A velocity ramp lands with a deep hit where the shot drops into slow motion.
+    if (s.velocity) add({ t: t + shotDuration(s) * VELOCITY_SLAM, kind: "whoosh-deep", priority: 2, intensity: "medium", why: "velocity ramp into slow motion" });
     t += shotDuration(s);
   });
 

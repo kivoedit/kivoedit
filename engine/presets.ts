@@ -1,4 +1,4 @@
-import type { AnimationLevel, CaptionStyleId, Effect, Transition, Vibe } from "./types";
+import type { AnimationLevel, CaptionStyleId, EditOptions, Effect, GradeId, Transition, Vibe } from "./types";
 
 type Weights<K extends string> = Partial<Record<K, number>>;
 
@@ -224,6 +224,25 @@ export type HookStyle = "box" | "poster" | "cinema" | "marker" | "comic";
  * hook typography, how hard the picture "hits" on the beat, and the accent colour for graphics.
  * Grades are deliberately vivid for short-form feeds, never crushed or orange-faced.
  */
+/** The style as a template plays it: velocity ramps need shots of two beats or more, or the ramp never shows. */
+export function presetFor(o: Pick<EditOptions, "vibe" | "fx">): VibePreset {
+  const p = VIBE_PRESETS[o.vibe];
+  return o.fx?.velocity ? { ...p, shotBeats: [2, 2, 4, 2], shotSeconds: [1.2, 2.4] } : p;
+}
+
+/**
+ * Grades a template can ask for instead of its style's own: teal (dark teal and orange, car and night edits), film
+ * (warm, soft, grain), punch (hard contrast, deep reds: gym and sport), mono (black and white with grain), neon (cool
+ * magenta and cyan night colour).
+ */
+export const GRADES: Record<GradeId, string> = {
+  teal: "eq=contrast=1.18:saturation=1.12:gamma=0.94:brightness=-0.03,colorbalance=rs=-0.08:gs=-0.02:bs=0.1:rh=0.08:gh=0.02:bh=-0.08,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/4.5",
+  film: "eq=contrast=1.06:saturation=0.85:gamma=1.02,colorbalance=rs=0.04:bs=-0.05:rh=0.06:gh=0.02:bh=-0.06,noise=alls=7:allf=t,vignette=angle=PI/4",
+  punch: "eq=contrast=1.22:saturation=1.3:gamma=0.95,colorbalance=rs=0.06:gs=-0.02:bs=-0.04,unsharp=5:5:0.6:5:5:0,vignette=angle=PI/5",
+  mono: "hue=s=0,eq=contrast=1.25:gamma=0.95,unsharp=5:5:0.5:5:5:0,noise=alls=6:allf=t,vignette=angle=PI/4.5",
+  neon: "eq=contrast=1.12:saturation=1.35:gamma=0.96,colorbalance=rs=0.05:gs=-0.06:bs=0.1:rh=-0.04:bh=0.08,vignette=angle=PI/5",
+};
+
 export const LOOKS: Record<Vibe, { grade: string; hook: HookStyle; beatPulse: number; accent: string }> = {
   hype: { grade: "eq=contrast=1.12:saturation=1.38:gamma=0.98,unsharp=5:5:0.45:5:5:0,vignette=angle=PI/6", hook: "poster", beatPulse: 0.055, accent: "#FFE135" },
   fitness: { grade: "eq=contrast=1.16:saturation=1.28:gamma=0.97,colorbalance=rs=0.03:bs=-0.04:rh=0.03:bh=-0.03,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/5.5", hook: "poster", beatPulse: 0.06, accent: "#C6FF3D" },

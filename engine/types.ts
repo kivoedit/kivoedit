@@ -19,6 +19,37 @@ export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"
 export type CaptionLanguage = (typeof CAPTION_LANGUAGES)[number];
 export const LANGUAGE_NAMES: Record<CaptionLanguage, string> = { en: "English", es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it: "Italian", id: "Indonesian", hi: "Hindi" };
 export type CaptionPosition = (typeof CAPTION_POSITIONS)[number];
+/** Colour grades a template can ask for instead of its style's own (engine/presets.ts GRADES). */
+export const GRADE_IDS = ["teal", "film", "punch", "mono", "neon"] as const;
+export type GradeId = (typeof GRADE_IDS)[number];
+
+/**
+ * Velocity ramp (montage shots without their own sound): the shot races in at high speed, then drops into slow motion
+ * for the rest of it, so every cut lands like a hit. Speeds over fractions of the shot's OUTPUT time.
+ */
+export const VELOCITY: ReadonlyArray<{ frac: number; speed: number }> = [
+  { frac: 0.28, speed: 2.6 },
+  { frac: 0.14, speed: 1.2 },
+  { frac: 0.58, speed: 0.42 },
+];
+/** Seconds of footage a velocity shot uses per second on screen. */
+export const VELOCITY_GAIN = VELOCITY.reduce((s, p) => s + p.frac * p.speed, 0);
+
+/** The editing effects a template turns on (engine/finalize.ts and engine/render.ts carry them out). */
+export const FxSchema = z.object({
+  /** Velocity ramps on the montage shots. */
+  velocity: z.boolean().default(false),
+  /** A white flash on every bar of the music. */
+  flash: z.boolean().default(false),
+  /** A camera shake on every beat. */
+  shake: z.boolean().default(false),
+  /** Black cinema bars at the top and bottom. */
+  letterbox: z.boolean().default(false),
+  /** A colour grade instead of the style's own. */
+  grade: z.enum(GRADE_IDS).optional().catch(undefined),
+});
+export type Fx = z.infer<typeof FxSchema>;
+export const NO_FX: Fx = { velocity: false, flash: false, shake: false, letterbox: false };
 
 /** A caption word the user corrected (or removed with text ""), keyed by where it is spoken in the source clip. */
 export const CaptionEditSchema = z.object({ assetId: z.string().max(16), start: z.number().min(0), text: z.string().max(60) });
@@ -89,6 +120,10 @@ export const EditOptionsSchema = z.object({
   emojis: z.boolean().default(true),
   /** Zooms that land on key words in talking videos. */
   zooms: z.boolean().default(true),
+  /** A template's editing effects: velocity ramps, beat flashes and shakes, cinema bars, its own grade. */
+  fx: FxSchema.default(NO_FX),
+  /** A template's music feel ("phonk"): tracks with that mood are picked first. */
+  musicMood: z.string().max(24).optional(),
   /** Footage ranges the user removed. */
   exclude: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number() })).default([]),
 });
@@ -180,6 +215,8 @@ export const ShotSchema = z.object({
   fit: z.enum(["crop", "blur"]).optional(),
   /** Smooth out camera shake (set from the analysis on shaky footage; the user can switch it on or off). */
   stabilize: z.boolean().optional(),
+  /** Velocity ramp (VELOCITY): races in, then slow motion. The shot then uses VELOCITY_GAIN x its length in footage. */
+  velocity: z.boolean().optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
 
@@ -293,6 +330,8 @@ export interface EDL {
   /** Beat times on the output timeline (music only) and how hard the picture pulses on them (0 = off). */
   beats?: number[];
   beatPulse?: number;
+  /** Template effects drawn at render time: a flash on every bar, a shake on every beat, cinema bars. */
+  fx?: { flash?: boolean; shake?: boolean; letterbox?: boolean };
   /** What the quality check found in the rendered file (set after the render). */
   qc?: QcReport;
   /** The style it was cut in (sets the sound palette). */
@@ -343,4 +382,4 @@ export interface Usage {
 
 export const newUsage = (): Usage => ({ geminiInputTokens: 0, geminiOutputTokens: 0, groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
 
-export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed">) => (s.out - s.in) / s.speed;
+export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }) => (s.out - s.in) / (s.speed * (s.velocity ? VELOCITY_GAIN : 1));

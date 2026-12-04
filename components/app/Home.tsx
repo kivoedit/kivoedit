@@ -20,7 +20,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
 const GALLERY: Record<ComposerMode, { title: string; sub: string }> = {
-  edit: { title: "Start from a style", sub: "Every card is a real KivoEdit edit. Pick one, or let the AI decide from your footage." },
+  edit: { title: "Start from a template", sub: "Every card is a real KivoEdit edit. Viral edits need no one talking: cars, sport, gym, parties. Or let the AI decide." },
   enhance: { title: "Pick your captions", sub: "Word-by-word captions with the spoken word lit up. Key words, emojis and zooms come with them." },
   shorts: { title: "How Shorts work", sub: "Each Short uses one video from your plan." },
 };
@@ -81,7 +81,7 @@ export function Home({
             What are we <span className="accent">making</span> today?
           </h1>
           <p className="anim mx-auto mt-3 max-w-[560px] text-[16px] text-fog" style={d(320)}>
-            Drop your footage, then pick a style or just tell the AI what you want. Every edit comes back ready to post.
+            Drop your footage, then pick a template or just tell the AI what you want. Face or faceless, every edit comes back ready to post.
           </p>
 
           <div ref={composerTop} className="anim mt-7 scroll-mt-20 text-left" style={d(400)}>

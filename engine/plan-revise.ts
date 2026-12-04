@@ -24,6 +24,7 @@ import { clamp, overlap } from "./util";
 
 export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx">> & {
   captions?: Partial<EditOptions["captions"]>;
+  fx?: Partial<EditOptions["fx"]>;
 };
 
 /**
@@ -70,6 +71,19 @@ export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch
   toggle("zooms", "zoom|zooms|zoom-ins|punch-ins", "zooms");
   toggle("broll", "b-roll|broll|b roll|cutaways|stock footage", "B-roll");
   toggle("sfx", "sound effects|sfx|sounds", "sound effects");
+  const effect = (key: "velocity" | "flash" | "shake" | "letterbox", words: string, label: string) => {
+    if (new RegExp(`\\b(no|remove|without|turn off|stop|less)\\b[^.]*\\b(${words})\\b`).test(t)) {
+      patch.fx = { ...patch.fx, [key]: false };
+      done.push(`no ${label}`);
+    } else if (new RegExp(`\\b(add|more|turn on|with|put|use)\\b[^.]*\\b(${words})\\b`).test(t)) {
+      patch.fx = { ...patch.fx, [key]: true };
+      done.push(label);
+    }
+  };
+  effect("velocity", "speed ramps?|velocity|ramps?", "speed ramps");
+  effect("flash", "flash|flashes|strobe", "beat flashes");
+  effect("shake", "shake|shakes|camera shake", "beat shake");
+  effect("letterbox", "cinema bars|black bars|letterbox", "cinema bars");
   return { patch, done };
 }
 
@@ -89,8 +103,8 @@ export class RevisionNotUnderstood extends Error {
 const LENGTH_STEPS = [10, 15, 20, 30, 45, 60, 90];
 
 export function applyPatch(options: EditOptions, patch: OptionsPatch): EditOptions {
-  const { captions, ...rest } = patch;
-  return { ...options, ...rest, captions: { ...options.captions, ...captions } };
+  const { captions, fx, ...rest } = patch;
+  return { ...options, ...rest, captions: { ...options.captions, ...captions }, fx: { ...options.fx, ...fx } };
 }
 
 const stepLevel = (level: AnimationLevel, dir: 1 | -1): AnimationLevel =>

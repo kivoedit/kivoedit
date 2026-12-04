@@ -21,7 +21,6 @@ import {
   IconMute,
   IconPause,
   IconPlay,
-  IconPlug,
   IconPlus,
   IconSliders,
   IconSpark,
@@ -425,9 +424,6 @@ export function Editor({ initial }: { initial: Detail }) {
             <p className="font-label hidden min-w-0 truncate text-[12px] text-faint xl:block">
               {panel === "edit" ? "By hand · free" : freeLeft !== null && version ? (freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each") : ""}
             </p>
-            <Link href="/app/connections" className="font-label ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-edge px-3 text-[12.5px] font-medium text-fog transition hover:border-edge-2 hover:text-snow" title="Edit from Claude, Cursor or ChatGPT">
-              <IconPlug className="size-3.5" /> Your AI
-            </Link>
           </div>
 
           {panel === "edit" ? (

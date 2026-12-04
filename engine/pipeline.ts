@@ -16,7 +16,7 @@ import { planRules } from "./plan-rules";
 import { planSpeechWithAi } from "./plan-speech";
 import { applyPatch, parseInstruction, patchForFix, planRevision, quickTweaks, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
 import { enhanceEdl } from "./enhance";
-import { VIBE_PRESETS, type VibePreset } from "./presets";
+import { presetFor, VIBE_PRESETS, type VibePreset } from "./presets";
 import { inspectRender } from "./qc";
 import { renderEdl } from "./render";
 import { sanitizeGraphics } from "./graphics";
@@ -50,12 +50,15 @@ export type Notice = "no_asr" | "asr_failed" | "no_ai" | "ai_failed" | "ai_quota
 
 export { RevisionNotUnderstood, type Fix, type OptionsPatch };
 
-const mergePatch = (a: OptionsPatch, b: OptionsPatch): OptionsPatch => ({ ...a, ...b, captions: { ...a.captions, ...b.captions } });
+const mergePatch = (a: OptionsPatch, b: OptionsPatch): OptionsPatch => ({ ...a, ...b, captions: { ...a.captions, ...b.captions }, fx: { ...a.fx, ...b.fx } });
 
 /** Pick the track deterministically from (musicSeed, vibe), so revisions keep the same song unless asked. */
 async function chooseMusic(options: EditOptions, preset: VibePreset): Promise<{ music: MusicChoice; beats: number[]; beatInterval: number } | null> {
   if (options.music !== "auto") return null;
-  const track = pickTrack(await loadTracks(config.musicDir), preset.musicMoods, seededRandom(options.musicSeed * 104729 + VIBES.indexOf(options.vibe)));
+  const tracks = await loadTracks(config.musicDir);
+  // A template's music feel ("phonk" for a car edit) narrows the pick to tracks with that mood, when there are any.
+  const feel = options.musicMood ? tracks.filter((t) => t.moods.includes(options.musicMood!)) : [];
+  const track = pickTrack(feel.length ? feel : tracks, options.musicMood ? [options.musicMood, ...preset.musicMoods] : preset.musicMoods, seededRandom(options.musicSeed * 104729 + VIBES.indexOf(options.vibe)));
   if (!track) return null;
   const start = chooseMusicStart(track, options.length);
   return {
@@ -177,7 +180,7 @@ async function qualityCheck(edl: EDL, output: string, warnings: string[]): Promi
 export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   loadEnv();
   let options = EditOptionsSchema.parse(input.options);
-  let preset = VIBE_PRESETS[options.vibe];
+  let preset = presetFor(options);
   const jobDir = path.resolve(input.jobDir ?? path.join(config.workDir, "jobs", new Date().toISOString().replace(/[:.]/g, "-")));
   const cacheDir = path.join(config.workDir, "cache");
   await mkdir(path.join(jobDir, "proxy"), { recursive: true });
@@ -324,7 +327,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     if (options.autoVibe) {
       const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : "hype";
       options = { ...options, vibe, autoVibe: false, ...(options.captionsAuto ? { captions: { ...options.captions, style: VIBE_PRESETS[vibe].defaultCaption } } : {}) };
-      preset = VIBE_PRESETS[vibe];
+      preset = presetFor(options);
     }
     if (options.autoLength) {
       const usable = analyses.reduce((s, a) => s + a.segments.filter((x) => x.quality >= 0.25).reduce((q, x) => q + (x.end - x.start), 0), 0);
@@ -396,7 +399,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     // A new style brings its own captions unless the user chose a caption style.
     if (patch.captions?.style) options = { ...options, captionsAuto: false };
     else if (patch.vibe && captionsWereAuto) options = { ...options, captions: { ...options.captions, style: VIBE_PRESETS[options.vibe].defaultCaption } };
-    preset = VIBE_PRESETS[options.vibe];
+    preset = presetFor(options);
   }
 
   // 5. Music

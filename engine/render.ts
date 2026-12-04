@@ -12,7 +12,7 @@ import { CAPTION_STYLES } from "./captionStyles";
 import { emojiFile } from "./emoji";
 import { config } from "./config";
 import { expr, ffmpeg, hdrToSdr } from "./ffmpeg";
-import { shotDuration, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
+import { shotDuration, VELOCITY, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
 import { clamp, limiter } from "./util";
 
 const n3 = (v: number) => v.toFixed(3);
@@ -56,7 +56,36 @@ function zoomExpr(zooms: LocalZoom[]): string | null {
   return `(1+${terms.join("+")})`;
 }
 
-function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number[] = [], amp = 0, zooms: LocalZoom[] = []): string {
+/**
+ * The velocity ramp as a setpts expression: input time (seconds into the shot's footage) to output time, one straight
+ * piece per VELOCITY speed, so the footage races, eases, then plays in slow motion.
+ */
+export function velocityPts(D: number): string {
+  const X = "((PTS-STARTPTS)*TB)";
+  let o = 0;
+  let i = 0;
+  const pieces: Array<{ i: number; o: number; speed: number }> = [];
+  for (const p of VELOCITY) {
+    pieces.push({ i, o, speed: p.speed });
+    o += p.frac * D;
+    i += p.frac * D * p.speed;
+  }
+  // Nested from the last piece back: if(lt(X,i1), piece0, if(lt(X,i2), piece1, piece2)).
+  let e = `${n3(pieces[pieces.length - 1]!.o)}+(${X}-${n3(pieces[pieces.length - 1]!.i)})/${n3(pieces[pieces.length - 1]!.speed)}`;
+  for (let k = pieces.length - 2; k >= 0; k--) {
+    const p = pieces[k]!;
+    e = `if(lt(${X},${n3(pieces[k + 1]!.i)}),${n3(p.o)}+(${X}-${n3(p.i)})/${n3(p.speed)},${e})`;
+  }
+  return `setpts=${expr(`(${e})/TB`)}`;
+}
+
+/** Template beat effects for one shot: a shake on every beat, a flash on every bar (times on the shot's clock). */
+export interface BeatFx {
+  shake?: boolean;
+  flashes?: number[];
+}
+
+function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number[] = [], amp = 0, zooms: LocalZoom[] = [], fx: BeatFx = {}): string {
   const s = shot.strength;
   let staticZoom = 1;
   let zoom: string | null = null;
@@ -130,12 +159,30 @@ function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number
   // Beat hits: a quick zoom bump that decays in ~0.2 s on every beat inside this shot (music edits only).
   const hits = amp > 0 && pulses.length ? `(1+${n3(amp)}*(${pulses.slice(0, 8).map((b) => `gte(t,${n3(b)})*exp(-16*(t-${n3(b)}))`).join("+")}))` : null;
   if (hits && staticZoom < 1.04) staticZoom = 1.04; // headroom so the bump never shows the frame edge
+  // Beat shake: a short, sharp jolt on every beat that dies away in about a fifth of a second.
+  if (fx.shake && pulses.length && shot.effect !== "pan_left" && shot.effect !== "pan_right") {
+    const jolt = pulses
+      .slice(0, 8)
+      .map((b) => `gte(t,${n3(b)})*exp(-14*(t-${n3(b)}))`)
+      .join("+");
+    staticZoom = Math.max(staticZoom, 1.08);
+    x = `${x}+(in_w-out_w)/2*0.75*sin(t*71)*(${jolt})`;
+    y = `${y}+(in_h-out_h)/2*0.75*cos(t*59)*(${jolt})`;
+  }
+  // Bar flash: the picture blows out to white on the bar and settles back in about a tenth of a second.
+  if (fx.flashes?.length) {
+    const blow = fx.flashes
+      .slice(0, 4)
+      .map((b) => `gte(t,${n3(b)})*exp(-26*(t-${n3(b)}))`)
+      .join("+");
+    post.push(`eq=brightness=${expr(`0.42*(${blow})`)}:contrast=${expr(`1+0.25*(${blow})`)}:eval=frame`);
+  }
   // Speech zooms push towards the face (a little above the middle), not the centre of the frame.
   const speech = zoomExpr(zooms);
   if (speech && shot.effect !== "shake" && shot.effect !== "pan_left" && shot.effect !== "pan_right") y = `(in_h-out_h)*${n3(Math.min(0.55, Math.max(0.3, shot.cy)))}`;
 
   const chain: string[] = [];
-  const dynamic = zoom !== null || trans !== null || hits !== null || speech !== null;
+  const dynamic = zoom !== null || trans !== null || hits !== null || speech !== null || Boolean(fx.shake && pulses.length);
   if (dynamic) {
     const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${hits ?? "1"}*${speech ?? "1"}`;
     chain.push(`scale=w=${expr(`trunc(${W}*${Z}/2)*2`)}:h=${expr(`trunc(${H}*${Z}/2)*2`)}:eval=frame`);
@@ -150,7 +197,7 @@ function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number
 }
 
 /** Render one shot to a normalized clip: W x H, 30 fps, yuv420p, 48 kHz stereo audio (silence if muted). */
-async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = [], zooms: LocalZoom[] = []): Promise<void> {
+async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = [], zooms: LocalZoom[] = [], beatFx: BeatFx = {}): Promise<void> {
   const { width: W, height: H, fps } = edl;
   const srcLen = shot.out - shot.in;
   const D = shotDuration(shot);
@@ -191,10 +238,10 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
   }
   const steady = shot.stabilize ? `,deshake=rx=32:ry=32:edge=mirror,scale=${Math.round((W * 1.05) / 2) * 2}:${Math.round((H * 1.05) / 2) * 2},crop=${W}:${H}` : "";
   const v =
-    `[0:v]${hdrToSdr(asset.hdr)}setpts=(PTS-STARTPTS)/${n3(shot.speed)},fps=${fps},` +
+    `[0:v]${hdrToSdr(asset.hdr)}${shot.velocity ? velocityPts(D) : `setpts=(PTS-STARTPTS)/${n3(shot.speed)}`},fps=${fps},` +
     framing +
     steady +
-    effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0, zooms) +
+    effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0, zooms, beatFx) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
 
@@ -268,6 +315,12 @@ export async function renderEdl(
     const b = a + shotDuration(edl.shots[i]!);
     return (edl.beats ?? []).filter((x) => x > a + 0.06 && x < b - 0.06).map((x) => x - a);
   };
+  // Every fourth beat: the bars of the music (its grid starts on a downbeat).
+  const barsIn = (i: number) => {
+    const a = starts[i]!;
+    const b = a + shotDuration(edl.shots[i]!);
+    return (edl.beats ?? []).filter((x, k) => k % 4 === 0 && x > a + 0.04 && x < b - 0.08).map((x) => x - a);
+  };
   const zoomsIn = (i: number): LocalZoom[] => {
     const a = starts[i]!;
     const b = a + shotDuration(edl.shots[i]!);
@@ -294,7 +347,7 @@ export async function renderEdl(
     edl.shots.map((shot, i) =>
       run(async () => {
         const file = path.join(dir, `seg_${String(i).padStart(3, "0")}.mp4`);
-        await renderShot(shot, byId.get(shot.assetId)!, edl, file, beatsIn(i), zoomsIn(i));
+        await renderShot(shot, byId.get(shot.assetId)!, edl, file, beatsIn(i), zoomsIn(i), { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(i) : undefined });
         onProgress?.(++done, total);
         return file;
       }),
@@ -371,13 +424,15 @@ export async function renderEdl(
     graph.push(`${c.label}setpts=PTS-STARTPTS+${n3(c.b.start)}/TB[brl${i}]`, `${cv}[brl${i}]overlay=${x}:${y}:eof_action=pass[cvb${i}]`);
     cv = `[cvb${i}]`;
   });
+  // Cinema bars (a template effect): black bands top and bottom, drawn with the grade so text still sits on top.
+  const bars = edl.fx?.letterbox ? "drawbox=x=0:y=0:w=iw:h=ih*0.085:color=black:t=fill,drawbox=x=0:y=ih*0.915:w=iw:h=ih*0.09:color=black:t=fill" : "";
   // Colour grade first, then the look's layers around the person, then text and graphics on top (so captions stay pure white).
   if (look && lookInputs) {
-    graph.push(`${cv}${edl.grade || "null"}[graded]`);
+    graph.push(`${cv}${[edl.grade, bars].filter(Boolean).join(",") || "null"}[graded]`);
     const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layer: lookInputs.layer, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     graph.push(...lk.graph, `${lk.out}ass=overlay.ass${fontsOpt}[vass]`);
   } else {
-    graph.push(`${cv}${edl.grade ? `${edl.grade},` : ""}ass=overlay.ass${fontsOpt}[vass]`);
+    graph.push(`${cv}${[edl.grade, bars].filter(Boolean).map((f) => `${f},`).join("")}ass=overlay.ass${fontsOpt}[vass]`);
   }
   // Emojis spring up above the captions (overshoot, settle, a gentle float, shrink away).
   let vo = "[vass]";

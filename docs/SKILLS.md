@@ -6,7 +6,7 @@ Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words add
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into KivoEdit: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-KivoEdit's own FFmpeg code. The result is 56 skills in 7 areas, all running in every edit today; six ideas
+KivoEdit's own FFmpeg code. The result is 58 skills in 7 areas, all running in every edit today; six ideas
 that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
@@ -103,6 +103,8 @@ skills only).
 | `motion.titles` Animated titles | Live | Opening titles in five drawn styles: box, poster, cinema, marker and comic. | On our worker | `options.hookStyle`, `options.graphics` |
 | `motion.callouts` Lower thirds and callouts | Live | Short labels that name what is on screen, placed clear of faces in talking videos. | On our worker | `options.graphics` |
 | `motion.text-animation` Text animations | Live | Numbers count up, lists build line by line and key words get emphasis as they are said. | Worker + AI provider | `options.graphics` |
+| `motion.velocity` Velocity ramps | Live | Every montage shot races in and drops into slow motion, so each cut lands like a hit, with a deep whoosh where it slows; cuts stay on the beat. Velocity templates use two-beat shots. | On our worker | `options.fx.velocity` |
+| `motion.beat-fx` Beat flashes and shakes | Live | A camera shake on every beat and a white flash on every bar (at most one a second). | On our worker | `options.fx.shake`, `options.fx.flash` |
 | `motion.transitions` Transitions | Live | Cut, flash, dip, zoom, whip, glitch, blur-in and a warm light leak, chosen per style and never more than the style allows, each with its own sound. | On our worker | `options.animation` |
 | `motion.overlays` Dynamic overlays | Live | A progress bar and the watermark on free videos (their sounds come from `audio.sound-design`). | On our worker | `options.watermark` |
 | `motion.intro-outro` Intro and outro | Live | A hook card to open and a call to action to close, in the style's own look. | On our worker | `options.note` |
@@ -118,7 +120,7 @@ skills only).
 | `audio.silence-detection` Silence detection | Live | Maps the silent and audible ranges of every clip, and checks the finished file for a silent ending. | On our worker | automatic |
 | `audio.ducking` Audio ducking | Live | Music drops automatically under speech and comes back in the gaps. | On our worker | `options.music` |
 | `audio.voice-enhancement` Voice enhancement | Live | Evens out the level of a voice and adds a little presence, the way a podcast editor would. | On our worker | automatic |
-| `audio.music-sync` Music synchronisation | Live | Picks a track that matches the mood, starts it on a strong bar and lands the cuts on its beats. | On our worker | `options.music`, `options.musicSeed` |
+| `audio.music-sync` Music synchronisation | Live | Picks a track that matches the mood (a template can ask for its own feel, such as phonk for a car edit), starts it on a strong bar and lands the cuts on its beats. Seven tracks are built in, including a drift-phonk track. | On our worker | `options.music`, `options.musicSeed` |
 | `audio.joins` Click-free joins and fades | Live | Every cut gets a few milliseconds of fade so there are no clicks, and the music fades out at the end. | On our worker | automatic |
 | `audio.sound-design` Sound design | Live | Every effect belongs to something on screen (a transition, a zoom, a B-roll cutaway, a title, an emoji, a number landing, list steps rising in pitch) or to a word worth underlining (a till on "money", a shutter on "photo"); placed on its sync point, levelled, lowered under speech, thinned so structure wins. Hype edits get a riser into a bass drop. | On our worker | `options.sfx`, `options.vibe` |
 | `audio.sound-library` Sound effects library | Live | 58 kinds of sound from the best source on the machine: our own pack if one is installed, else SFX Kit by Wyzowl (194 CC0 sounds with sync points and levels), else sounds designed in code. | On our worker | `npm run sfx:kit`, `SFX_PRO_DIR` |
@@ -127,7 +129,7 @@ skills only).
 
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
-| `visual.color-grade` Colour grading | Live | Each style has its own look: brightness, contrast, saturation and tone are set together, with captions kept pure white on top. | On our worker | `options.colorGrade`, `options.vibe` |
+| `visual.color-grade` Colour grading | Live | Each style has its own look, with captions kept pure white on top. Templates can swap in their own grade (teal, warm film with grain, punchy reds, black and white, neon) and add cinema bars. | On our worker | `options.colorGrade`, `options.vibe` |
 | `visual.hdr` HDR to SDR | Live | iPhone and other HDR footage is tone-mapped so it doesn't look washed out next to normal clips. | On our worker | automatic |
 | `visual.reframe` Smart reframing | Live | Crops to 9:16, 1:1 or 16:9 around the subject instead of the centre of the frame. | Worker + AI provider | `options.aspect` |
 | `visual.camera-moves` Camera moves | Live | Slow zooms, punch-ins, pans and a controlled shake add movement to still shots. | On our worker | `options.animation` |

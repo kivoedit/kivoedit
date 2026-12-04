@@ -11,6 +11,8 @@ import {
   CAPTION_STYLE_IDS,
   CAPTION_LANGUAGES,
   DESIGNS,
+  FxSchema,
+  NO_FX,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
   ManualEditSchema,
@@ -249,6 +251,10 @@ export const GenerateInput = z.object({
   mode: z.enum(["edit", "enhance", "shorts"]).default("edit"),
   /** Captions translated into this language (unset = the language spoken). */
   captionLanguage: z.enum(CAPTION_LANGUAGES).optional(),
+  /** The picked template's editing effects (velocity ramps, flashes, shakes, cinema bars, grade). */
+  fx: FxSchema.partial().optional(),
+  /** The picked template's music feel ("phonk"). */
+  musicMood: z.string().trim().max(24).optional(),
 });
 
 /** Shorts per batch: each is one video from the plan's allowance. */
@@ -276,6 +282,8 @@ function resolveOptions(
     music: input.mode === "enhance" && input.music === "auto" ? "original" : input.music,
     keepCut: input.mode === "enhance",
     shorts: input.mode === "shorts",
+    fx: { ...NO_FX, ...input.fx },
+    musicMood: input.musicMood || undefined,
     captionsAuto: !input.captions,
     graphics: input.graphics,
     sfx: input.mode === "enhance" ? false : input.sfx,

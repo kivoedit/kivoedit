@@ -1,10 +1,10 @@
 import { endingMin, maxHold, pinGraphics, placeGraphics, shotFlow, storySlot } from "./flow";
 import { offShape, type DraftPlan, type PlanContext } from "./plan-common";
-import { allowedEffects, allowedTransitions, LOOKS } from "./presets";
+import { allowedEffects, allowedTransitions, GRADES, LOOKS } from "./presets";
 import { fillBeats, sequenceBeats } from "./beats";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
-import { shotDuration, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot, type TextOverlay } from "./types";
+import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot, type TextOverlay } from "./types";
 import { clamp, overlap, round3 } from "./util";
 
 const MIN_SHOT = 0.35;
@@ -174,6 +174,22 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     }
   }
 
+  // 4b. Velocity ramps (a template effect): each montage shot keeps its length on screen, so its cut stays on the beat,
+  //     and plays VELOCITY_GAIN x as much footage: it races in, then drops into slow motion. A shot that plays its
+  //     own sound, or whose clip runs out of footage, stays as it is.
+  if (options.fx.velocity && !draft.jumpCut && !options.keepCut) {
+    for (const s of shots) {
+      if (s.keepAudio || s.velocity) continue;
+      const asset = assets.get(s.assetId)!;
+      const D = shotDuration(s);
+      if (D < 0.45) continue;
+      const need = D * VELOCITY_GAIN;
+      const a = s.in + need <= asset.duration - 0.02 ? s.in : asset.duration - 0.02 - need;
+      if (a < 0) continue;
+      Object.assign(s, { in: a, out: a + need, speed: 1, velocity: true });
+    }
+  }
+
   shots[0]!.transitionIn = "cut";
   for (const s of shots) {
     s.in = round3(s.in);
@@ -209,11 +225,12 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     texts: [] as TextOverlay[],
     graphics,
     accent: LOOKS[options.vibe].accent,
-    grade: options.colorGrade ? LOOKS[options.vibe].grade : "",
+    grade: options.colorGrade ? (options.fx.grade ? GRADES[options.fx.grade] : LOOKS[options.vibe].grade) : "",
     hookStyle: options.hookStyle ?? LOOKS[options.vibe].hook,
     ...(options.design !== "none" ? { design: options.design } : {}),
     beats: music && ctx.beats ? ctx.beats.filter((b) => b <= duration + 0.01) : undefined,
     beatPulse: options.animation === "minimal" ? 0 : LOOKS[options.vibe].beatPulse * (options.animation === "max" ? 1 : 0.6),
+    ...(options.fx.flash || options.fx.shake || options.fx.letterbox ? { fx: { flash: options.fx.flash, shake: options.fx.shake, letterbox: options.fx.letterbox } } : {}),
     sfx: options.sfx,
     music,
     originalAudioVolume: options.music === "auto" ? preset.originalAudioVolume : 1,

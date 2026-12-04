@@ -23,6 +23,7 @@ import { parseArgs } from "node:util";
 import { loadEnv } from "../engine/config";
 import { runEdit } from "../engine/pipeline";
 import type { EditOptionsInput } from "../engine/types";
+import { NO_FX } from "../engine/types";
 import { FORMATS } from "../lib/formats";
 
 const { values } = parseArgs({ options: { only: { type: "string" } } });
@@ -75,6 +76,11 @@ const SRC = {
   parkSkate: px("32361183", "13806495_1080_1920_30fps.mp4", "Andres Idda Bianchi"),
   // Talking head and podcast (no speech in the footage: title only)
   vlogger: px("36931662", "15645415_1080_1920_60fps.mp4", "Pexels User"),
+  // Car edit
+  carHighway: px("39371400", "16760502_1080_1920_60fps.mp4", "Erik Mclean"),
+  carBuilding: px("39733707", "16944295_1080_1920_60fps.mp4", "Erik Mclean"),
+  carWaterfront: px("39285143", "16715925_1080_1920_24fps.mp4", "Erik Mclean"),
+  carRace: px("39896584", "17018989_1080_1920_30fps.mp4", "Angela Victoria"),
   host: px("7599935", "7599935-hd_1080_2048_25fps.mp4", "cottonbro studio"),
   guest: px("7600048", "7600048-hd_1080_2048_25fps.mp4", "cottonbro studio"),
 } satisfies Record<string, Source>;
@@ -110,6 +116,9 @@ const SPECS: Spec[] = [
   { id: "skate", format: "polish", label: "Hype edit", scene: "street", hook: "LAND IT CLEAN", segments: [[SRC.kickflip, 3.2], [SRC.sunsetSkate, 11.2], [SRC.parkSkate, 3]], voice: "How to land it clean. Commit early, eyes up, knees bent, and roll away like it was easy." },
   { id: "podcast", format: "podcast", label: "Podcast clip", scene: "podcast", hook: "THE BEST ADVICE I GOT", sources: [SRC.host, SRC.guest], length: 8 },
   { id: "storytime", format: "talking", label: "Talking head", scene: "studio", hook: "STORYTIME", sources: [SRC.vlogger], length: 8 },
+  // Viral edits on footage with no one talking: cut to the music with the template's ramps, flashes and shakes.
+  { id: "car-edit", format: "car", label: "Car edit", hook: "PURE SPEED", sources: [SRC.carHighway, SRC.carBuilding, SRC.carWaterfront, SRC.carRace], length: 12 },
+  { id: "velocity", format: "velocity", label: "Velocity edit", hook: "SEND IT", sources: [SRC.kickflip, SRC.parkSkate, SRC.cyclist, SRC.sunsetSkate], length: 12 },
   // Designed looks (the person is cut out so the graphics sit behind her). Title only: she isn't given words to say.
   { id: "look-depth", format: "depth", label: "Depth word", hook: "CONFIDENCE", sources: [SRC.vlogger], length: 8 },
 ];
@@ -212,6 +221,8 @@ function optionsFor(spec: Spec, narrated: boolean): EditOptionsInput {
     keepCut: narrated,
     seed: 7,
     design: f.design ?? "none",
+    fx: { ...NO_FX, ...f.fx },
+    musicMood: f.musicMood,
     // "hook: …" first: the engine uses labelled hook text exactly as written (engine/plan-rules.ts hookFromNote).
     note: [`hook: ${spec.hook}.`, f.brief].filter(Boolean).join(" "),
   };

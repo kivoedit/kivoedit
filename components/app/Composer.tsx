@@ -273,6 +273,8 @@ export const Composer = forwardRef<
           brief: fmt?.brief || undefined,
           format: fmt && fmt.id !== "auto" ? fmt.label : mode === "shorts" ? "Shorts" : undefined,
           design: fmt?.design ?? "none",
+          fx: fmt?.fx,
+          musicMood: fmt?.musicMood,
           vibe: style,
           length: length === "auto" ? "auto" : Number(length),
           aspect: mode === "shorts" ? "9:16" : aspect,
@@ -435,7 +437,7 @@ export const Composer = forwardRef<
         {/* What's chosen so far, in words: the style card (or the caption look) the gallery below sets. */}
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3 text-[13px]">
           {mode === "edit" && (
-            <Chip label="Style" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
+            <Chip label="Template" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
           )}
           {mode !== "edit" && <Chip label="Captions" value={!captionsOn ? "Off" : captionStyle === "auto" ? "Match my video" : CAPTION_STYLES[captionStyle].label} onClear={captionStyle === "auto" ? undefined : () => setCaptionStyle("auto")} />}
           {language !== "original" && captionsOn && <Chip label="Language" value={LANGUAGE_NAMES[language]} onClear={() => setLanguage("original")} />}

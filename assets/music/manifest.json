@@ -90,6 +90,25 @@
       "offset": 0,
       "duration": 110.769,
       "license": "Made by KivoEdit (scripts/make-music.ts): royalty-free, no attribution needed"
+    },
+    {
+      "id": "em-drift",
+      "file": "em-drift.m4a",
+      "title": "Drift",
+      "moods": [
+        "phonk",
+        "drift",
+        "car",
+        "aggressive",
+        "energetic",
+        "hype",
+        "trap",
+        "workout"
+      ],
+      "bpm": 130,
+      "offset": 0,
+      "duration": 88.615,
+      "license": "Made by KivoEdit (scripts/make-music.ts): royalty-free, no attribution needed"
     }
   ]
 }

@@ -44,6 +44,7 @@ const editOptionsProps = {
   music: { type: "string", enum: ["auto", "original", "none"], description: "auto = KivoEdit picks a track; original = keep clip audio." },
   variations: { type: "integer", minimum: 1, maximum: 5, description: "How many different takes to make (each counts as a video)." },
   mode: { type: "string", enum: ["edit", "enhance", "shorts"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics. shorts = one long talking video (podcast, interview, vlog) becomes several Shorts, each a different moment; set variations to how many (2-5, each counts as a video) and length_seconds to the longest one may be." },
+  template: { type: "string", enum: FORMATS.filter((f) => f.category).map((f) => f.id), description: "A KivoEdit template, which sets the pacing, effects, grade, captions and music feel: " + FORMATS.filter((f) => f.category).map((f) => `${f.id} (${f.label}: ${f.blurb})`).join("; ") + ". Car, velocity, viral and gym are for footage with no one talking." },
   caption_language: { type: "string", enum: [...CAPTION_LANGUAGES], description: "Show the captions translated into this language (en, es, pt, fr, de, it, id, hi). Omit for the language spoken." },
   look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera: depth = a giant word behind their head on every key phrase (they're cut out of the frame so the word sits behind them). Default none." },
 };
@@ -261,7 +262,8 @@ function generateInput(a: Json): GenerateInput {
   const captionsOn = a.captions === undefined ? undefined : Boolean(a.captions);
   const design = (DESIGNS as readonly string[]).includes(String(a.look)) ? (a.look as NonNullable<GenerateInput["design"]>) : "none";
   // A look brings its format card's settings (caption style, a beat on every key phrase, the brief), unless the agent set them.
-  const card = design !== "none" ? FORMATS.find((f) => f.design === design) : undefined;
+  const picked = typeof a.template === "string" ? FORMATS.find((f) => f.id === a.template && f.category) : undefined;
+  const card = picked ?? (design !== "none" ? FORMATS.find((f) => f.design === design) : undefined);
   return {
     prompt: typeof a.prompt === "string" ? a.prompt : undefined,
     vibe: (a.style as GenerateInput["vibe"]) ?? (card && card.vibe !== "auto" ? card.vibe : "auto"),
@@ -280,8 +282,12 @@ function generateInput(a: Json): GenerateInput {
     variations: typeof a.variations === "number" ? Math.round(a.variations) : 1,
     mode: a.mode === "enhance" ? "enhance" : a.mode === "shorts" ? "shorts" : "edit",
     ...((CAPTION_LANGUAGES as readonly string[]).includes(String(a.caption_language)) ? { captionLanguage: a.caption_language as NonNullable<GenerateInput["captionLanguage"]> } : {}),
-    design,
+    design: card?.design ?? design,
     ...(card ? { brief: card.brief, format: card.label } : {}),
+    ...(card?.fx ? { fx: card.fx } : {}),
+    ...(card?.musicMood ? { musicMood: card.musicMood } : {}),
+    ...(card && typeof a.length_seconds !== "number" && card.length !== "auto" ? { length: card.length } : {}),
+    ...(card && !a.motion_graphics ? { graphics: card.graphics } : {}),
   };
 }
 
