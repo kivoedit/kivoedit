@@ -135,20 +135,27 @@ async function callGroq(content: Array<Record<string, unknown>>, usage: Usage, j
   }
 }
 
-async function askGroq(images: string[], text: string, usage: Usage): Promise<{ summary: string; frames: Array<Omit<Frame, "t">> }> {
+/**
+ * Show the vision model some images with a question; its answer as text (JSON mode unless json is false). Calls go
+ * one at a time, and a rate-limit answer is retried once after the wait Groq asks for (up to half a minute).
+ */
+export async function askVision(images: string[], text: string, usage: Usage, json = true): Promise<string> {
+  if (!config.groqKey || config.visionModel === "off") throw new Error("no vision model set up");
   const content: Array<Record<string, unknown>> = [{ type: "text", text }];
   for (const f of images) content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${(await readFile(f)).toString("base64")}` } });
-  const ask = (json: boolean) =>
-    oneAtATime(async () => {
-      let res = await callGroq(content, usage, json);
-      // Rate limited: wait as long as Groq asks (up to half a minute), then try once more.
-      if (res.wait !== undefined && res.wait <= 30) {
-        await new Promise((r) => setTimeout(r, res.wait! * 1000 + 250));
-        res = await callGroq(content, usage, json);
-      }
-      if (res.wait !== undefined) throw new Error("the vision model is rate limited right now");
-      return res.reply ?? "";
-    });
+  return oneAtATime(async () => {
+    let res = await callGroq(content, usage, json);
+    if (res.wait !== undefined && res.wait <= 30) {
+      await new Promise((r) => setTimeout(r, res.wait! * 1000 + 250));
+      res = await callGroq(content, usage, json);
+    }
+    if (res.wait !== undefined) throw new Error("the vision model is rate limited right now");
+    return res.reply ?? "";
+  });
+}
+
+async function askGroq(images: string[], text: string, usage: Usage): Promise<{ summary: string; frames: Array<Omit<Frame, "t">> }> {
+  const ask = (json: boolean) => askVision(images, text, usage, json);
   let reply = readReply(await ask(true));
   // Too little came back in the strict JSON mode: once more without it, read leniently.
   if (reply.frames.length < 3) {

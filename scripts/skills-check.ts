@@ -15,7 +15,7 @@ import { graphicsEvents } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
-import { parseInstruction } from "../engine/plan-revise";
+import { applyPatch, parseInstruction } from "../engine/plan-revise";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
@@ -26,7 +26,8 @@ import { renderHtmlLayers } from "../engine/html-layer";
 import { matteAvailable, personMatte } from "../engine/segment";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
 import { makeProxy } from "../engine/ingest";
-import { VIBE_PRESETS } from "../engine/presets";
+import { presetFor, shotBeatsFor, VIBE_PRESETS } from "../engine/presets";
+import { applyReference, describeStyle, measureReference, styleFrom, type ReferenceMeasure, type ReferenceView } from "../engine/reference";
 import { doctor, SKILL_CATEGORIES, SKILLS } from "../engine/skills";
 import { transcribe } from "../engine/transcribe";
 import { soundLibrary, pickSound } from "../engine/sfx-library";
@@ -92,7 +93,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -217,6 +218,111 @@ await test("fx.render", async () => {
   assert(r.edl.music?.trackId === "em-drift", `the car feel should pick the drift track, got ${r.edl.music?.trackId}`);
   assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
   return `${r.edl.shots.length} shots (${ramped} ramped), ${r.edl.duration.toFixed(1)} s, drift track, shakes, flashes, bars, teal grade; QC ${r.edl.qc?.status}`;
+});
+
+/* ------------------------------ Edit like this video: reading a reference's style ------------------------------ */
+/** A reference video from FFmpeg's generators: the shots joined end to end, then one filter over the whole video. */
+async function referenceVideo(name: string, shots: string[], whole = ""): Promise<string> {
+  const file = path.join(dir, `${name}.mp4`);
+  const graph = `${shots.map((s, i) => `${s},setsar=1,format=yuv420p[s${i}]`).join(";")};${shots.map((_, i) => `[s${i}]`).join("")}concat=n=${shots.length}:v=1:a=0${whole ? `,${whole}` : ""}[v]`;
+  await ffmpeg(["-v", "error", "-y", "-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", "30", file]);
+  return file;
+}
+await test("reference.measure", async () => {
+  // Six 0.8 s shots with a white flash on three of the cuts, in black and white, with cinema bars top and bottom.
+  const S = "s=360x560:r=30";
+  const flash = `color=white:${S}:d=0.1`;
+  const shots = [`testsrc2=${S}:d=0.8`, flash, `mandelbrot=${S},trim=duration=0.8`, `smptehdbars=${S}:d=0.8`, flash, `cellauto=${S},trim=duration=0.8`, `testsrc=${S}:d=0.8`, flash, `life=${S}:mold=10,trim=duration=0.8`];
+  const m = await measureReference(await referenceVideo("ref-cuts", shots, "hue=s=0,pad=360:640:0:40:black"), path.join(dir, "ref-cuts"));
+  const expected = [0.8, 1.7, 2.5, 3.4, 4.2];
+  assert(m.cuts.length === expected.length && m.cuts.every((c, i) => Math.abs(c - expected[i]!) <= 0.1), `cuts at ${m.cuts.join(", ")} s, expected ${expected.join(", ")}`);
+  assert(m.flashes.length === 3, `${m.flashes.length} white flashes, expected 3`);
+  assert(m.letterbox, "the cinema bars were missed");
+  assert(m.colour.saturation < 4, `black and white read as saturation ${m.colour.saturation}`);
+  assert(m.pace > 0.7 && m.pace < 1, `a shot every ${m.pace} s, expected about 0.8`);
+  const s = styleFrom(m, null, "measured");
+  assert(s.fx.flash && s.fx.letterbox && s.fx.grade === "mono" && !s.fx.velocity && !s.fx.shake, `the style's effects came out as ${JSON.stringify(s.fx)}`);
+  assert(s.aspect === "9:16" && s.vibe === "hype" && !s.talking && s.music === "auto", `the style came out ${s.aspect}, ${s.vibe}, talking ${s.talking}, music ${s.music}`);
+  return `${m.cuts.length} cuts, ${m.flashes.length} flashes, cinema bars, black and white → “${describeStyle(s)}”`;
+});
+await test("reference.motion", async () => {
+  // KivoEdit's own effects must read back: velocity ramps (velocityPts) and the beat shake (engine/render.ts's exact
+  // jolt at 120 bpm). The same footage without them must read as neither: steady movement isn't a ramp or a shake.
+  const S = "s=360x640:r=60";
+  const moving = [`smptehdbars=${S},scroll=horizontal=0.004`, `testsrc=${S},scroll=horizontal=0.004`, `smptehdbars=${S},negate,scroll=horizontal=-0.004`, `testsrc=${S},vflip,scroll=horizontal=-0.004`, `smptehdbars=${S},hflip,scroll=vertical=0.004`, `testsrc=${S},negate,scroll=vertical=0.004`];
+  const ramped = await measureReference(await referenceVideo("ref-ramps", moving.map((s) => `${s},trim=duration=${VELOCITY_GAIN.toFixed(3)},setpts=PTS-STARTPTS,${velocityPts(1)},fps=30`)), path.join(dir, "ref-ramps"));
+  const steady = await measureReference(await referenceVideo("ref-steady", moving.map((s) => `${s},trim=duration=1,setpts=PTS-STARTPTS,fps=30`)), path.join(dir, "ref-steady"));
+  const T = "s=392x692:r=30";
+  const still = [`smptehdbars=${T}:d=2`, `testsrc=${T}:d=2`, `smptehdbars=${T}:d=2,negate`];
+  const decay = "exp(-14*mod(t\\,0.5))";
+  const shaken = await measureReference(await referenceVideo("ref-shake", still, `crop=360:640:x='16+12*sin(t*71)*${decay}':y='26+19*cos(t*59)*${decay}'`), path.join(dir, "ref-shake"));
+  const calm = await measureReference(await referenceVideo("ref-still", still, "crop=360:640:16:26"), path.join(dir, "ref-still"));
+  const fx = (m: ReferenceMeasure) => styleFrom(m, null, "measured").fx;
+  assert(ramped.ramps >= 0.5 && fx(ramped).velocity, `KivoEdit's velocity ramps read as a ramp share of ${ramped.ramps}`);
+  assert(steady.ramps < 0.34 && !fx(steady).velocity, `steady movement read as speed ramps (${steady.ramps})`);
+  assert(shaken.jolts >= 18 && fx(shaken).shake, `KivoEdit's beat shake read as ${shaken.jolts} jolts a minute`);
+  assert(calm.jolts < 6 && steady.jolts < 6 && !fx(calm).shake && !fx(steady).shake, `still or steady footage read as shaking (${calm.jolts} and ${steady.jolts} a minute)`);
+  return `ramps ${ramped.ramps} (steady ${steady.ramps}), shakes ${shaken.jolts}/min (still ${calm.jolts})`;
+});
+await test("reference.style", () => {
+  const base = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", autoLength: true, captionsAuto: true });
+  const measure: ReferenceMeasure = {
+    duration: 12.4,
+    width: 1920,
+    height: 1080,
+    sampled: 12.4,
+    cuts: [0.9, 1.8, 2.7, 3.6, 4.5, 5.4, 6.3, 7.2, 8.1, 9],
+    flashes: [1.8, 5.4, 9],
+    pace: 0.9,
+    jolts: 55,
+    ramps: 0.4,
+    letterbox: false,
+    colour: { brightness: 90, saturation: 20, warmth: 2, magenta: 1, contrast: 160, shadows: 0, highlights: 3 },
+    speechLike: false,
+    sound: true,
+  };
+  // A montage cut to music, as Gemini saw it: every effect it shows comes across, unknown transitions are dropped.
+  const montage: ReferenceView = { summary: "", kind: "montage", vibe: "hype", energy: "high", captions: false, title: true, textOverlays: "many", emojis: false, zooms: false, speedRamps: true, shake: true, flashes: true, transitions: ["flash", "glitch", "spin"], broll: false, look: "punch", music: "phonk" };
+  const s = styleFrom(measure, montage, "gemini");
+  assert(s.fx.velocity && s.fx.flash && s.fx.shake && s.fx.grade === "punch" && !s.fx.letterbox, `effects ${JSON.stringify(s.fx)}`);
+  assert(s.transitions?.join() === "cut,flash,glitch", `transitions ${s.transitions?.join()}`);
+  assert(s.musicMood === "phonk" && s.captions === null && s.graphics === "rich" && s.aspect === "16:9", `music ${s.musicMood}, captions ${JSON.stringify(s.captions)}, graphics ${s.graphics}, ${s.aspect}`);
+  const o = EditOptionsSchema.parse(applyReference(base, s, "car-edit.mp4"));
+  assert(o.pace === 0.9 && o.length === 12 && !o.autoLength && o.aspect === "16:9" && o.animation === "max" && o.fx?.velocity && o.graphics === "rich", `applied: pace ${o.pace}, ${o.length} s, ${o.aspect}, ${o.animation}, graphics ${o.graphics}`);
+  assert(o.reference?.name === "car-edit.mp4" && o.reference.vibe === "hype" && o.brief?.startsWith("Edit it like the user's reference video:"), "the reference's name, style or brief is missing");
+  // What the user chose themselves stays.
+  const locked = applyReference(base, s, "car-edit.mp4", { length: true, aspect: true, captions: true, animation: true, graphics: true });
+  assert(locked.length === 30 && locked.aspect === "9:16" && locked.animation === "medium" && locked.graphics === "subtle", `locked settings changed: ${locked.length} s, ${locked.aspect}, ${locked.animation}, ${locked.graphics}`);
+  // Shorts stay 20-60 s, and "keep my cut" keeps the user's timing.
+  assert(applyReference({ ...base, shorts: true }, s, "x").length === 20, "a Short was made shorter than 20 s");
+  const kept = applyReference({ ...base, keepCut: true }, s, "x");
+  assert(kept.pace === undefined && kept.length === 30 && kept.animation === "medium", "“keep my cut” lost the user's timing");
+  // A talking head: no ramps or shakes on a face, captions as it shows them, no music when it has none.
+  const talk = styleFrom({ ...measure, pace: 2.4 }, { ...montage, kind: "talking", vibe: "talking", captions: true, captionStyle: "bold", captionPosition: "top", music: "none" }, "gemini");
+  assert(talk.talking && !talk.fx.velocity && !talk.fx.shake && talk.captions?.style === "bold" && talk.captions.position === "top" && talk.music === "none", `talking head read as ${JSON.stringify(talk)}`);
+  const captioned = applyReference(base, talk, "podcast.mp4");
+  assert(captioned.captions.position === "top" && !captioned.captionsAuto && captioned.music === "none", "the talking head's captions or silence didn't carry over");
+  // A montage with no music under it (muted, or a sound added in the app) still gets music.
+  assert(styleFrom(measure, { ...montage, music: "none" }, "gemini").music === "auto", "a montage without music lost its music");
+  // Measured only: talking over fast cuts is a narrated montage, not a talking head.
+  assert(!styleFrom({ ...measure, speechLike: true }, null, "measured").talking, "a narrated montage read as a talking head");
+  assert(styleFrom({ ...measure, speechLike: true, pace: 2.6, wordsPerMinute: 150 }, null, "measured").talking, "a slow-cut video full of speech didn't read as talking");
+  return `“${describeStyle(s)}”; locks, Shorts, keep-my-cut and talking heads respected`;
+});
+await test("reference.pace", () => {
+  const p = presetFor({ vibe: "hype", fx: { velocity: false, flash: false, shake: false, letterbox: false }, pace: 2 });
+  assert(p.shotSeconds[0] === 1.5 && p.shotSeconds[1] === 2.7, `a 2 s pace gave shots of ${p.shotSeconds.join("-")} s`);
+  const beats = shotBeatsFor(p, 0.5);
+  assert(beats.join() === "4,3,4,5", `a 2 s pace at 120 bpm gave ${beats.join()} beats`);
+  const fast = shotBeatsFor(presetFor({ vibe: "hype", fx: { velocity: true, flash: false, shake: false, letterbox: false }, pace: 0.3 }), 0.5);
+  assert(fast.every((b) => b >= 2), `velocity shots must last two beats or more, got ${fast.join()}`);
+  assert(shotBeatsFor(VIBE_PRESETS.hype, 0.5) === VIBE_PRESETS.hype.shotBeats, "without a reference the style's own rhythm must stay");
+  // A new style asked for in the chat drops the reference's rhythm and transitions; other changes keep them.
+  const o = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", pace: 0.9, transitions: ["cut", "flash"] });
+  const calmer = applyPatch(o, { vibe: "aesthetic" });
+  assert(calmer.pace === undefined && calmer.transitions === undefined, "a new style kept the reference's pace");
+  assert(applyPatch(o, { length: 20 }).pace === 0.9, "a length change dropped the reference's pace");
+  return `2 s pace → ${p.shotSeconds.join("-")} s shots, ${beats.join("/")} beats at 120 bpm; velocity ≥ 2 beats; a new style resets it`;
 });
 
 /* ------------------------------ Pure functions: captions, graphics, music, chat edits ------------------------------ */

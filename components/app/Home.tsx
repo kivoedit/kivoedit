@@ -20,7 +20,7 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
 const GALLERY: Record<ComposerMode, { title: string; sub: string }> = {
-  edit: { title: "Start from a template", sub: "Every card is a real KivoEdit edit. Viral edits need no one talking: cars, sport, gym, parties. Or let the AI decide." },
+  edit: { title: "Start from a template", sub: "Every card is a real KivoEdit edit. Viral edits need no one talking: cars, sport, gym, parties. Or show KivoEdit a video you love and it edits yours the same way." },
   enhance: { title: "Pick your captions", sub: "Word-by-word captions with the spoken word lit up. Key words, emojis and zooms come with them." },
   shorts: { title: "How Shorts work", sub: "Each Short uses one video from your plan." },
 };
@@ -50,6 +50,7 @@ export function Home({
   const [mode, setMode] = useState<ComposerMode>(initial.mode ?? "edit");
   const [formatId, setFormatId] = useState(initial.format ?? "auto");
   const [caption, setCaption] = useState<CaptionStyleId | "auto">(initial.caption ?? "auto");
+  const [reference, setReference] = useState<string | null>(null);
   const running = recent.filter((p) => p.status === "processing" || p.status === "queued").length;
   const composerTop = useRef<HTMLDivElement>(null);
 
@@ -81,7 +82,7 @@ export function Home({
             What are we <span className="accent">making</span> today?
           </h1>
           <p className="anim mx-auto mt-3 max-w-[560px] text-[16px] text-fog" style={d(320)}>
-            Drop your footage, then pick a template or just tell the AI what you want. Face or faceless, every edit comes back ready to post.
+            Drop your footage, then pick a template, show KivoEdit a video to copy, or just tell the AI what you want. Face or faceless, every edit comes back ready to post.
           </p>
 
           <div ref={composerTop} className="anim mt-7 scroll-mt-20 text-left" style={d(400)}>
@@ -112,6 +113,7 @@ export function Home({
               onModeChange={setMode}
               onFormatChange={setFormatId}
               onCaptionChange={setCaption}
+              onReferenceChange={setReference}
             />
           </div>
         </div>
@@ -128,8 +130,13 @@ export function Home({
           {mode === "edit" && (
             <StyleGrid
               value={formatId}
+              reference={reference}
               onPick={(id) => {
                 ref.current?.pickFormat(id);
+                toComposer();
+              }}
+              onReference={() => {
+                ref.current?.openReference();
                 toComposer();
               }}
             />

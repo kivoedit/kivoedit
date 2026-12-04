@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db, withUserLock } from "@/db";
 import { assets, messages, projects, versions } from "@/db/schema";
 import { applyPatch, parseInstruction } from "@/engine/plan-revise";
+import type { ReferenceLocks } from "@/engine/reference";
 import { VIBE_PRESETS } from "@/engine/presets";
 import {
   ANIMATION_LEVELS,
@@ -182,6 +183,58 @@ export async function addLinks(
   return out;
 }
 
+/** Largest reference video ("Edit like this video"): only its first 90 seconds are studied. */
+const MAX_REFERENCE_BYTES = 1024 ** 3;
+const REFERENCE_FILE = /^ref-[A-Za-z0-9_-]{6,40}\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/;
+
+/**
+ * A signed upload URL for the reference video ("Edit like this video"). It is stored next to the clips (so it is
+ * removed with them) but is never one of them: only its style is used. Pass the returned key to generate.
+ */
+export async function addReferenceUpload(userId: string, projectId: string, f: z.infer<typeof FileSpec>) {
+  const project = await assertEditable(projectId, userId);
+  const ext = path.extname(f.name).toLowerCase();
+  if (!VIDEO_EXT.has(ext) && !f.type.startsWith("video/")) throw new HttpError(400, `${f.name} is not a video file.`);
+  if (f.size > MAX_REFERENCE_BYTES) throw new HttpError(400, "The reference video is larger than 1 GB. A short clip of the style you like is enough.");
+  const key = `u/${userId}/p/${project.id}/src/ref-${newId("r").slice(2)}${VIDEO_EXT.has(ext) ? ext : ".mp4"}`;
+  const mime = f.type || "video/mp4";
+  return { key, name: f.name, uploadUrl: await storage.presignPut(key, mime, f.size, 3 * 3600), contentType: mime };
+}
+
+/** Check a reference from the client: an upload of this project that arrived, or a link we can download. */
+async function checkReference(userId: string, projectId: string, ref: NonNullable<z.infer<typeof GenerateInput>["reference"]>): Promise<{ key?: string; url?: string; name: string }> {
+  if ("key" in ref) {
+    const prefix = `u/${userId}/p/${projectId}/src/`;
+    if (!ref.key.startsWith(prefix) || !REFERENCE_FILE.test(ref.key.slice(prefix.length))) throw new HttpError(400, "That reference video doesn't belong to this project.");
+    const size = await storage.size(ref.key);
+    if (!size) throw new HttpError(400, "The reference video didn't finish uploading. Please try again.");
+    return { key: ref.key, name: ref.name?.trim() || "your reference video" };
+  }
+  let link;
+  try {
+    link = parseVideoLink(ref.url);
+  } catch (e) {
+    throw new HttpError(400, e instanceof ImportError ? e.message : "That reference link isn't valid.");
+  }
+  if (link.kind === "platform" && !platformImportEnabled()) {
+    throw new HttpError(400, `Links from ${link.host} aren't supported yet. Save the video and upload the file as your reference, or use a Google Drive, Dropbox or direct video link.`, "platform");
+  }
+  return { url: link.url, name: ref.name?.trim() || link.name };
+}
+
+/** The settings the user chose themselves (or asked for in words): a reference video leaves these alone. */
+function referenceLocks(input: z.infer<typeof GenerateInput>, o: EditOptions): ReferenceLocks {
+  return {
+    vibe: !o.autoVibe,
+    length: !o.autoLength,
+    aspect: input.aspect !== "auto" || o.aspect !== "9:16",
+    captions: !o.captionsAuto || !o.captions.enabled,
+    music: o.music !== "auto",
+    graphics: o.graphics !== "subtle",
+    animation: o.animation !== "medium",
+  };
+}
+
 /** Confirm uploads arrived. With no ids, checks every pending uploaded file of the project. */
 export async function completeUploads(
   userId: string,
@@ -255,6 +308,10 @@ export const GenerateInput = z.object({
   fx: FxSchema.partial().optional(),
   /** The picked template's music feel ("phonk"). */
   musicMood: z.string().trim().max(24).optional(),
+  /** "Edit like this video": a reference whose editing style the edit copies (its key from addReferenceUpload, or a link). */
+  reference: z
+    .union([z.object({ key: z.string().max(400), name: z.string().max(255).optional() }), z.object({ url: z.string().url().max(2000), name: z.string().max(255).optional() })])
+    .optional(),
 });
 
 /** Shorts per batch: each is one video from the plan's allowance. */
@@ -401,6 +458,8 @@ export async function startGeneration(
     }
 
     const options = resolveOptions(input, q.plan);
+    if (input.reference && input.mode === "enhance") throw new HttpError(400, "Edit like a video restyles raw clips, so it can't be combined with Add captions, which keeps your cut. Use AI edit or Long video → Shorts.");
+    const reference = input.reference ? { ...(await checkReference(userId, projectId, input.reference)), locks: referenceLocks(input, options) } : undefined;
     const jobId = await enqueueJob(
       {
         projectId,
@@ -410,13 +469,14 @@ export async function startGeneration(
           options,
           variations: input.variations,
           charged: input.variations,
+          ...(reference ? { reference } : {}),
         },
         priority: q.plan.priority,
       },
       tx,
     );
     await charge(userId, projectId, jobId, input.variations, "generate", tx);
-    const s = summary(options, input.variations);
+    const s = summary(options, input.variations) + (reference ? ` · edited like ${reference.name}` : "");
     await tx
       .insert(messages)
       .values({

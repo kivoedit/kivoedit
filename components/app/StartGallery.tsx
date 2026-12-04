@@ -4,7 +4,7 @@ import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_STYLE_IDS, type CaptionStyleId } from "@/engine/types";
 import { FORMATS, TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/formats";
 import { CaptionSample } from "../art";
-import { IconSpark, IconWand } from "../icons";
+import { IconReference, IconSpark, IconWand } from "../icons";
 import { clipById, ShowcaseVideo } from "../marketing/media";
 import { Scene, type SceneId } from "../scenes";
 import { cx } from "../ui";
@@ -36,12 +36,12 @@ function Label({ title, sub }: { title: string; sub: string }) {
  * The template library: every card is a real KivoEdit edit of free stock footage, playing muted while on screen.
  * Viral edits (cars, sport, gym, parties) need no one talking; creator templates cut someone talking to camera.
  */
-export function StyleGrid({ value, onPick }: { value: string; onPick: (id: string) => void }) {
+export function StyleGrid({ value, onPick, reference = null, onReference }: { value: string; onPick: (id: string) => void; reference?: string | null; onReference?: () => void }) {
   const [cat, setCat] = useState<TemplateCategory | "all">("all");
   const all = FORMATS.filter((f) => f.mode === "edit" && f.category && f.clip && clipById(f.clip));
   const items = cat === "all" ? all : all.filter((f) => f.category === cat);
   const tabs: Array<{ id: TemplateCategory | "all"; label: string; count: number }> = [
-    { id: "all", label: "All", count: all.length + 1 },
+    { id: "all", label: "All", count: all.length + (onReference ? 2 : 1) },
     ...TEMPLATE_CATEGORIES.map((c) => ({ ...c, count: all.filter((f) => f.category === c.id).length })),
   ];
   return (
@@ -63,15 +63,28 @@ export function StyleGrid({ value, onPick }: { value: string; onPick: (id: strin
       </div>
       <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {cat === "all" && (
-          <button type="button" role="radio" aria-checked={value === "auto"} onClick={() => onPick("auto")} className={cx(tile(value === "auto"), "bg-surface")}>
+          <button type="button" role="radio" aria-checked={value === "auto" && !reference} onClick={() => onPick("auto")} className={cx(tile(value === "auto" && !reference), "bg-surface")}>
             <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
               <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-snow shadow-[0_8px_24px_-12px_rgb(12_12_12/0.35)] ring-1 ring-black/5">
                 <IconSpark className="size-6" />
               </span>
               <span className="text-[13px] leading-snug text-fog">KivoEdit watches your footage and picks the template</span>
             </span>
-            {value === "auto" && <Check />}
+            {value === "auto" && !reference && <Check />}
             <Label title="AI decides" sub="Best for most videos" />
+          </button>
+        )}
+        {cat === "all" && onReference && (
+          // "Edit like this video": the user's own reference instead of a template.
+          <button type="button" role="radio" aria-checked={Boolean(reference)} onClick={onReference} className={cx(tile(Boolean(reference)), "bg-deep")}>
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15">
+                <IconReference className="size-6" />
+              </span>
+              <span className="text-[13px] leading-snug text-white/70">{reference ? "KivoEdit will copy how this video is edited" : "Upload a video you love. Yours gets edited the same way"}</span>
+            </span>
+            {reference && <Check />}
+            <Label title="Edit like a video" sub={reference ?? "Copy any edit's style"} />
           </button>
         )}
         {items.map((f) => {

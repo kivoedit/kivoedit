@@ -1,12 +1,12 @@
 # KivoEdit editing skills
 
 What the KivoEdit engine can do, where each ability came from, and how new ones get added.
-Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words added 28 November 2026 (sources and APIs in docs/APIS.md). Star counts, licences and dates are what the GitHub API returned that day.
+Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words added 28 November 2026 (sources and APIs in docs/APIS.md); Edit like this video added 4 December 2026. Star counts, licences and dates are what the GitHub API returned that day.
 
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into KivoEdit: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-KivoEdit's own FFmpeg code. The result is 58 skills in 7 areas, all running in every edit today; six ideas
+KivoEdit's own FFmpeg code. The result is 59 skills in 7 areas, all running in every edit today; six ideas
 that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
@@ -17,7 +17,8 @@ npm run skills:check
 
 Offline and free: no API key is used and nothing is uploaded. It validates the registry, asks the installed FFmpeg
 whether it has every filter and encoder the live skills need, feeds the quality check known-bad files (black, frozen,
-silent, clipped, wrong size) and runs one complete edit with no AI. Add `-- --live` to also transcribe one generated
+silent, clipped, wrong size), reads the style of generated reference videos whose cuts, flashes, bars, ramps and
+shakes are known, and runs one complete edit with no AI. Add `-- --live` to also transcribe one generated
 clip through Groq Whisper.
 
 ## 1. Repositories reviewed
@@ -149,6 +150,7 @@ skills only).
 | `shortform.talking-clips` Conversational clip extraction | Live | For talking videos, picks the sentences that make one complete point and keeps them in order. | Worker + AI provider | `options.length` |
 | `shortform.long-to-shorts` Long video → Shorts | Live | One long talking video becomes 2-5 Shorts in one go, each a different self-contained moment that opens on its strongest line; each avoids the footage the ones before it used. | Worker + AI provider (transcript only) | composer tab, `variations`, `options.length` |
 | `shortform.pacing` Storytelling and pacing | Live | Seven styles set how fast the cuts come, how much moves and how the music sits. | On our worker | `options.vibe`, `options.autoVibe` |
+| `shortform.edit-like` Edit like this video | Live | Show a video whose editing you love and your footage is edited the same way: its cut rhythm, speed ramps, white flashes, beat shakes, cinema bars, grade, caption look, titles, transitions, music feel, length and shape. FFmpeg measures what it can (cuts, flashes, ramps, shakes, bars, colour) for free; Gemini, or the vision model on Groq, sees the rest. Settings the user picked stay theirs, and the reference never appears in the edit. | Worker + AI provider (the reference only) | composer's Edit like a video, `options.pace`, `options.transitions` |
 | `shortform.aspect` Aspect-ratio conversion | Live | One edit, three shapes: vertical, square and wide. | On our worker | `options.aspect` |
 | `shortform.platform-fit` Social-media formatting | Live | Tells you which platforms the finished file can be posted to as it is. | On our worker | automatic |
 | `shortform.chat-edits` Edits in plain words | Live | Ask for a change in a sentence, or tap a suggestion such as shorter, more movement or new music. | Worker + AI provider | automatic |

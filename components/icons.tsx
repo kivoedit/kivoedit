@@ -38,6 +38,8 @@ export const IconCaptions = (p: P) => base(<><rect x="3" y="5" width="18" height
 export const IconScissors = (p: P) => base(<><circle cx="6" cy="7" r="2.5" /><circle cx="6" cy="17" r="2.5" /><path d="M8.2 8.3 20 16M8.2 15.7 20 8" /></>, p);
 export const IconLayers = (p: P) => base(<path d="m12 4 8.5 4.5L12 13 3.5 8.5 12 4ZM3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5" />, p);
 export const IconCrop = (p: P) => base(<path d="M7 3v13a1 1 0 0 0 1 1h13M3 7h13a1 1 0 0 1 1 1v13" />, p);
+/** A video with sparkles: "Edit like this video" (copy a reference's style). */
+export const IconReference = (p: P) => base(<><rect x="3" y="5" width="12" height="14" rx="2.2" /><path d="M7.6 9.6v4.8l3.9-2.4-3.9-2.4Z" /><path d="M19 3.5v4M17 5.5h4M19.5 12.5v3M18 14h3" /></>, p);
 export const IconWand = (p: P) => base(<path d="m4 20 11-11M14 5l1-2 1 2 2 1-2 1-1 2-1-2-2-1 2-1ZM19 12l.6-1.2L21 10l-1.4-.8L19 8l-.6 1.2L17 10l1.4.8L19 12Z" />, p);
 export const IconChevronLeft = (p: P) => base(<path d="m14.5 6-6 6 6 6" />, p);
 export const IconChevronDown = (p: P) => base(<path d="m6 9.5 6 6 6-6" />, p);

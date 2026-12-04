@@ -6,9 +6,11 @@ import { db } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
-import { RevisionNotUnderstood, runEdit, runManualEdit, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
+import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
 import { qcNote } from "@/engine/qc";
-import { shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
+import { analyzeReference, applyReference } from "@/engine/reference";
+import { EditOptionsSchema, newUsage, shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
+import { errorMessage } from "@/engine/util";
 import { newId } from "@/lib/id";
 import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
@@ -204,22 +206,58 @@ function logResult(job: Job, r: EditJobResult) {
   for (const w of r.warnings) console.log(`[job ${job.id}]   note: ${w}`);
 }
 
+/**
+ * "Edit like this video": fetch the user's reference, study how it is edited and apply that style to the options.
+ * A reference that can't be read never fails the edit: it goes ahead in KivoEdit's own style and the chat says so.
+ */
+async function studyReference(job: Job, ref: NonNullable<GeneratePayload["reference"]>, options: EditOptions): Promise<{ options: EditOptions; note: string; costUsd: number }> {
+  await updateJob(job.id, { stage: "analyze", message: "Studying your reference video", progress: 0.01 }).catch(() => undefined);
+  const dir = path.join(workRoot(), job.projectId, "reference");
+  await mkdir(dir, { recursive: true });
+  try {
+    let file: string;
+    if (ref.key) {
+      file = isLocalStorage() ? localPath(ref.key) : path.join(dir, path.basename(ref.key));
+      if (!isLocalStorage()) await storage.getToFile(ref.key, file);
+    } else {
+      file = path.join(dir, "reference.mp4");
+      await downloadLink(parseVideoLink(ref.url!), file, { maxBytes: 1024 ** 3 });
+    }
+    const usage = newUsage();
+    const { style, warnings } = await analyzeReference(file, { dir: path.join(dir, "study"), usage });
+    for (const w of warnings) console.log(`[job ${job.id}]   reference: ${w}`);
+    const styled = EditOptionsSchema.parse(applyReference(options, style, ref.name, ref.locks));
+    console.log(`[job ${job.id}] reference read by ${style.source}: ${styled.reference?.summary}`);
+    return { options: styled, note: `Edited like your reference video: ${styled.reference?.summary}.`, costUsd: estimateCost(usage) };
+  } catch (e) {
+    console.error(`[job ${job.id}] reference failed: ${errorMessage(e)}`);
+    const why = e instanceof ImportError ? ` (${e.message})` : "";
+    return { options, note: `I couldn't read your reference video${why}, so this edit uses KivoEdit's own style. Try another file or link for the next one.`, costUsd: 0 };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 async function runGenerate(job: Job) {
   const payload = job.payload as GeneratePayload;
   const { files, notes } = await sourceFiles(job);
   await enforceFootageLimit(files, job.userId);
+  // The reference's style becomes the options every take starts from.
+  const studied = payload.reference ? await studyReference(job, payload.reference, payload.options) : null;
+  const startOptions = studied?.options ?? payload.options;
   const created: string[] = [];
   let firstThumb: string | null = null;
   let shortNote: string | null = null;
   let qcLine: string | null = null;
 
   let failedTakes = 0;
+  let firstOptions: EditOptions | null = null;
   const notices = new Set<Notice>();
-  const shorts = payload.options.shorts;
+  const shorts = startOptions.shorts;
   // Shorts from one long video: each one avoids the footage the earlier ones used.
   const used: EditOptions["exclude"] = [];
   for (let i = 0; i < payload.variations; i++) {
-    const base: EditOptions = { ...payload.options, seed: payload.options.seed + i * 101 };
+    const base: EditOptions = { ...startOptions, seed: startOptions.seed + i * 101 };
     const options: EditOptions = shorts ? { ...base, exclude: [...base.exclude, ...used] } : base;
     const span: [number, number] = [i / payload.variations, (i + 1) / payload.variations];
     let result: EditJobResult;
@@ -243,7 +281,12 @@ async function runGenerate(job: Job) {
     if (result.edl.duration < result.options.length - 1 && !result.edl.talking) {
       shortNote = `There was only enough usable footage for ${Math.round(result.edl.duration)}s (you asked for ${result.options.length}s) — add more clips for a longer video.`;
     }
-    if (i === 0) qcLine = qcNote(result.edl.qc);
+    if (i === 0) {
+      qcLine = qcNote(result.edl.qc);
+      // Studying the reference is part of the first take's cost.
+      if (studied) result.costUsd += studied.costUsd;
+      firstOptions = result.options;
+    }
     const { versionId, thumbKey } = await saveVersion(job, result, i === 0 ? "generate" : "variation", null, null);
     created.push(versionId);
     firstThumb ??= thumbKey;
@@ -252,7 +295,7 @@ async function runGenerate(job: Job) {
   if (failedTakes) await settleJob(job.userId, job.projectId, job.id, created.length, "takes failed");
   await db
     .update(projects)
-    .set({ status: "ready", currentVersionId: created[0], thumbKey: firstThumb, error: null, updatedAt: new Date() })
+    .set({ status: "ready", currentVersionId: created[0], thumbKey: firstThumb, error: null, updatedAt: new Date(), ...(firstOptions ? { options: firstOptions } : {}) })
     .where(eq(projects.id, job.projectId));
   await say(
     job.projectId,
@@ -261,6 +304,7 @@ async function runGenerate(job: Job) {
       : created.length > 1
       ? `Your ${created.length} versions are ready. Pick one, then ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
+      (studied ? `\n\n${studied.note}` : "") +
       (shortNote ? `\n\n${shortNote}` : "") +
       (qcLine ? `\n\n${qcLine}` : "") +
       (failedTakes ? `\n\n${failedTakes} take${failedTakes > 1 ? "s" : ""} didn't finish — you weren't charged for ${failedTakes > 1 ? "them" : "it"}.` : "") +

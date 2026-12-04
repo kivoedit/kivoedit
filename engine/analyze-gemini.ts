@@ -63,7 +63,8 @@ function prompt(asset: Asset): string {
   ].join("\n");
 }
 
-async function videoPart(ai: GoogleGenAI, file: string): Promise<{ part: Part; cleanup?: () => Promise<void> }> {
+/** The video as a request part: inline when small, else uploaded to Gemini's file store (call cleanup afterwards). */
+export async function videoPart(ai: GoogleGenAI, file: string): Promise<{ part: Part; cleanup?: () => Promise<void> }> {
   const size = (await stat(file)).size;
   if (size <= INLINE_LIMIT_BYTES) {
     const data = (await readFile(file)).toString("base64");

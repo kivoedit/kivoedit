@@ -3,7 +3,7 @@ import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { hookFromNote } from "./plan-rules";
-import { allowedEffects, allowedTransitions } from "./presets";
+import { allowedEffects, allowedTransitions, shotBeatsFor } from "./presets";
 import { GRAPHIC_TYPES, GraphicSchema, shotDuration, type Graphic, type Segment, type Shot, type Usage } from "./types";
 import { clamp } from "./util";
 
@@ -181,7 +181,7 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     order: preset.order === "story" ? "Keep the story in recorded order (clip a1 before a2, earlier before later), except the hook." : "Order for maximum impact.",
     shotLength:
       ctx.beatInterval !== null
-        ? `Music at ${Math.round(60 / ctx.beatInterval)} BPM (one beat = ${ctx.beatInterval.toFixed(3)}s). Shot lengths should be ${preset.shotBeats.join("/")} beats.`
+        ? `Music at ${Math.round(60 / ctx.beatInterval)} BPM (one beat = ${ctx.beatInterval.toFixed(3)}s). Shot lengths should be ${shotBeatsFor(preset, ctx.beatInterval).join("/")} beats${preset.pace ? ` (the user's reference video cuts every ${preset.pace.toFixed(1)}s)` : ""}.`
         : `No music grid. Shot lengths ${preset.shotSeconds[0]}-${preset.shotSeconds[1]}s.`,
     animationLevel: level,
     motionGraphics: options.graphics,
@@ -273,8 +273,9 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
  */
 function keepPace(ctx: PlanContext, shots: Shot[], effects: readonly string[]): Shot[] {
   const { preset } = ctx;
-  const longest = ctx.beatInterval ? Math.max(...preset.shotBeats) * ctx.beatInterval : preset.shotSeconds[1];
-  const piece = ctx.beatInterval ? Math.max(0.5, (preset.shotBeats[0] ?? 2) * ctx.beatInterval) : (preset.shotSeconds[0] + preset.shotSeconds[1]) / 2;
+  const beats = ctx.beatInterval ? shotBeatsFor(preset, ctx.beatInterval) : preset.shotBeats;
+  const longest = ctx.beatInterval ? Math.max(...beats) * ctx.beatInterval : preset.shotSeconds[1];
+  const piece = ctx.beatInterval ? Math.max(0.5, (beats[0] ?? 2) * ctx.beatInterval) : (preset.shotSeconds[0] + preset.shotSeconds[1]) / 2;
   const looks = (["punch_in", "zoom_in", "none"] as Shot["effect"][]).filter((e) => e === "none" || effects.includes(e));
   const out: Shot[] = [];
   for (const s of shots) {

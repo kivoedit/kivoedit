@@ -37,6 +37,13 @@ from the transcript, so Gemini isn't needed for them.
 **`GEMINI_API_KEY`:** watches each clip without talking (gym, travel, food, aesthetic montages) to find the best
 moments, the shaky ones and the subject. Without it, quick AI viewing does those clips too.
 
+**Edit like this video** (the composer's reference video): FFmpeg measures the cuts, flashes, speed ramps, shakes,
+cinema bars and colour for free. Gemini then watches up to 90 s of the reference (540 px, low media resolution) for
+the caption look, titles, transitions and music feel: about $0.001 a reference. Without Gemini, Groq's vision model
+reads two contact sheets of its frames and Whisper transcribes its sound; with no key at all the measurements alone
+carry the style. Only the reference is sent for this, never the user's footage. TikTok, YouTube and Instagram links
+need `YTDLP_PATH`; otherwise users upload the file or paste a Google Drive, Dropbox or direct link.
+
 **`PEXELS_API_KEY` / `PIXABAY_API_KEY`:**
 - **B-roll** in talking videos. The AI planner picks the moments and the search words; without AI, a word list does.
 - A folder of your own clips also works: set `BROLL_DIR` and name each file by what it shows ("coffee pouring.mp4").

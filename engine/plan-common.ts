@@ -1,4 +1,4 @@
-import type { VibePreset } from "./presets";
+import { shotBeatsFor, type VibePreset } from "./presets";
 import type { Asset, ClipAnalysis, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word, Broll, SoundCue } from "./types";
 import { clamp, overlap, weightedPick } from "./util";
 
@@ -112,7 +112,8 @@ export function candidates(ctx: PlanContext): Candidate[] {
 export function desiredLength(ctx: PlanContext): number {
   const { preset } = ctx;
   if (ctx.beatInterval) {
-    const beats = preset.shotBeats[Math.floor(ctx.random() * preset.shotBeats.length)] ?? 2;
+    const pattern = shotBeatsFor(preset, ctx.beatInterval);
+    const beats = pattern[Math.floor(ctx.random() * pattern.length)] ?? 2;
     let len = beats * ctx.beatInterval;
     while (len < 0.45) len *= 2;
     return Math.min(len, 6);

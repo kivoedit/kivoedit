@@ -124,6 +124,12 @@ export const EditOptionsSchema = z.object({
   fx: FxSchema.default(NO_FX),
   /** A template's music feel ("phonk"): tracks with that mood are picked first. */
   musicMood: z.string().max(24).optional(),
+  /** "Edit like this video": typical seconds per shot of the user's reference; montage shots follow it instead of the style's own pacing. */
+  pace: z.number().min(0.3).max(8).optional(),
+  /** The transitions the reference uses: the edit picks only from these (plain cuts always allowed). */
+  transitions: z.array(z.enum(TRANSITIONS)).max(8).optional(),
+  /** The reference video the style came from (engine/reference.ts), in words; vibe = its style for footage nobody talks in. */
+  reference: z.object({ name: z.string().max(120), summary: z.string().max(400), vibe: z.enum(VIBES).optional() }).optional(),
   /** Footage ranges the user removed. */
   exclude: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number() })).default([]),
 });

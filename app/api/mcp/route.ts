@@ -47,6 +47,11 @@ const editOptionsProps = {
   template: { type: "string", enum: FORMATS.filter((f) => f.category).map((f) => f.id), description: "A KivoEdit template, which sets the pacing, effects, grade, captions and music feel: " + FORMATS.filter((f) => f.category).map((f) => `${f.id} (${f.label}: ${f.blurb})`).join("; ") + ". Car, velocity, viral and gym are for footage with no one talking." },
   caption_language: { type: "string", enum: [...CAPTION_LANGUAGES], description: "Show the captions translated into this language (en, es, pt, fr, de, it, id, hi). Omit for the language spoken." },
   look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera: depth = a giant word behind their head on every key phrase (they're cut out of the frame so the word sits behind them). Default none." },
+  reference_url: {
+    type: "string",
+    description:
+      "Edit it like this video: a link (direct .mp4/.mov, Google Drive or Dropbox) to a video whose editing to copy: its cut rhythm, speed ramps, flashes, shakes, cinema bars, grade, captions, titles, music feel, length and shape. Only its style is used; it never appears in the edit. Settings you pass yourself (style, length, format, captions, music, motion graphics) win over it. Not with mode enhance; use it instead of template.",
+  },
 };
 
 const projectId = { type: "string", description: "The project_id returned by kivoedit_create_video, kivoedit_upload_files or kivoedit_list_videos, e.g. 'p_4zKizvXLASL4'." };
@@ -288,6 +293,7 @@ function generateInput(a: Json): GenerateInput {
     ...(card?.musicMood ? { musicMood: card.musicMood } : {}),
     ...(card && typeof a.length_seconds !== "number" && card.length !== "auto" ? { length: card.length } : {}),
     ...(card && !a.motion_graphics ? { graphics: card.graphics } : {}),
+    ...(typeof a.reference_url === "string" && a.reference_url.trim() ? { reference: { url: a.reference_url.trim() } } : {}),
   };
 }
 
@@ -311,6 +317,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           "Looks (for someone talking to camera): depth (a giant word behind the head on every key phrase).",
           "Modes: edit (raw clips into a new video), enhance (keep the cut, add captions), shorts (one long talking video into 2-5 Shorts).",
           "Caption languages: " + CAPTION_LANGUAGES.join(", ") + " (translated captions; omit for the language spoken).",
+          "Edit like a video: pass reference_url (a direct, Google Drive or Dropbox link) and the footage is edited the way that video is.",
         ].join("\n"),
         {
           styles: [...VIBES.map((v) => ({ id: v, description: VIBE_PRESETS[v].description })), { id: "auto", description: "KivoEdit decides from the footage." }],

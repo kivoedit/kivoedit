@@ -821,6 +821,30 @@ export const SKILLS: SkillManifest[] = [
     tests: ["e2e.edit"],
   }),
   skill({
+    id: "shortform.edit-like",
+    name: "Edit like this video",
+    description:
+      "Show KivoEdit a video whose editing you love and your footage is edited the same way: the cut rhythm, speed ramps, white flashes, beat shakes, cinema bars, colour grade, caption look and place, titles, transitions, music feel, length and shape. Only how it is edited is used; the reference itself never appears in your video.",
+    category: "shortform",
+    entry: ["engine/reference.ts#analyzeReference", "engine/reference.ts#measureReference", "engine/reference.ts#styleFrom", "engine/reference.ts#applyReference"],
+    sources: [],
+    dependencies: { filters: ["scale", "format", "volumedetect"], encoders: ["libx264", "aac"], services: ["gemini-vision", "groq-vision", "groq-whisper"] },
+    input: "A reference video (an upload, or a Drive, Dropbox or direct link; the first 90 s are studied) and the user's own footage.",
+    output: "The edit's settings (shot length, effects, grade, transitions, captions, titles, music feel, length and shape) and a one-line description of the style for the chat.",
+    config: {
+      reference: "the composer's Edit like a video: a file or a link (TikTok, YouTube and Instagram links need YTDLP_PATH)",
+      "options.pace": "seconds per shot, taken from the reference",
+      "options.transitions": "the transitions the reference uses",
+      "options.reference": "its name and style, shown in the chat",
+    },
+    compatibility: `${FFMPEG}. Without AI keys the measurements alone carry the rhythm, effects, colour, length and shape; GEMINI_API_KEY (or GROQ_API_KEY: frames and Whisper) adds the caption look, titles, transitions and music feel.`,
+    security: {
+      class: "model",
+      notes: "Only the reference is sent, never the user's footage: up to 90 s of it at 540 px, 10 fps and mono 48 kbps sound goes to Gemini; without Gemini, two contact sheets of its frames go to the vision model on Groq and its sound to Groq Whisper. With no AI key nothing leaves the server.",
+    },
+    tests: ["reference.measure", "reference.motion", "reference.style", "reference.pace"],
+  }),
+  skill({
     id: "shortform.aspect",
     name: "Aspect-ratio conversion",
     description: "One edit, three shapes: vertical, square and wide.",

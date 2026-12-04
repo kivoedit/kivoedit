@@ -325,7 +325,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     const spokenWords = analyses.reduce((s, a) => s + (a.words.length || (a.phrases?.length ?? 0) * 4), 0);
     const ratio = total ? speech / total : 0;
     if (options.autoVibe) {
-      const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : "hype";
+      // Footage nobody talks in takes the reference video's style when there is one.
+      const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : (options.reference?.vibe ?? "hype");
       options = { ...options, vibe, autoVibe: false, ...(options.captionsAuto ? { captions: { ...options.captions, style: VIBE_PRESETS[vibe].defaultCaption } } : {}) };
       preset = presetFor(options);
     }

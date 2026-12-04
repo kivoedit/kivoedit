@@ -9,7 +9,7 @@ import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
 import { MicButton } from "../MicButton";
-import { IconArrowUp, IconFilm, IconLink, IconSliders, IconUpload, IconX } from "../icons";
+import { IconArrowUp, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconX } from "../icons";
 import { Progress, Spinner, cx } from "../ui";
 import { Menu, Popover, Seg, Toggle } from "../ui-client";
 
@@ -19,6 +19,18 @@ interface Clip {
   url: string;
   duration: number | null;
 }
+
+/** "Edit like this video": a video whose editing style the edit copies (a file to upload, or a link). */
+interface Reference {
+  file: File | null;
+  url: string | null;
+  name: string;
+  preview: string | null;
+  duration: number | null;
+}
+
+/** Largest reference file (only its first 90 seconds are studied). */
+const MAX_REFERENCE_BYTES = 1024 ** 3;
 
 export interface ComposerPlan {
   name: string;
@@ -38,6 +50,8 @@ export interface ComposerHandle {
   pickFormat: (id: string) => void;
   pickCaption: (id: CaptionStyleId | "auto") => void;
   setMode: (mode: ComposerMode) => void;
+  /** Choose the reference video ("Edit like this video"). */
+  openReference: () => void;
 }
 
 const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -96,10 +110,15 @@ export const Composer = forwardRef<
     onModeChange?: (mode: ComposerMode) => void;
     onFormatChange?: (id: string) => void;
     onCaptionChange?: (id: CaptionStyleId | "auto") => void;
+    /** The reference video's name while one is chosen (null when none). */
+    onReferenceChange?: (name: string | null) => void;
   }
->(function Composer({ plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange, onFormatChange, onCaptionChange }, ref) {
+>(function Composer({ plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange, onFormatChange, onCaptionChange, onReferenceChange }, ref) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
+  const refInput = useRef<HTMLInputElement>(null);
+  const [reference, setReference] = useState<Reference | null>(null);
+  const [refLinkDraft, setRefLinkDraft] = useState("");
   const textRef = useRef<HTMLTextAreaElement>(null);
   const [clips, setClips] = useState<Clip[]>([]);
   const [links, setLinks] = useState<string[]>(initialLink ? [initialLink] : []);
@@ -165,6 +184,48 @@ export const Composer = forwardRef<
   useEffect(() => onModeChange?.(mode), [mode, onModeChange]);
   useEffect(() => onFormatChange?.(formatId), [formatId, onFormatChange]);
   useEffect(() => onCaptionChange?.(captionStyle), [captionStyle, onCaptionChange]);
+  useEffect(() => onReferenceChange?.(reference?.name ?? null), [reference, onReferenceChange]);
+
+  /** A reference sets the style, so a picked template steps aside (and picking a template drops the reference). */
+  const chooseReference = useCallback(
+    async (next: Reference) => {
+      setError(null);
+      setReference((old) => {
+        if (old?.preview) URL.revokeObjectURL(old.preview);
+        return next;
+      });
+      if (mode === "edit" && formatId !== "auto") pickFormat(formatById("auto"));
+      if (next.preview) {
+        const d = await readDuration(next.preview);
+        setReference((r) => (r && r.preview === next.preview ? { ...r, duration: d } : r));
+      }
+    },
+    [mode, formatId, pickFormat],
+  );
+  const referenceFromFile = (file: File) => {
+    if (!isVideo(file)) return setError({ message: "Pick a video file as your reference." });
+    if (file.size > MAX_REFERENCE_BYTES) return setError({ message: "That reference is larger than 1 GB. A short clip of the style you like is enough." });
+    void chooseReference({ file, url: null, name: file.name, preview: URL.createObjectURL(file), duration: null });
+  };
+  const referenceFromLink = () => {
+    const v = refLinkDraft.trim();
+    if (!v) return;
+    let u: URL;
+    try {
+      u = new URL(v);
+      if (!/^https?:$/.test(u.protocol)) throw new Error();
+    } catch {
+      setError({ message: "That doesn't look like a link. Paste a full https:// link to the video." });
+      return;
+    }
+    void chooseReference({ file: null, url: v, name: u.hostname.replace(/^www\./, ""), preview: null, duration: null });
+    setRefLinkDraft("");
+  };
+  const clearReference = () =>
+    setReference((old) => {
+      if (old?.preview) URL.revokeObjectURL(old.preview);
+      return null;
+    });
 
   const [phase, setPhase] = useState<"idle" | "creating" | "uploading" | "starting">("idle");
   const [progress, setProgress] = useState<Record<string, number>>({});
@@ -179,7 +240,11 @@ export const Composer = forwardRef<
     openFiles: () => inputRef.current?.click(),
     // The link box focuses itself when it appears.
     openLink: () => setShowLink(true),
-    pickFormat: (id) => pickFormat(formatById(id)),
+    pickFormat: (id) => {
+      if (id !== "auto") clearReference();
+      pickFormat(formatById(id));
+    },
+    openReference: () => refInput.current?.click(),
     pickCaption: (id) => {
       setCaptionsOn(true);
       setCaptionStyle(id);
@@ -233,10 +298,13 @@ export const Composer = forwardRef<
   const hasMedia = clips.length + links.length > 0;
   const outOfVideos = plan.remaining < takes;
   const canSubmit = hasMedia && !busy && !tooMuch && !tooMany && !outOfVideos && (links.length === 0 || rights);
+  // Add captions keeps the user's own cut, so a style reference sits out there (and comes back on the other tabs).
+  const styleRef = mode === "enhance" ? null : reference;
+  const refFile = styleRef?.file ?? null;
   const overall = useMemo(() => {
-    const sum = clips.reduce((s, c) => s + c.file.size, 0) || 1;
-    return clips.reduce((s, c) => s + c.file.size * (progress[c.key] ?? 0), 0) / sum;
-  }, [clips, progress]);
+    const sum = clips.reduce((s, c) => s + c.file.size, 0) + (refFile?.size ?? 0) || 1;
+    return (clips.reduce((s, c) => s + c.file.size * (progress[c.key] ?? 0), 0) + (refFile ? refFile.size * (progress.__reference ?? 0) : 0)) / sum;
+  }, [clips, progress, refFile]);
   const fmtCard = formatById(formatId);
 
   const submit = async () => {
@@ -265,6 +333,16 @@ export const Composer = forwardRef<
         await api(`/api/projects/${id}/uploads/complete`, { body: { assetIds: uploads.map((u) => u.assetId) } });
       }
       if (links.length) await api(`/api/projects/${id}/links`, { body: { urls: links, rightsConfirmed: rights } });
+      // The reference goes up on its own: it's studied for its style, never cut into the video.
+      let referenceBody: { key: string; name: string } | { url: string; name: string } | undefined;
+      if (styleRef?.file) {
+        setPhase("uploading");
+        const r = await api<{ key: string; uploadUrl: string; contentType: string }>(`/api/projects/${id}/reference`, {
+          body: { name: styleRef.file.name, size: styleRef.file.size, type: styleRef.file.type || "video/mp4" },
+        });
+        await uploadFile(r.uploadUrl, styleRef.file, r.contentType, (f) => setProgress((p) => ({ ...p, __reference: f })));
+        referenceBody = { key: r.key, name: styleRef.name };
+      } else if (styleRef?.url) referenceBody = { url: styleRef.url, name: styleRef.name };
       setPhase("starting");
       await api(`/api/projects/${id}/generate`, {
         body: {
@@ -289,6 +367,7 @@ export const Composer = forwardRef<
           mode,
           captionLanguage: captionsOn && language !== "original" ? language : undefined,
           captions: captionStyle === "auto" && captionsOn ? undefined : { enabled: captionsOn, style: captionStyle === "auto" ? "bold" : captionStyle },
+          reference: referenceBody,
         },
       });
       router.push(`/app/p/${id}`);
@@ -331,6 +410,17 @@ export const Composer = forwardRef<
           </div>
         )}
         <input ref={inputRef} type="file" accept="video/*,.mov,.mkv" multiple={mode !== "shorts"} hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
+        <input
+          ref={refInput}
+          type="file"
+          accept="video/*,.mov,.mkv"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) referenceFromFile(f);
+            e.target.value = "";
+          }}
+        />
 
         {/* What KivoEdit makes: three modes, each with its own gallery below the composer. */}
         <div role="tablist" aria-label="What do you want to make?" className="no-scrollbar flex gap-1 overflow-x-auto rounded-[16px] bg-surface p-1">
@@ -354,8 +444,33 @@ export const Composer = forwardRef<
         </div>
         <p className="px-3 pb-1 pt-2.5 text-[13px] text-fog">{modeInfo.hint}</p>
 
-        {(clips.length > 0 || links.length > 0) && (
+        {(clips.length > 0 || links.length > 0 || styleRef) && (
           <div className="no-scrollbar flex gap-2 overflow-x-auto px-2 pb-1 pt-2">
+            {styleRef && (
+              <div className="group relative w-[58px] shrink-0" title={`Style reference: ${styleRef.name}`}>
+                <div className="relative flex aspect-[9/16] items-center justify-center overflow-hidden rounded-lg bg-deep ring-2 ring-snow ring-offset-1 ring-offset-white">
+                  {styleRef.preview ? <video src={`${styleRef.preview}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover opacity-80" /> : <IconLink className="size-5 text-white/80" />}
+                  <span className="absolute inset-x-0 top-0 bg-deep/85 py-0.5 text-center text-[9px] font-bold uppercase tracking-wide text-white">Style</span>
+                  {styleRef.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(styleRef.duration)}</span>}
+                  {phase === "uploading" && styleRef.file && (
+                    <div className="absolute inset-x-1 bottom-1">
+                      <Progress dark value={progress.__reference ?? 0} className="h-1" />
+                    </div>
+                  )}
+                </div>
+                {!busy && (
+                  <button
+                    type="button"
+                    aria-label="Remove the style reference"
+                    onClick={clearReference}
+                    className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-deep text-white opacity-0 shadow transition group-hover:opacity-100 focus:opacity-100"
+                  >
+                    <IconX className="size-3" />
+                  </button>
+                )}
+              </div>
+            )}
+            {styleRef && (clips.length > 0 || links.length > 0) && <span aria-hidden className="my-2 w-px shrink-0 bg-edge" />}
             {clips.map((c) => (
               <div key={c.key} className="group relative w-[58px] shrink-0">
                 <div className="relative aspect-[9/16] overflow-hidden rounded-lg bg-night-4">
@@ -429,14 +544,23 @@ export const Composer = forwardRef<
             <span className="flex size-11 items-center justify-center rounded-2xl bg-volt text-white btn-glow">
               <IconUpload className="size-5" />
             </span>
-            <span className="mt-3 text-[15px] font-semibold text-snow">{DROP[mode].title}</span>
-            <span className="mt-0.5 text-[13px] text-fog">{DROP[mode].sub}</span>
+            <span className="mt-3 text-[15px] font-semibold text-snow">{styleRef ? "Now drop the footage to edit" : DROP[mode].title}</span>
+            <span className="mt-0.5 text-[13px] text-fog">{styleRef ? `it will be edited like ${styleRef.name}` : DROP[mode].sub}</span>
           </button>
+        )}
+        {!hasMedia && !reference && mode !== "enhance" && (
+          <div className="px-3 pt-2 text-center text-[13px] text-fog">
+            Seen an edit you love?{" "}
+            <button type="button" disabled={busy} onClick={() => refInput.current?.click()} className="font-semibold text-snow underline decoration-edge-2 underline-offset-4 hover:decoration-snow">
+              Edit like that video
+            </button>
+          </div>
         )}
 
         {/* What's chosen so far, in words: the style card (or the caption look) the gallery below sets. */}
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3 text-[13px]">
-          {mode === "edit" && (
+          {styleRef && <Chip label="Edit like" value={styleRef.name.length > 28 ? `${styleRef.name.slice(0, 26)}…` : styleRef.name} onClear={busy ? undefined : clearReference} />}
+          {mode === "edit" && !reference && (
             <Chip label="Template" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
           )}
           {mode !== "edit" && <Chip label="Captions" value={!captionsOn ? "Off" : captionStyle === "auto" ? "Match my video" : CAPTION_STYLES[captionStyle].label} onClear={captionStyle === "auto" ? undefined : () => setCaptionStyle("auto")} />}
@@ -485,6 +609,82 @@ export const Composer = forwardRef<
               if (final) voiceBase.current = null;
             }}
           />
+          {mode !== "enhance" && (
+            <Popover
+              className="w-[320px]"
+              trigger={(open) => (
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={cx(
+                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition sm:px-3",
+                    reference ? "border-snow bg-snow text-white" : open ? "border-snow/40 bg-white text-snow" : "border-edge bg-night-3 text-snow/90 hover:border-edge-2",
+                  )}
+                  aria-label="Edit like a video"
+                  title="Edit like a video you love"
+                >
+                  <IconReference className="size-4" />
+                  <span className="hidden sm:inline">{reference ? "Style added" : "Edit like a video"}</span>
+                </button>
+              )}
+            >
+              {(close) => (
+                <div className="text-sm">
+                  <p className="font-semibold text-snow">Edit like a video you love</p>
+                  <p className="mt-1 text-[13px] leading-relaxed text-fog">
+                    KivoEdit studies how it&apos;s edited (the cut rhythm, speed ramps, flashes, colour, captions and music feel) and edits your footage the same way. The video itself never
+                    appears in yours.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      close();
+                      refInput.current?.click();
+                    }}
+                    className="btn-primary mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-full text-sm font-semibold text-white"
+                  >
+                    <IconUpload className="size-4" /> {reference?.file ? "Choose another video" : "Upload the video"}
+                  </button>
+                  <div className="mt-2 flex items-center gap-1.5 rounded-full border border-edge bg-night-3 pl-3 pr-1">
+                    <IconLink className="size-3.5 shrink-0 text-fog" />
+                    <input
+                      value={refLinkDraft}
+                      onChange={(e) => setRefLinkDraft(e.target.value)}
+                      onKeyDown={enterToSubmit(() => {
+                        referenceFromLink();
+                        close();
+                      })}
+                      placeholder="or paste a Drive, Dropbox or video link"
+                      aria-label="Reference video link"
+                      className="h-9 min-w-0 flex-1 bg-transparent text-[16px] text-snow outline-none placeholder:text-faint sm:text-[13px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        referenceFromLink();
+                        close();
+                      }}
+                      className="h-7 rounded-full bg-deep px-3 text-xs font-semibold text-white"
+                    >
+                      Use
+                    </button>
+                  </div>
+                  {reference && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearReference();
+                        close();
+                      }}
+                      className="mt-3 text-[13px] font-medium text-fog underline underline-offset-4 hover:text-snow"
+                    >
+                      Remove {reference.name.length > 30 ? "the reference" : reference.name}
+                    </button>
+                  )}
+                </div>
+              )}
+            </Popover>
+          )}
           <span className="mx-0.5 h-5 w-px bg-edge" />
           {/* Shorts are always vertical. */}
           {mode !== "shorts" && (

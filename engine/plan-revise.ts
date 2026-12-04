@@ -104,7 +104,13 @@ const LENGTH_STEPS = [10, 15, 20, 30, 45, 60, 90];
 
 export function applyPatch(options: EditOptions, patch: OptionsPatch): EditOptions {
   const { captions, fx, ...rest } = patch;
-  return { ...options, ...rest, captions: { ...options.captions, ...captions }, fx: { ...options.fx, ...fx } };
+  const next: EditOptions = { ...options, ...rest, captions: { ...options.captions, ...captions }, fx: { ...options.fx, ...fx } };
+  // A new style brings its own pacing and transitions: a reference video's no longer apply.
+  if (patch.vibe && patch.vibe !== options.vibe) {
+    delete next.pace;
+    delete next.transitions;
+  }
+  return next;
 }
 
 const stepLevel = (level: AnimationLevel, dir: 1 | -1): AnimationLevel =>

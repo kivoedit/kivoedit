@@ -8,6 +8,8 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "google">("idle");
   const [error, setError] = useState<string | null>(null);
+  // Development without email set up: the server hands the sign-in link back so it can be opened right here.
+  const [devLink, setDevLink] = useState<string | null>(null);
 
   const google = async () => {
     setError(null);
@@ -27,7 +29,13 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
     if (error) {
       setError(error.message ?? "Couldn't send the link. Check the email address.");
       setState("idle");
-    } else setState("sent");
+      return;
+    }
+    setState("sent");
+    if (process.env.NODE_ENV !== "production") {
+      const r = await fetch(`/api/dev/sign-in-link?email=${encodeURIComponent(email.trim())}`).catch(() => null);
+      if (r?.ok) setDevLink(((await r.json()) as { url?: string }).url ?? null);
+    }
   };
 
   if (state === "sent") {
@@ -40,7 +48,19 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
         <p className="mt-1 text-sm text-fog">
           We sent a sign-in link to <span className="text-snow">{email}</span>. It expires in 10 minutes.
         </p>
-        <button type="button" className="mt-4 min-h-11 text-sm font-medium text-snow underline underline-offset-4" onClick={() => setState("idle")}>
+        {devLink && (
+          <a href={devLink} className="btn btn-primary mt-5 inline-flex h-12 w-full items-center justify-center text-[15px] font-semibold">
+            Open the sign-in link (development) <IconArrowRight className="size-4" />
+          </a>
+        )}
+        <button
+          type="button"
+          className="mt-4 min-h-11 text-sm font-medium text-snow underline underline-offset-4"
+          onClick={() => {
+            setDevLink(null);
+            setState("idle");
+          }}
+        >
           Use a different email
         </button>
       </div>

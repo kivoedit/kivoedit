@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, sql, type Exec } from "@/db";
 import { jobs, type Job } from "@/db/schema";
+import type { ReferenceLocks } from "@/engine/reference";
 import type { EditOptions, ManualEdit } from "@/engine/types";
 import { newId } from "./id";
 
@@ -13,6 +14,11 @@ export interface GeneratePayload {
   variations: number;
   /** Videos reserved from the quota for this job (refunded on failure). */
   charged: number;
+  /**
+   * "Edit like this video": the user's reference (an upload's storage key or a link), studied before the edit and
+   * never cut into it. locks = settings the user chose themselves, which the reference leaves alone.
+   */
+  reference?: { key?: string; url?: string; name: string; locks: ReferenceLocks };
 }
 
 export type Fix = "shorter" | "longer" | "more_animation" | "less_animation" | "new_music" | "captions_on" | "captions_off" | "regenerate";

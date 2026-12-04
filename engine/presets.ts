@@ -28,6 +28,10 @@ export interface VibePreset {
   accent: string;
   /** Talking-head mode: cut out pauses and filler words, alternate punch-ins to hide the jump cuts. */
   jumpCuts?: boolean;
+  /** A reference video's typical seconds per shot ("Edit like this video"): shot lengths follow it (shotBeatsFor). */
+  pace?: number;
+  /** Fewest beats a shot may last (velocity ramps need two to show). */
+  minBeats?: number;
 }
 
 export const VIBE_PRESETS: Record<Vibe, VibePreset> = {
@@ -224,10 +228,38 @@ export type HookStyle = "box" | "poster" | "cinema" | "marker" | "comic";
  * hook typography, how hard the picture "hits" on the beat, and the accent colour for graphics.
  * Grades are deliberately vivid for short-form feeds, never crushed or orange-faced.
  */
-/** The style as a template plays it: velocity ramps need shots of two beats or more, or the ramp never shows. */
-export function presetFor(o: Pick<EditOptions, "vibe" | "fx">): VibePreset {
-  const p = VIBE_PRESETS[o.vibe];
-  return o.fx?.velocity ? { ...p, shotBeats: [2, 2, 4, 2], shotSeconds: [1.2, 2.4] } : p;
+/**
+ * The style as this edit plays it. A reference video's pace sets the shot lengths (except a talking head, which cuts
+ * on the speech), its transitions replace the style's own, and velocity ramps need shots of two beats or more, or the
+ * ramp never shows.
+ */
+export function presetFor(o: Pick<EditOptions, "vibe" | "fx"> & Partial<Pick<EditOptions, "pace" | "transitions">>): VibePreset {
+  let p = VIBE_PRESETS[o.vibe];
+  if (o.pace && !p.jumpCuts) {
+    const lo = Math.round(o.pace * 0.75 * 100) / 100;
+    p = { ...p, pace: o.pace, shotSeconds: [Math.max(0.4, lo), Math.max(0.8, Math.round(o.pace * 1.35 * 100) / 100)] };
+  }
+  if (o.fx?.velocity) p = { ...p, shotBeats: [2, 2, 4, 2], minBeats: 2, shotSeconds: [Math.max(1.2, p.pace ? p.shotSeconds[0] : 1.2), Math.max(2.4, p.pace ? p.shotSeconds[1] : 2.4)] };
+  if (o.transitions?.length) p = { ...p, transitions: onlyTransitions(o.transitions) };
+  return p;
+}
+
+/** Transition weights that use only these (plus plain cuts, which stay the most common). */
+function onlyTransitions(list: Transition[]): VibePreset["transitions"] {
+  const extra = [...new Set(list)].filter((t) => t !== "cut");
+  const some: Weights<Transition> = extra.length ? { cut: 3, ...Object.fromEntries(extra.map((t) => [t, 2])) } : { cut: 1 };
+  return { minimal: { cut: 1 }, medium: some, max: extra.length ? { cut: 2, ...Object.fromEntries(extra.map((t) => [t, 2])) } : { cut: 1 } };
+}
+
+/**
+ * Shot lengths in beats for music at this beat length: the style's own, or the reference's pace in whole beats (a
+ * little shorter and longer around it, the way an editor varies the rhythm).
+ */
+export function shotBeatsFor(preset: VibePreset, beatInterval: number): number[] {
+  if (!preset.pace || !(beatInterval > 0)) return preset.shotBeats;
+  const base = preset.pace / beatInterval;
+  const beats = (x: number) => Math.max(preset.minBeats ?? 1, Math.round(x));
+  return [beats(base), beats(base * 0.75), beats(base), beats(base * 1.35)];
 }
 
 /**
