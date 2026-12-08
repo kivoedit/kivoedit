@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db, type Exec } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
-import { shotDuration, type EDL } from "@/engine/types";
+import { ShotSchema, shotDuration, type EDL, type Shot } from "@/engine/types";
 import { HttpError } from "./api";
 import { storage } from "./storage";
 
@@ -86,7 +86,12 @@ export async function editableTimeline(versionId: string, userId: string) {
     duration: edl.duration,
     width: edl.width,
     height: edl.height,
-    shots: edl.shots.map((s) => ({ assetId: s.assetId, in: s.in, out: s.out, speed: s.speed, cx: s.cx, cy: s.cy, effect: s.effect, strength: s.strength, transitionIn: s.transitionIn, keepAudio: s.keepAudio, ...(s.fit === "blur" ? { fit: "blur" as const } : {}), ...(s.stabilize ? { stabilize: true } : {}) })),
+    // Every field a shot has (speed ramps and the Character intro included), so a hand edit sends back exactly what it
+    // didn't change. Anything else on a stored shot is dropped.
+    shots: edl.shots.map((s): Shot => {
+      const r = ShotSchema.safeParse(s);
+      return r.success ? r.data : s;
+    }),
     graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text ?? "", value: g.value, items: g.items })),
     captions: { enabled: edl.captions.enabled, style: edl.captions.style, position: edl.captions.position ?? "bottom", size: edl.captions.size ?? 1 },
     words: (edl.words ?? []).map((w) => ({ start: w.start, end: w.end, text: w.text, assetId: w.assetId, src: w.src })),

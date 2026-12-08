@@ -16,7 +16,7 @@ import { alert, reportError } from "@/lib/alert";
 import { newId } from "@/lib/id";
 import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
 import type { Plan } from "@/lib/plans";
-import { clearProjectScratch, freeDiskBytes, rememberProjectClips, sweepWorkerDisk } from "@/lib/retention";
+import { clearProjectScratch, freeDiskBytes, rememberProjectClips, sweepWorkerDisk, trimRenderCaches } from "@/lib/retention";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
 import { settleJob, userPlan } from "@/lib/usage";
 
@@ -88,6 +88,8 @@ async function makeStrip(edl: EDL, video: string, out: string): Promise<{ count:
 }
 
 const workRoot = () => path.join(engineConfig.workDir, "work");
+/** Renders kept between a project's versions (mattes): deleted with the project, swept by age (lib/retention.ts). */
+const renderCacheOf = (projectId: string) => path.join(workRoot(), projectId, "cache");
 
 async function say(projectId: string, text: string, extra: { versionId?: string; jobId?: string } = {}) {
   await db.insert(messages).values({ id: newId("m"), projectId, role: "assistant", text, ...extra });
@@ -309,6 +311,7 @@ async function runGenerate(job: Job) {
         files,
         options,
         jobDir: path.join(workRoot(), job.projectId, "jobs", `${job.id}-${i}`),
+        renderCache: renderCacheOf(job.projectId),
         onProgress: progressWriter(job.id, span),
       });
     } catch (e) {
@@ -392,7 +395,8 @@ async function runRevise(job: Job) {
           options: baseOptions,
           edit: hand.edit,
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
-            onProgress: progressWriter(job.id, [0, 1]),
+          renderCache: renderCacheOf(job.projectId),
+          onProgress: progressWriter(job.id, [0, 1]),
           // Same cap as startRevision (lib/actions.ts), checked again on the clamped result before anything renders.
           maxSeconds: handEditMaxSeconds(base.duration),
         })
@@ -401,7 +405,8 @@ async function runRevise(job: Job) {
           options: baseOptions,
           revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
-            onProgress: progressWriter(job.id, [0, 1]),
+          renderCache: renderCacheOf(job.projectId),
+          onProgress: progressWriter(job.id, [0, 1]),
         });
     if (hand?.reply) result.reply = hand.reply;
   } catch (e) {
@@ -477,6 +482,7 @@ export async function processJob(job: Job) {
     clearTimeout(timer);
     // The downloaded clips and the job's scratch files never outlive the job (only the clip list stays).
     await clearProjectScratch(job.projectId).catch((e) => console.error(`[job ${job.id}] cleanup failed: ${e instanceof Error ? e.message : e}`));
+    await trimRenderCaches().catch((e) => console.error(`[job ${job.id}] render cache trim failed: ${e instanceof Error ? e.message : e}`));
   }
 }
 

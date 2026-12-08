@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CaptionPosition, CaptionStyleId, Effect, GraphicType, ManualEdit, Transition } from "@/engine/types";
+import { footageRate, shotDuration, type CaptionPosition, type CaptionStyleId, type Effect, type GraphicType, type ManualEdit, type Transition } from "@/engine/types";
 import { api } from "@/lib/client-api";
 import type { EditableTimeline } from "@/lib/projects";
 
@@ -30,7 +30,8 @@ export interface Draft {
 let seq = 0;
 const newKey = () => `k${Date.now().toString(36)}${(++seq).toString(36)}`;
 export const wordKey = (assetId: string, src: number) => `${assetId}@${Math.round(src * 100)}`;
-export const shotLen = (s: { in: number; out: number; speed: number }) => (s.out - s.in) / (s.speed || 1);
+/** A shot's time on screen (speed ramps included). */
+export const shotLen = (s: { in: number; out: number; speed: number; velocity?: boolean }) => shotDuration(s);
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 function fromTimeline(tl: TL): Draft {
@@ -98,16 +99,17 @@ export function useDraft(versionId: string | null) {
     if (label && log.current[log.current.length - 1] !== label) log.current.push(label);
   }, []);
 
-  /** Keep a shot inside its clip and at least 0.2 s long. */
+  /** Keep a shot inside its clip and at least 0.2 s long on screen. */
   const clampShot = useCallback(
     (s: DraftShot): DraftShot => {
       const max = sourceDuration(s.assetId) || Number.POSITIVE_INFINITY;
       const speed = Math.min(2, Math.max(0.5, s.speed || 1));
+      const min = 0.2 * footageRate({ speed, velocity: s.velocity });
       let a = Math.max(0, Math.min(s.in, max));
       let b = Math.max(0, Math.min(s.out, max));
-      if (b - a < 0.2 * speed) {
-        if (a + 0.2 * speed <= max) b = a + 0.2 * speed;
-        else a = Math.max(0, b - 0.2 * speed);
+      if (b - a < min) {
+        if (a + min <= max) b = a + min;
+        else a = Math.max(0, b - min);
       }
       return { ...s, in: r3(a), out: r3(b), speed };
     },
@@ -130,7 +132,8 @@ export function useDraft(versionId: string | null) {
       duplicateShot: (i: number) =>
         change(`Duplicated shot ${i + 1}`, (d) => {
           const shots = [...d.shots];
-          shots.splice(i + 1, 0, { ...d.shots[i]!, key: newKey(), transitionIn: "cut" });
+          // The Character intro belongs to the opening shot only.
+          shots.splice(i + 1, 0, { ...d.shots[i]!, key: newKey(), transitionIn: "cut", intro: undefined });
           return { ...d, shots };
         }),
       /** Split a shot at a time inside it (seconds from the shot's start on the timeline). */
@@ -139,9 +142,10 @@ export function useDraft(versionId: string | null) {
           const s = d.shots[i]!;
           const len = shotLen(s);
           if (at < 0.2 || at > len - 0.2) return d;
-          const cut = r3(s.in + at * s.speed);
+          // Each half keeps the shot's speed (and ramp), so the first half is exactly `at` seconds on screen.
+          const cut = r3(s.in + at * footageRate(s));
           const shots = [...d.shots];
-          shots.splice(i, 1, { ...s, out: cut }, { ...s, key: newKey(), in: cut, transitionIn: "cut" });
+          shots.splice(i, 1, { ...s, out: cut }, { ...s, key: newKey(), in: cut, transitionIn: "cut", intro: undefined });
           return { ...d, shots };
         }),
       addShot: (assetId: string, start: number, len: number, after: number) =>

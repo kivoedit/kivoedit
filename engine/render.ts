@@ -5,6 +5,7 @@ import { buildAss } from "./captions";
 import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
 import { applyIntro, type IntroResult } from "./intro-render";
 import { lookGraph, prepareLook, type PreparedLook } from "./look";
+import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { translateWords } from "./translate";
 import { writeSfxTrack } from "./sfx";
 import { designSound, PALETTES, speechSpans } from "./sound-design";
@@ -300,6 +301,16 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
 export interface RenderResult {
   output: string;
   duration: number;
+  /** Milliseconds per stage: shots (with B-roll), intro, look, cutfx, sfx, final. */
+  timings: Record<string, number>;
+}
+
+/** Bump when renderShot or applyIntro would draw the same shot differently: cached work made before is then remade. */
+const RENDER_VERSION = 1;
+
+export interface RenderOptions {
+  /** The project's render cache (engine/render-cache.ts). Unset: the job's own folder, so nothing is reused. */
+  cache?: string;
 }
 
 /** Render an EDL: every shot in parallel, then one final pass for concat + captions + music mix. */
@@ -310,8 +321,19 @@ export async function renderEdl(
   jobDir: string,
   output: string,
   onProgress?: (done: number, total: number) => void,
+  opts: RenderOptions = {},
 ): Promise<RenderResult> {
   const dir = path.join(jobDir, "render");
+  const cacheDir = opts.cache ?? dir;
+  const timings: Record<string, number> = {};
+  const stage = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+    const t0 = performance.now();
+    try {
+      return await fn();
+    } finally {
+      timings[name] = Math.round(performance.now() - t0);
+    }
+  };
   await mkdir(dir, { recursive: true });
   await mkdir(path.dirname(path.resolve(output)), { recursive: true });
   const byId = new Map(assets.map((a) => [a.id, a]));
@@ -352,11 +374,23 @@ export async function renderEdl(
   // B-roll cutaways are prepared alongside the shots (footage that went missing from the cache is skipped).
   const brolls = (edl.broll ?? []).filter((b) => b.file && existsSync(b.file) && b.end - b.start >= 0.5 && b.start < edl.duration - 0.3);
   const total = edl.shots.length + brolls.length + 1;
+  const shotsStart = performance.now();
+  // Rendered shots and B-roll are kept in the project's render cache, named by what they're made from: a change that
+  // keeps the cut (captions, music, text) renders no shot again, and a trim only the shots it touched.
+  const caching = Boolean(opts.cache);
+  let reused = 0;
   const brollJobs = brolls.map((b, i) =>
     run(async () => {
-      const file = path.join(dir, `broll_${String(i).padStart(2, "0")}.mp4`);
+      const name = `broll-${keyOf({ v: RENDER_VERSION, file: b.file, d: Math.round((b.end - b.start) * 1000), layout: b.layout, out: [edl.width, edl.height, edl.fps] })}.mp4`;
       try {
-        await renderBroll(b, edl.width, edl.height, edl.fps, file);
+        const hit = caching ? await fromCache(cacheDir, [name]) : null;
+        let file = hit?.[0];
+        if (file) reused++;
+        else {
+          file = path.join(dir, `broll_${String(i).padStart(2, "0")}.mp4`);
+          await renderBroll(b, edl.width, edl.height, edl.fps, file);
+          if (caching) file = await fileIntoCache(cacheDir, name, file);
+        }
         onProgress?.(++done, total);
         return { b, file };
       } catch (e) {
@@ -365,29 +399,71 @@ export async function renderEdl(
       }
     }),
   );
+  // What each shot's render depends on: the same inputs give the same frames, so its key names cached work made from it.
+  const inputs = edl.shots.map((shot, i) => {
+    const asset = byId.get(shot.assetId)!;
+    const pulses = beatsIn(i);
+    const zooms = zoomsIn(i);
+    const beatFx: BeatFx = { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(i) : undefined };
+    const key = keyOf({ v: RENDER_VERSION, clip: asset.sha256, hdr: asset.hdr, audio: asset.hasAudio, size: [asset.width, asset.height], shot, out: [edl.width, edl.height, edl.fps], pulse: edl.beatPulse ?? 0, pulses, zooms, beatFx });
+    return { asset, pulses, zooms, beatFx, key };
+  });
+  // The whole cut: the person's matte is made from these frames (Depth word, outline, trail).
+  const cut = keyOf(inputs.map((x) => x.key));
+  // A cached shot's JSON: the Character intro's result when the shot carries it (its file has the cut-out drawn in).
+  interface ShotMeta {
+    intro?: Pick<IntroResult, "box" | "model">;
+  }
+  const kept: Array<ShotMeta | undefined> = [];
+  const fresh: boolean[] = [];
   const segFiles = await Promise.all(
     edl.shots.map((shot, i) =>
       run(async () => {
+        const { asset, pulses, zooms, beatFx, key } = inputs[i]!;
+        const hit = caching ? await fromCache(cacheDir, [`shot-${key}.json`, `shot-${key}.mp4`]) : null;
+        const meta = hit ? await readCachedJson<ShotMeta>(hit[0]!) : null;
+        if (hit && meta) {
+          kept[i] = meta;
+          reused++;
+          onProgress?.(++done, total);
+          return hit[1]!;
+        }
         const file = path.join(dir, `seg_${String(i).padStart(3, "0")}.mp4`);
-        await renderShot(shot, byId.get(shot.assetId)!, edl, file, beatsIn(i), zoomsIn(i), { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(i) : undefined });
+        await renderShot(shot, asset, edl, file, pulses, zooms, beatFx);
+        fresh[i] = true;
         onProgress?.(++done, total);
         return file;
       }),
     ),
   );
   const cutaways = (await Promise.all(brollJobs)).filter((x): x is { b: Broll; file: string } => Boolean(x));
+  timings.shots = Math.round(performance.now() - shotsStart);
+  if (caching) console.log(`[render] ${reused} of ${edl.shots.length + brolls.length} shots and cutaways from the cache`);
 
   // Character intro (engine/intro.ts): drawn over its shot once every shot is rendered, when the machine has the most
   // memory free for the subject model. Never fatal: without it the shot keeps a plain freeze.
   let intro: IntroResult | null = null;
   const introAt = edl.shots.findIndex((s) => s.intro && s.intro.at + s.intro.hold < shotDuration(s));
-  if (introAt >= 0) {
+  const keptIntro = introAt >= 0 ? kept[introAt]?.intro : undefined;
+  if (keptIntro) intro = { ...keptIntro, ms: 0 };
+  else if (introAt >= 0) {
     try {
-      intro = await applyIntro(segFiles[introAt]!, edl.shots[introAt]!.intro!, edl, (m) => console.warn(`[intro] ${m}`));
+      intro = await stage("intro", () => applyIntro(segFiles[introAt]!, edl.shots[introAt]!.intro!, edl, (m) => console.warn(`[intro] ${m}`)));
       console.log(`[intro] ${intro.model ? `${intro.model} cut-out` : "no subject found, held without a cut-out"} in ${(intro.ms / 1000).toFixed(1)}s`);
     } catch (e) {
       console.warn(`[intro] left as a plain freeze: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
+  }
+  // Fresh shots join the cache; the intro's only once its cut-out was drawn (a failure may not happen next time).
+  if (caching) {
+    await Promise.all(
+      segFiles.map(async (f, i) => {
+        if (!fresh[i] || (i === introAt && !intro)) return;
+        const { key } = inputs[i]!;
+        segFiles[i] = await fileIntoCache(cacheDir, `shot-${key}.mp4`, f);
+        await jsonIntoCache(cacheDir, `shot-${key}.json`, i === introAt && intro ? { intro: { box: intro.box, model: intro.model } } : {});
+      }),
+    );
   }
 
   // Depth word (engine/design.ts): the person's matte and the layer of giant words. Never fatal: without them the edit
@@ -395,7 +471,7 @@ export async function renderEdl(
   let look: PreparedLook | null = null;
   if (edl.design) {
     try {
-      look = await prepareLook(edl, segFiles, dir);
+      look = await stage("look", () => prepareLook(edl, segFiles, dir, { dir: cacheDir, cut }));
       console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.captured} frames drawn`);
     } catch (e) {
       console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
@@ -405,7 +481,7 @@ export async function renderEdl(
   let cutfx: PreparedCutFx | null = null;
   if (edl.fx?.outline || edl.fx?.clones) {
     try {
-      cutfx = await prepareCutFx(edl, segFiles, dir);
+      cutfx = await stage("cutfx", () => prepareCutFx(edl, segFiles, dir, { dir: cacheDir, cut }));
       const what = [cutfx.outline && `outline on ${cutfx.outline.length} beats`, cutfx.clones && `trail ${cutfx.clones.length}x`].filter(Boolean).join(", ");
       const took = Object.entries(cutfx.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ");
       console.log(`[cutfx] ${what}, ${cutfx.clean}/${cutfx.judged} shots clear enough${took ? `: ${took}` : ""}`);
@@ -425,6 +501,7 @@ export async function renderEdl(
   // Sound design: an effect for each thing that happens on screen (cuts, zooms, B-roll, text, emojis, numbers) and
   // for the odd word worth underlining. A designed look brings a sound for every beat it draws.
   let hasSfx = false;
+  const sfxStart = performance.now();
   if (edl.sfx !== false) {
     const events = designSound({ edl, lookEvents: look?.sfx });
     const vibe = edl.vibe ?? (edl.talking ? "talking" : "hype");
@@ -438,20 +515,23 @@ export async function renderEdl(
     edl.sfxLog = mixed.placed;
     console.log(`[sfx] ${mixed.placed.length} effects`);
   }
+  timings.sfx = Math.round(performance.now() - sfxStart);
   const args: string[] = [];
-  for (const f of segFiles) args.push("-i", path.basename(f));
+  // Shots and cutaways may sit in the project's render cache, outside this folder.
+  for (const f of segFiles) args.push("-i", path.relative(dir, f));
   if (edl.music) args.push("-stream_loop", "-1", "-ss", n3(edl.music.start), "-i", edl.music.file);
   const sfxIndex = n + (edl.music ? 1 : 0);
   if (hasSfx) args.push("-i", "sfx.wav");
   let nextInput = sfxIndex + (hasSfx ? 1 : 0);
   const lookInputs = look
     ? {
-        matte: (args.push("-i", path.basename(look.matte)), `[${nextInput++}:v]`),
+        // The matte may sit in the project's render cache, outside this folder.
+        matte: (args.push("-i", path.relative(dir, look.matte)), `[${nextInput++}:v]`),
         layer: (args.push("-i", path.basename(look.layer)), `[${nextInput++}:v]`),
       }
     : null;
-  const cutfxMatte = cutfx ? (args.push("-i", path.basename(cutfx.matte)), `[${nextInput++}:v]`) : null;
-  const brollInputs = cutaways.map((c) => (args.push("-i", path.basename(c.file)), { ...c, label: `[${nextInput++}:v]` }));
+  const cutfxMatte = cutfx ? (args.push("-i", path.relative(dir, cutfx.matte)), `[${nextInput++}:v]`) : null;
+  const brollInputs = cutaways.map((c) => (args.push("-i", path.relative(dir, c.file)), { ...c, label: `[${nextInput++}:v]` }));
   // Emojis: each image looped for as long as it shows (absolute paths: the pass runs inside the render folder).
   const pops = (edl.emojis ?? []).filter((e) => e.end - e.start >= 0.3 && e.start < edl.duration && existsSync(emojiFile(e.emoji)));
   const popInputs = pops.map((e) => (args.push("-loop", "1", "-framerate", String(edl.fps), "-t", n3(e.end - e.start), "-i", emojiFile(e.emoji)), { ...e, label: `[${nextInput++}:v]` }));
@@ -539,6 +619,7 @@ export async function renderEdl(
   if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,${master}[aout]`);
   else graph.push(`[mixed]${master}[aout]`);
 
+  const finalStart = performance.now();
   await ffmpeg(
     [
       ...args,
@@ -570,6 +651,7 @@ export async function renderEdl(
     ],
     { cwd: dir },
   );
+  timings.final = Math.round(performance.now() - finalStart);
   onProgress?.(edl.shots.length + 1, edl.shots.length + 1);
-  return { output: path.resolve(output), duration: T };
+  return { output: path.resolve(output), duration: T, timings };
 }

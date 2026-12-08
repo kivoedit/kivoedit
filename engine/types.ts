@@ -392,7 +392,10 @@ export interface Usage {
 
 export const newUsage = (): Usage => ({ groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
 
-export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }) => (s.out - s.in) / (s.speed * (s.velocity ? VELOCITY_GAIN : 1));
+/** Seconds of footage a shot uses per second on screen: its speed, times VELOCITY_GAIN when it has a velocity ramp. */
+export const footageRate = (s: { speed: number; velocity?: boolean }) => (s.speed || 1) * (s.velocity ? VELOCITY_GAIN : 1);
+
+export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }) => (s.out - s.in) / footageRate(s);
 
 /**
  * Length of a shot list on the output timeline: the sum of (out - in) / speed over the shots, measured the way the

@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
+import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, personMatte, type Matte, type MatteShape } from "./segment";
 import { shotDuration, type EDL } from "./types";
 
@@ -159,7 +158,7 @@ function within(windows: Array<[number, number]>, ranges: Array<[number, number]
 /** Join the rendered shots (they share codec settings, so no re-encode) into one clean file for the matte. */
 async function joinShots(segFiles: string[], dir: string): Promise<string> {
   const list = path.join(dir, "cutfx-list.txt");
-  await writeFile(list, segFiles.map((f) => `file '${path.basename(f)}'`).join("\n"), "utf8");
+  await writeFile(list, segFiles.map((f) => `file '${path.relative(dir, f).replace(/\\/g, "/")}'`).join("\n"), "utf8");
   const clean = path.join(dir, "cutfx-clean.mp4");
   await ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.basename(list), "-c", "copy", "-an", path.basename(clean)], { cwd: dir });
   return clean;
@@ -172,7 +171,8 @@ interface Saved {
   judged: number;
 }
 
-export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string): Promise<PreparedCutFx> {
+/** `cache`: where the matte is kept between versions, and the key of the cut it was made from (see prepareLook). */
+export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }): Promise<PreparedCutFx> {
   if (!matteAvailable()) throw new Error("the person model isn't installed (assets/models/modnet.onnx)");
   const wantOutline = Boolean(edl.fx?.outline) && outlineBeats(edl).length > 0;
   const windows = edl.fx?.clones ? cloneWindows(edl) : [];
@@ -190,15 +190,13 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string): P
   const D = edl.duration;
   const clean = await t("join", () => joinShots(segFiles, dir));
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const key = createHash("sha1")
-    .update(JSON.stringify({ v: 3, shots: edl.shots, w: edl.width, h: edl.height, d: D, pieces, windows, outline: wantOutline }))
-    .digest("hex")
-    .slice(0, 12);
-  const matteFile = path.join(dir, `cutfx-matte-${key}.mkv`);
-  const savedFile = matteFile.replace(/\.mkv$/, ".json");
+  const key = keyOf({ v: 4, cut: cache.cut, pieces, windows, outline: wantOutline });
+  const name = `cutfx-matte-${key}`;
+  const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
+  const kept = hit ? await readCachedJson<Saved>(hit[0]!) : null;
   let saved: Saved;
-  if (existsSync(matteFile) && existsSync(savedFile)) {
-    saved = JSON.parse(await readFile(savedFile, "utf8")) as Saved;
+  if (hit && kept) {
+    saved = { ...kept, matte: { ...kept.matte, file: hit[1]! } };
   } else {
     const size = { width: edl.width, height: edl.height, duration: D, clean: true };
     // 1. A quick look, three frames a second, to judge every shot.
@@ -208,9 +206,10 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string): P
     // 2. The matte proper, only where something will be drawn.
     const draw = wantOutline ? verdict.ranges : within(windows, verdict.ranges);
     if (!draw.length) throw new Error("the trail's shots have no clear person in them");
-    const matte = await t("matte", () => personMatte(clean, matteFile, { ...size, fps: 15, ranges: draw, fill: true }));
+    const made = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true }));
+    const matte = { ...made, file: await fileIntoCache(cache.dir, `${name}.mkv`, made.file) };
     saved = { matte, ranges: verdict.ranges, clean: verdict.clean, judged: pieces.length };
-    await writeFile(savedFile, JSON.stringify(saved), "utf8");
+    await jsonIntoCache(cache.dir, `${name}.json`, saved);
   }
   const inside = (b: number) => saved.ranges.some(([s, e]) => b >= s + 0.03 && b <= e - 0.1);
   const outline = wantOutline ? outlineBeats(edl).filter(inside) : [];

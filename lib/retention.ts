@@ -98,6 +98,8 @@ const days = (key: string, fallback: number) => {
 };
 /** Cached analyses, transcripts, translations and stock B-roll not used for this many days are deleted. */
 export const cacheMaxAgeDays = () => days("CACHE_MAX_AGE_DAYS", rawRetentionDays() + 1);
+/** All projects' render caches together stay under this (RENDER_CACHE_GB, default 8): least recently used go first. */
+export const renderCacheCapBytes = () => days("RENDER_CACHE_GB", 8) * 1024 ** 3;
 /** The worker stops taking jobs below this much free disk (MIN_FREE_DISK_GB, default 15; 2 in development). */
 export const minFreeDiskBytes = () => days("MIN_FREE_DISK_GB", process.env.NODE_ENV === "production" ? 15 : 2) * 1024 ** 3;
 
@@ -182,7 +184,9 @@ export async function sweepWorkerDisk(): Promise<{ projects: number; scratch: nu
     }
   }
   const cutoff = Date.now() - cacheMaxAgeDays() * 86_400_000;
-  for (const dir of [cacheRoot(), path.join(cacheRoot(), "broll"), path.join(cacheRoot(), "translate")]) {
+  // Each project's render cache (mattes kept between its versions) goes by age too.
+  const renderCaches = ids.map((id) => path.join(workRoot(), id, "cache"));
+  for (const dir of [cacheRoot(), path.join(cacheRoot(), "broll"), path.join(cacheRoot(), "translate"), ...renderCaches]) {
     // turbopackIgnore: a runtime folder (the worker's cache), not something the web build should trace.
     for (const e of await readdir(/*turbopackIgnore: true*/ dir, { withFileTypes: true }).catch(() => [])) {
       if (!e.isFile()) continue;
@@ -194,7 +198,43 @@ export async function sweepWorkerDisk(): Promise<{ projects: number; scratch: nu
       }
     }
   }
+  out.cacheFiles += await trimRenderCaches();
   return out;
+}
+
+/**
+ * Keep the render caches (work/<project>/cache: shots, cutaways and mattes kept between a project's versions) under
+ * renderCacheCapBytes() in total, removing whole entries (a shot's video and its JSON together), least recently used
+ * first. Run after every job and with the hourly sweep. Returns the number of entries removed.
+ */
+export async function trimRenderCaches(cap = renderCacheCapBytes()): Promise<number> {
+  const entries = new Map<string, { files: string[]; size: number; used: number }>();
+  const ids = (await readdir(workRoot(), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && SAFE_ID.test(d.name));
+  for (const { name: id } of ids) {
+    const dir = path.join(workRoot(), id, "cache");
+    // turbopackIgnore: a runtime folder (the worker's cache), not something the web build should trace.
+    for (const name of await readdir(/*turbopackIgnore: true*/ dir).catch(() => [] as string[])) {
+      const file = path.join(dir, name);
+      const s = await stat(file).catch(() => null);
+      if (!s?.isFile()) continue;
+      // shot-<key>.mp4 and shot-<key>.json are one entry.
+      const stem = path.join(dir, name.replace(/\.(json|mp4|mkv|part)$/g, ""));
+      const e = entries.get(stem) ?? { files: [], size: 0, used: 0 };
+      e.files.push(file);
+      e.size += s.size;
+      e.used = Math.max(e.used, s.mtimeMs);
+      entries.set(stem, e);
+    }
+  }
+  let total = [...entries.values()].reduce((sum, e) => sum + e.size, 0);
+  let removed = 0;
+  for (const e of [...entries.values()].sort((a, b) => a.used - b.used)) {
+    if (total <= cap) break;
+    await Promise.all(e.files.map((f) => rm(f, { force: true })));
+    total -= e.size;
+    removed++;
+  }
+  return removed;
 }
 
 /** Rows that only matter for a short while: sign-in email counts (2 days), heartbeats of workers gone for a day. */

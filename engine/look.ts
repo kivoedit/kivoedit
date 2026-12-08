@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { DESIGN_INFO, designData, designPage, designSfx, isDesign, matteRanges } from "./design";
 import { ffmpeg } from "./ffmpeg";
 import { renderHtmlLayers } from "./html-layer";
+import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, personMatte, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
 import type { EDL, Graphic } from "./types";
@@ -26,7 +25,11 @@ export interface PreparedLook {
   captured: number;
 }
 
-export async function prepareLook(edl: EDL, segFiles: string[], dir: string): Promise<PreparedLook> {
+/**
+ * `cache`: where the matte is kept between versions, and the key of the cut it was made from (renderEdl: a hash of
+ * every shot's render inputs), so a new version that only changes text, music or graphics reuses it.
+ */
+export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }): Promise<PreparedLook> {
   const look = edl.design;
   if (!look) throw new Error("no look on this edit");
   // Edits saved before a look was retired keep their name; they render with the classic graphics.
@@ -44,7 +47,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string): Pr
 
   // 1. The edit without captions or graphics, as one file (the shots share codec settings, so they join without a re-encode).
   const list = path.join(dir, "look-list.txt");
-  await writeFile(list, segFiles.map((f) => `file '${path.basename(f)}'`).join("\n"), "utf8");
+  await writeFile(list, segFiles.map((f) => `file '${path.relative(dir, f).replace(/\\/g, "/")}'`).join("\n"), "utf8");
   const clean = path.join(dir, "look-clean.mp4");
   await t("join", () => ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.basename(list), "-c", "copy", "-an", path.basename(clean)], { cwd: dir }));
 
@@ -54,13 +57,10 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string): Pr
   const ranges = matteRanges(plan.beats);
   const fps = 15;
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const key = createHash("sha1")
-    .update(JSON.stringify({ v: 1, shots: edl.shots, w: edl.width, h: edl.height, d: edl.duration, beats: edl.beats, pulse: edl.beatPulse, fps, ranges }))
-    .digest("hex")
-    .slice(0, 12);
-  const matteFile = path.join(dir, `look-matte-${key}.mkv`);
-  const metaFile = matteFile.replace(/\.mkv$/, ".json");
-  const cached = existsSync(matteFile) && existsSync(metaFile) ? (JSON.parse(await readFile(metaFile, "utf8")) as Matte) : null;
+  const name = `look-matte-${keyOf({ v: 2, cut: cache.cut, fps, ranges })}`;
+  const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
+  const saved = hit ? await readCachedJson<Matte>(hit[0]!) : null;
+  const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
   // A quick look at a few frames finds the head (and whether anyone is there), so the words can be drawn while the
   // full cut-out runs.
   const probe = cached ?? (await t("probe", () => personMatte(clean, path.join(dir, "look-probe.mkv"), { width: edl.width, height: edl.height, duration: edl.duration, fps: Math.min(2, Math.max(0.25, 10 / edl.duration)) })));
@@ -68,9 +68,10 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string): Pr
   const matteP: Promise<Matte> = cached
     ? Promise.resolve(cached)
     : t("matte", async () => {
-        const m = await personMatte(clean, matteFile, { width: edl.width, height: edl.height, duration: edl.duration, fps, ranges });
-        await writeFile(metaFile, JSON.stringify(m), "utf8");
-        return m;
+        const m = await personMatte(clean, path.join(dir, "look-matte.mkv"), { width: edl.width, height: edl.height, duration: edl.duration, fps, ranges });
+        const file = await fileIntoCache(cache.dir, `${name}.mkv`, m.file);
+        await jsonIntoCache(cache.dir, `${name}.json`, { ...m, file });
+        return { ...m, file };
       });
   matteP.catch(() => undefined);
 

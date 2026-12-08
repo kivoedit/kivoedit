@@ -237,6 +237,17 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
             <Seg value={String(s.speed) as (typeof SPEEDS)[number]} options={SPEEDS.map((v) => ({ value: v, label: `${v}×` }))} onChange={(v) => actions.updateShot(selected, { speed: Number(v) }, `Speed of shot ${selected + 1}`)} />
           </div>
 
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-night-3 px-3 py-2.5">
+            <span className="text-xs text-snow/85">
+              Speed ramp <span className="block text-[11px] text-fog">Races in, then slow motion. Mutes this clip&apos;s sound.</span>
+            </span>
+            <Toggle
+              checked={Boolean(s.velocity)}
+              onChange={(v) => actions.updateShot(selected, v ? { velocity: true, keepAudio: false } : { velocity: undefined }, v ? `Speed ramp on shot ${selected + 1}` : `Speed ramp off on shot ${selected + 1}`)}
+              label="Speed ramp"
+            />
+          </div>
+
           <div>
             <Label>Motion</Label>
             <div className="flex flex-wrap gap-1.5">
@@ -306,7 +317,7 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
 
           <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
             <span className="text-xs text-snow/85">Play this clip&apos;s sound</span>
-            <Toggle checked={s.keepAudio} onChange={(v) => actions.updateShot(selected, { keepAudio: v }, `Sound on shot ${selected + 1}`)} label="Play this clip's sound" />
+            <Toggle checked={s.keepAudio} onChange={(v) => actions.updateShot(selected, v ? { keepAudio: true, velocity: undefined } : { keepAudio: false }, `Sound on shot ${selected + 1}`)} label="Play this clip's sound" />
           </div>
 
           <div className="grid grid-cols-2 gap-2">

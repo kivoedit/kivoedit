@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CAPTION_POSITIONS, CAPTION_STYLE_IDS, EFFECTS, GRAPHIC_TYPES, TRANSITIONS, type ManualEdit } from "@/engine/types";
+import { CAPTION_POSITIONS, CAPTION_STYLE_IDS, EFFECTS, GRAPHIC_TYPES, TRANSITIONS, footageRate, shotDuration, type ManualEdit } from "@/engine/types";
 import { HttpError } from "./api";
 import type { EditableTimeline } from "./projects";
 
@@ -15,7 +15,7 @@ export const TimelineOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("delete_shot"), shot: n }),
   z.object({ op: z.literal("move_shot"), shot: n, to: n }),
   z.object({ op: z.literal("trim_shot"), shot: n, start: sec.optional(), end: sec.optional() }),
-  z.object({ op: z.literal("set_shot"), shot: n, fit: z.enum(["crop", "blur"]).optional(), stabilize: z.boolean().optional(), effect: z.enum(EFFECTS).optional(), transition: z.enum(TRANSITIONS).optional(), speed: z.number().min(0.5).max(2).optional(), sound: z.boolean().optional(), framing: z.number().min(0).max(1).optional() }),
+  z.object({ op: z.literal("set_shot"), shot: n, fit: z.enum(["crop", "blur"]).optional(), stabilize: z.boolean().optional(), effect: z.enum(EFFECTS).optional(), transition: z.enum(TRANSITIONS).optional(), speed: z.number().min(0.5).max(2).optional(), ramp: z.boolean().optional(), sound: z.boolean().optional(), framing: z.number().min(0).max(1).optional() }),
   z.object({ op: z.literal("split_shot"), shot: n, at: z.number().min(0.2) }),
   z.object({ op: z.literal("add_shot"), clip: z.string().regex(/^a\d{1,3}$/), start: sec, end: sec, after: z.number().int().min(0).optional() }),
   z.object({ op: z.literal("set_captions"), enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), position: z.enum(CAPTION_POSITIONS).optional(), size: z.number().min(0.6).max(1.6).optional() }),
@@ -64,7 +64,7 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
         const s = shots[findShot(op.shot)]!;
         if (op.start !== undefined) s.in = op.start;
         if (op.end !== undefined) s.out = op.end;
-        if (s.out - s.in < 0.2) throw new HttpError(400, `Shot ${op.shot} would be shorter than 0.2 s.`);
+        if (shotDuration(s) < 0.2) throw new HttpError(400, `Shot ${op.shot} would be shorter than 0.2 s.`);
         touched.shots = true;
         break;
       }
@@ -73,6 +73,11 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
         if (op.effect) s.effect = op.effect;
         if (op.transition) s.transitionIn = op.transition;
         if (op.speed) s.speed = op.speed;
+        // A ramped shot can't play its own sound in sync: switching one on switches the other off.
+        if (op.ramp && op.sound) throw new HttpError(400, `Shot ${op.shot} can't have a speed ramp and its own sound at once.`);
+        if (op.ramp !== undefined) s.velocity = op.ramp || undefined;
+        if (op.ramp) s.keepAudio = false;
+        if (op.sound) s.velocity = undefined;
         if (op.fit) s.fit = op.fit === "blur" ? "blur" : undefined;
         if (op.stabilize !== undefined) s.stabilize = op.stabilize || undefined;
         if (op.sound !== undefined) s.keepAudio = op.sound;
@@ -83,9 +88,10 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
       case "split_shot": {
         const i = findShot(op.shot);
         const s = shots[i]!;
-        const cut = s.in + op.at * s.speed;
+        // Each half keeps the shot's speed and ramp, so the first half is exactly `at` seconds on screen.
+        const cut = s.in + op.at * footageRate(s);
         if (cut <= s.in + 0.2 || cut >= s.out - 0.2) throw new HttpError(400, `Split point must be inside shot ${op.shot}.`);
-        shots.splice(i, 1, { ...s, out: cut }, { ...s, in: cut, transitionIn: "cut", ref: nextRef++ });
+        shots.splice(i, 1, { ...s, out: cut }, { ...s, in: cut, transitionIn: "cut", intro: undefined, ref: nextRef++ });
         touched.shots = true;
         break;
       }
@@ -151,8 +157,8 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
 export function describeTimeline(tl: EditableTimeline): string {
   let t = 0;
   const shotLines = tl.shots.map((s, i) => {
-    const d = (s.out - s.in) / (s.speed || 1);
-    const line = `${i + 1}. ${t.toFixed(1)}–${(t + d).toFixed(1)}s  clip ${s.assetId} ${s.in.toFixed(2)}→${s.out.toFixed(2)}s${s.speed !== 1 ? ` ×${s.speed}` : ""}  motion:${s.effect} in:${s.transitionIn}${s.fit === "blur" ? " fit:whole-shot" : ""}${s.stabilize ? " stabilized" : ""}${s.keepAudio ? " sound" : ""}`;
+    const d = shotDuration(s);
+    const line = `${i + 1}. ${t.toFixed(1)}–${(t + d).toFixed(1)}s  clip ${s.assetId} ${s.in.toFixed(2)}→${s.out.toFixed(2)}s${s.speed !== 1 ? ` ×${s.speed}` : ""}${s.velocity ? " speed-ramp" : ""}${s.intro ? ` intro-freeze@${s.intro.at.toFixed(1)}s` : ""}  motion:${s.effect} in:${s.transitionIn}${s.fit === "blur" ? " fit:whole-shot" : ""}${s.stabilize ? " stabilized" : ""}${s.keepAudio ? " sound" : ""}`;
     t += d;
     return line;
   });

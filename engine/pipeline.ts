@@ -95,6 +95,8 @@ export interface EditJobInput {
   /** Output file. Defaults to <jobDir>/final.mp4 */
   output?: string;
   jobDir?: string;
+  /** The project's render cache folder, kept between versions (engine/render-cache.ts). Unset: nothing is reused. */
+  renderCache?: string;
   onProgress?: (p: Progress) => void;
 }
 
@@ -454,11 +456,18 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   // 7. Render
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.55);
-  await timed("render", () =>
-    renderEdl(edl, assets, edl.words ?? [], jobDir, output, (done, total) =>
-      report("render", `Rendering ${done}/${total}`, 0.55 + 0.43 * (done / total)),
+  const rendered = await timed("render", () =>
+    renderEdl(
+      edl,
+      assets,
+      edl.words ?? [],
+      jobDir,
+      output,
+      (done, total) => report("render", `Rendering ${done}/${total}`, 0.55 + 0.43 * (done / total)),
+      { cache: input.renderCache },
     ),
   );
+  for (const [k, v] of Object.entries(rendered.timings)) timingsMs[`render.${k}`] = v;
   report("render", "Checking the video", 0.99);
   await timed("qc", () => qualityCheck(edl, output, warnings));
   // Saved again with what the render added (the effects it placed, the quality report).
@@ -560,6 +569,8 @@ export interface ManualEditInput {
   edit: ManualEdit;
   output?: string;
   jobDir?: string;
+  /** The project's render cache folder (see EditJobInput). */
+  renderCache?: string;
   onProgress?: (p: Progress) => void;
   /** Longest timeline that may be rendered, in seconds (checked after clamping, before anything is rendered). */
   maxSeconds?: number;
@@ -609,11 +620,14 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   if (edit.sfx !== undefined) options = { ...options, sfx: edit.sfx };
   if (edit.finish) options = { ...options, ...edit.finish };
 
-  // Music first, because turning it off brings back the sound of every clip.
+  // Music first, because turning it off brings back the sound of every clip. The beat grid (flashes, shakes, pulses,
+  // the drop) belongs to the track: a new track brings its own.
   let music = prev.music;
+  let beats = prev.beats;
   let originalAudioVolume = prev.originalAudioVolume;
   if (edit.music?.enabled === false && music) {
     music = null;
+    beats = undefined;
     originalAudioVolume = 1;
     options = { ...options, music: "original" };
   } else if (edit.music?.reroll || (edit.music?.enabled && !music)) {
@@ -622,6 +636,7 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     const m = await chooseMusic({ ...options, music: "auto", length: clamp(Math.round(total), 5, 180) }, VIBE_PRESETS[options.vibe]);
     if (m) {
       music = { ...m.music, volume: music?.volume ?? m.music.volume };
+      beats = m.beats;
       options = { ...options, music: "auto" };
       originalAudioVolume = VIBE_PRESETS[options.vibe].originalAudioVolume;
     } else {
@@ -644,10 +659,14 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     // No music any more: every clip plays its own sound (unless this edit set sound per shot).
     if (!music && !edit.shots) s.keepAudio = true;
     if (!asset.hasAudio) s.keepAudio = false;
+    // A speed ramp can't carry the clip's sound in sync: ramped shots are silent (music or not).
+    if (s.velocity) s.keepAudio = false;
     shots.push(s);
   }
   if (!shots.length) throw new Error("The timeline has no clips left. Add at least one clip.");
   shots[0]!.transitionIn = "cut";
+  // The Character intro freezes the opening shot only: a shot moved away from the start plays normally.
+  for (const s of shots.slice(1)) delete s.intro;
   const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
   if (input.maxSeconds && duration > input.maxSeconds + 0.5) throw new TimelineTooLong(duration, input.maxSeconds);
 
@@ -679,6 +698,7 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     graphics,
     sfx: options.sfx,
     music,
+    beats: music && beats ? beats.filter((b) => b <= duration + 0.01) : undefined,
     originalAudioVolume,
     captions: options.captions,
     watermark: options.watermark,
@@ -696,8 +716,9 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.2);
   t0 = performance.now();
-  await renderEdl(edl, assets, edl.words, jobDir, output, (done, total) => report("render", `Rendering ${done}/${total}`, 0.2 + 0.79 * (done / total)));
+  const rendered = await renderEdl(edl, assets, edl.words, jobDir, output, (done, total) => report("render", `Rendering ${done}/${total}`, 0.2 + 0.79 * (done / total)), { cache: input.renderCache });
   timingsMs.render = Math.round(performance.now() - t0);
+  for (const [k, v] of Object.entries(rendered.timings)) timingsMs[`render.${k}`] = v;
   await qualityCheck(edl, output, warnings);
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
   report("done", "Done", 1);

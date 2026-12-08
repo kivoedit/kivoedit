@@ -227,7 +227,7 @@ const TOOLS = [
           minItems: 1,
           maxItems: 100,
           description:
-            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"set_shot","shot":3,"fit":"blur","stabilize":true} (whole shot on a blurred fill; steady a shaky shot) · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"KivoEdit"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2} · {"op":"set_finish","broll":true,"emojis":false,"zooms":true} (B-roll cutaways, emojis on captions, auto zooms)',
+            'Applied in order. Examples: {"op":"delete_shot","shot":3} · {"op":"move_shot","shot":5,"to":1} · {"op":"trim_shot","shot":2,"start":4.1,"end":6.0} (source seconds) · {"op":"split_shot","shot":4,"at":1.2} (seconds into the shot) · {"op":"set_shot","shot":2,"effect":"punch_in","transition":"flash","speed":1.25,"sound":true} · {"op":"set_shot","shot":3,"fit":"blur","stabilize":true} (whole shot on a blurred fill; steady a shaky shot) · {"op":"set_shot","shot":1,"ramp":true} (speed ramp: races in, then slow motion; mutes the clip sound) · {"op":"add_shot","clip":"a2","start":10,"end":13,"after":4} · {"op":"set_captions","style":"neon","position":"top","size":1.2} · {"op":"fix_caption","word":17,"text":"KivoEdit"} · {"op":"add_text","type":"hook","text":"3 things I wish I knew","start":0,"end":2.4} · {"op":"edit_text","text_index":1,"text":"New hook"} · {"op":"remove_text","text_index":2} · {"op":"set_audio","music":false,"clip_volume":1.2} · {"op":"set_finish","broll":true,"emojis":false,"zooms":true} (B-roll cutaways, emojis on captions, auto zooms)',
           items: { type: "object", properties: { op: { type: "string", enum: ["delete_shot", "move_shot", "trim_shot", "set_shot", "split_shot", "add_shot", "set_captions", "fix_caption", "add_text", "edit_text", "remove_text", "set_audio", "set_finish"] } }, required: ["op"] },
         },
       },
@@ -420,7 +420,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         project_id: id,
         version_id: tl.versionId,
         duration: tl.duration,
-        shots: tl.shots.map((s, i) => ({ shot: i + 1, clip: s.assetId, start: s.in, end: s.out, speed: s.speed, effect: s.effect, transition: s.transitionIn, sound: s.keepAudio })),
+        shots: tl.shots.map((s, i) => ({ shot: i + 1, clip: s.assetId, start: s.in, end: s.out, speed: s.speed, ramp: Boolean(s.velocity), ...(s.intro ? { introFreeze: s.intro } : {}), effect: s.effect, transition: s.transitionIn, sound: s.keepAudio })),
         // Rounded to the millisecond: manual edits shift times by float sums (6.5070000000000014).
         text: tl.graphics.map((g, i) => ({ text_index: i + 1, type: g.type, text: g.text, start: Math.round(g.start * 1000) / 1000, end: Math.round(g.end * 1000) / 1000 })),
         captions: tl.captions,
