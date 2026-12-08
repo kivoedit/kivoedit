@@ -19,7 +19,6 @@
     "db:studio": "drizzle-kit studio",
     "edit": "tsx scripts/edit.ts",
     "samples": "tsx scripts/make-samples.ts",
-    "models": "tsx scripts/models.ts",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
@@ -34,7 +33,6 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",
     "@aws-sdk/s3-request-presigner": "^3.1169.0",
-    "@google/genai": "^3.3.0",
     "@sentry/nextjs": "^11.23.0",
     "@sentry/node": "^11.23.0",
     "@whop/sdk": "^2.8.1",

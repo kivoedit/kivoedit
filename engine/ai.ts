@@ -1,32 +1,29 @@
-import { GoogleGenAI, ThinkingLevel, type ContentListUnion, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
 import { throwIfJobAborted, withJob } from "./abort";
 import { config } from "./config";
 import type { Usage } from "./types";
 
-export { ThinkingLevel };
-
 /**
- * Every AI call in the engine goes through generate(): one request, a deadline per attempt, and a chain of
- * providers/models so a slow, busy, rate-limited or retired model never fails an edit.
- *  - Watching footage (video in the request) needs Gemini.
- *  - Planning from text (moment list, transcript, chat request) can also run on Groq's gpt-oss — about 5x cheaper
- *    than Gemini and much faster. PLANNER_PROVIDER decides who goes first; the other is the fallback.
+ * Every AI text call in the engine goes through generate(): one request to Groq's OpenAI-compatible chat API (gpt-oss
+ * by default), a deadline per attempt, and a fallback model so a slow, busy, rate-limited or retired model never fails
+ * an edit. Only text is sent here (the moment list, the transcript, the chat request); clips are viewed from small
+ * contact sheets by the vision model (engine/analyze-vision.ts).
  */
 
-/**
- * How hard Gemini thinks before answering. Gemini 3+ models take a level (older ones use token budgets and reject
- * levels, so nothing is sent for them). Watching footage is perception — low thinking is faster and cheaper;
- * planning an edit is reasoning — medium gives better cuts without long waits.
- */
-export function thinkingFor(model: string, level: ThinkingLevel) {
-  return /^gemini-(3|4)/.test(model) ? { thinkingConfig: { thinkingLevel: level } } : {};
-}
+/** How hard the model reasons before answering: low for lookups and translation, medium for planning an edit. */
+export const ThinkingLevel = { LOW: "low", MEDIUM: "medium" } as const;
+export type ThinkingLevel = (typeof ThinkingLevel)[keyof typeof ThinkingLevel];
 
 export interface GenerateRequest {
-  /** The Gemini model to try first (fallbacks come from config). */
-  model: string;
-  contents: ContentListUnion;
-  config?: Omit<GenerateContentConfig, "abortSignal" | "thinkingConfig">;
+  /** The prompt. */
+  contents: string;
+  config?: {
+    /** "application/json" asks for a JSON answer. */
+    responseMimeType?: "application/json";
+    /** The answer's JSON schema, best effort (optional fields allowed); callers validate the JSON with zod either way. */
+    responseJsonSchema?: Record<string, unknown>;
+    temperature?: number;
+    seed?: number;
+  };
   thinking: ThinkingLevel;
   /** Give up on one model after this long and try the next (a stuck request otherwise hangs the whole edit). */
   timeoutMs: number;
@@ -34,42 +31,24 @@ export interface GenerateRequest {
   maxAttempts?: number;
 }
 
-type Provider = "gemini" | "groq";
-interface Attempt {
-  provider: Provider;
-  model: string;
+export interface AiResponse {
+  text: string;
+  inputTokens: number;
+  outputTokens: number;
 }
 
-function attemptsFor(req: GenerateRequest): Attempt[] {
-  const gemini: Attempt[] = config.geminiKey ? [req.model, ...config.geminiFallbackModels].map((model) => ({ provider: "gemini", model })) : [];
-  // Groq only reads text, so it can plan but can't watch footage.
-  const groq: Attempt[] = typeof req.contents === "string" && config.groqKey ? [{ provider: "groq", model: config.groqPlannerModel }] : [];
-  const ordered = config.plannerProvider === "groq" ? [...groq, ...gemini] : [...gemini, ...groq];
-  const seen = new Set<string>();
-  return ordered.filter((a) => !seen.has(`${a.provider}:${a.model}`) && seen.add(`${a.provider}:${a.model}`));
-}
-
-/**
- * A Gemini client whose every request gives up after `timeoutMs`. The SDK sets no timeout of its own (it even turns
- * off Node's), and file uploads take no abort signal, so without this a stalled connection waits forever.
- */
-export function geminiClient(timeoutMs = 120_000) {
-  return new GoogleGenAI({ apiKey: config.geminiKey, httpOptions: { timeout: timeoutMs } });
-}
-
-export async function generate(req: GenerateRequest): Promise<{ res: GenerateContentResponse; model: string; provider: Provider }> {
-  const attempts = attemptsFor(req).slice(0, req.maxAttempts ?? Infinity);
-  if (!attempts.length) throw new AiUnavailable(["no AI key configured"]);
+export async function generate(req: GenerateRequest): Promise<{ res: AiResponse; model: string }> {
+  const models = config.groqKey ? [...new Set([config.groqPlannerModel, ...config.groqFallbackModels])].slice(0, req.maxAttempts ?? Infinity) : [];
+  if (!models.length) throw new AiUnavailable(["no AI key configured"]);
   const failures: string[] = [];
-  for (const { provider, model } of attempts) {
+  for (const model of models) {
     // Past the job's deadline: no point asking the next model.
     throwIfJobAborted();
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), req.timeoutMs);
     const signal = withJob(abort.signal) ?? abort.signal;
     try {
-      const res = provider === "groq" ? await callGroq(req, model, signal) : await callGemini(req, model, signal);
-      return { res, model, provider };
+      return { res: await callGroq(req, model, signal), model };
     } catch (e) {
       throwIfJobAborted();
       failures.push(`${model}: ${abort.signal.aborted ? `no answer within ${Math.round(req.timeoutMs / 1000)}s` : describeError(e)}`);
@@ -80,27 +59,21 @@ export async function generate(req: GenerateRequest): Promise<{ res: GenerateCon
   throw new AiUnavailable(failures);
 }
 
-async function callGemini(req: GenerateRequest, model: string, signal: AbortSignal): Promise<GenerateContentResponse> {
-  const ai = geminiClient(req.timeoutMs + 10_000);
-  return ai.models.generateContent({ model, contents: req.contents, config: { ...req.config, ...thinkingFor(model, req.thinking), abortSignal: signal } });
-}
-
-/** Groq's OpenAI-compatible chat API, shaped like a Gemini response (only .text and .usageMetadata are used). */
-async function callGroq(req: GenerateRequest, model: string, signal: AbortSignal): Promise<GenerateContentResponse> {
+/** Groq's OpenAI-compatible chat completions. */
+async function callGroq(req: GenerateRequest, model: string, signal: AbortSignal): Promise<AiResponse> {
   const schema = req.config?.responseJsonSchema;
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${config.groqKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model,
-      messages: [{ role: "user", content: req.contents as string }],
+      messages: [{ role: "user", content: req.contents }],
       temperature: req.config?.temperature ?? 0.6,
       ...(req.config?.seed !== undefined ? { seed: req.config.seed } : {}),
-      ...(/gpt-oss/.test(model) ? { reasoning_effort: req.thinking === ThinkingLevel.LOW ? "low" : "medium" } : {}),
+      ...(/gpt-oss/.test(model) ? { reasoning_effort: req.thinking } : {}),
       max_completion_tokens: 16_000,
-      // Best-effort schema (optional fields allowed); the caller validates the JSON with zod either way.
       ...(schema
-        ? { response_format: { type: "json_schema", json_schema: { name: "volt_plan", schema } } }
+        ? { response_format: { type: "json_schema", json_schema: { name: "kivo_plan", schema } } }
         : req.config?.responseMimeType === "application/json"
           ? { response_format: { type: "json_object" } }
           : {}),
@@ -112,23 +85,16 @@ async function callGroq(req: GenerateRequest, model: string, signal: AbortSignal
   const j = JSON.parse(body) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
   const text = j.choices?.[0]?.message?.content ?? "";
   if (!text) throw new Error("Groq returned an empty answer");
-  return { text, usageMetadata: { promptTokenCount: j.usage?.prompt_tokens ?? 0, candidatesTokenCount: j.usage?.completion_tokens ?? 0 } } as unknown as GenerateContentResponse;
+  return { text, inputTokens: j.usage?.prompt_tokens ?? 0, outputTokens: j.usage?.completion_tokens ?? 0 };
 }
 
-/** Count tokens against the provider that answered (prices differ ~5x). */
-export function addUsage(usage: Usage, provider: Provider, res: GenerateContentResponse) {
-  const input = res.usageMetadata?.promptTokenCount ?? 0;
-  const output = (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
-  if (provider === "groq") {
-    usage.groqInputTokens += input;
-    usage.groqOutputTokens += output;
-  } else {
-    usage.geminiInputTokens += input;
-    usage.geminiOutputTokens += output;
-  }
+/** Count the tokens of an answer. */
+export function addUsage(usage: Usage, res: AiResponse) {
+  usage.groqInputTokens += res.inputTokens;
+  usage.groqOutputTokens += res.outputTokens;
 }
 
-/** Every provider/model failed. `quota` = they all ran out (free-tier daily limit or billing), so retrying now won't help. */
+/** Every model failed. `quota` = they all ran out (free-tier daily limit or billing), so retrying now won't help. */
 export class AiUnavailable extends Error {
   readonly quota: boolean;
   constructor(readonly failures: string[]) {
@@ -137,7 +103,7 @@ export class AiUnavailable extends Error {
   }
 }
 
-/** One readable line from an SDK/HTTP error (they carry the whole JSON response as the message). */
+/** One readable line from an HTTP error (they carry the whole JSON response as the message). */
 function describeError(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   try {

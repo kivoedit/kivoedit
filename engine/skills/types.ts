@@ -53,7 +53,7 @@ export interface SkillManifest {
     filters?: string[];
     encoders?: string[];
     /** Outside services; the skill degrades as described in `compatibility` when one is missing. */
-    services?: Array<"groq-whisper" | "gemini-vision" | "groq-vision" | "planner-llm" | "pexels" | "pixabay">;
+    services?: Array<"groq-whisper" | "groq-vision" | "planner-llm" | "pexels" | "pixabay">;
     assets?: string[];
   };
   input: string;

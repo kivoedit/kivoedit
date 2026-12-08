@@ -1,9 +1,6 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
-import { createUserContent, GoogleGenAI, MediaResolution } from "@google/genai";
 import { z } from "zod";
-import { addUsage, generate, ThinkingLevel } from "./ai";
-import { videoPart } from "./analyze-gemini";
 import { askVision, contactSheets, frameTimes } from "./analyze-vision";
 import { config } from "./config";
 import { ffmpeg, hdrToSdr, probe } from "./ffmpeg";
@@ -13,7 +10,6 @@ import {
   CAPTION_POSITIONS,
   CAPTION_STYLE_IDS,
   GRADE_IDS,
-  TRANSITIONS,
   VIBES,
   type Aspect,
   type Asset,
@@ -23,7 +19,6 @@ import {
   type Fx,
   type GradeId,
   type GraphicsLevel,
-  type Transition,
   type Usage,
   type Vibe,
 } from "./types";
@@ -32,16 +27,15 @@ import { clamp, errorMessage, mean, median, round3 } from "./util";
 
 /**
  * "Edit like this video": the user shows a video whose editing they like, and its style becomes the edit's settings:
- * the cut rhythm, speed ramps, flashes, shakes, cinema bars, colour, captions, titles, music feel, length and shape.
+ * the cut rhythm, speed ramps, flashes, shakes, cinema bars, colour, captions, titles, length and shape.
  * The reference itself never appears in the edit; only how it was edited is used.
  *
  * FFmpeg measures what can be measured exactly and for free, from tiny thumbnails of every frame: where the cuts are
  * (compared with a little shift allowed, so beat shakes and zoom pulses don't count as cuts), white flashes, speed
  * ramps (shots that race in and then slow down), the colour and black cinema bars; the audio says whether someone
  * talks and whether there is a soundtrack. An AI then tells what only a viewer can: the caption look and where it sits,
- * titles, emojis, zooms, transitions and the music genre. Gemini watches the video when it's set up; otherwise a
- * vision model reads contact sheets of frames. Without any AI the measurements alone still carry the rhythm, effects,
- * colour, length and shape.
+ * titles and emojis. A vision model reads contact sheets of its frames, and Whisper's transcript says how much of it
+ * is spoken. Without any AI the measurements alone still carry the rhythm, effects, colour, length and shape.
  */
 
 /** The start of a reference is enough to read its style, and keeps a long video quick to study. */
@@ -99,35 +93,29 @@ export interface ReferenceMeasure {
   sound: boolean;
 }
 
-/** What a viewer (the AI) saw. Every field has a safe default, so a partial answer still helps. */
+/**
+ * What the vision model saw in the frames: the text and the look. Motion, transitions and sound don't show in still
+ * frames, so FFmpeg's measurements decide those. Every field has a safe default, so a partial answer still helps.
+ */
 const LOOKS = ["natural", "teal", "film", "punch", "mono", "neon", "bright", "soft"] as const;
-const GENRES = ["none", "phonk", "trap", "electronic", "pop", "lofi", "acoustic", "cinematic", "funny", "other"] as const;
 const ViewSchema = z.object({
   summary: z.string().catch(""),
   kind: z.enum(["talking", "voiceover", "montage"]).catch("montage"),
   vibe: z.enum(VIBES).optional().catch(undefined),
-  energy: z.enum(["calm", "medium", "high"]).optional().catch(undefined),
   captions: z.boolean().optional().catch(undefined),
   captionStyle: z.enum(CAPTION_STYLE_IDS).optional().catch(undefined),
   captionPosition: z.enum(CAPTION_POSITIONS).optional().catch(undefined),
   title: z.boolean().optional().catch(undefined),
   textOverlays: z.enum(["none", "few", "many"]).optional().catch(undefined),
   emojis: z.boolean().optional().catch(undefined),
-  zooms: z.boolean().optional().catch(undefined),
-  speedRamps: z.boolean().optional().catch(undefined),
-  shake: z.boolean().optional().catch(undefined),
-  flashes: z.boolean().optional().catch(undefined),
-  transitions: z.array(z.string()).optional().catch(undefined),
-  broll: z.boolean().optional().catch(undefined),
   look: z.enum(LOOKS).optional().catch(undefined),
-  music: z.enum(GENRES).optional().catch(undefined),
 });
 export type ReferenceView = z.infer<typeof ViewSchema>;
 
 /** The reference's style, ready to apply to an edit. null = couldn't tell, so the user's own setting stays. */
 export interface ReferenceStyle {
-  /** How it was read: watched by Gemini, frames read by the vision model, or measured only. */
-  source: "gemini" | "vision" | "measured";
+  /** How it was read: frames read by the vision model, or measured only. */
+  source: "vision" | "measured";
   duration: number;
   aspect: Aspect;
   /** Typical seconds per shot, and how many cuts were seen. */
@@ -139,14 +127,9 @@ export interface ReferenceStyle {
   vibe: Vibe;
   energy: "calm" | "medium" | "high";
   fx: Fx;
-  transitions?: Transition[];
   captions: { on: boolean; style?: CaptionStyleId; position?: CaptionPosition } | null;
   graphics: GraphicsLevel | null;
   emojis: boolean | null;
-  zooms: boolean | null;
-  broll: boolean | null;
-  /** none = someone talks with no music under it; auto = music.  */
-  music: "auto" | "none";
   musicMood?: string;
 }
 
@@ -419,36 +402,6 @@ export function gradeFromColour(c: ReferenceMeasure["colour"]): GradeId | undefi
 
 /* ---------------- viewing (AI) ---------------- */
 
-const VIEW_SCHEMA = {
-  type: "object",
-  properties: {
-    summary: { type: "string", description: "One sentence on HOW the video is edited (pacing, effects, colour, text, music), not what it shows. Max 25 words." },
-    kind: { type: "string", enum: ["talking", "voiceover", "montage"], description: "talking = a person on screen talks to the camera (talking head, podcast); voiceover = footage with a narrator's voice over it; montage = footage cut to music, nobody talking." },
-    vibe: { type: "string", enum: [...VIBES], description: "Closest editing style: hype = fast beat cuts and punch; fitness = aggressive gym/sport cuts; aesthetic = slow, soft, dreamy; cinematic = long shots, film look; funny = meme timing; vlog = story in order; talking = talking head with jump cuts." },
-    energy: { type: "string", enum: ["calm", "medium", "high"] },
-    captions: { type: "boolean", description: "Spoken words appear on screen as captions." },
-    captionStyle: {
-      type: "string",
-      enum: [...CAPTION_STYLE_IDS],
-      description:
-        "Closest caption look: bold = heavy white with the spoken word highlighted yellow; karaoke = colour sweeps word by word; minimal = small clean text; boxed = text on white cards; neon = glowing; classic = elegant italic serif; impact = tall condensed, one or two words at a time; cinema = spaced film subtitles; comic = comic-book; bubble = playful rounded; marker = hand-written; retro = warm 70s.",
-    },
-    captionPosition: { type: "string", enum: [...CAPTION_POSITIONS] },
-    title: { type: "boolean", description: "A big title or hook text in the first seconds." },
-    textOverlays: { type: "string", enum: ["none", "few", "many"], description: "On-screen text other than captions (labels, lists, numbers)." },
-    emojis: { type: "boolean", description: "Emojis pop up on screen." },
-    zooms: { type: "boolean", description: "Punch-in zooms on the speaker or the action." },
-    speedRamps: { type: "boolean", description: "Clips race fast and then drop into slow motion (velocity edit)." },
-    shake: { type: "boolean", description: "Camera-shake hits added on the beat." },
-    flashes: { type: "boolean", description: "White flashes on cuts or beats." },
-    transitions: { type: "array", items: { type: "string", enum: [...TRANSITIONS] }, description: "Transitions between shots: cut, flash, dip (through black), zoom, whip (fast pan blur), glitch, blur, leak (light leak)." },
-    broll: { type: "boolean", description: "Cutaway footage over a speaker's voice." },
-    look: { type: "string", enum: [...LOOKS], description: "teal = dark teal and orange; film = warm faded film, grain; punch = hard contrast, vivid; mono = black and white; neon = magenta and cyan night colour; bright = clean and vivid; soft = pale, low contrast; natural = ungraded." },
-    music: { type: "string", enum: [...GENRES], description: "The soundtrack's genre (none = no music)." },
-  },
-  required: ["summary", "kind", "vibe", "energy", "captions", "title", "textOverlays", "emojis", "zooms", "speedRamps", "shake", "flashes", "transitions", "broll", "look", "music"],
-};
-
 function viewPrompt(m: ReferenceMeasure): string {
   return [
     "A creator wants their own footage edited exactly like this short video. Describe HOW it is edited, not what it shows.",
@@ -479,27 +432,6 @@ async function makeSample(file: string, info: { hdr: boolean; hasAudio: boolean 
   ]);
 }
 
-/** Gemini watches the sample (several frames a second, so flashes, ramps and shakes are visible) and listens. */
-async function viewWithGemini(sample: string, m: ReferenceMeasure, usage: Usage): Promise<ReferenceView> {
-  const ai = new GoogleGenAI({ apiKey: config.geminiKey });
-  const { part, cleanup } = await videoPart(ai, sample);
-  try {
-    const { res, provider } = await generate({
-      model: config.geminiModel,
-      contents: createUserContent([{ ...part, videoMetadata: { fps: m.sampled <= 45 ? 5 : 3 } }, viewPrompt(m)]),
-      config: { responseMimeType: "application/json", responseJsonSchema: VIEW_SCHEMA, mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW, temperature: 0.2 },
-      thinking: ThinkingLevel.LOW,
-      timeoutMs: 60_000,
-      maxAttempts: 2,
-    });
-    addUsage(usage, provider, res);
-    if (!res.text) throw new Error("Gemini returned an empty answer");
-    return ViewSchema.parse(JSON.parse(res.text));
-  } finally {
-    await cleanup?.();
-  }
-}
-
 /** The vision model reads contact sheets of frames: no motion or sound, so it describes the text and the look. */
 async function viewWithFrames(sample: string, info: { width: number; height: number; hasAudio: boolean }, m: ReferenceMeasure, dir: string, usage: Usage): Promise<ReferenceView> {
   const asset: Asset = { id: "ref", path: sample, name: "reference", sha256: "", duration: m.sampled, width: info.width, height: info.height, fps: PROXY_FPS, hasAudio: info.hasAudio, hdr: false };
@@ -519,9 +451,7 @@ async function viewWithFrames(sample: string, info: { width: number; height: num
   const a = body.indexOf("{");
   const b = body.lastIndexOf("}");
   if (a === -1 || b <= a) throw new Error("the vision model's answer had no JSON in it");
-  // Frames can't show motion or sound: those stay unknown (the measurements decide them).
-  const view = ViewSchema.parse(JSON.parse(body.slice(a, b + 1)));
-  return { ...view, zooms: undefined, speedRamps: undefined, shake: undefined, flashes: undefined, transitions: undefined, broll: undefined, music: undefined, energy: undefined };
+  return ViewSchema.parse(JSON.parse(body.slice(a, b + 1)));
 }
 
 /* ---------------- the style ---------------- */
@@ -531,29 +461,25 @@ const nearestAspect = (w: number, h: number): Aspect => {
   return r < 0.8 ? "9:16" : r > 1.25 ? "16:9" : "1:1";
 };
 
-const MOOD_OF: Partial<Record<(typeof GENRES)[number], string>> = { phonk: "phonk", trap: "trap", electronic: "electronic", pop: "pop", lofi: "lofi", acoustic: "acoustic", cinematic: "cinematic", funny: "funny" };
-
 /** Measurements and (when there is one) the AI's view, turned into a style. Pure: tested in scripts/skills-check.ts. */
 export function styleFrom(m: ReferenceMeasure, view: ReferenceView | null, source: ReferenceStyle["source"]): ReferenceStyle {
   // Speech: a transcript's word rate when there is one (FFmpeg's detector is easily fooled by music under a voice).
   const speech = m.wordsPerMinute !== undefined ? m.wordsPerMinute >= 60 : m.speechLike;
-  // A talking head, not a voiceover: Gemini watches and listens; frames alone need the speech to agree; measurements
-  // alone take speech over slow cutting (a narrated montage cuts fast).
-  const talking = view && source === "gemini" ? view.kind === "talking" : view ? view.kind === "talking" && speech : speech && m.pace >= 1.8;
+  // A talking head, not a voiceover: frames need the speech to agree; measurements alone take speech over slow cutting
+  // (a narrated montage cuts fast).
+  const talking = view ? view.kind === "talking" && speech : speech && m.pace >= 1.8;
   const perMinute = (n: number) => (n / Math.max(1, m.sampled)) * 60;
-  const energy = view?.energy ?? (m.pace < 1.1 || perMinute(m.flashes.length) > 8 ? "high" : m.pace > 2.4 ? "calm" : "medium");
+  const energy = m.pace < 1.1 || perMinute(m.flashes.length) > 8 ? "high" : m.pace > 2.4 ? "calm" : "medium";
   const look = view?.look;
   const grade: GradeId | undefined = m.colour.saturation < 4 ? "mono" : look && (GRADE_IDS as readonly string[]).includes(look) ? (look as GradeId) : look === "natural" || look === "bright" || look === "soft" ? undefined : gradeFromColour(m.colour);
   const montage: Vibe | undefined = view?.vibe && view.vibe !== "talking" ? view.vibe : undefined;
   const vibe: Vibe =
     montage ?? (energy === "high" ? "hype" : energy === "calm" ? (m.pace >= 2.2 && (m.letterbox || grade === "film" || grade === "teal") ? "cinematic" : "aesthetic") : talking ? "vlog" : m.pace < 1.6 ? "hype" : "vlog");
-  // Flashes: several measured, or the viewer saw them and at least one was measured.
-  const flash = m.flashes.length >= 3 || (Boolean(view?.flashes) && m.flashes.length >= 1);
   const fx: Fx = {
-    // Ramps: a good share of the shots of a beat-cut edit, or the viewer saw them and some were measured.
-    velocity: !talking && ((m.ramps >= 0.34 && m.cuts.length >= 5 && m.pace < 1.6) || Boolean(view?.speedRamps && m.ramps >= 0.15)),
-    flash,
-    shake: !talking && (m.jolts >= 18 || Boolean(view?.shake && m.jolts >= 6)),
+    // Ramps: a good share of the shots of a beat-cut edit.
+    velocity: !talking && m.ramps >= 0.34 && m.cuts.length >= 5 && m.pace < 1.6,
+    flash: m.flashes.length >= 3,
+    shake: !talking && m.jolts >= 18,
     letterbox: m.letterbox,
     // The cut-out effects aren't read from a reference yet: its style has none of them.
     intro: false,
@@ -561,10 +487,8 @@ export function styleFrom(m: ReferenceMeasure, view: ReferenceView | null, sourc
     clones: false,
     ...(grade ? { grade } : {}),
   };
-  const transitions = view?.transitions?.filter((t): t is Transition => (TRANSITIONS as readonly string[]).includes(t));
   const captions = view && (view.captions || talking) ? { on: Boolean(view.captions), ...(view.captions && view.captionStyle ? { style: view.captionStyle } : {}), ...(view.captions && view.captionPosition ? { position: view.captionPosition } : {}) } : null;
   const graphics: GraphicsLevel | null = view && view.textOverlays !== undefined ? (view.textOverlays === "many" ? "rich" : view.title || view.textOverlays === "few" ? "subtle" : "off") : null;
-  const genre = view?.music;
   return {
     source,
     duration: m.duration,
@@ -575,15 +499,10 @@ export function styleFrom(m: ReferenceMeasure, view: ReferenceView | null, sourc
     vibe,
     energy,
     fx,
-    ...(transitions?.length ? { transitions: [...new Set<Transition>(["cut", ...transitions])] } : {}),
     captions,
     graphics,
     emojis: view?.emojis ?? null,
-    zooms: view?.zooms ?? null,
-    broll: talking && view?.broll !== undefined ? view.broll : null,
-    // Only a talking head with no music under it means "no music": a silent or muted montage still gets music.
-    music: talking && genre === "none" ? "none" : "auto",
-    musicMood: (genre && MOOD_OF[genre]) ?? (energy === "high" && !talking ? "energetic" : energy === "calm" ? "chill" : undefined),
+    musicMood: energy === "high" && !talking ? "energetic" : energy === "calm" ? "chill" : undefined,
   };
 }
 
@@ -603,8 +522,6 @@ export function describeStyle(s: ReferenceStyle): string {
   if (s.graphics === "off") parts.push("no titles");
   else if (s.graphics === "rich") parts.push("lots of on-screen text");
   if (s.emojis) parts.push("emojis");
-  if (s.music === "none") parts.push("no music");
-  else if (s.musicMood && !["energetic", "chill"].includes(s.musicMood)) parts.push(`${s.musicMood} music`);
   parts.push(`${Math.round(s.duration)} s long`);
   return parts.join(" · ");
 }
@@ -628,7 +545,6 @@ export function applyReference(o: EditOptions, s: ReferenceStyle, name: string, 
     // Talking footage still gets a talking edit (decided after watching it); otherwise this style is used.
     reference: { name: name.slice(0, 120), summary: summary.slice(0, 400), vibe: s.vibe },
     fx: { ...o.fx, ...s.fx },
-    ...(s.transitions ? { transitions: s.transitions } : {}),
     ...(s.musicMood ? { musicMood: s.musicMood } : {}),
   };
   if (!o.keepCut) next.pace = s.pace;
@@ -639,9 +555,6 @@ export function applyReference(o: EditOptions, s: ReferenceStyle, name: string, 
   }
   if (!lock.graphics && s.graphics) next.graphics = s.graphics;
   if (s.emojis !== null) next.emojis = s.emojis;
-  if (s.zooms !== null) next.zooms = s.zooms;
-  if (s.broll !== null) next.broll = s.broll;
-  if (!lock.music && s.music === "none" && !o.keepCut) next.music = "none";
   if (!lock.length && !o.keepCut) {
     next.length = o.shorts ? clamp(Math.round(s.duration), 20, 60) : clamp(Math.round(s.duration), 6, 90);
     next.autoLength = false;
@@ -661,19 +574,11 @@ export async function analyzeReference(file: string, opts: { dir: string; usage:
     const measure = await measureReference(file, opts.dir);
     let view: ReferenceView | null = null;
     let source: ReferenceStyle["source"] = "measured";
-    if (opts.ai !== false && (config.geminiKey || config.groqKey)) {
+    if (opts.ai !== false && config.groqKey) {
       const info = await probe(file);
       const sample = path.join(opts.dir, "sample.mp4");
       await makeSample(file, info, sample);
-      if (config.geminiKey) {
-        try {
-          view = await viewWithGemini(sample, measure, opts.usage);
-          source = "gemini";
-        } catch (e) {
-          warnings.push(`Gemini couldn't watch the reference: ${errorMessage(e).slice(0, 200)}`);
-        }
-      }
-      if (!view && config.groqKey && config.visionModel !== "off") {
+      if (config.visionModel !== "off") {
         try {
           const sheets = path.join(opts.dir, "sheets");
           await mkdir(sheets, { recursive: true });
@@ -683,8 +588,8 @@ export async function analyzeReference(file: string, opts: { dir: string; usage:
           warnings.push(`The vision model couldn't read the reference: ${errorMessage(e).slice(0, 200)}`);
         }
       }
-      // Without Gemini's ears, a transcript says how much is spoken (frames and FFmpeg can't tell a voice from music).
-      if (source !== "gemini" && config.groqKey && info.hasAudio) {
+      // A transcript says how much is spoken (frames and FFmpeg can't tell a voice from music).
+      if (info.hasAudio) {
         try {
           const asset: Asset = { id: "ref", path: sample, name: "reference", sha256: "", duration: measure.sampled, width: info.width, height: info.height, fps: PROXY_FPS, hasAudio: true, hdr: false };
           const words = await transcribe(asset, path.join(opts.dir, "speech.flac"), opts.usage);

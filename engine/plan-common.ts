@@ -183,7 +183,6 @@ export function shotFromSegment(ctx: PlanContext, seg: Segment, a: number, b: nu
     strength: clamp(LEVEL_STRENGTH[level] + (ctx.random() - 0.5) * 0.2, 0, 1),
     transitionIn,
     keepAudio: keepAudioFor(ctx, seg),
-    ...(seg.shaky ? { stabilize: true } : {}),
   };
 }
 

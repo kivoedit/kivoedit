@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { parseArgs } from "node:util";
-import { checkGemini, checkGoogle, checkGroq, checkResend, checkStorage, checkWhop, runSetupChecks, type CheckResult } from "../lib/setup-checks";
+import { checkGoogle, checkGroq, checkResend, checkStorage, checkWhop, runSetupChecks, type CheckResult } from "../lib/setup-checks";
 
 const { values } = parseArgs({
   options: {
@@ -94,7 +94,7 @@ async function step(title: string, why: string, key: string, where: string, chec
     const before = process.env[key];
     process.env[key] = v;
     r = await check();
-    // The key is fine but a related setting is out of date (e.g. a retired Gemini model): fix the setting and re-test.
+    // The key is fine but a related setting is out of date (e.g. a retired model): fix the setting and re-test.
     if (r.status === "error" && r.keyOk && r.suggest) {
       for (const [k, val] of Object.entries(r.suggest)) {
         console.log(`   ${k} named something this key can't use, so it's now ${val}.`);
@@ -130,8 +130,13 @@ if (picked) {
 }
 
 if (values.ai || !picked) {
-  await step("Captions — Groq (free to start)", "Speech to text for word-by-word captions and cleaner talking-head cuts. ~$0.04 per hour of audio.", "GROQ_API_KEY", "console.groq.com/keys", checkGroq);
-  await step("AI editing — Google Gemini", "Watches the footage. Turn on billing for this key before real use (free tier: ~20 requests a day).", "GEMINI_API_KEY", "aistudio.google.com/apikey", () => checkGemini({ probe: true }));
+  await step(
+    "AI editing and captions — Groq (free to start)",
+    "Views the clips, plans the edit and writes word-by-word captions. Move the key to the Developer tier before real use (the free tier's per-minute limits are low).",
+    "GROQ_API_KEY",
+    "console.groq.com/keys",
+    checkGroq,
+  );
 }
 
 if (values.google || (!picked && (await yes("Set up “Continue with Google” sign-in now?")))) {
@@ -209,8 +214,8 @@ if (values.whop || (!picked && (await yes("Set up payments (Whop) now? It needs 
 }
 
 console.log("\nSummary:");
-const results = await runSetupChecks({ probe: values.ai || !picked });
-const shown = picked ? results.filter((r) => (values.ai && (r.id === "groq" || r.id === "gemini")) || (values.google && r.id === "google") || (values.resend && r.id === "resend") || (values.r2 && r.id === "storage") || (values.whop && r.id === "whop")) : results;
+const results = await runSetupChecks();
+const shown = picked ? results.filter((r) => (values.ai && r.id === "groq") || (values.google && r.id === "google") || (values.resend && r.id === "resend") || (values.r2 && r.id === "storage") || (values.whop && r.id === "whop")) : results;
 for (const r of shown) console.log(`  ${r.status === "ok" ? "✔" : r.status === "warn" ? "!" : r.status === "missing" ? "·" : "✘"} ${r.name} — ${r.detail}`);
 console.log(picked ? "\nDone. You can close this window." : "\nRestart the web app and the worker (npm run dev / npm run worker) so they pick up the new keys.");
 if (!closed) rl.close();

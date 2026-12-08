@@ -58,7 +58,7 @@ export async function ingestFiles(files: string[], concurrency: number): Promise
   return { assets, warnings };
 }
 
-/** Small, low-fps copy used only for analysis (cheap to upload to Gemini, fast to scan). */
+/** Small, low-fps copy used only for analysis (fast to scan, cheap to cut contact sheets from). */
 /** Frame rate of the analysis proxy: frame n sits at n / PROXY_FPS seconds. */
 export const PROXY_FPS = 10;
 

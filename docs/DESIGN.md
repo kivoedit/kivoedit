@@ -57,7 +57,7 @@ graphics font). Radius: 14px buttons and inputs, 16px cards, full pills for chip
 - **Edit mode**: loading timeline → clean → "Unrendered changes" (banner on the video, pill on the timeline, Render and
   Discard enabled) → rendering → the new version loads clean. Split at playhead needs a clean timeline (the playhead
   belongs to the rendered video). Hand edits are free; AI chat changes use the plan's free changes.
-- **Dev setup banner** (development only): names missing keys (Groq → captions, Gemini → AI editing, music library).
+- **Dev setup banner** (development only): names missing keys (Groq → AI editing and captions, music library).
 - **Motion**: every looping animation stops with "Pause animations" (and starts paused for reduced-motion and
   Save-Data visitors); entrance animations still finish so nothing stays invisible.
 

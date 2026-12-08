@@ -19,7 +19,7 @@ Full product spec: [docs/SPEC.md](docs/SPEC.md).
 | Captions | 12 styles on bundled fonts, word-by-word highlight, any language (Whisper), position (top/middle/bottom) and size, per-word corrections that stick across versions |
 | Chat edits | Plain-language changes ("make it 20s", "switch to square", "remove the motion graphics") + one-tap fixes; every change is a new version |
 | Timeline editor | After the AI's cut: real frame thumbnails, drag to reorder, trim, split at the playhead, speed, motion, transitions, framing, per-shot sound, add shots from any clip, caption style/position/size, transcript fixes, text overlays, music/clip volume, SFX. Rendered exactly as arranged (no AI), free |
-| AI | Gemini watches footage and plans the edit; rule-based fallback when no key or the AI fails |
+| AI | One Groq key: a vision model views every clip, gpt-oss-120b plans the edit and chat changes, Whisper writes the captions. A fallback model steps in when the planner fails, and a rule-based editor when there's no key or the AI is down |
 | MCP | `/api/mcp` (Streamable HTTP) with personal API keys — tools: create from links, upload files, start, status, plain-words edit, **read timeline**, **exact timeline edits** (delete/move/trim/split/add shots, captions, caption fixes, text, audio), list |
 | Plans | Free / Agent / Creator / Pro, counted in videos; reserve on start, refund on failure; free AI changes per video; hand edits always free |
 
@@ -30,7 +30,7 @@ Full product spec: [docs/SPEC.md](docs/SPEC.md).
 | 1 | Engine: analyze → plan → motion graphics → render + SFX | ✅ Tested on generated clips |
 | 2 | Web app: marketing site, login, composer, editor with timeline & chat, connections, billing | ✅ Tested end to end locally |
 | 3 | Backend: API, Postgres job queue, worker, link import, API keys, MCP server, plans & limits | ✅ Tested end to end locally (incl. MCP client calls) |
-| 4 | AI keys (Gemini + Groq) on real footage | ⏳ Needs keys and real clips |
+| 4 | AI key (Groq) on real footage | ⏳ Needs the key and real clips |
 | 5 | Payments: Whop checkout, plan switches, cancel/resume, manage billing, webhooks, quotas by billing period | ✅ Built; signed webhook lifecycle tested locally — needs your Whop account for real checkout |
 | 5b | Google sign-in keys, email (Resend) | ⬜ Needs provider accounts |
 | 6 | Deploy: Dockerfile, `compose.prod.yml` (Caddy HTTPS + web + worker + Postgres), migrations, health check, backups, raw-clip retention, Linux fonts | ✅ Built and tested in Docker locally — see [docs/DEPLOY.md](docs/DEPLOY.md) |
@@ -57,7 +57,7 @@ Sign in with email: in development the sign-in link is printed in the `npm run d
 Browser ── Next.js (pages + /api) ── Postgres (users, projects, versions, jobs, usage)
    │  signed upload URLs                 ▲
    ▼                                     │ claim job (FOR UPDATE SKIP LOCKED)
-Storage (dev: .volt/storage · prod: R2) ◄─ Worker (npm run worker) ── engine (FFmpeg + Gemini + Whisper)
+Storage (dev: .volt/storage · prod: R2) ◄─ Worker (npm run worker) ── engine (FFmpeg + Groq: vision, gpt-oss, Whisper)
 ```
 
 - Videos are reserved from the plan when a job is queued and refunded automatically if it fails.
@@ -132,21 +132,22 @@ Options: `--vibe aesthetic|hype|cinematic|funny|vlog|fitness` · `--length 15|30
 ### Turn on the AI
 
 1. `cp .env.example .env`
-2. Add `GROQ_API_KEY` (console.groq.com/keys → captions) and `GEMINI_API_KEY` (aistudio.google.com/apikey → AI editing). Both have free tiers.
-3. Restart the worker. Optional: `npm run models` lists the Gemini models your key can use (default `gemini-3.8-flash`).
+2. Add `GROQ_API_KEY` (console.groq.com/keys). This one key views the clips, plans the edit and chat changes, and writes and translates the captions. The free tier is for testing (set `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12` on it); production needs Groq's paid Developer tier.
+3. Restart the worker. Optional: `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` and `VISION_MODEL` pick the models (defaults `openai/gpt-oss-120b`, `openai/gpt-oss-20b` and `qwen/qwen3.8-27b`; `VISION_MODEL=off` analyses with FFmpeg only). `npm run check` tests the key and the models.
 
 Full setup and prices: [docs/COSTS.md](docs/COSTS.md).
 
-Without keys, KivoEdit still works: it uses basic footage analysis (motion, color, brightness) and a rule-based editor. That's the fallback if the AI is down.
+Without a key, KivoEdit still works: it uses basic footage analysis (motion, color, brightness) and a rule-based editor. That's the fallback if the AI is down.
 
 ## How the engine works
 
 ```
 clips ─► ingest (probe, hash, HDR detect)
-      ─► analyze each clip   Gemini watches a 640p/10fps proxy → moments with interest/quality/subject position
-                             (fallback: FFmpeg frame stats)          cached by file hash
+      ─► analyze each clip   Groq vision model views contact sheets of a 640p/10fps proxy → moments with
+                             interest/quality/subject position/hook; FFmpeg adds motion and sound
+                             (fallback: FFmpeg measurements only)    cached by file hash
       ─► transcribe speech   Groq Whisper, word timestamps           cached by file hash
-      ─► plan                Gemini writes an edit plan (JSON)       (fallback: rule-based editor)
+      ─► plan                gpt-oss-120b writes the plan (JSON)     (fallback: gpt-oss-20b, then rule-based editor)
       ─► finalize            code validates + fixes the plan: clamp times, allowed effects only,
                              no duplicate footage, cuts snapped to the beat, exact target length
       ─► render              each shot in parallel (crop to 9:16 around subject, zoom/shake/pan,
@@ -160,7 +161,7 @@ Rule: **the AI decides what to show; plain code decides how to render it.** A ba
 | `engine/pipeline.ts` | Runs every stage, caching, fallbacks, cost tracking |
 | `engine/presets.ts` | The 6 vibes as data (pacing, effects, transitions, music mood) |
 | `engine/captionStyles.ts` | The 6 caption looks |
-| `engine/analyze-gemini.ts` / `analyze-heuristic.ts` | Footage understanding |
+| `engine/analyze-vision.ts` / `analyze-heuristic.ts` | Footage understanding (Groq vision model / FFmpeg measurements) |
 | `engine/transcribe.ts` | Groq Whisper |
 | `engine/plan-ai.ts` / `plan-rules.ts` / `finalize.ts` | Edit planning and validation |
 | `engine/render.ts` / `captions.ts` | FFmpeg render and ASS captions |
@@ -172,4 +173,4 @@ Each run writes `.volt/jobs/<id>/` with `edl.json` (the edit plan), `analysis.js
 
 - **Music:** `assets/music/manifest.json` is empty. Add only tracks we hold a license for (with BPM and first-beat offset). `samples/music` is a generated test beat for development only.
 - **Real-footage checks:** iPhone HDR (HLG) tone-mapping, 4K/60fps, portrait rotation, long clips.
-- **Model ID:** `gemini-3-flash-preview` is the documented default; confirm with `npm run models`.
+- **AI models and cost:** the defaults are `openai/gpt-oss-120b` (planner), `openai/gpt-oss-20b` (fallback) and `qwen/qwen3.8-27b` (vision); `npm run check` confirms the account lists the planner and vision models. Move Groq to its paid Developer tier. The per-edit cost on the Groq-only setup is still to be measured.

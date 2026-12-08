@@ -6,7 +6,7 @@ One server runs everything with Docker: **Caddy** (automatic HTTPS) → **web** 
 Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Postgres
                    │            │  signed upload/download URLs
                    │            ▼
-                   │      Cloudflare R2  ◄── worker (FFmpeg + Gemini + Whisper)
+                   │      Cloudflare R2  ◄── worker (FFmpeg + Groq: vision, gpt-oss, Whisper)
 ```
 
 ## What it costs per month
@@ -17,7 +17,7 @@ Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Pos
 | Domain (.com via Cloudflare Registrar) | ~$1 (≈ $10–12/year) |
 | Cloudflare R2 | free up to 10 GB, then $0.015/GB, no download fees |
 | Resend (sign-in emails) | free up to 3,000/month |
-| AI (Gemini watches footage, Groq plans and transcribes) | ~$0.005–0.03 per video (measured), pay as you go |
+| AI (Groq views the footage, plans and transcribes; paid Developer tier) | pay as you go; the per-edit cost on the Groq-only setup is still to be measured before launch |
 | Whop | % per sale only (see whop.com fees) |
 | Off-site backups (a second R2 bucket) | a few cents (one small encrypted dump a night) |
 | Alerts (a Discord or Slack webhook) and uptime check (UptimeRobot) | free |
@@ -66,9 +66,9 @@ In Cloudflare → your domain → **DNS**:
    - Authorized redirect URI: `https://kivoedit.com/api/auth/callback/google`
 3. Copy the Client ID and Client Secret.
 
-## Step 7 — AI keys
-- Gemini: aistudio.google.com/apikey (enable billing for production limits).
-- Groq: console.groq.com/keys.
+## Step 7 — AI key
+- Groq: console.groq.com/keys. One key views the clips, plans the edit and chat changes, and writes the captions.
+  Move the account to the paid Developer tier (pay as you go) for production; the free tier is for testing only.
 
 ## Step 8 — Payments (Whop, production)
 1. In your Whop company (production, not sandbox): finish payout verification, create the **KivoEdit** product with the Agent/Creator/Pro plans (monthly + yearly, optional ₹ versions) and set them to **hidden**.
@@ -144,7 +144,7 @@ punch-in, flash and jolt, without a cut-out.
 ## Capacity (one 2 vCPU / 8 GB server)
 
 Rendering is the only part that needs this server's CPU: uploads and downloads go straight to R2 with signed links, and
-the AI runs at Gemini and Groq. Measured for the production audit on two real 4-clip jobs, pinned to 2 CPUs with this
+the AI runs at Groq. Measured for the production audit on two real 4-clip jobs, pinned to 2 CPUs with this
 server's settings (one worker, `VOLT_CONCURRENCY=2`, `LOOK_TABS=1`) and AI calls off. Treat every
 figure as ±40% until the same two jobs have run on the server itself (launch checklist).
 
@@ -169,7 +169,7 @@ figure as ±40% until the same two jobs have run on the server itself (launch ch
   every job (it fetches them from R2 again for the next change), refuses to start a job with less than
   `MIN_FREE_DISK_GB` (15) free, removes the files of deleted projects and expires its cache by age. `deploy/monitor.sh`
   alerts at 80% and 90% full ([docs/OPERATIONS.md](OPERATIONS.md#disk)).
-- Turn on **Gemini billing** before launch: the free tier allows only ~20 requests per model per day.
+- Move Groq to the paid **Developer tier** before launch: the free tier views only about 2 clips a minute.
 
 ### When to grow
 
@@ -183,7 +183,7 @@ Grow when a measured trigger trips, not on a date: `/api/health` shows how long 
    multi-worker fix from the audit (P1: heartbeat and `locked_by` checks, one job folder per attempt).
 2. **Managed Postgres.** Point-in-time restore replaces the nightly dump, and the database leaves the disk that renders
    fill. Add a connection pooler once more than about five processes connect (each opens up to `DB_POOL_SIZE`, 10).
-3. **More workers** on the same queue, and shared caches in R2 so any worker can serve a change without paying Gemini again.
+3. **More workers** on the same queue, and shared caches in R2 so any worker can serve a change without paying to view the clips again.
 
 ## Launch checklist
 - [ ] `/api/health` OK, sign-in email arrives, Google sign-in works

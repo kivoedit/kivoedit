@@ -7,10 +7,9 @@ server's environment (production). `npm run check` and the dev Setup page test e
 
 | # | Service | What it powers in KivoEdit | Env var | Cost | Where to get it |
 |---|---|---|---|---|---|
-| 1 | **Groq** (connected) | Captions (Whisper), the AI editor that plans every cut (gpt-oss-120b), quick AI viewing of talking clips | `GROQ_API_KEY` | Free tier; pay-as-you-go about $0.002 per edit | console.groq.com/keys |
-| 2 | **Google Gemini** (connected, free tier) | Watches footage without talking (montages, B-roll) to find the best shots | `GEMINI_API_KEY` | Turn on billing before launch: the free tier allows ~20 requests a model a day | aistudio.google.com/apikey |
-| 3 | **Pexels** | B-roll cutaways: stock footage when the speaker names something you can see | `PEXELS_API_KEY` | Free (200 requests an hour, 20,000 a month; unlimited on request) | pexels.com/api: sign up, the key appears at once |
-| 4 | **Pixabay** | Second B-roll source when Pexels has nothing | `PIXABAY_API_KEY` | Free (100 requests a minute) | Log in at pixabay.com, then pixabay.com/api/docs shows your key |
+| 1 | **Groq** (connected) | Views every clip (a vision model), the AI editor that plans every cut and chat change (gpt-oss-120b), captions (Whisper) and caption translation | `GROQ_API_KEY` | Free tier for testing; production needs the paid Developer tier (pay as you go). Per-edit cost still to be measured | console.groq.com/keys |
+| 2 | **Pexels** | B-roll cutaways: stock footage when the speaker names something you can see | `PEXELS_API_KEY` | Free (200 requests an hour, 20,000 a month; unlimited on request) | pexels.com/api: sign up, the key appears at once |
+| 3 | **Pixabay** | Second B-roll source when Pexels has nothing | `PIXABAY_API_KEY` | Free (100 requests a minute) | Log in at pixabay.com, then pixabay.com/api/docs shows your key |
 
 That is the whole list for this release. Everything else below is either built in (no key) or for later.
 
@@ -34,18 +33,17 @@ That is the whole list for this release. Everything else below is either built i
   `assets/models`, run on the worker's CPU. Nothing is sent anywhere and nothing is paid per edit. It cuts out people;
   intros on cars and products freeze without a cut-out.
 
-**`GROQ_API_KEY`:** captions, planning and quick AI viewing. Talking clips are always viewed this way: they are edited
-from the transcript, so Gemini isn't needed for them.
+**`GROQ_API_KEY`:** viewing the clips, planning the edit, chat changes, captions and caption translation. A vision
+model views every clip from numbered contact sheets of its frames to find the best moments, the hook and the subject;
+FFmpeg's measurements add motion and sound, which still frames can't show. Without the key, FFmpeg's measurements and
+the rule-based editor make the edit, with no captions.
 
-**`GEMINI_API_KEY`:** watches each clip without talking (gym, travel, food, aesthetic montages) to find the best
-moments, the shaky ones and the subject. Without it, quick AI viewing does those clips too.
-
-**Edit like this video** (the composer's reference video): FFmpeg measures the cuts, flashes, speed ramps, shakes,
-cinema bars and colour for free. Gemini then watches up to 90 s of the reference (540 px, low media resolution) for
-the caption look, titles, transitions and music feel: about $0.001 a reference. Without Gemini, Groq's vision model
-reads two contact sheets of its frames and Whisper transcribes its sound; with no key at all the measurements alone
-carry the style. Only the reference is sent for this, never the user's footage. TikTok, YouTube and Instagram links
-need `YTDLP_PATH`; otherwise users upload the file or paste a Google Drive, Dropbox or direct link.
+**Edit like this video** (the composer's reference video): FFmpeg measures the cuts and pacing, flashes, speed ramps,
+shakes, cinema bars and colour for free. Groq's vision model then reads two contact sheets of its frames for the
+caption look, titles, on-screen text and emojis, and Whisper transcribes its sound to tell how much of it is spoken.
+Transitions and the music's feel aren't read: frames can't show them. With no key the measurements alone carry the
+style. Only the reference is sent for this, never the user's footage. TikTok, YouTube and Instagram links need
+`YTDLP_PATH`; otherwise users upload the file or paste a Google Drive, Dropbox or direct link.
 
 **`PEXELS_API_KEY` / `PIXABAY_API_KEY`:**
 - **B-roll** in talking videos. The AI planner picks the moments and the search words; without AI, a word list does.
@@ -56,10 +54,11 @@ need `YTDLP_PATH`; otherwise users upload the file or paste a Google Drive, Drop
 
 | Item | Cost |
 |---|---|
-| Groq (captions, planning, quick viewing) | ~$1-5 |
-| Gemini with billing on (montage footage only) | ~$2-8 |
+| Groq (viewing the clips, planning, captions) | To be measured |
 | Pexels + Pixabay | $0 |
-| **Total** | **under ~$15** |
+
+The per-edit cost on the Groq-only setup is still to be measured before launch. Groq's prices are in
+[COSTS.md](COSTS.md); for the vision model's price, check console.groq.com/docs/models.
 
 ## Music and sounds: what we can buy, and what we can't
 

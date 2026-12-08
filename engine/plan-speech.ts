@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { looseText } from "./plan-ai";
@@ -9,7 +8,7 @@ import { GRAPHIC_TYPES, shotDuration, type Broll, type EDL, type Graphic, type S
 import { clamp, overlap } from "./util";
 
 /**
- * The AI editor for talking videos (talking head, podcast, enhance). Gemini reads the transcript as numbered
+ * The AI editor for talking videos (talking head, podcast, enhance). The planner reads the transcript as numbered
  * sentences and decides the story: which sentences to keep, an optional teaser opener, the hook title, and motion
  * graphics anchored to the sentence (or word) they belong to. The word-exact jump cuts are then made inside the
  * chosen sentences, and every graphic is placed where its words land in the final cut.
@@ -261,14 +260,13 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     }),
   ].join("\n");
 
-  const { res, provider } = await generate({
-    model: config.plannerModel,
+  const { res } = await generate({
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut, dense, { broll: wantBroll }), temperature: 0.5, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
   });
-  addUsage(usage, provider, res);
+  addUsage(usage, res);
   if (!res.text) throw new Error("The speech planner returned an empty response");
   const plan = ResponseSchema.parse(JSON.parse(res.text));
   if (process.env.DEBUG_PLAN) console.log("[plan-speech]", JSON.stringify({ broll: plan.broll, wantBroll }));

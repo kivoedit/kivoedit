@@ -161,7 +161,7 @@ export interface Word {
   end: number;
 }
 
-/** One usable moment inside a clip, produced by the analyzer (Gemini or heuristic). */
+/** One usable moment inside a clip, produced by the analyzer (the vision model over FFmpeg measurements, or those alone). */
 export const SegmentSchema = z.object({
   start: z.number(),
   end: z.number(),
@@ -176,8 +176,6 @@ export const SegmentSchema = z.object({
   bestMoment: z.number(),
   /** How well this moment works as the opening shot (clear subject + action from the first frame). Older analyses lack it. */
   hookScore: z.number().min(0).max(1).optional(),
-  /** The camera visibly shakes (handheld walking, jitter): shots from it get stabilised. Older analyses lack it. */
-  shaky: z.boolean().optional(),
 });
 export type SegmentData = z.infer<typeof SegmentSchema>;
 export interface Segment extends SegmentData {
@@ -188,8 +186,8 @@ export interface Segment extends SegmentData {
 export interface ClipAnalysis {
   assetId: string;
   sha256: string;
-  /** gemini = watched the video; vision = a vision model read contact sheets of frames; heuristic = FFmpeg measurements only. */
-  source: "gemini" | "vision" | "heuristic";
+  /** vision = a vision model read contact sheets of frames, over FFmpeg's measurements; heuristic = the measurements only. */
+  source: "vision" | "heuristic";
   summary: string;
   hasSpeech: boolean;
   segments: Segment[];
@@ -225,7 +223,7 @@ export const ShotSchema = z.object({
    * whole shot over a blurred copy of itself (wide scenery, groups, screens filmed sideways).
    */
   fit: z.enum(["crop", "blur"]).optional(),
-  /** Smooth out camera shake (set from the analysis on shaky footage; the user can switch it on or off). */
+  /** Smooth out camera shake: a switch per shot (the editor, the chat or an agent); never set automatically. */
   stabilize: z.boolean().optional(),
   /** Velocity ramp (VELOCITY): races in, then slow motion. The shot then uses VELOCITY_GAIN x its length in footage. */
   velocity: z.boolean().optional(),
@@ -237,12 +235,6 @@ export const ShotSchema = z.object({
   intro: z.object({ at: z.number().min(0.1).max(10), hold: z.number().min(0.5).max(4) }).optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
-
-export interface TextOverlay {
-  text: string;
-  start: number;
-  end: number;
-}
 
 /** A motion graphic on the output timeline, rendered as animated ASS (libass) over the video. */
 export const GraphicSchema = z.object({
@@ -317,8 +309,6 @@ export interface EDL {
   fps: number;
   duration: number;
   shots: Shot[];
-  /** Legacy on-screen texts (rendered as hook graphics). */
-  texts: TextOverlay[];
   graphics: Graphic[];
   /** Accent color for motion graphics (#RRGGBB). */
   accent: string;
@@ -394,15 +384,13 @@ export const ManualEditSchema = z.object({
 export type ManualEdit = z.infer<typeof ManualEditSchema>;
 
 export interface Usage {
-  geminiInputTokens: number;
-  geminiOutputTokens: number;
-  /** Text planning on Groq (gpt-oss), when it answered instead of Gemini. */
+  /** Groq tokens: the planner and the vision model. */
   groqInputTokens: number;
   groqOutputTokens: number;
   whisperSeconds: number;
 }
 
-export const newUsage = (): Usage => ({ geminiInputTokens: 0, geminiOutputTokens: 0, groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
+export const newUsage = (): Usage => ({ groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
 
 export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }) => (s.out - s.in) / (s.speed * (s.velocity ? VELOCITY_GAIN : 1));
 

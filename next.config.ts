@@ -35,7 +35,7 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   // The engine and worker use Node APIs (FFmpeg, fs); keep these server-only packages out of the bundle.
-  serverExternalPackages: ["postgres", "@google/genai"],
+  serverExternalPackages: ["postgres"],
   poweredByHeader: false,
   experimental: {
     // Source maps for the server bundle (files in .next/server, never served). lib/sentry.ts maps web stack frames

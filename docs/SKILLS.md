@@ -6,7 +6,7 @@ Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words add
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into KivoEdit: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-KivoEdit's own FFmpeg code. The result is 62 skills in 7 areas, all running in every edit today; six ideas
+KivoEdit's own FFmpeg code. The result is 52 skills in 7 areas, all running in every edit today; six ideas
 that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
@@ -72,14 +72,13 @@ skills only).
 
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
-| `cutting.silence-removal` Silence removal | Live | Finds where nobody is speaking and nothing is happening, and leaves those parts out of the edit. | On our worker | `options.keepCut` |
-| `cutting.dead-space` Dead-space removal | Live | Scores every moment of the footage and drops the ones that are shaky, dark, repetitive or empty. | Worker + AI provider | `options.exclude` |
-| `cutting.scene-detection` Scene detection | Live | Detects hard cuts and changes of scene inside a clip so a shot never straddles two scenes. | Worker + AI provider | automatic |
+| `cutting.silence-removal` Silence removal | Live | Maps the silent and audible ranges of every clip, leaves the parts where nobody is speaking and nothing is happening out of the edit, and checks the finished file for a silent ending. | On our worker | `options.keepCut` |
+| `cutting.dead-space` Scene detection and dead-space removal | Live | Detects hard cuts and changes of scene so a shot never straddles two scenes, scores every moment of the footage, and drops the ones that are dark, blurred by fast motion or empty. FFmpeg measurements only. | On our worker | `options.exclude` |
 | `cutting.smart-split` Smart clip splitting | Live | Splits long takes into shots of the right length for the chosen style and places the cut points on the beat. | On our worker | `options.vibe`, `options.length` |
 | `cutting.speech-aware` Speech-aware cutting | Live | Cuts only between words and sentences, so nobody is cut off mid-word. | Worker + AI provider | automatic |
 | `cutting.pause-removal` Pause and filler removal | Live | Tightens talking videos: long pauses, false starts and filler gaps between words are closed up as jump cuts. | Worker + AI provider | `options.vibe` |
 | `cutting.highlights` Highlight extraction | Live | Picks the strongest moments across all the clips to fill the target length. | Worker + AI provider | `options.length`, `options.seed` |
-| `cutting.hook-pick` Hook identification | Live | Chooses the strongest opening moment and writes an on-screen hook that matches what is on screen. The format's style brief guides the plan but is never copied onto the screen. | Worker + AI provider | `options.note`, `options.brief`, `options.hookStyle` |
+| `cutting.hook-pick` Hook identification | Live | Opens on the strongest moment and writes a short on-screen hook that matches what is on screen, sized for the first three seconds. The format's style brief guides the plan but is never copied onto the screen. | Worker + AI provider | `options.note`, `options.brief`, `options.hookStyle` |
 | `cutting.shot-flow` Shot flow | Live | Every cut shows something new: no stutter cuts that slice one take into back-to-back pieces, neighbouring shots from different clips on montages, no shot holding the screen too long, a framing change on any jump left inside one take, and the planned closing shot kept long enough to land. Labels follow the footage they name. | On our worker | `options.vibe` |
 
 ### 2. Captions and subtitles
@@ -87,13 +86,11 @@ skills only).
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
 | `captions.transcription` Automatic transcription | Live | Turns speech into text with Whisper large-v3-turbo. | Worker + AI provider | automatic |
-| `captions.word-timestamps` Word-level timestamps | Live | Every caption word carries its own timing, remapped onto the finished edit after cuts and speed changes. | On our worker | `options.captionEdits` |
-| `captions.animated` Animated captions | Live | Captions pop, slide or build word by word, drawn by libass at render time. | On our worker | `options.captions.enabled`, `options.captions.size` |
-| `captions.active-word` Active-word highlighting | Live | The word being spoken lights up in the accent colour while the rest of the line stays put. | On our worker | `options.captions.style` |
+| `captions.word-timestamps` Word-level timestamps | Live | Every caption word carries its own timing and follows the cut: when a shot is trimmed, moved or sped up, its words are remapped onto the finished edit with it. | On our worker | `options.captionEdits` |
+| `captions.animated` Animated captions | Live | Captions pop, slide or build word by word, drawn by libass at render time, and the word being spoken lights up in the accent colour while the rest of the line stays put. | On our worker | `options.captions.enabled`, `options.captions.size`, `options.captions.style` |
 | `captions.styles` Caption styles | Live | Twelve built-in looks, from clean to boxed to neon, each with its own font and motion. | On our worker | `options.captions.style` |
-| `captions.translate` Translated captions | Live | Captions in English, Spanish, Portuguese, French, German, Italian, Indonesian or Hindi: each sentence translated whole, then timed to the speech. Ask in the composer or in chat ("captions in Spanish"). | Worker + AI provider (caption text only) | `options.captions.language` |
+| `captions.translate` Translated captions | Live | Captions in English, Spanish, Portuguese, French, German, Italian, Indonesian or Hindi: each sentence translated whole, then timed to the speech (needs `GROQ_API_KEY`). Ask in the composer or in chat ("captions in Spanish"). | Worker + AI provider (caption text only) | `options.captions.language` |
 | `captions.positioning` Subtitle positioning | Live | Captions sit at the bottom, middle or top, inside the area that phone apps don't cover. | On our worker | `options.captions.position` |
-| `captions.sync` Subtitle synchronisation | Live | Captions follow the cut: when a shot is trimmed, moved or sped up, its words move with it. | On our worker | automatic |
 | `captions.emoji` Emoji pops | Live | A 3D emoji (Fluent Emoji, MIT) springs up above the captions on a word that has one, settles with a float and shrinks away, with a light pop. Loud caption styles only, about one every three seconds at most. | On our worker | `options.emojis` |
 | `captions.keywords` Key-word captions | Live | About one word per phrase (a number, a name, the point) stays in the style's second colour, a touch bigger, while the spoken word still lights up. | On our worker | `options.captions.style` |
 
@@ -101,29 +98,26 @@ skills only).
 
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
-| `motion.titles` Animated titles | Live | Opening titles in five drawn styles: box, poster, cinema, marker and comic. | On our worker | `options.hookStyle`, `options.graphics` |
+| `motion.titles` Animated titles | Live | A hook card to open and a call to action to close, in five drawn styles: box, poster, cinema, marker and comic. | On our worker | `options.hookStyle`, `options.graphics`, `options.note` |
 | `motion.callouts` Lower thirds and callouts | Live | Short labels that name what is on screen, placed clear of faces in talking videos. | On our worker | `options.graphics` |
 | `motion.text-animation` Text animations | Live | Numbers count up, lists build line by line and key words get emphasis as they are said. | Worker + AI provider | `options.graphics` |
 | `motion.velocity` Velocity ramps | Live | Every montage shot races in and drops into slow motion, so each cut lands like a hit, with a deep whoosh where it slows; cuts stay on the beat. Velocity templates use two-beat shots. | On our worker | `options.fx.velocity` |
 | `motion.beat-fx` Beat flashes and shakes | Live | A camera shake on every beat and a white flash on every bar (at most one a second). | On our worker | `options.fx.shake`, `options.fx.flash` |
-| `motion.character-intro` Character intro | Live | The opening freezes on the subject on a beat: the background turns dark black and white, the subject pops out as a sticker with a white outline, the title slams in with a hit, and the video plays on from the drop. People are cut out on any worker (MODNet); cars and products need the optional BiRefNet_lite model on a 16 GB+ worker, and without a cut-out the freeze still lands with a punch-in, flash and jolt. | On our worker | `options.fx.intro` |
+| `motion.character-intro` Character intro | Live | The opening freezes on the subject on a beat: the background turns dark black and white, the subject pops out as a sticker with a white outline, the title slams in with a hit, and the video plays on from the drop. The cut-out is for people only (MODNet at 512 px); on cars and products the intro still freezes and lands, without a cut-out, with a punch-in, flash and jolt. | On our worker | `options.fx.intro` |
 | `motion.beat-outline` Beat outline | Live | A glowing neon outline round the person flashes on every beat, in the template's colour. Every shot is judged on a quick look first (size, height in frame, holes, ragged edge), so it only appears where the cut-out is clean; small holes are filled so it follows the silhouette. | On our worker | `options.fx.outline` |
 | `motion.clone-trail` Clone trail | Live | On the drop and every four bars after, three tinted copies of the person trail behind them and fade, never across a cut and only on shots with a clean cut-out. | On our worker | `options.fx.clones` |
 | `motion.transitions` Transitions | Live | Cut, flash, dip, zoom, whip, glitch, blur-in and a warm light leak, chosen per style and never more than the style allows, each with its own sound. | On our worker | `options.animation` |
 | `motion.overlays` Dynamic overlays | Live | A progress bar and the watermark on free videos (their sounds come from `audio.sound-design`). | On our worker | `options.watermark` |
-| `motion.intro-outro` Intro and outro | Live | A hook card to open and a call to action to close, in the style's own look. | On our worker | `options.note` |
 | `motion.text-story` On-screen story for silent clips | Live | Footage with no talking still tells a story: a hook that matches the first shot, labels that name each moment as it happens, a big word on the strongest beat and an end card. | Worker + AI provider | `options.graphics` |
-| `motion.designed-looks` Depth word | Live | A giant word behind the person's head on every key phrase, like a magazine cover: the person is cut out of the frame only while a word is behind them, the fill changes each section, and each word lands with a deep hit. If the look can't be drawn, the edit renders with the classic graphics. | On our worker (Chrome) | `options.design`, `LOOK_TABS` |
+| `motion.designed-looks` Depth word | Live | A giant word behind the person's head on every key phrase, like a magazine cover: the person is cut out of the frame only while a word is behind them, the fill changes each section, and each word lands with a deep hit. The person is found with MODNet (Apache-2.0, ONNX Runtime on the worker's CPU), a building block shared with the beat outline, the clone trail and the character intro. If the look can't be drawn, the edit renders with the classic graphics. | On our worker (Chrome) | `options.design`, `LOOK_TABS`, `MATTE_THREADS` |
 
 ### 4. Audio editing
 
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
 | `audio.loudness` Loudness normalisation | Live | Every export lands at the level social apps play at: −14 LUFS with peaks under −2 dBTP. | On our worker | automatic |
-| `audio.noise-reduction` Noise reduction | Live | Removes rumble and steady background noise from talking videos. | On our worker | `options.vibe` |
-| `audio.silence-detection` Silence detection | Live | Maps the silent and audible ranges of every clip, and checks the finished file for a silent ending. | On our worker | automatic |
 | `audio.ducking` Audio ducking | Live | Music drops automatically under speech and comes back in the gaps. | On our worker | `options.music` |
-| `audio.voice-enhancement` Voice enhancement | Live | Evens out the level of a voice and adds a little presence, the way a podcast editor would. | On our worker | automatic |
+| `audio.voice-enhancement` Voice clean-up | Live | Removes rumble and steady background noise from talking videos, evens out the level of the voice and adds a little presence, the way a podcast editor would. | On our worker | `options.vibe` |
 | `audio.music-sync` Music synchronisation | Live | Picks a track that matches the mood (a template can ask for its own feel, such as phonk for a car edit), starts it on a strong bar and lands the cuts on its beats. Seven tracks are built in, including a drift-phonk track. | On our worker | `options.music`, `options.musicSeed` |
 | `audio.joins` Click-free joins and fades | Live | Every cut gets a few milliseconds of fade so there are no clicks, and the music fades out at the end. | On our worker | automatic |
 | `audio.sound-design` Sound design | Live | Every effect belongs to something on screen (a transition, a zoom, a B-roll cutaway, a title, an emoji, a number landing, list steps rising in pitch) or to a word worth underlining (a till on "money", a shutter on "photo"); placed on its sync point, levelled, lowered under speech, thinned so structure wins. Hype edits get a riser into a bass drop. | On our worker | `options.sfx`, `options.vibe` |
@@ -135,26 +129,22 @@ skills only).
 |---|---|---|---|---|
 | `visual.color-grade` Colour grading | Live | Each style has its own look, with captions kept pure white on top. Templates can swap in their own grade (teal, warm film with grain, punchy reds, black and white, neon) and add cinema bars. | On our worker | `options.colorGrade`, `options.vibe` |
 | `visual.hdr` HDR to SDR | Live | iPhone and other HDR footage is tone-mapped so it doesn't look washed out next to normal clips. | On our worker | automatic |
-| `visual.reframe` Smart reframing | Live | Crops to 9:16, 1:1 or 16:9 around the subject instead of the centre of the frame. | Worker + AI provider | `options.aspect` |
-| `visual.camera-moves` Camera moves | Live | Slow zooms, punch-ins, pans and a controlled shake add movement to still shots. | On our worker | `options.animation` |
+| `visual.reframe` Aspect ratio and smart reframing | Live | One edit, three shapes (vertical, square, wide), cropped around the subject instead of the centre of the frame. Subject positions come from the Groq vision reading; without a key the crop is centred. | Worker + AI provider (up to 24 still frames per clip) | `options.aspect` |
+| `visual.camera-moves` Camera moves and zooms | Live | Slow zooms, punch-ins, pans and a controlled shake add movement to still shots. On talking edits, zooms land on the words that matter: a punch on an emphasis, a number or a key word, a slow push on a new point; inside one shot, towards the face, never a soft crop. | On our worker | `options.animation`, `options.zooms` |
 | `visual.upscale` Sharp upscaling | Live | Small or cropped footage is scaled with Lanczos and lightly sharpened so it holds up at 1080p. | On our worker | `options.resolution` |
-| `visual.stabilize` Video stabilisation | Live | Shaky handheld moments are smoothed automatically, with a slight push-in that hides the moving edge. One switch per shot in the editor. | Worker + AI provider | `shot.stabilize` |
+| `visual.stabilize` Video stabilisation | Live | Shaky handheld shots are smoothed, with a slight push-in that hides the moving edge. One switch per shot in the editor, or ask in the chat. Not switched on automatically: frame measurements can't tell camera shake from a fast-moving subject. | On our worker | `shot.stabilize` |
 | `visual.blur-fill` Blurred background fill | Live | Sideways or wide clips can show the whole shot inside a vertical video, over a soft blurred copy of themselves, instead of being cropped. | On our worker | `shot.fit` |
-| `visual.person-cutout` Person cut-out | Live | Finds the person in every frame (a soft matte that keeps hair and edges) so graphics can sit behind them or the background can be replaced. MODNet (Apache-2.0) run with ONNX Runtime on the worker's CPU. | On our worker | `MATTE_THREADS` |
 | `visual.broll` AI B-roll | Live | When the speaker names something you can see, matching stock footage cuts over them while they keep talking; the planner picks the moments and search words, each cutaway follows its word through later edits. | Worker + Pexels/Pixabay (search words only) | `options.broll`, `PEXELS_API_KEY`, `PIXABAY_API_KEY`, `BROLL_DIR` |
-| `visual.auto-zoom` Auto zooms | Live | A punch on an emphasis, a number or a key word, a slow push on a new point; inside one shot, towards the face, never a soft crop. | On our worker | `options.zooms` |
-| `visual.quick-view` Quick AI viewing | Live | A vision model on Groq reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit opens on a real hook, skips unusable footage and crops around the subject. It views every clip where someone talks (those are edited from the transcript), and any clip Gemini can't watch. | Worker + AI provider (12 still frames per clip) | `VISION_MODEL` |
+| `visual.quick-view` Quick AI viewing | Live | A vision model on Groq reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit opens on a real hook, skips unusable footage and crops around the subject. It reads every clip. | Worker + AI provider (up to 24 still frames per clip) | `VISION_MODEL` |
 
 ### 6. Short-form intelligence
 
 | Skill | Status | What it does | Runs | Controlled by |
 |---|---|---|---|---|
-| `shortform.hooks` Hook structures | Live | Opens on the strongest moment with a short written hook, sized for the first three seconds. | Worker + AI provider | `options.note` |
 | `shortform.talking-clips` Conversational clip extraction | Live | For talking videos, picks the sentences that make one complete point and keeps them in order. | Worker + AI provider | `options.length` |
 | `shortform.long-to-shorts` Long video → Shorts | Live | One long talking video becomes 2-5 Shorts in one go, each a different self-contained moment that opens on its strongest line; each avoids the footage the ones before it used. | Worker + AI provider (transcript only) | composer tab, `variations`, `options.length` |
 | `shortform.pacing` Storytelling and pacing | Live | Seven styles set how fast the cuts come, how much moves and how the music sits. | On our worker | `options.vibe`, `options.autoVibe` |
-| `shortform.edit-like` Edit like this video | Live | Show a video whose editing you love and your footage is edited the same way: its cut rhythm, speed ramps, white flashes, beat shakes, cinema bars, grade, caption look, titles, transitions, music feel, length and shape. FFmpeg measures what it can (cuts, flashes, ramps, shakes, bars, colour) for free; Gemini, or the vision model on Groq, sees the rest. Settings the user picked stay theirs, and the reference never appears in the edit. | Worker + AI provider (the reference only) | composer's Edit like a video, `options.pace`, `options.transitions` |
-| `shortform.aspect` Aspect-ratio conversion | Live | One edit, three shapes: vertical, square and wide. | On our worker | `options.aspect` |
+| `shortform.edit-like` Edit like this video | Live | Show a video whose editing you love and your footage is edited the same way: its cut rhythm, speed ramps, white flashes, beat shakes, cinema bars, grade, caption look, titles, length and shape. FFmpeg measures what it can (cuts, flashes, ramps, shakes, bars, colour) for free; Groq vision reads the caption look and titles from its frames and Whisper says how much is spoken; with no key the measurements carry the style alone. Settings the user picked stay theirs, and the reference never appears in the edit. | Worker + AI provider (the reference only) | composer's Edit like a video, `options.pace` |
 | `shortform.platform-fit` Social-media formatting | Live | Tells you which platforms the finished file can be posted to as it is. | On our worker | automatic |
 | `shortform.chat-edits` Edits in plain words | Live | Ask for a change in a sentence, or tap a suggestion such as shorter, more movement or new music. | Worker + AI provider | automatic |
 

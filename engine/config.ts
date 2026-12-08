@@ -19,41 +19,22 @@ const num = (v: string | undefined, fallback: number) => {
 
 /** All engine settings come from env vars so the same code runs locally, in the worker and in Docker. */
 export const config = {
-  get geminiKey() {
-    return process.env.GEMINI_API_KEY ?? "";
+  /** One key for all of the AI: viewing the clips, planning the edit, captions (Whisper). */
+  get groqKey() {
+    return process.env.GROQ_API_KEY ?? "";
   },
-  get geminiModel() {
-    // Stable Flash model (Nov 2026). Cheaper alternatives: gemini-3.5-flash-lite, gemini-3-flash-preview (legacy).
-    return process.env.GEMINI_MODEL || "gemini-3.8-flash";
-  },
-  get plannerModel() {
-    return process.env.PLANNER_MODEL || this.geminiModel;
-  },
-  /**
-   * Who plans the edit from text (moment list, transcript, chat request). "groq" = gpt-oss on Groq: ~5x cheaper than
-   * Gemini, very fast, generous free tier. "gemini" = Gemini first. Either way the other one is the fallback.
-   * Watching footage always needs Gemini (video understanding).
-   */
-  get plannerProvider(): "gemini" | "groq" {
-    return process.env.PLANNER_PROVIDER === "groq" ? "groq" : "gemini";
-  },
+  /** Plans the edit from text: the moment list, the transcript, the chat request. */
   get groqPlannerModel() {
     return process.env.GROQ_PLANNER_MODEL || "openai/gpt-oss-120b";
   },
-  /** Tried in order when the main model is slow, busy, out of quota or retired (comma-separated in GEMINI_FALLBACK_MODEL). */
-  get geminiFallbackModels(): string[] {
-    return (process.env.GEMINI_FALLBACK_MODEL || "gemini-3.5-flash,gemini-3.5-flash-lite")
+  /** Tried in order when the planner is slow, busy, out of quota or retired (comma-separated in GROQ_FALLBACK_MODEL). */
+  get groqFallbackModels(): string[] {
+    return (process.env.GROQ_FALLBACK_MODEL || "openai/gpt-oss-20b")
       .split(",")
       .map((m) => m.trim())
       .filter(Boolean);
   },
-  get groqKey() {
-    return process.env.GROQ_API_KEY ?? "";
-  },
-  /**
-   * Vision model on Groq that "watches" clips from contact sheets of frames: fast and reliable, used when Gemini is
-   * slow, out of quota or not set up. VISION_MODEL=off turns it off.
-   */
+  /** Vision model on Groq that views each clip from contact sheets of its frames. VISION_MODEL=off: FFmpeg only. */
   get visionModel() {
     return process.env.VISION_MODEL || "qwen/qwen3.8-27b";
   },
@@ -91,12 +72,6 @@ export const config = {
     return Math.max(1, num(process.env.VOLT_CONCURRENCY, Math.max(2, Math.min(6, Math.floor(cpus().length / 2)))));
   },
   prices: {
-    get geminiInput() {
-      return num(process.env.GEMINI_INPUT_PRICE, 0.75);
-    },
-    get geminiOutput() {
-      return num(process.env.GEMINI_OUTPUT_PRICE, 3.75);
-    },
     get whisperPerHour() {
       return num(process.env.GROQ_WHISPER_PRICE_PER_HOUR, 0.04);
     },

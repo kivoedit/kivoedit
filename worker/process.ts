@@ -49,13 +49,13 @@ export function noticeText(notices: Notice[]): string {
   if (has("no_ai"))
     out.push(
       DEV
-        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: add GEMINI_API_KEY to .env — free key at aistudio.google.com/apikey — and restart the worker.)"
+        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: add GROQ_API_KEY to .env — free key at console.groq.com/keys — and restart the worker.)"
         : "This version was made with KivoEdit's basic editor.",
     );
   else if (has("ai_quota"))
     out.push(
       DEV
-        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: the free Gemini tier allows about 20 requests per model per day — turn on billing for the key in Google AI Studio.)"
+        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: Groq's free tier has low per-minute limits — upgrade the key to the Developer tier at console.groq.com/settings/billing.)"
         : "The AI is very busy right now, so I used KivoEdit's basic editor for this one. Ask for a new take in a few minutes.",
     );
   else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used KivoEdit's basic editor. Ask for a new take to try again.");
@@ -392,7 +392,7 @@ async function runRevise(job: Job) {
           options: baseOptions,
           edit: hand.edit,
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
-          onProgress: progressWriter(job.id, [0, 1]),
+            onProgress: progressWriter(job.id, [0, 1]),
           // Same cap as startRevision (lib/actions.ts), checked again on the clamped result before anything renders.
           maxSeconds: handEditMaxSeconds(base.duration),
         })
@@ -401,7 +401,7 @@ async function runRevise(job: Job) {
           options: baseOptions,
           revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
-          onProgress: progressWriter(job.id, [0, 1]),
+            onProgress: progressWriter(job.id, [0, 1]),
         });
     if (hand?.reply) result.reply = hand.reply;
   } catch (e) {

@@ -9,8 +9,6 @@ import { levelGain, pickSound, soundLibrary, soundPcm } from "./sfx-library";
  * and rendered into one stereo WAV that the final pass mixes under the music.
  */
 export type { SoundCategory };
-/** Kept for older callers: an effect kind is a sound category. */
-export type SfxKind = SoundCategory;
 
 export interface SfxEvent {
   /** When it should land on the output timeline (its sync point meets this time). */
@@ -125,4 +123,4 @@ export async function writeSfxTrack(events: SfxEvent[], duration: number, file: 
 /** Every category the designer may ask for, with what it is: shown to the AI planner and listed by the MCP server. */
 export const soundMenu = () => Object.entries(CATEGORY).map(([id, c]) => ({ id: id as SoundCategory, label: c.label }));
 
-export { designSound, sfxEvents } from "./sound-design";
+export { designSound } from "./sound-design";

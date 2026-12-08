@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { analyzeGemini } from "./analyze-gemini";
 import { analyzeHeuristic } from "./analyze-heuristic";
 import { analyzeVision } from "./analyze-vision";
 import { timelineWords } from "./captions";
@@ -156,8 +155,6 @@ function toCache(a: ClipAnalysis): CachedAnalysis {
 export function estimateCost(usage: Usage): number {
   const p = config.prices;
   return (
-    (usage.geminiInputTokens / 1e6) * p.geminiInput +
-    (usage.geminiOutputTokens / 1e6) * p.geminiOutput +
     ((usage.groqInputTokens ?? 0) / 1e6) * p.groqInput +
     ((usage.groqOutputTokens ?? 0) / 1e6) * p.groqOutput +
     (usage.whisperSeconds / 3600) * p.whisperPerHour
@@ -201,11 +198,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       timingsMs[name] = Math.round(performance.now() - t0);
     }
   };
-  const useGemini = Boolean(config.geminiKey);
-  // Quick AI viewing from frames (Groq vision): when Gemini is slow, out of quota or not set up.
+  // AI viewing from contact sheets of frames (Groq vision); FFmpeg's measurements underneath, and alone without it.
   const useVision = Boolean(config.groqKey) && config.visionModel !== "off";
-  // Planning reads text, so either provider can do it (ai.ts picks the order and falls back).
-  const usePlanner = Boolean(config.geminiKey || config.groqKey);
+  // Planning reads text (the moment list, the transcript, the request): gpt-oss on Groq.
+  const usePlanner = Boolean(config.groqKey);
   const run = limiter(config.concurrency);
 
   // 1. Ingest
@@ -224,47 +220,32 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     Promise.all(
       assets.map((asset) =>
         run(async () => {
-          // v2: medium-detail viewing + hook scores. Older cache files are simply re-watched once.
-          // Best first: Gemini watching the video, then the vision model reading frames, then FFmpeg measurements.
-          const geminiCache = path.join(cacheDir, `analysis-gemini-v2-${asset.sha256}.json`);
-          const visionCache = path.join(cacheDir, `analysis-vision-v1-${asset.sha256}.json`);
+          // Vision v2 reads twice as many frames; older vision files are simply read again once.
+          const visionCache = path.join(cacheDir, `analysis-vision-v2-${asset.sha256}.json`);
           const heuristicCache = path.join(cacheDir, `analysis-heuristic-${asset.sha256}.json`);
           const cachedIn = async (file: string) => {
             const c = await readJson<CachedAnalysis>(file);
             return c ? fromCache(asset, c) : null;
           };
-          // Gemini watches footage without talking (montages, B-roll), where picking the best shots is the whole edit.
-          // Talking footage is edited from its transcript, so quick frame viewing is enough there and Gemini's cost and
-          // wait are saved.
-          const geminiHere = useGemini && !(useVision && voice.get(asset.id)?.speechLike);
-          let result: ClipAnalysis | null = await cachedIn(geminiCache);
-          if (!result && !geminiHere) result = useVision ? await cachedIn(visionCache) : await cachedIn(heuristicCache);
+          let result: ClipAnalysis | null = await cachedIn(useVision ? visionCache : heuristicCache);
           if (!result) {
             const proxy = path.join(jobDir, "proxy", `${asset.id}.mp4`);
             await makeProxy(asset, proxy);
-            if (geminiHere) {
+            // FFmpeg's measurements (motion, scene cuts, exposure, colour, sound) first: the vision model builds on
+            // them, and they stand in for it when it can't answer.
+            const measured = await analyzeHeuristic(asset, proxy);
+            if (useVision) {
               try {
-                result = await analyzeGemini(asset, proxy, usage, useVision);
-                await writeFile(geminiCache, JSON.stringify(toCache(result)));
+                result = await analyzeVision(asset, proxy, usage, measured);
+                await writeFile(visionCache, JSON.stringify(toCache(result)));
               } catch (e) {
-                if (e instanceof AiUnavailable && e.quota) quotaHit = true;
-                warnings.push(`Gemini couldn't watch ${asset.name}${useVision ? ", used quick AI viewing instead" : ", used basic analysis instead"}: ${errorMessage(e).slice(0, 200)}`);
-              }
-            }
-            if (!result && useVision) {
-              result = await cachedIn(visionCache);
-              if (!result) {
-                try {
-                  result = await analyzeVision(asset, proxy, usage);
-                  await writeFile(visionCache, JSON.stringify(toCache(result)));
-                } catch (e) {
-                  warnings.push(`Quick AI viewing failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
-                }
+                if (/rate.?limit|429|quota/i.test(errorMessage(e))) quotaHit = true;
+                warnings.push(`AI viewing failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
               }
             }
             if (!result) {
-              result = await analyzeHeuristic(asset, proxy);
-              if (!useGemini && !useVision) await writeFile(heuristicCache, JSON.stringify(toCache(result)));
+              result = measured;
+              if (!useVision) await writeFile(heuristicCache, JSON.stringify(toCache(result)));
             }
           }
           report("analyze", `Watched ${++analyzed}/${assets.length} clips`, 0.08 + 0.37 * (analyzed / assets.length));
@@ -274,19 +255,15 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     ),
   );
   const notices = new Set<Notice>();
-  if (!useGemini && !useVision) {
-    warnings.push("No GEMINI_API_KEY or GROQ_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
+  if (!useVision && !usePlanner) {
+    warnings.push("No GROQ_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
     notices.add("no_ai");
   } else if (analyses.some((a) => a.source === "heuristic")) notices.add(quotaHit ? "ai_quota" : "ai_failed");
 
-  // 3. Speech: the audio check above decides which clips to transcribe when the footage analysis is basic, and keeps
-  //    talking footage whole (cut at pauses) when there's no transcript.
+  // 3. Speech: the audio check above decides which clips to transcribe, and keeps talking footage whole (cut at
+  //    pauses) when there's no transcript.
   report("transcribe", "Listening for speech", 0.46);
-  const speechAssets = assets.filter((a) => {
-    if (!a.hasAudio) return false;
-    const an = analyses.find((x) => x.assetId === a.id)!;
-    return voice.get(a.id)?.speechLike || (an.source === "gemini" && an.hasSpeech);
-  });
+  const speechAssets = assets.filter((a) => a.hasAudio && voice.get(a.id)?.speechLike);
   const { transcribed: transcribedIds, failed } = await timed("transcribe", () => transcribeAll(speechAssets, analyses, cacheDir, jobDir, usage, warnings, run));
 
   // Speech flags from the analyzer are guesses; the transcript is the truth, and the audio is the next best thing.
@@ -305,13 +282,13 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       a.hasSpeech = true;
       for (const s of a.segments) s.hasSpeech = v.phrases.some((p) => overlap(p.start, p.end, s.start, s.end) >= 0.4 * (s.end - s.start));
       notices.add("speech_from_audio");
-    } else if (a.source !== "gemini") {
+    } else {
       // Frames and FFmpeg can't hear: without speech in the audio, nobody talks.
       a.hasSpeech = false;
       for (const s of a.segments) s.hasSpeech = false;
     }
   }
-  const spokeWithoutWords = analyses.some((a) => !transcribedIds.has(a.assetId) && (a.phrases?.length || (a.source === "gemini" && a.hasSpeech)));
+  const spokeWithoutWords = analyses.some((a) => !transcribedIds.has(a.assetId) && a.phrases?.length);
   if (options.captions.enabled && spokeWithoutWords) {
     if (!config.groqKey) {
       warnings.push("No GROQ_API_KEY: captions were skipped.");
@@ -699,7 +676,6 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     ...size,
     duration,
     shots,
-    texts: [],
     graphics,
     sfx: options.sfx,
     music,

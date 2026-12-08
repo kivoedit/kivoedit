@@ -256,8 +256,3 @@ export function thin(events: SfxEvent[], duration: number, density: number): Sfx
   }
   return keep.sort((a, b) => a.t - b.t);
 }
-
-/** Older callers: the effects for an edit without a designed look. */
-export function sfxEvents(edl: EDL, opts: { graphics?: boolean } = {}): SfxEvent[] {
-  return designSound({ edl: opts.graphics === false ? { ...edl, graphics: [] } : edl });
-}

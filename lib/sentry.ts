@@ -4,7 +4,7 @@
  *
  * What goes to Sentry: everything reportError() and alert() report (lib/alert.ts), tagged `alert:<key>`, plus errors
  * nothing caught in the web server. Nothing else: no performance traces or sessions, and the SDK doesn't rewrite
- * libraries (postgres, the AWS and Gemini SDKs) as they load. Web stack frames are mapped back to our source files
+ * libraries (postgres, the AWS SDK) as they load. Web stack frames are mapped back to our source files
  * through the build's source maps (mapBuildFrames).
  *
  * Privacy: the SDK collects no IP addresses, cookies, headers, query strings, request or response bodies, user details
@@ -158,7 +158,7 @@ export function sentryOptions(service: Service, sdk: Pick<SentrySdk, "httpIntegr
       // Breadcrumbs of outgoing requests only: no sessions per incoming request, no spans, no trace headers.
       sdk.httpIntegration({ sessions: false, spans: false, tracePropagation: false, disableIncomingRequestSpans: true }),
     ],
-    // No sentry-trace / baggage headers on requests to R2, Gemini, Whop or Resend.
+    // No sentry-trace / baggage headers on requests to R2, Groq, Whop or Resend.
     tracePropagationTargets: [],
     // Errors only: no load-time rewriting of libraries (it exists for tracing), and error messages stay as thrown.
     enableRuntimeChannelInjection: false,

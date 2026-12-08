@@ -14,7 +14,7 @@ interface FrameStat {
  * - YDIF (frame-to-frame change) for motion and hard scene cuts
  * - SATAVG (colorfulness) and YAVG (brightness) for visual appeal / exposure
  * - silencedetect for "something audible happens here"
- * It can't understand content like Gemini, but it always works and keeps the product usable if the AI is down.
+ * It can't understand content like the vision model, but it always works and keeps the product usable if the AI is down.
  */
 export async function analyzeHeuristic(asset: Asset, proxy: string): Promise<ClipAnalysis> {
   const { stderr } = await ffmpeg([

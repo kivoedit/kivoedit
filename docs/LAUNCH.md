@@ -8,22 +8,21 @@ saves it to `.env` only when it works. In development, **KivoEdit → Setup** (`
 
 ---
 
-## 1. AI keys — makes the editor actually smart (≈10 min, free to start)
+## 1. AI key — makes the editor actually smart (≈10 min, free to start)
 
 | Key | Where | What it turns on |
 |---|---|---|
-| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Word-by-word captions, filler-word removal, exact jump cuts, planning the edit, and quick AI viewing of clips when Gemini can't answer |
-| `GEMINI_API_KEY` | aistudio.google.com → *Get API key* → *Create API key* | Watching the whole video (the best footage understanding), AI shot picks, chat changes |
+| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Viewing every clip, AI shot picks, planning the edit, chat changes, word-by-word captions and their translation, filler-word removal, exact jump cuts |
 
-1. Create both keys (sign in with Google for AI Studio; any email for Groq).
-2. In the KivoEdit folder: `npm run setup` → paste each key when asked.
+1. Create the key (any email works for Groq).
+2. In the KivoEdit folder: `npm run setup` → paste the key when asked.
 3. Restart both processes: stop and re-run `npm run dev` and `npm run worker` (both start Docker Desktop and the
    database first if they aren't running).
 4. Test: make a video from a clip of you talking. You should get captions and a chat reply that knows the content.
 
-Free tiers are fine for testing. Before real users upload footage, turn on billing for the Gemini API key (paid tier
-content isn't used to train Google's models) and add a payment method in Groq. On the free tiers Gemini often doesn't
-answer in time and Groq's vision model takes about 2 clips a minute, so edits with many clips are slow until then.
+The free tier is fine for testing: set `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12` there. Groq's vision model
+takes about 2 clips a minute on it, so edits with many clips are slow. Before real users upload footage, add a payment
+method in Groq to move to its paid Developer tier (pay as you go).
 
 ## 2. Music library (before launch, optional)
 
@@ -103,14 +102,14 @@ Full details: [DEPLOY.md](DEPLOY.md). In short:
 
 - Set `SUPPORT_EMAIL`, `LEGAL_ENTITY`, `LEGAL_ADDRESS` and `LEGAL_JURISDICTION` (they fill in `/terms`, `/privacy`,
   `/refunds` and `/cookies`), then have a lawyer read those four pages for your country.
-- Turn on **Gemini billing** — the Privacy Policy says footage is processed under Google's paid API terms (not used for
-  training), and the free tier allows only ~20 requests per model per day.
+- Move Groq to the paid **Developer tier**: the free tier views only about 2 clips a minute and is for testing. The
+  Privacy Policy names Groq as the AI provider (under its API terms, inputs aren't used for training).
 - Production must have `ALLOW_DEV_PLAN_SWITCH=false` and `ALLOW_PRIVATE_URLS=false` (the server refuses to start otherwise).
 - Turn on database backups (see DEPLOY.md) and keep the raw-clip retention setting.
 - Watch the first users' jobs in the worker logs for a few days.
 
 ## What only you can do
 
-Creating the accounts (Groq, Google AI Studio, Whop, Resend, Cloudflare, Google Cloud), pasting secret keys, payout and
+Creating the accounts (Groq, Whop, Resend, Cloudflare, Google Cloud), pasting secret keys, payout and
 KYC details in Whop, buying the domain and server, DNS changes, licensing music, and the legal pages. Everything else
 is in the code.

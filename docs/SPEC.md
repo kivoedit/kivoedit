@@ -96,7 +96,7 @@ We count **videos, not credits**. That's simple and avoids the "where did my cre
 └───────┬───────────────────────┬──────────────────────────────┘
         │                       │
    Cloudflare R2           External APIs
-   (raw, proxies,          Gemini Flash (footage understanding + planning)
+   (raw, proxies,          Groq: vision model (footage understanding), gpt-oss (planning)
     renders, backups)      Groq Whisper turbo (transcripts)
                            Payment provider (MoR) · Resend (email)
 ```
@@ -113,9 +113,9 @@ Everything runs on one VPS at launch. Scaling = more worker containers, then mor
 | Queue | Redis + BullMQ | Retries, priorities, concurrency limits |
 | Storage | Cloudflare R2 | No egress fees, 10 GB free tier |
 | Compression in browser | Mediabunny (WebCodecs) | Cuts upload size and processing 5–10×; falls back to uploading the original |
-| Footage understanding | Gemini Flash (video input, JSON schema output) | Can "watch" footage with no speech; cheap |
+| Footage understanding | Groq vision model on numbered contact sheets of frames, merged with FFmpeg measurements (motion, exposure, colour, sound) | Views footage with no speech in seconds; FFmpeg adds what still frames can't show |
 | Transcription | Groq whisper-large-v3-turbo (word timestamps) | ~$0.04 per hour of audio |
-| Edit planner | Gemini Flash (configurable; swap in a stronger model if quality needs it) | One vendor, cheap |
+| Edit planner | Groq gpt-oss-120b (configurable; gpt-oss-20b as fallback, then the rule-based planner) | One vendor and one key for all the AI; cheap, fast |
 | Render | FFmpeg + libass (ASS captions) | Free, deterministic, runs on CPU |
 | Music beat data | Pre-computed offline (librosa) for our own track library | No runtime cost |
 | Payments | Whop (checkout, renewals, payouts) | Hosted checkout, global cards and wallets, regional prices |
@@ -133,7 +133,7 @@ The rule: **the AI decides _what_; deterministic code decides _how_.** The LLM n
 - Reject or warn: corrupt files, clips under 0.5 s, more than 30 clips.
 
 ### Stage 2 — Understand (per clip, parallel)
-- **Gemini Flash** with the proxy → structured JSON (schema enforced):
+- **Groq vision model** with numbered 3×3 contact sheets of the proxy's frames (about one every 1.5 s, 4–24 per clip) → a rating per frame, merged with FFmpeg's motion and audio measurements into segments:
   ```json
   {
     "segments": [{
@@ -141,7 +141,7 @@ The rule: **the AI decides _what_; deterministic code decides _how_.** The LLM n
       "description": "close-up of latte art being poured",
       "tags": ["food", "close-up", "slow-motion-worthy"],
       "interest": 0.86,          // how engaging this moment is
-      "quality": 0.91,           // blur, shake, exposure
+      "quality": 0.91,           // sharpness, exposure
       "motion": "low|medium|high",
       "subject_box": [0.31, 0.22, 0.42, 0.55],  // normalized, for vertical crop
       "has_speech": false,
@@ -199,7 +199,7 @@ Each fix button changes the request and re-runs **only Plan + Render** (analysis
 | Render | 40–90 s | ~$0 (own CPU) |
 | **Total** | **~2–5 min** | **~$0.05–0.15** |
 
-*Gemini video-input pricing must be re-checked on ai.google.dev before launch. The current Flash promotional rate doubles after 2026-12-31.*
+*These are budgets, not measurements: the per-edit cost on the Groq-only setup is still to be measured before launch. Check Groq's model prices on console.groq.com/docs/models.*
 
 ## 9. Data model (Postgres)
 
@@ -254,7 +254,7 @@ The UI says clearly that raw clips are deleted after 48 h.
 - Google sign-in required. One free allowance per Google account. Rate limit: 3 projects/hour on free.
 - Hard caps checked server-side: file count, total duration, file size, resolution.
 - Limit concurrent jobs per user.
-- Gemini safety flags → block rendering of disallowed content. The ToS forbids illegal and NSFW content.
+- The ToS forbids illegal and NSFW content.
 - Music: only tracks we have a clear license for (CC0 / purchased royalty-free library). We store the license per track.
 - Privacy: footage is used only to make the user's video. No training. Stated in the privacy policy.
 
@@ -313,7 +313,7 @@ More vibes · PWA polish · direct posting · brand kit · AI B-roll (as a featu
 |---|---|---|
 | Edits feel generic or boring | Churn, kills the product | Phase 0 gate; vibe presets as tunable data; test against real creators' footage weekly |
 | Big player ships the same thing (Captions, CapCut, Adobe) | Harder acquisition | Own the non-speech multi-clip niche, plus price, India and tier 2 focus, honest billing |
-| AI price changes (Gemini promo ends 2026-12-31) | Margin | Planner/vision model is configurable; cache analysis; low-res proxies |
+| AI price changes (Groq can reprice or retire a model) | Margin | Planner and vision models are configurable, with fallback models; cache analysis; low-res proxies |
 | Upload too slow on mobile networks | Drop-off | Browser compression, parallel multipart upload, resumable |
 | Free-tier abuse | Burns AI budget | Google sign-in, 2 lifetime videos, rate limits, footage caps |
 | Music copyright | Takedowns | Only licensed library tracks; no user-uploaded music in the MVP |

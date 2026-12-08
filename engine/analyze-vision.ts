@@ -8,28 +8,30 @@ import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 import { PROXY_FPS } from "./ingest";
 import type { Asset, ClipAnalysis, Segment, Usage } from "./types";
-import { clamp, mean, round3 } from "./util";
+import { clamp, limiter, mean, round3 } from "./util";
 
 /**
- * Quick AI viewing without Gemini. Evenly spaced frames from the clip are numbered and packed into 3 x 3 contact
- * sheets, and a vision model on Groq reads them in about a second. It describes each frame, rates it and places the
+ * AI viewing. Frames from the clip, about one every 1.5 seconds (up to 24), are numbered and packed into 3 x 3 contact
+ * sheets, and a vision model on Groq reads them in a few seconds. It describes each frame, rates it and places the
  * subject, which is what the planner needs to pick moments, open on a real hook and crop around the subject. Still
  * frames can't show motion or sound, so FFmpeg's measurements from the basic analyzer (movement, exposure, colour,
  * audio) are merged in.
  *
- * Groq's free tier allows this model about 1,000 output tokens a minute, so a clip gets at most 12 frames, the reply
- * is compact (one short row per frame, ~300 tokens), calls go one at a time and a rate-limit answer is retried once
- * after the wait Groq asks for.
+ * The reply is compact (one short row per frame, ~25 tokens each). Up to VISION_PARALLEL clips (default 2) are read
+ * at once, and a rate-limit answer is retried once after the wait Groq asks for. On Groq's free tier, whose output
+ * allowance for vision models is small, set VISION_PARALLEL=1 and VISION_MAX_FRAMES=12.
  */
 
 const PER_SHEET = 9;
-const MAX_FRAMES = 12;
-const TIMEOUT_MS = 30_000;
+const maxFrames = () => clamp(Math.round(Number(process.env.VISION_MAX_FRAMES) || 24), 4, 27);
+const TIMEOUT_MS = 45_000;
 
 /** One frame as the model reports it: [number, what, interest, quality, subjectX, subjectY, hook]. */
 const num = (fallback: number) => z.coerce.number().catch(fallback);
 const FrameRow = z.tuple([num(0), z.coerce.string().catch(""), num(0.4), num(0.6), num(0.5), num(0.5), num(0.3)]).rest(z.unknown());
-const ReplySchema = z.object({ s: z.coerce.string().catch(""), f: z.array(z.unknown()).catch([]) });
+const ReplySchema = z.object({ s: z.coerce.string().catch(""), b: z.array(z.coerce.number()).catch([]), f: z.array(z.unknown()).catch([]) });
+/** Extra interest for the frames the model picked as the clip's best, best first: absolute scores alone come out flat. */
+const PICK_BONUS = [0.12, 0.08, 0.05];
 interface Frame {
   i: number;
   what: string;
@@ -41,9 +43,9 @@ interface Frame {
   t: number;
 }
 
-/** Frame times for a clip: about one every two seconds (at most 12), at the middle of equal slices. */
+/** Frame times for a clip: about one every 1.5 seconds (at most 24), at the middle of equal slices. */
 export function frameTimes(duration: number): number[] {
-  const count = clamp(Math.round(duration / 2), 4, MAX_FRAMES);
+  const count = clamp(Math.round(duration / 1.5), 4, maxFrames());
   const step = duration / count;
   return Array.from({ length: count }, (_, k) => round3(Math.min(duration - 0.05, (k + 0.5) * step)));
 }
@@ -51,7 +53,8 @@ export function frameTimes(duration: number): number[] {
 /** Numbered 3 x 3 contact sheets of the proxy at the given times (one FFmpeg run). */
 export async function contactSheets(asset: Asset, proxy: string, times: number[], dir: string): Promise<string[]> {
   const portrait = asset.height >= asset.width;
-  const [tw, th] = portrait ? [240, 426] : [400, 226];
+  // Close to the proxy's own size (640 px on the long side), so faces and small subjects stay readable.
+  const [tw, th] = portrait ? [320, 568] : [480, 270];
   // Exactly one proxy frame per time (the proxy runs at a fixed rate, so frame n is at n / PROXY_FPS seconds).
   const pick = [...new Set(times.map((t) => Math.round(t * PROXY_FPS)))].map((n) => `eq(n,${n})`).join("+");
   // Numbers on the tiles, when a bundled font can be reached by a relative path (no drive letter to escape).
@@ -83,34 +86,33 @@ export async function contactSheets(asset: Asset, proxy: string, times: number[]
 function prompt(asset: Asset, times: number[], labelled: boolean): string {
   return [
     "You help a professional short-form video editor (Reels, TikTok, Shorts).",
-    `The images are contact sheets of ${times.length} frames from ONE raw phone clip (${asset.duration.toFixed(1)} s long), in reading order: left to right, top to bottom; sheet 1 holds frames 1-9, sheet 2 frames 10-18.${labelled ? " Each frame shows its number in the top-left corner." : ""}`,
-    "For EVERY frame give one row: [frame number, what, interest, quality, subjectX, subjectY, hook]",
-    "- what: what is happening, max 8 words, concrete (subject + action), e.g. 'man curls dumbbell, close-up'.",
-    "- interest: 0-1, how well it would hold a viewer in a short video. Ordinary footage 0.3-0.6; only striking moments above 0.8.",
+    `The images are contact sheets of ${times.length} frames from ONE raw phone clip (${asset.duration.toFixed(1)} s long), in reading order: left to right, top to bottom; sheet 1 holds frames 1-9, sheet 2 frames 10-18, sheet 3 frames 19-27. Frame k is at about ${(asset.duration / times.length).toFixed(1)} * (k - 0.5) seconds.${labelled ? " Each frame shows its number in the top-left corner." : ""}`,
+    "Look at all the frames first and compare them, then give one row for EVERY frame: [frame number, what, interest, quality, subjectX, subjectY, hook]",
+    "- what: max 10 words, concrete: subject + action + framing, e.g. 'man curls heavy dumbbell, tight close-up' or 'car drifts past camera, low angle'.",
+    "- interest: 0-1, how well it would hold a viewer in a short video, on an absolute scale: ordinary footage 0.3-0.6, only striking moments above 0.8 (peak action, a reveal, a reaction, a beautiful composition), dead or repetitive moments below 0.3. Frames that differ in how striking they are must get different scores: never give a whole clip one number.",
     "- quality: 0-1, sharpness and exposure. Blurry, dark, washed out, covered lens or pocket shots score low.",
     "- subjectX, subjectY: 0-1, centre of the main subject WITHIN THAT FRAME (0,0 = its top-left corner).",
-    "- hook: 0-1, how well this frame would OPEN a reel: subject and action clear at once. Empty scenes, setup or getting ready score low.",
-    "Numbers with one decimal. Also give a one-sentence summary of the clip as s.",
-    'Reply with JSON only: {"s": "summary", "f": [[1, "what", 0.5, 0.8, 0.5, 0.4, 0.3], [2, "...", ...]]}',
+    "- hook: 0-1, how well this frame would OPEN a reel: subject and action clear at once, energy or curiosity. Empty scenes, setup, getting ready or a subject far away score low.",
+    "Numbers with two decimals. Also give a one-sentence summary of the clip as s (what happens and how it is filmed), and as b the numbers of the 3 frames that would hold a viewer best, best first, after comparing them against each other.",
+    'Reply with JSON only: {"s": "summary", "b": [7, 2, 11], "f": [[1, "what", 0.5, 0.8, 0.5, 0.4, 0.3], [2, "...", ...]]}',
   ].join("\n");
 }
 
-/** Vision calls share one rate limit, so they run one at a time (across clips and jobs in this process). */
-let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
-  const run = queue.then(fn, fn);
-  queue = run.catch(() => undefined);
-  return run;
+/** Vision calls share one rate limit: at most VISION_PARALLEL at once (default 2), across clips and jobs in this process. */
+let slots: (<T>(fn: () => Promise<T>) => Promise<T>) | null = null;
+function inTurn<T>(fn: () => Promise<T>): Promise<T> {
+  slots ??= limiter(clamp(Math.round(Number(process.env.VISION_PARALLEL) || 2), 1, 6));
+  return slots(fn);
 }
 
-async function callGroq(content: Array<Record<string, unknown>>, usage: Usage, json = true): Promise<{ wait?: number; reply?: string }> {
+async function callGroq(content: Array<Record<string, unknown>>, usage: Usage, json: boolean, maxTokens: number): Promise<{ wait?: number; reply?: string }> {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
   try {
     const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${config.groqKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: config.visionModel, messages: [{ role: "user", content }], temperature: 0.2, max_completion_tokens: 700, ...(json ? { response_format: { type: "json_object" } } : {}) }),
+      body: JSON.stringify({ model: config.visionModel, messages: [{ role: "user", content }], temperature: 0.2, max_completion_tokens: maxTokens, ...(json ? { response_format: { type: "json_object" } } : {}) }),
       signal: withJob(abort.signal),
     });
     const body = await r.text();
@@ -137,26 +139,28 @@ async function callGroq(content: Array<Record<string, unknown>>, usage: Usage, j
 }
 
 /**
- * Show the vision model some images with a question; its answer as text (JSON mode unless json is false). Calls go
- * one at a time, and a rate-limit answer is retried once after the wait Groq asks for (up to half a minute).
+ * Show the vision model some images with a question; its answer as text (JSON mode unless json is false). Calls take
+ * turns (see inTurn), and a rate-limit answer is retried once after the wait Groq asks for (up to half a minute).
+ * maxTokens caps the answer: Groq counts it against the per-minute token allowance, so it is kept close to what is needed.
  */
-export async function askVision(images: string[], text: string, usage: Usage, json = true): Promise<string> {
+export async function askVision(images: string[], text: string, usage: Usage, json = true, maxTokens = 1400): Promise<string> {
   if (!config.groqKey || config.visionModel === "off") throw new Error("no vision model set up");
   const content: Array<Record<string, unknown>> = [{ type: "text", text }];
   for (const f of images) content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${(await readFile(f)).toString("base64")}` } });
-  return oneAtATime(async () => {
-    let res = await callGroq(content, usage, json);
+  return inTurn(async () => {
+    let res = await callGroq(content, usage, json, maxTokens);
     if (res.wait !== undefined && res.wait <= 30) {
       await new Promise((r) => setTimeout(r, res.wait! * 1000 + 250));
-      res = await callGroq(content, usage, json);
+      res = await callGroq(content, usage, json, maxTokens);
     }
     if (res.wait !== undefined) throw new Error("the vision model is rate limited right now");
     return res.reply ?? "";
   });
 }
 
-async function askGroq(images: string[], text: string, usage: Usage): Promise<{ summary: string; frames: Array<Omit<Frame, "t">> }> {
-  const ask = (json: boolean) => askVision(images, text, usage, json);
+async function askGroq(images: string[], text: string, frameCount: number, usage: Usage): Promise<Reply> {
+  // About 35 tokens a frame row, plus the summary and the picks.
+  const ask = (json: boolean) => askVision(images, text, usage, json, 300 + 40 * frameCount);
   let reply = readReply(await ask(true));
   // Too little came back in the strict JSON mode: once more without it, read leniently.
   if (reply.frames.length < 3) {
@@ -167,8 +171,15 @@ async function askGroq(images: string[], text: string, usage: Usage): Promise<{ 
   return reply;
 }
 
+interface Reply {
+  summary: string;
+  /** Frame numbers the model rates the clip's best, best first. */
+  best: number[];
+  frames: Array<Omit<Frame, "t">>;
+}
+
 /** The model's answer, read leniently: proper JSON when it is, otherwise the frame rows picked out of the text. */
-export function readReply(text: string): { summary: string; frames: Array<Omit<Frame, "t">> } {
+export function readReply(text: string): Reply {
   const toFrames = (rows: unknown[]) =>
     rows.flatMap((row) => {
       const r = FrameRow.safeParse(row);
@@ -183,7 +194,7 @@ export function readReply(text: string): { summary: string; frames: Array<Omit<F
     try {
       const parsed = ReplySchema.parse(JSON.parse(body.slice(a, b + 1).replace(/,\s*([}\]])/g, "$1")));
       const frames = toFrames(parsed.f);
-      if (frames.length) return { summary: parsed.s, frames };
+      if (frames.length) return { summary: parsed.s, best: parsed.b, frames };
     } catch {
       /* not valid JSON: pick the rows out below */
     }
@@ -197,7 +208,8 @@ export function readReply(text: string): { summary: string; frames: Array<Omit<F
     Number(m[6]),
     Number(m[7]),
   ]);
-  return { summary: body.match(/"s"\s*:\s*"([^"]*)"/)?.[1] ?? "", frames: toFrames(rows) };
+  const best = (body.match(/"b"\s*:\s*\[([\d\s,.]*)\]/)?.[1] ?? "").split(",").map(Number).filter((n) => n > 0);
+  return { summary: body.match(/"s"\s*:\s*"([^"]*)"/)?.[1] ?? "", best, frames: toFrames(rows) };
 }
 
 /** Fold the frames that fall inside one measured segment into it: words and judgement from the model, motion from FFmpeg. */
@@ -221,10 +233,13 @@ function merge(seg: Segment, frames: Frame[]): Segment {
   };
 }
 
-/** The vision model views the clip from contact sheets; FFmpeg measures the rest. Throws if the model can't answer. */
-export async function analyzeVision(asset: Asset, proxy: string, usage: Usage): Promise<ClipAnalysis> {
+/**
+ * The vision model views the clip from contact sheets; FFmpeg measures the rest (`measured`, when the caller already
+ * has it). Throws if the model can't answer.
+ */
+export async function analyzeVision(asset: Asset, proxy: string, usage: Usage, measured?: ClipAnalysis): Promise<ClipAnalysis> {
   if (!config.groqKey || config.visionModel === "off") throw new Error("no vision model set up");
-  const base = await analyzeHeuristic(asset, proxy);
+  const base = measured ?? (await analyzeHeuristic(asset, proxy));
   const times = frameTimes(asset.duration);
   const dir = path.join(path.dirname(proxy), `sheets-${asset.id}`);
   await rm(dir, { recursive: true, force: true });
@@ -232,8 +247,12 @@ export async function analyzeVision(asset: Asset, proxy: string, usage: Usage): 
   try {
     const sheets = await contactSheets(asset, proxy, times, dir);
     if (!sheets.length) throw new Error("no frames could be read");
-    const reply = await askGroq(sheets.slice(0, Math.ceil(MAX_FRAMES / PER_SHEET)), prompt(asset, times, true), usage);
-    const frames: Frame[] = reply.frames.filter((f) => f.i >= 1 && f.i <= times.length).map((f) => ({ ...f, t: times[Math.round(f.i) - 1]! }));
+    const reply = await askGroq(sheets.slice(0, Math.ceil(times.length / PER_SHEET)), prompt(asset, times, true), times.length, usage);
+    const bonus = new Map<number, number>();
+    for (const n of reply.best.map(Math.round)) if (!bonus.has(n) && bonus.size < PICK_BONUS.length) bonus.set(n, PICK_BONUS[bonus.size]!);
+    const frames: Frame[] = reply.frames
+      .filter((f) => f.i >= 1 && f.i <= times.length)
+      .map((f) => ({ ...f, interest: clamp(f.interest, 0, 1) + (bonus.get(Math.round(f.i)) ?? 0), t: times[Math.round(f.i) - 1]! }));
     if (frames.length < Math.min(3, times.length)) throw new Error(`the vision model described only ${frames.length} of ${times.length} frames`);
     let segments = base.segments.map((s) => merge(s, frames));
     // Unusable footage (black, covered lens, pocket shots) is left out, as long as something usable remains.

@@ -161,7 +161,7 @@ async function main() {
   console.log(`  Music:    ${edl.music ? `${edl.music.trackId} (${edl.music.bpm} BPM)` : "none"}`);
   console.log(`  Timings:  ${Object.entries(result.timingsMs).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")}`);
   console.log(
-    `  AI cost:  ~$${result.costUsd.toFixed(4)} (gemini ${result.usage.geminiInputTokens}/${result.usage.geminiOutputTokens} tokens, groq ${result.usage.groqInputTokens}/${result.usage.groqOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
+    `  AI cost:  ~$${result.costUsd.toFixed(4)} (groq ${result.usage.groqInputTokens}/${result.usage.groqOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
   );
   if (result.warnings.length) {
     console.log("\n  Notes:");

@@ -5,7 +5,7 @@ import { fillBeats, sequenceBeats } from "./beats";
 import { INTRO_ROOM, introWindow, placeIntro } from "./intro";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
-import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot, type TextOverlay } from "./types";
+import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot } from "./types";
 import { clamp, overlap, round3 } from "./util";
 
 const MIN_SHOT = 0.35;
@@ -263,7 +263,6 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     fps: 30,
     duration,
     shots,
-    texts: [] as TextOverlay[],
     graphics,
     accent: LOOKS[options.vibe].accent,
     grade: options.colorGrade ? (options.fx.grade ? GRADES[options.fx.grade] : LOOKS[options.vibe].grade) : "",

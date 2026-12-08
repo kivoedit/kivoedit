@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { hookFromNote } from "./plan-rules";
@@ -214,14 +213,13 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     JSON.stringify(brief),
   ].join("\n");
 
-  const { res, provider } = await generate({
-    model: config.plannerModel,
+  const { res } = await generate({
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(effects, transitions, offerFit), temperature: 0.7, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
   });
-  addUsage(usage, provider, res);
+  addUsage(usage, res);
   if (!res.text) throw new Error("Planner returned an empty response");
   const plan = AiPlanSchema.parse(JSON.parse(res.text));
 
@@ -251,7 +249,6 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
       transitionIn: (transitions as string[]).includes(s.transitionIn) ? (s.transitionIn as Shot["transitionIn"]) : "cut",
       keepAudio: keepAudioFor(ctx, seg),
       ...(s.fit === "blur" && offShape(asset, options.aspect) ? { fit: "blur" as const } : {}),
-      ...(seg.shaky ? { stabilize: true } : {}),
     });
     const d = shotDuration(shots[shots.length - 1]!);
     if (!spans.has(s.moment)) spans.set(s.moment, { start: at, end: at + d });

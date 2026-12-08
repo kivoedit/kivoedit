@@ -48,13 +48,10 @@ loadEnv();
 const live = process.argv.includes("--live");
 const groqKey = process.env.GROQ_API_KEY ?? "";
 // Offline by design: the end-to-end edit must not spend anyone's AI quota.
-process.env.GEMINI_API_KEY = "";
 process.env.GROQ_API_KEY = "";
 // Paid and stock services stay out of the offline run too (AI sounds, studio sound, B-roll searches).
 for (const k of ["PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
 process.env.VOICE_ISOLATION = "off";
-// BiRefNet needs ~6 GB and up to a minute a frame: the check run cuts out people only.
-process.env.SUBJECT_MODEL = "off";
 
 const dir = path.join(config.workDir, "skills-check");
 type Outcome = "pass" | "fail" | "skip";
@@ -386,7 +383,7 @@ await test("reference.measure", async () => {
   assert(m.pace > 0.7 && m.pace < 1, `a shot every ${m.pace} s, expected about 0.8`);
   const s = styleFrom(m, null, "measured");
   assert(s.fx.flash && s.fx.letterbox && s.fx.grade === "mono" && !s.fx.velocity && !s.fx.shake, `the style's effects came out as ${JSON.stringify(s.fx)}`);
-  assert(s.aspect === "9:16" && s.vibe === "hype" && !s.talking && s.music === "auto", `the style came out ${s.aspect}, ${s.vibe}, talking ${s.talking}, music ${s.music}`);
+  assert(s.aspect === "9:16" && s.vibe === "hype" && !s.talking && s.musicMood === "energetic", `the style came out ${s.aspect}, ${s.vibe}, talking ${s.talking}, music ${s.musicMood}`);
   return `${m.cuts.length} cuts, ${m.flashes.length} flashes, cinema bars, black and white → “${describeStyle(s)}”`;
 });
 await test("reference.motion", async () => {
@@ -425,12 +422,11 @@ await test("reference.style", () => {
     speechLike: false,
     sound: true,
   };
-  // A montage cut to music, as Gemini saw it: every effect it shows comes across, unknown transitions are dropped.
-  const montage: ReferenceView = { summary: "", kind: "montage", vibe: "hype", energy: "high", captions: false, title: true, textOverlays: "many", emojis: false, zooms: false, speedRamps: true, shake: true, flashes: true, transitions: ["flash", "glitch", "spin"], broll: false, look: "punch", music: "phonk" };
-  const s = styleFrom(measure, montage, "gemini");
+  // A montage cut to music: the measured effects come across, the frames add the look and the text.
+  const montage: ReferenceView = { summary: "", kind: "montage", vibe: "hype", captions: false, title: true, textOverlays: "many", emojis: false, look: "punch" };
+  const s = styleFrom(measure, montage, "vision");
   assert(s.fx.velocity && s.fx.flash && s.fx.shake && s.fx.grade === "punch" && !s.fx.letterbox, `effects ${JSON.stringify(s.fx)}`);
-  assert(s.transitions?.join() === "cut,flash,glitch", `transitions ${s.transitions?.join()}`);
-  assert(s.musicMood === "phonk" && s.captions === null && s.graphics === "rich" && s.aspect === "16:9", `music ${s.musicMood}, captions ${JSON.stringify(s.captions)}, graphics ${s.graphics}, ${s.aspect}`);
+  assert(s.musicMood === "energetic" && s.captions === null && s.graphics === "rich" && s.aspect === "16:9", `music ${s.musicMood}, captions ${JSON.stringify(s.captions)}, graphics ${s.graphics}, ${s.aspect}`);
   const o = EditOptionsSchema.parse(applyReference(base, s, "car-edit.mp4"));
   assert(o.pace === 0.9 && o.length === 12 && !o.autoLength && o.aspect === "16:9" && o.animation === "max" && o.fx?.velocity && o.graphics === "rich", `applied: pace ${o.pace}, ${o.length} s, ${o.aspect}, ${o.animation}, graphics ${o.graphics}`);
   assert(o.reference?.name === "car-edit.mp4" && o.reference.vibe === "hype" && o.brief?.startsWith("Edit it like the user's reference video:"), "the reference's name, style or brief is missing");
@@ -441,13 +437,13 @@ await test("reference.style", () => {
   assert(applyReference({ ...base, shorts: true }, s, "x").length === 20, "a Short was made shorter than 20 s");
   const kept = applyReference({ ...base, keepCut: true }, s, "x");
   assert(kept.pace === undefined && kept.length === 30 && kept.animation === "medium", "“keep my cut” lost the user's timing");
-  // A talking head: no ramps or shakes on a face, captions as it shows them, no music when it has none.
-  const talk = styleFrom({ ...measure, pace: 2.4 }, { ...montage, kind: "talking", vibe: "talking", captions: true, captionStyle: "bold", captionPosition: "top", music: "none" }, "gemini");
-  assert(talk.talking && !talk.fx.velocity && !talk.fx.shake && talk.captions?.style === "bold" && talk.captions.position === "top" && talk.music === "none", `talking head read as ${JSON.stringify(talk)}`);
+  // A talking head (the frames show one and the transcript agrees): no ramps or shakes on a face, captions as it shows them.
+  const talk = styleFrom({ ...measure, pace: 2.4, wordsPerMinute: 150 }, { ...montage, kind: "talking", vibe: "talking", captions: true, captionStyle: "bold", captionPosition: "top" }, "vision");
+  assert(talk.talking && !talk.fx.velocity && !talk.fx.shake && talk.captions?.style === "bold" && talk.captions.position === "top", `talking head read as ${JSON.stringify(talk)}`);
   const captioned = applyReference(base, talk, "podcast.mp4");
-  assert(captioned.captions.position === "top" && !captioned.captionsAuto && captioned.music === "none", "the talking head's captions or silence didn't carry over");
-  // A montage with no music under it (muted, or a sound added in the app) still gets music.
-  assert(styleFrom(measure, { ...montage, music: "none" }, "gemini").music === "auto", "a montage without music lost its music");
+  assert(captioned.captions.position === "top" && !captioned.captionsAuto, "the talking head's captions didn't carry over");
+  // Frames that look like a talking head, with no speech in the sound, are a voiceover-free montage.
+  assert(!styleFrom({ ...measure, pace: 2.4 }, { ...montage, kind: "talking" }, "vision").talking, "a silent clip read as a talking head");
   // Measured only: talking over fast cuts is a narrated montage, not a talking head.
   assert(!styleFrom({ ...measure, speechLike: true }, null, "measured").talking, "a narrated montage read as a talking head");
   assert(styleFrom({ ...measure, speechLike: true, pace: 2.6, wordsPerMinute: 150 }, null, "measured").talking, "a slow-cut video full of speech didn't read as talking");
@@ -477,7 +473,7 @@ await test("captions.ass", () => {
   const words: TimelineWord[] = said.map((text, i) => ({ text, start: i * step, end: i * step + step * 0.9, assetId: edl!.shots[0]!.assetId, src: i * step }));
   for (const style of CAPTION_STYLE_IDS) {
     for (const position of ["bottom", "middle", "top"] as const) {
-      const ass = buildAss({ ...edl!, graphics: [], texts: [], captions: { enabled: true, style, position } }, words);
+      const ass = buildAss({ ...edl!, graphics: [], captions: { enabled: true, style, position } }, words);
       const lines = ass.split("\n").filter((l) => l.startsWith("Dialogue:")).length;
       assert(lines >= 3, `${style}/${position}: only ${lines} caption events`);
     }

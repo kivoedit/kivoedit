@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { captionLanguageRequest, LANGUAGE_NAMES } from "./translate";
-import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, VIBE_PRESETS } from "./presets";
@@ -346,14 +345,13 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     JSON.stringify(brief),
   ].join("\n");
 
-  const { res, provider } = await generate({
-    model: config.plannerModel,
+  const { res } = await generate({
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: schema(effects, transitions), temperature: 0.4, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 75_000,
   });
-  addUsage(usage, provider, res);
+  addUsage(usage, res);
   if (!res.text) throw new Error("Empty AI response");
   const out = AiRevisionSchema.parse(JSON.parse(res.text));
 
@@ -393,7 +391,6 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
       transitionIn: (transitions as string[]).includes(s.transitionIn) ? (s.transitionIn as Shot["transitionIn"]) : "cut",
       keepAudio: keepAudioFor(ctx, seg),
       ...(s.fit === "blur" && offShape(asset, patch.aspect ?? options.aspect) ? { fit: "blur" as const } : {}),
-      ...(seg.shaky ? { stabilize: true } : {}),
     });
     const d = shotDuration(shots[shots.length - 1]!);
     if (!spans.has(s.moment)) spans.set(s.moment, { start: at, end: at + d });
