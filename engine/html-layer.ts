@@ -3,6 +3,7 @@ import { rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { jobSignal, throwIfJobAborted } from "./abort";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 
@@ -77,11 +78,24 @@ async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob,
   const ctx = browser.defaultBrowserContext();
   const encoder = spawn(config.ffmpeg, ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(job.fps), "-c:v", "png", "-i", "-", ...(job.still ? ["-frames:v", "1", "-update", "1"] : []), "-c:v", "copy", out], { windowsHide: true });
   let encErr = "";
+  let encoderGone = false;
   encoder.stderr.on("data", (d) => (encErr += String(d)));
+  // An encoder that died makes the next write fail (EPIPE). Unhandled, that error would crash the worker; `encoded`
+  // below reports why the encoder stopped instead.
+  encoder.stdin.on("error", () => undefined);
   const encoded = new Promise<void>((resolve, reject) => {
     encoder.on("error", reject);
-    encoder.on("close", (code) => (code === 0 ? resolve() : reject(new Error(`layer encoder exited ${code}: ${encErr.slice(-400)}`))));
+    encoder.on("close", (code) => {
+      encoderGone = true;
+      if (code === 0) resolve();
+      else reject(new Error(`layer encoder exited ${code}: ${encErr.slice(-400)}`));
+    });
   });
+  encoded.catch(() => undefined);
+  // The job's deadline stops the encoder too.
+  const signal = jobSignal();
+  const kill = () => encoder.kill("SIGKILL");
+  signal?.addEventListener("abort", kill, { once: true });
   let captured = 0;
   let y = 0;
   try {
@@ -101,6 +115,8 @@ async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob,
     let lastKey: string | null = null;
     let lastPng: Uint8Array | null = null;
     for (let f = from; f < to; f++) {
+      throwIfJobAborted();
+      if (encoderGone) await encoded.then(() => Promise.reject(new Error("layer encoder stopped before the last frame")));
       const key = await page.evaluate((t) => (window as unknown as { __frame: (t: number) => unknown }).__frame(t), f / job.fps);
       const k = typeof key === "string" ? key : null;
       let png: Uint8Array;
@@ -111,9 +127,11 @@ async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob,
       }
       lastKey = k;
       lastPng = png;
-      if (!encoder.stdin.write(png)) await new Promise((r) => encoder.stdin.once("drain", r));
+      // Wait for the encoder to catch up, or for it to stop (a dead encoder never drains).
+      if (!encoder.stdin.write(png)) await Promise.race([new Promise((r) => encoder.stdin.once("drain", r)), encoded]);
     }
   } finally {
+    signal?.removeEventListener("abort", kill);
     encoder.stdin.end();
     for (const p of await ctx.pages()) await p.close().catch(() => undefined);
   }

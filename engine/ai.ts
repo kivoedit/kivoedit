@@ -1,4 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, type ContentListUnion, type GenerateContentConfig, type GenerateContentResponse } from "@google/genai";
+import { throwIfJobAborted, withJob } from "./abort";
 import { config } from "./config";
 import type { Usage } from "./types";
 
@@ -48,17 +49,29 @@ function attemptsFor(req: GenerateRequest): Attempt[] {
   return ordered.filter((a) => !seen.has(`${a.provider}:${a.model}`) && seen.add(`${a.provider}:${a.model}`));
 }
 
+/**
+ * A Gemini client whose every request gives up after `timeoutMs`. The SDK sets no timeout of its own (it even turns
+ * off Node's), and file uploads take no abort signal, so without this a stalled connection waits forever.
+ */
+export function geminiClient(timeoutMs = 120_000) {
+  return new GoogleGenAI({ apiKey: config.geminiKey, httpOptions: { timeout: timeoutMs } });
+}
+
 export async function generate(req: GenerateRequest): Promise<{ res: GenerateContentResponse; model: string; provider: Provider }> {
   const attempts = attemptsFor(req).slice(0, req.maxAttempts ?? Infinity);
   if (!attempts.length) throw new AiUnavailable(["no AI key configured"]);
   const failures: string[] = [];
   for (const { provider, model } of attempts) {
+    // Past the job's deadline: no point asking the next model.
+    throwIfJobAborted();
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), req.timeoutMs);
+    const signal = withJob(abort.signal) ?? abort.signal;
     try {
-      const res = provider === "groq" ? await callGroq(req, model, abort.signal) : await callGemini(req, model, abort.signal);
+      const res = provider === "groq" ? await callGroq(req, model, signal) : await callGemini(req, model, signal);
       return { res, model, provider };
     } catch (e) {
+      throwIfJobAborted();
       failures.push(`${model}: ${abort.signal.aborted ? `no answer within ${Math.round(req.timeoutMs / 1000)}s` : describeError(e)}`);
     } finally {
       clearTimeout(timer);
@@ -68,7 +81,7 @@ export async function generate(req: GenerateRequest): Promise<{ res: GenerateCon
 }
 
 async function callGemini(req: GenerateRequest, model: string, signal: AbortSignal): Promise<GenerateContentResponse> {
-  const ai = new GoogleGenAI({ apiKey: config.geminiKey });
+  const ai = geminiClient(req.timeoutMs + 10_000);
   return ai.models.generateContent({ model, contents: req.contents, config: { ...req.config, ...thinkingFor(model, req.thinking), abortSignal: signal } });
 }
 

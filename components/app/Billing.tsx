@@ -6,6 +6,7 @@ import { PLAN_RANK, PLANS, orderedPlans, trialTerms, yearlySavingsPct, type Plan
 import { IconCheck } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
 import { Seg } from "../ui-client";
+import { DeleteAccount } from "./DeleteAccount";
 
 type Interval = "month" | "year";
 type Currency = "usd" | "inr";
@@ -327,6 +328,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         Payments are processed securely by Whop — cards, Apple Pay, Google Pay and more, depending on your country. Cancel anytime in one click; your plan stays active until the end of the period you paid for. Receipts and payment methods live
         in Manage billing.
       </p>
+      <DeleteAccount email={me.user.email} paid={live} />
     </div>
   );
 }

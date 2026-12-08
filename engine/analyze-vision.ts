@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { withJob } from "./abort";
 import { analyzeHeuristic } from "./analyze-heuristic";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
@@ -110,7 +111,7 @@ async function callGroq(content: Array<Record<string, unknown>>, usage: Usage, j
       method: "POST",
       headers: { Authorization: `Bearer ${config.groqKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: config.visionModel, messages: [{ role: "user", content }], temperature: 0.2, max_completion_tokens: 700, ...(json ? { response_format: { type: "json_object" } } : {}) }),
-      signal: abort.signal,
+      signal: withJob(abort.signal),
     });
     const body = await r.text();
     if (r.status === 429) return { wait: Number(r.headers.get("retry-after")) || 20 };

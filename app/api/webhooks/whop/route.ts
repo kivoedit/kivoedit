@@ -1,3 +1,4 @@
+import { reportError } from "@/lib/alert";
 import { HttpError, json } from "@/lib/api";
 import { handleWebhook, verifyWebhook } from "@/lib/billing";
 
@@ -16,7 +17,8 @@ export async function POST(req: Request) {
     return json({ ok: true, result });
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
-    console.error("[billing] webhook failed", e);
+    // Nothing was recorded (the event and its changes roll back together), so Whop's retry applies it again.
+    reportError("billing-webhook", e, "Whop webhook failed (Whop will retry)");
     return json({ error: "Webhook processing failed" }, 500);
   }
 }

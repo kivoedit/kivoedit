@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { withJob } from "@/engine/abort";
 
 /**
  * File storage with two drivers:
@@ -98,7 +99,13 @@ const client = () =>
     endpoint: process.env.S3_ENDPOINT || undefined,
     forcePathStyle: true,
     credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "", secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "" },
+    // Without these a stalled connection waits forever: 10 s to connect, a minute of silence on the socket, and a
+    // 30-minute ceiling on any one request (a 4 GB transfer on a slow link).
+    requestHandler: { connectionTimeout: 10_000, socketTimeout: 60_000, requestTimeout: 30 * 60_000, throwOnRequestTimeout: true },
   }));
+/** Quick calls (HEAD, list, delete) give up after 30 s; every call also stops with the running job (engine/abort.ts). */
+const quick = () => ({ abortSignal: withJob(AbortSignal.timeout(30_000)) });
+const transfer = () => ({ abortSignal: withJob() });
 const bucket = () => {
   const b = process.env.S3_BUCKET;
   if (!b) throw new Error("S3_BUCKET is not set");
@@ -122,16 +129,17 @@ const s3Driver: Storage = {
   },
   async putFile(key, file, contentType) {
     const { size } = await stat(file);
-    await client().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: createReadStream(file), ContentLength: size, ContentType: contentType }));
+    await client().send(new PutObjectCommand({ Bucket: bucket(), Key: key, Body: createReadStream(file), ContentLength: size, ContentType: contentType }), transfer());
   },
   async getToFile(key, file) {
     await mkdir(path.dirname(file), { recursive: true });
-    const res = await client().send(new GetObjectCommand({ Bucket: bucket(), Key: key }));
-    await pipeline(res.Body as Readable, createWriteStream(file));
+    const signal = withJob();
+    const res = await client().send(new GetObjectCommand({ Bucket: bucket(), Key: key }), { abortSignal: signal });
+    await pipeline(res.Body as Readable, createWriteStream(file), signal ? { signal } : {});
   },
   async size(key) {
     try {
-      const res = await client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }));
+      const res = await client().send(new HeadObjectCommand({ Bucket: bucket(), Key: key }), quick());
       return res.ContentLength ?? 0;
     } catch {
       return null;
@@ -141,9 +149,13 @@ const s3Driver: Storage = {
     assertKey(prefix);
     let token: string | undefined;
     do {
-      const list = await client().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }));
+      const list = await client().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }), quick());
       const keys = (list.Contents ?? []).map((o) => ({ Key: o.Key! }));
-      if (keys.length) await client().send(new DeleteObjectsCommand({ Bucket: bucket(), Delete: { Objects: keys } }));
+      if (keys.length) {
+        // DeleteObjects answers 200 even when some keys weren't deleted; those are listed in Errors.
+        const res = await client().send(new DeleteObjectsCommand({ Bucket: bucket(), Delete: { Objects: keys, Quiet: true } }), quick());
+        if (res.Errors?.length) throw new Error(`Storage kept ${res.Errors.length} of ${keys.length} files under ${prefix} (${res.Errors[0]?.Code ?? "error"}: ${res.Errors[0]?.Message ?? ""})`);
+      }
       token = list.IsTruncated ? list.NextContinuationToken : undefined;
     } while (token);
   },

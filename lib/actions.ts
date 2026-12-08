@@ -1,8 +1,8 @@
 import path from "node:path";
-import { and, count, eq, inArray, sql as dsql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, ne, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withUserLock } from "@/db";
-import { assets, messages, projects, versions } from "@/db/schema";
+import { assets, jobs, messages, projects, versions } from "@/db/schema";
 import { applyPatch, parseInstruction } from "@/engine/plan-revise";
 import type { ReferenceLocks } from "@/engine/reference";
 import { VIBE_PRESETS } from "@/engine/presets";
@@ -16,8 +16,10 @@ import {
   NO_FX,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
+  handEditMaxSeconds,
   ManualEditSchema,
   MUSIC_MODES,
+  timelineSeconds,
   VIBES,
   type EditOptions,
   type ManualEdit,
@@ -27,7 +29,7 @@ import { newId } from "./id";
 import { ImportError, parseVideoLink, platformImportEnabled } from "./importer";
 import { enqueueJob, type Fix } from "./jobs";
 import { activeJob, getOwnedProject } from "./projects";
-import { rawRetentionDays, sourcesPurged } from "./retention";
+import { enqueueCleanup, rawRetentionDays, sourcesPurged } from "./retention";
 import { storage } from "./storage";
 import { charge, quota, userPlan } from "./usage";
 
@@ -57,6 +59,22 @@ export async function createProject(userId: string, title?: string) {
       title: title?.trim().slice(0, 100) || "Untitled video",
     });
   return id;
+}
+
+/**
+ * Delete a project: its rows at once (versions, chat, jobs and clips cascade), its files in storage right after, and
+ * the worker's copies (downloaded clips, cached analyses and transcripts) through a cleanup task queued in the same
+ * transaction, which also retries the storage delete until it succeeds.
+ */
+export async function deleteProject(userId: string, projectId: string): Promise<void> {
+  const prefix = `u/${userId}/p/${projectId}/`;
+  await withUserLock(userId, async (tx) => {
+    await getOwnedProject(projectId, userId, tx);
+    if (await activeJob(projectId, tx)) throw new HttpError(409, "Wait for the current edit to finish before deleting.");
+    await tx.delete(projects).where(eq(projects.id, projectId));
+    await enqueueCleanup({ projectIds: [projectId], storagePrefixes: [prefix], reason: "project_deleted" }, tx);
+  });
+  await storage.deletePrefix(prefix).catch((e) => console.error(`[delete] project ${projectId}: storage delete failed, the worker retries it: ${e instanceof Error ? e.message : e}`));
 }
 
 async function assertEditable(projectId: string, userId: string) {
@@ -421,10 +439,13 @@ export async function startGeneration(
   const input = GenerateInput.parse(raw);
   await assertChannel(userId, via);
   const project = await getOwnedProject(projectId, userId);
+  if (input.reference && input.mode === "enhance") throw new HttpError(400, "Edit like a video restyles raw clips, so it can't be combined with Add captions, which keeps your cut. Use AI edit or Long video → Shorts.");
+  // A storage request (HEAD on the upload), so it runs before the lock: nothing slow may hold a locked connection.
+  const checkedReference = input.reference ? await checkReference(userId, projectId, input.reference) : undefined;
   return withUserLock(userId, async (tx) => {
     if (await activeJob(projectId, tx))
       throw new HttpError(409, "This video is already being edited.");
-    const [ready] = await db
+    const [ready] = await tx
       .select({ n: count() })
       .from(assets)
       .where(
@@ -458,8 +479,7 @@ export async function startGeneration(
     }
 
     const options = resolveOptions(input, q.plan);
-    if (input.reference && input.mode === "enhance") throw new HttpError(400, "Edit like a video restyles raw clips, so it can't be combined with Add captions, which keeps your cut. Use AI edit or Long video → Shorts.");
-    const reference = input.reference ? { ...(await checkReference(userId, projectId, input.reference)), locks: referenceLocks(input, options) } : undefined;
+    const reference = checkedReference ? { ...checkedReference, locks: referenceLocks(input, options) } : undefined;
     const jobId = await enqueueJob(
       {
         projectId,
@@ -555,6 +575,12 @@ export function describeEdit(edit: ManualEdit): string {
   return parts.join(" · ") || "Edit";
 }
 
+/** Timeline (hand) edits a Free account may render per 24 hours. */
+export const freeHandEditsPerDay = () => {
+  const n = Number(process.env.FREE_HAND_EDITS_PER_DAY);
+  return process.env.FREE_HAND_EDITS_PER_DAY && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 10;
+};
+
 /** Change an edit from the chat, a quick-fix button or the format picker. Each video includes free revisions by plan. */
 export async function startRevision(
   userId: string,
@@ -565,7 +591,7 @@ export async function startRevision(
   const body = ReviseInput.parse(raw);
   await assertChannel(userId, via);
   return withUserLock(userId, async (tx) => {
-    const project = await getOwnedProject(projectId, userId);
+    const project = await getOwnedProject(projectId, userId, tx);
     if (await activeJob(projectId, tx))
       throw new HttpError(409, "KivoEdit is still working on the last change.");
     const baseId = body.versionId ?? project.currentVersionId;
@@ -574,15 +600,15 @@ export async function startRevision(
         400,
         "Make the first edit before asking for changes.",
       );
-    if (await sourcesPurged(projectId)) {
+    if (await sourcesPurged(projectId, tx)) {
       throw new HttpError(
         410,
         `This video's original clips were deleted after ${rawRetentionDays()} days without edits, to protect your privacy. Download it, or start a new video to edit again.`,
         "expired",
       );
     }
-    const [base] = await db
-      .select({ id: versions.id })
+    const [base] = await tx
+      .select({ id: versions.id, duration: versions.duration })
       .from(versions)
       .where(and(eq(versions.id, baseId), eq(versions.projectId, projectId)));
     if (!base) throw new HttpError(404, "Version not found.");
@@ -590,6 +616,29 @@ export async function startRevision(
     const q = await quota(userId, tx);
     // Hand edits in the timeline cost nothing (no AI); AI changes and quick fixes use the plan's free changes.
     const manual = Boolean(body.edit) && !body.instruction && !body.fix && !body.aspect;
+    if (manual && body.edit!.shots) {
+      // Every plan: a hand edit can't make the video longer than 180 s (the worker checks the result again).
+      const cap = handEditMaxSeconds(base.duration);
+      const seconds = timelineSeconds(body.edit!.shots);
+      if (seconds > cap + 0.5) {
+        throw new HttpError(400, `The timeline is ${Math.round(seconds)} s long. Videos can be up to ${cap} s: trim or remove some shots.`, "too_long");
+      }
+    }
+    if (manual && q.plan.id === "free") {
+      // Free hand edits still cost a full render, so the Free plan gets a daily allowance (paid plans: unlimited).
+      const allowance = freeHandEditsPerDay();
+      const [row] = await tx
+        .select({ n: count() })
+        .from(jobs)
+        .where(and(eq(jobs.userId, userId), eq(jobs.type, "revise"), gte(jobs.createdAt, new Date(Date.now() - 86_400_000)), ne(jobs.status, "failed"), dsql`${jobs.payload} ? 'edit'`));
+      if ((row?.n ?? 0) >= allowance) {
+        throw new HttpError(
+          429,
+          `The Free plan includes ${allowance} timeline edits a day, and you've used them. They come back over the next 24 hours, or upgrade for unlimited edits.`,
+          "limit",
+        );
+      }
+    }
     const free = manual || project.revisionsUsed < q.plan.revisionsPerVideo;
     if (!free && q.remaining < 1) {
       throw new HttpError(
@@ -618,7 +667,8 @@ export async function startRevision(
           charged,
           userMessageId,
         },
-        priority: q.plan.priority + 1,
+        // Changes jump ahead of first edits on paid plans; every Free job waits at the lowest priority.
+        priority: q.plan.id === "free" ? 0 : q.plan.priority + 1,
       },
       tx,
     );

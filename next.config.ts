@@ -5,17 +5,18 @@ const dev = process.env.NODE_ENV !== "production";
 /**
  * Content Security Policy. Next.js injects small inline scripts, so script-src needs 'unsafe-inline' (no nonces,
  * to keep pages static). Media, thumbnails and direct uploads go to the storage bucket (Cloudflare R2 signed URLs),
- * hence https: for img/media/connect. Everything else is same-origin only.
+ * hence https: for img/media/connect. Cloudflare Turnstile (the sign-in check, only when TURNSTILE_* keys are set)
+ * loads a script and an iframe from challenges.cloudflare.com. Everything else is same-origin only.
  */
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data:",
   `connect-src 'self' https:${dev ? " ws: http://localhost:*" : ""}`,
-  "frame-src 'none'",
+  "frame-src https://challenges.cloudflare.com",
   "frame-ancestors 'none'",
   "object-src 'none'",
   "base-uri 'self'",
@@ -36,6 +37,11 @@ const nextConfig: NextConfig = {
   // The engine and worker use Node APIs (FFmpeg, fs); keep these server-only packages out of the bundle.
   serverExternalPackages: ["postgres", "@google/genai"],
   poweredByHeader: false,
+  experimental: {
+    // Source maps for the server bundle (files in .next/server, never served). lib/sentry.ts maps web stack frames
+    // through them, so Sentry shows our files, lines and code instead of minified chunks.
+    serverSourceMaps: true,
+  },
   logging: {
     // Forwarding browser console output writes to .next/dev/logs on every message; on some setups
     // (e.g. paths with spaces) the dev watcher picks that up and reloads the page in a loop.

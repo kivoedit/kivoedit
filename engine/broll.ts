@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { withJob } from "./abort";
 import { config } from "./config";
 import { expr, ffmpeg, probe } from "./ffmpeg";
 import type { Broll, Graphic, TimelineWord } from "./types";
@@ -130,7 +131,7 @@ async function cachedJson<T>(key: string, maxAgeMs: number, fetcher: () => Promi
 
 async function download(url: string, file: string): Promise<void> {
   if (existsSync(file)) return;
-  const r = await fetch(url, { signal: AbortSignal.timeout(90_000) });
+  const r = await fetch(url, { signal: withJob(AbortSignal.timeout(90_000)) });
   if (!r.ok) throw new Error(`download ${r.status}`);
   const len = Number(r.headers.get("content-length") ?? 0);
   if (len > 120 * 1024 * 1024) throw new Error("clip too large");
@@ -171,7 +172,7 @@ async function fromPexels(query: string, seconds: number, avoid: Set<string>): P
     u.searchParams.set("orientation", "portrait");
     u.searchParams.set("size", "medium");
     u.searchParams.set("per_page", "15");
-    const r = await fetch(u, { headers: { Authorization: config.pexelsKey }, signal: AbortSignal.timeout(20_000) });
+    const r = await fetch(u, { headers: { Authorization: config.pexelsKey }, signal: withJob(AbortSignal.timeout(20_000)) });
     if (!r.ok) throw new Error(`Pexels ${r.status}: ${(await r.text()).slice(0, 120)}`);
     return (await r.json()) as { videos?: PexelsVideo[] };
   });
@@ -204,7 +205,7 @@ async function fromPixabay(query: string, seconds: number, avoid: Set<string>): 
     u.searchParams.set("q", query.slice(0, 100));
     u.searchParams.set("per_page", "20");
     u.searchParams.set("safesearch", "true");
-    const r = await fetch(u, { signal: AbortSignal.timeout(20_000) });
+    const r = await fetch(u, { signal: withJob(AbortSignal.timeout(20_000)) });
     if (!r.ok) throw new Error(`Pixabay ${r.status}: ${(await r.text()).slice(0, 120)}`);
     return (await r.json()) as { hits?: PixabayHit[] };
   });

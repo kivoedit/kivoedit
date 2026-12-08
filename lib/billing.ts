@@ -1,8 +1,9 @@
 import { WhopClient, WhopEnvironment } from "@whop/sdk";
 import { unwrapWebhook, WebhookVerificationError } from "@whop/sdk/helpers";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
-import { db } from "@/db";
+import { db, withUserLock, type Exec } from "@/db";
 import { subscriptions, user as userTable, webhookEvents } from "@/db/schema";
+import { alert, reportError } from "./alert";
 import { HttpError } from "./api";
 import { newId } from "./id";
 import { PLAN_RANK, TRIAL, type PlanId } from "./plans";
@@ -80,8 +81,8 @@ function whop(): WhopClient {
 
 type SubRow = typeof subscriptions.$inferSelect;
 
-async function entitledSubs(userId: string): Promise<SubRow[]> {
-  return db
+async function entitledSubs(userId: string, exec: Exec = db): Promise<SubRow[]> {
+  return exec
     .select()
     .from(subscriptions)
     .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ENTITLED)))
@@ -124,6 +125,30 @@ export async function setCancelAtPeriodEnd(userId: string, cancel: boolean) {
     .update(subscriptions)
     .set({ cancelAtPeriodEnd: cancel, status: cancel ? "canceling" : "active", updatedAt: new Date() })
     .where(eq(subscriptions.id, sub.id));
+}
+
+/**
+ * Before an account is deleted: every membership that could still charge is cancelled at Whop now, not at the period
+ * end. Throws if Whop can't be reached, so an account is never deleted while it can still be billed. Each cancelled
+ * membership is marked right away, so a retry after a partial failure skips it.
+ */
+export async function cancelMembershipsNow(userId: string): Promise<number> {
+  const live = await db
+    .select()
+    .from(subscriptions)
+    .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ["active", "trialing", "past_due"])));
+  if (!live.length) return 0;
+  const api = whop();
+  for (const s of live) {
+    try {
+      await api.memberships.cancel({ id: s.providerSubscriptionId, cancel_at_period_end: false, reason: "Account deleted" });
+    } catch (e) {
+      reportError("billing-cancel", e, `couldn't cancel membership ${s.providerSubscriptionId} for an account deletion`);
+      throw new HttpError(502, "We couldn't cancel your subscription with our payment provider, so your account wasn't deleted. Please try again in a few minutes.", "billing_unreachable");
+    }
+    await db.update(subscriptions).set({ status: "canceled", cancelAtPeriodEnd: false, updatedAt: new Date() }).where(eq(subscriptions.id, s.id));
+  }
+  return live.length;
 }
 
 /** Whop's page for this membership (payment method, receipts). */
@@ -177,39 +202,69 @@ interface MembershipData {
   updated_at?: string;
 }
 
-/** Apply one verified event. Idempotent: the same webhook-id is only ever applied once. */
-export async function handleWebhook(webhookId: string, event: WebhookEnvelope): Promise<"applied" | "duplicate" | "ignored"> {
-  const inserted = await db.insert(webhookEvents).values({ id: webhookId || newId("evt"), provider: "whop", type: event.type }).onConflictDoNothing().returning({ id: webhookEvents.id });
-  if (!inserted.length) return "duplicate";
-  if (!event.type.startsWith("membership.")) return "ignored";
-  const data = event.data as unknown as MembershipData;
-  const at = new Date(event.timestamp ?? data.updated_at ?? Date.now());
-  await syncMembership(data, at, event.type);
-  return "applied";
-}
+type Mapped = { plan: PaidPlan; interval: Interval };
 
-async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
-  const [existing] = await db.select().from(subscriptions).where(eq(subscriptions.providerSubscriptionId, m.id));
-  // Ignore events older than what we've already applied (webhooks can arrive out of order).
-  if (existing?.lastEventAt && existing.lastEventAt > eventAt) return;
-
+/** Who a membership belongs to and which plan it is, read before taking the user's lock (or why it can't be applied). */
+async function membershipOwner(m: MembershipData): Promise<{ userId: string; mapped: Mapped } | { userId: null; why: "unknown_plan" | "no_user" | "deleted_user" }> {
+  const [existing] = await db.select({ userId: subscriptions.userId }).from(subscriptions).where(eq(subscriptions.providerSubscriptionId, m.id));
   const meta = (m.metadata ?? {}) as Record<string, string>;
   const mapped = (m.variant_id ? voltPlanFor(m.variant_id) : null) ?? (PAID.includes(meta.plan as PaidPlan) ? { plan: meta.plan as PaidPlan, interval: (meta.interval as Interval) ?? "month" } : null);
-  if (!mapped) {
-    console.warn(`[billing] membership ${m.id}: unknown plan ${m.variant_id}`);
-    return;
-  }
+  if (!mapped) return { userId: null, why: "unknown_plan" };
   let userId = existing?.userId ?? meta.user_id ?? null;
   if (!userId && meta.email) {
     const [u] = await db.select({ id: userTable.id }).from(userTable).where(eq(userTable.email, String(meta.email).toLowerCase()));
     userId = u?.id ?? null;
   }
-  if (!userId) {
-    console.warn(`[billing] membership ${m.id}: no matching KivoEdit user`);
-    return;
-  }
+  if (!userId) return { userId: null, why: "no_user" };
   const [owner] = await db.select({ id: userTable.id }).from(userTable).where(eq(userTable.id, userId));
-  if (!owner) return;
+  if (!owner) return { userId: null, why: "deleted_user" };
+  return { userId, mapped };
+}
+
+/**
+ * Apply one verified event, exactly once. Recording the webhook id and applying the change happen in one transaction
+ * under the user's lock: if applying fails, the record rolls back too and Whop's retry applies it again (before, the
+ * id was stored first, so a failed apply was never retried), and two events for one user can't interleave.
+ */
+export async function handleWebhook(webhookId: string, event: WebhookEnvelope): Promise<"applied" | "duplicate" | "ignored"> {
+  const id = webhookId || newId("evt");
+  const record = async (exec: Exec) => (await exec.insert(webhookEvents).values({ id, provider: "whop", type: event.type }).onConflictDoNothing().returning({ id: webhookEvents.id })).length > 0;
+  if (!event.type.startsWith("membership.")) return (await record(db)) ? "ignored" : "duplicate";
+  const m = event.data as unknown as MembershipData;
+  const eventAt = new Date(event.timestamp ?? m.updated_at ?? Date.now());
+
+  const owner = await membershipOwner(m);
+  if (owner.userId === null) {
+    // Nothing to apply it to: record it (so retries stop) and tell a person when money may be involved.
+    if (!(await record(db))) return "duplicate";
+    const paying = ENTITLED.includes(m.status);
+    if (owner.why === "unknown_plan") alert("billing-unknown-plan", `Whop ${event.type} for membership ${m.id} has plan ${m.variant_id ?? "(none)"}, which matches no WHOP_PLAN_* setting: the customer may have paid without getting a plan.`);
+    else if (paying) alert(`billing-${owner.why}`, `Whop ${event.type} for membership ${m.id} (status ${m.status}) matches ${owner.why === "no_user" ? "no KivoEdit account" : "a deleted KivoEdit account"}: someone may be paying without an account. Check it in Whop.`);
+    else console.warn(`[billing] membership ${m.id}: ${owner.why}, status ${m.status} (nothing to apply)`);
+    return "ignored";
+  }
+
+  const replaced: string[] = [];
+  const outcome = await withUserLock(owner.userId, async (tx) => {
+    if (!(await record(tx))) return "duplicate" as const;
+    await syncMembership(tx, m, eventAt, event.type, owner.userId, owner.mapped, replaced);
+    return "applied" as const;
+  });
+  // Stopping replaced memberships at Whop is a network call, so it happens after the lock is released.
+  for (const membershipId of replaced) {
+    try {
+      if (billingEnabled()) await whop().memberships.cancel({ id: membershipId, cancel_at_period_end: true, reason: "Switched to another KivoEdit plan" });
+    } catch (e) {
+      reportError("billing-replaced", e, `couldn't stop replaced membership ${membershipId}: it keeps renewing (a double charge) until it is cancelled in Whop`);
+    }
+  }
+  return outcome;
+}
+
+async function syncMembership(tx: Exec, m: MembershipData, eventAt: Date, type: string, userId: string, mapped: Mapped, replaced: string[]) {
+  const [existing] = await tx.select().from(subscriptions).where(eq(subscriptions.providerSubscriptionId, m.id));
+  // Ignore events older than what we've already applied (webhooks can arrive out of order).
+  if (existing?.lastEventAt && existing.lastEventAt > eventAt) return;
 
   const status = m.cancel_at_period_end && m.status === "active" ? "canceling" : m.status;
   const values = {
@@ -229,9 +284,9 @@ async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
     lastEventAt: eventAt,
     updatedAt: new Date(),
   };
-  if (existing) await db.update(subscriptions).set(values).where(eq(subscriptions.id, existing.id));
-  else await db.insert(subscriptions).values({ id: newId("sub"), ...values });
-  if (m.user_id) await db.update(userTable).set({ billingCustomerId: m.user_id }).where(eq(userTable.id, userId));
+  if (existing) await tx.update(subscriptions).set(values).where(eq(subscriptions.id, existing.id));
+  else await tx.insert(subscriptions).values({ id: newId("sub"), ...values });
+  if (m.user_id) await tx.update(userTable).set({ billingCustomerId: m.user_id }).where(eq(userTable.id, userId));
 
   // Switched plans: the new membership replaces older ones. The old one stops renewing but runs until the end of
   // the period already paid for (the user's plan is the best entitled one), so nobody loses days they paid for
@@ -239,26 +294,22 @@ async function syncMembership(m: MembershipData, eventAt: Date, type: string) {
   // Only a membership's activation replaces others, and only memberships older than it — never the reverse.
   if ((status === "active" || status === "trialing") && (type === "membership.activated" || !existing)) {
     const createdAt = m.created_at ? new Date(m.created_at) : new Date();
-    const others = await db
+    const others = await tx
       .select()
       .from(subscriptions)
       .where(and(eq(subscriptions.userId, userId), ne(subscriptions.providerSubscriptionId, m.id), inArray(subscriptions.status, ["active", "trialing", "past_due"])));
     for (const o of others.filter((o) => o.createdAt < createdAt)) {
-      try {
-        if (billingEnabled()) await whop().memberships.cancel({ id: o.providerSubscriptionId, cancel_at_period_end: true, reason: "Switched to another KivoEdit plan" });
-      } catch (e) {
-        console.error(`[billing] couldn't stop replaced membership ${o.providerSubscriptionId}`, e);
-      }
-      await db.update(subscriptions).set({ status: "canceling", cancelAtPeriodEnd: true, updatedAt: new Date() }).where(eq(subscriptions.id, o.id));
+      replaced.push(o.providerSubscriptionId);
+      await tx.update(subscriptions).set({ status: "canceling", cancelAtPeriodEnd: true, updatedAt: new Date() }).where(eq(subscriptions.id, o.id));
     }
   }
-  await recomputePlan(userId);
+  await recomputePlan(userId, tx);
 }
 
 /** The user's plan = their best entitled subscription, else Free. */
-export async function recomputePlan(userId: string) {
-  const [best] = (await entitledSubs(userId)).sort(byRank);
-  await db
+export async function recomputePlan(userId: string, exec: Exec = db) {
+  const [best] = (await entitledSubs(userId, exec)).sort(byRank);
+  await exec
     .update(userTable)
     .set({ plan: best?.plan ?? "free", planRenewsAt: best?.currentPeriodEnd ?? null, planPeriodStart: best?.currentPeriodStart ?? null, updatedAt: new Date() })
     .where(eq(userTable.id, userId));
