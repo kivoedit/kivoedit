@@ -405,3 +405,17 @@ export interface Usage {
 export const newUsage = (): Usage => ({ geminiInputTokens: 0, geminiOutputTokens: 0, groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
 
 export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }) => (s.out - s.in) / (s.speed * (s.velocity ? VELOCITY_GAIN : 1));
+
+/**
+ * Length of a shot list on the output timeline: the sum of (out - in) / speed over the shots, measured the way the
+ * renderer will play them (in/out in either order, velocity ramps included). Used to cap hand edits before they render.
+ */
+export const timelineSeconds = (shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }>) =>
+  shots.reduce((sum, s) => sum + Math.abs(shotDuration({ ...s, speed: Math.min(2, Math.max(0.5, s.speed || 1)) })), 0);
+
+/**
+ * Longest timeline a hand edit may render, on every plan: 180 s, the longest edit the engine makes. A version that
+ * already runs a little longer (talking edits end on a whole sentence) stays editable, as long as it doesn't grow.
+ */
+export const HAND_EDIT_MAX_SECONDS = 180;
+export const handEditMaxSeconds = (baseSeconds = 0) => Math.max(HAND_EDIT_MAX_SECONDS, Math.ceil(baseSeconds || 0));

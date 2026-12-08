@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { withJob } from "./abort";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 import type { Asset, Usage, Word } from "./types";
@@ -31,7 +32,7 @@ export async function transcribe(asset: Asset, audioPath: string, usage: Usage):
     method: "POST",
     headers: { Authorization: `Bearer ${config.groqKey}` },
     body: form,
-    signal: AbortSignal.timeout(120_000),
+    signal: withJob(AbortSignal.timeout(120_000)),
   });
   if (!res.ok) throw new Error(`Groq transcription failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
   const json = (await res.json()) as GroqResponse;

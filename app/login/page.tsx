@@ -6,7 +6,7 @@ import { IconCheck } from "@/components/icons";
 import { ShowcaseVideo } from "@/components/marketing/media";
 import { clipById } from "@/components/marketing/showcase-data";
 import { getSession } from "@/lib/api";
-import { googleEnabled } from "@/lib/auth";
+import { googleEnabled, turnstileSiteKey } from "@/lib/auth";
 import { PLANS, TRIAL } from "@/lib/plans";
 import { LoginForm } from "./LoginForm";
 
@@ -55,7 +55,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 Sign in to start your <strong>${TRIAL.price} trial</strong>: {TRIAL.days} days of {PLANS[TRIAL.plan].name}, then ${PLANS[TRIAL.plan].usd.monthly}/mo, cancel anytime.
               </p>
             )}
-            <LoginForm next={next} googleEnabled={googleEnabled} />
+            <LoginForm next={next} googleEnabled={googleEnabled} turnstileSiteKey={turnstileSiteKey()} />
             <p className="mt-8 text-center text-[12.5px] leading-relaxed text-faint">
               By continuing you agree to our{" "}
               <Link href="/terms" className="text-fog underline underline-offset-2 hover:text-snow">

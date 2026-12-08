@@ -4,20 +4,32 @@ import { and, asc, eq, inArray, sql as dsql } from "drizzle-orm";
 import { downloadLink, ImportError, parseVideoLink } from "@/lib/importer";
 import { db } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
+import { abortReason, withJobSignal } from "@/engine/abort";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
-import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
+import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, TimelineTooLong, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
 import { qcNote } from "@/engine/qc";
 import { analyzeReference, applyReference } from "@/engine/reference";
-import { EditOptionsSchema, newUsage, shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
+import { EditOptionsSchema, handEditMaxSeconds, newUsage, shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
 import { errorMessage } from "@/engine/util";
+import { alert, reportError } from "@/lib/alert";
 import { newId } from "@/lib/id";
 import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
+import type { Plan } from "@/lib/plans";
+import { clearProjectScratch, freeDiskBytes, rememberProjectClips, sweepWorkerDisk } from "@/lib/retention";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
 import { settleJob, userPlan } from "@/lib/usage";
 
 /** An error whose message is safe and useful to show the user. */
 class UserError extends Error {}
+
+/** How long one job may run before it is stopped (JOB_DEADLINE_MIN, default 60): a stuck FFmpeg, AI call or transfer can't hold the worker forever. */
+export const jobDeadlineMs = () => {
+  const n = Number(process.env.JOB_DEADLINE_MIN);
+  return (process.env.JOB_DEADLINE_MIN && Number.isFinite(n) && n > 0 ? n : 60) * 60_000;
+};
+
+const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 
 const DEV = process.env.NODE_ENV !== "production";
 
@@ -95,10 +107,29 @@ function progressWriter(jobId: string, span: [number, number]) {
 }
 
 /**
- * Local file paths for the project's clips, in upload order (the order defines asset ids a1, a2, …).
- * Linked videos are downloaded first (SSRF-safe) and stored like uploads.
+ * Make sure the worker's disk has `bytes` free, sweeping old files once if it hasn't; otherwise the job fails (and is
+ * refunded) before a download can fill the disk.
  */
-async function sourceFiles(job: Job): Promise<{ files: string[]; notes: string[] }> {
+async function ensureDiskRoom(bytes: number, job: Job): Promise<void> {
+  if ((await freeDiskBytes()) >= bytes) return;
+  await sweepWorkerDisk().catch((e) => console.error("[disk] sweep failed:", e instanceof Error ? e.message : e));
+  const free = await freeDiskBytes();
+  if (free >= bytes) return;
+  alert("disk-full", `Job ${job.id} needs ${gb(bytes)} GB on the worker disk but only ${gb(free)} GB is free after cleanup.`);
+  throw new UserError("KivoEdit is very busy right now and couldn't make room for these clips. You weren't charged. Please try again in a few minutes.");
+}
+
+const footageError = (seconds: number, plan: Plan) =>
+  new UserError(
+    `These clips are ${(seconds / 60).toFixed(1)} min long. The ${plan.name} plan allows up to ${plan.maxFootageMinutes} min of footage per video — remove some clips or upgrade.`,
+  );
+
+/**
+ * Local file paths for the project's clips, in upload order (the order defines asset ids a1, a2, …).
+ * Linked videos are downloaded first (SSRF-safe) and stored like uploads. With `plan`, the footage length is checked
+ * against the plan through short-lived links before any upload is downloaded.
+ */
+async function sourceFiles(job: Job, plan: Plan | null): Promise<{ files: string[]; notes: string[] }> {
   const projectId = job.projectId;
   const rows = await db
     .select()
@@ -111,6 +142,7 @@ async function sourceFiles(job: Job): Promise<{ files: string[]; notes: string[]
     const tmp = path.join(workRoot(), projectId, "src", path.basename(a.key));
     let last = 0;
     await updateJob(job.id, { stage: "ingest", message: `Downloading ${a.name}`, progress: 0.01 });
+    await ensureDiskRoom(5 * 1024 ** 3, job);
     try {
       const { size } = await downloadLink(parseVideoLink(a.sourceUrl!), tmp, {
         maxBytes: 4 * 1024 ** 3,
@@ -136,29 +168,35 @@ async function sourceFiles(job: Job): Promise<{ files: string[]; notes: string[]
 
   const usable = rows.filter((r) => r.status === "uploaded");
   if (!usable.length) throw new UserError(notes.length ? `Couldn't get your video:\n${notes.join("\n")}` : "No uploaded clips found for this video.");
-  const files: string[] = [];
+  if (isLocalStorage()) return { files: usable.map((a) => localPath(a.key)), notes };
+
+  const local = (a: (typeof usable)[number]) => path.join(workRoot(), projectId, "src", path.basename(a.key));
+  const missing: typeof usable = [];
   for (const a of usable) {
-    if (isLocalStorage()) {
-      files.push(localPath(a.key));
-      continue;
-    }
-    const file = path.join(workRoot(), projectId, "src", path.basename(a.key));
-    const have = await stat(file).catch(() => null);
-    if (!have || have.size !== a.size) await storage.getToFile(a.key, file);
-    files.push(file);
+    const have = await stat(local(a)).catch(() => null);
+    if (!have || have.size !== a.size) missing.push(a);
   }
-  return { files, notes };
+  if (plan && missing.length) {
+    // ffprobe reads only the headers it needs through a signed link, so an over-limit upload never reaches the disk.
+    // A clip whose length can't be read this way counts as 0 here and is checked again after the download.
+    let seconds = 0;
+    for (const a of usable) {
+      const src = missing.includes(a) ? await storage.presignGet(a.key, { expiresSec: 900 }) : local(a);
+      seconds += (await probe(src, { remote: missing.includes(a) }).catch(() => null))?.duration ?? 0;
+    }
+    if (seconds > plan.maxFootageMinutes * 60 + 5) throw footageError(seconds, plan);
+  }
+  const needed = missing.reduce((sum, a) => sum + a.size, 0);
+  // Room for the download plus the renders that follow it.
+  if (needed) await ensureDiskRoom(needed + 3 * 1024 ** 3, job);
+  for (const a of missing) await storage.getToFile(a.key, local(a));
+  return { files: usable.map(local), notes };
 }
 
-async function enforceFootageLimit(files: string[], userId: string) {
-  const plan = await userPlan(userId);
+async function enforceFootageLimit(files: string[], plan: Plan) {
   let total = 0;
   for (const f of files) total += (await probe(f).catch(() => ({ duration: 0 }))).duration;
-  if (total > plan.maxFootageMinutes * 60 + 5) {
-    throw new UserError(
-      `These clips are ${(total / 60).toFixed(1)} min long. The ${plan.name} plan allows up to ${plan.maxFootageMinutes} min of footage per video — remove some clips or upgrade.`,
-    );
-  }
+  if (total > plan.maxFootageMinutes * 60 + 5) throw footageError(total, plan);
 }
 
 async function saveVersion(job: Job, result: EditJobResult, kind: string, parentId: string | null, instruction: string | null) {
@@ -195,6 +233,10 @@ async function saveVersion(job: Job, result: EditJobResult, kind: string, parent
     costUsd: result.costUsd,
   });
   await rm(result.jobDir, { recursive: true, force: true }).catch(() => undefined);
+  // So deleting the project later also deletes its clips' cached analyses, and the B-roll it uses stays cached.
+  await rememberProjectClips(job.projectId, result.clipHashes, (result.edl.broll ?? []).map((b) => b.file).filter((f): f is string => Boolean(f))).catch((e) =>
+    console.error(`[job ${job.id}] couldn't record clip hashes: ${e instanceof Error ? e.message : e}`),
+  );
   return { versionId, thumbKey: `${base}.jpg` };
 }
 
@@ -240,8 +282,9 @@ async function studyReference(job: Job, ref: NonNullable<GeneratePayload["refere
 
 async function runGenerate(job: Job) {
   const payload = job.payload as GeneratePayload;
-  const { files, notes } = await sourceFiles(job);
-  await enforceFootageLimit(files, job.userId);
+  const plan = await userPlan(job.userId);
+  const { files, notes } = await sourceFiles(job, plan);
+  await enforceFootageLimit(files, plan);
   // The reference's style becomes the options every take starts from.
   const studied = payload.reference ? await studyReference(job, payload.reference, payload.options) : null;
   const startOptions = studied?.options ?? payload.options;
@@ -334,7 +377,7 @@ async function runRevise(job: Job) {
   const payload = job.payload as RevisePayload;
   const [base] = await db.select().from(versions).where(eq(versions.id, payload.baseVersionId));
   if (!base) throw new UserError("The version you were editing no longer exists.");
-  const { files } = await sourceFiles(job);
+  const { files } = await sourceFiles(job, null);
   // Output follows the plan the user has now (upgraded → 1080p, no watermark on the next change).
   const plan = await userPlan(job.userId);
   const baseOptions: EditOptions = { ...(base.options as EditOptions), resolution: plan.resolution, watermark: plan.watermark };
@@ -350,6 +393,8 @@ async function runRevise(job: Job) {
           edit: hand.edit,
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
           onProgress: progressWriter(job.id, [0, 1]),
+          // Same cap as startRevision (lib/actions.ts), checked again on the clamped result before anything renders.
+          maxSeconds: handEditMaxSeconds(base.duration),
         })
       : await runEdit({
           files,
@@ -393,21 +438,45 @@ async function runRevise(job: Job) {
   await say(job.projectId, (result.reply ?? "Done.") + short + (qcLine ? `\n\n${qcLine}` : "") + notes, { versionId, jobId: job.id });
 }
 
+/** The job ran past its deadline (or the worker is shutting down) and was stopped. */
+class JobStopped extends Error {}
+
 export async function processJob(job: Job) {
   const started = Date.now();
   console.log(`[job ${job.id}] ${job.type} for project ${job.projectId} (attempt ${job.attempts})`);
   await db.update(projects).set({ status: "processing", updatedAt: new Date() }).where(eq(projects.id, job.projectId));
   await mkdir(workRoot(), { recursive: true });
+  // Everything the job starts (FFmpeg, AI calls, downloads, uploads) stops at the deadline (engine/abort.ts).
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new JobStopped(`ran past its ${Math.round(jobDeadlineMs() / 60_000)} min deadline`)), jobDeadlineMs());
   try {
-    if (job.type === "generate") await runGenerate(job);
-    else if (job.type === "revise") await runRevise(job);
-    else throw new Error(`Unknown job type ${job.type}`);
+    await withJobSignal(deadline.signal, async () => {
+      if (job.type === "generate") await runGenerate(job);
+      else if (job.type === "revise") await runRevise(job);
+      else throw new Error(`Unknown job type ${job.type}`);
+    });
     await finishJob(job.id, "done");
     console.log(`[job ${job.id}] done in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   } catch (e) {
-    const internal = e instanceof Error ? e.message : String(e);
+    const stopped = deadline.signal.aborted;
+    const internal = (stopped ? `stopped: ${abortReason(deadline.signal)}; ` : "") + (e instanceof Error ? e.message : String(e));
     console.error(`[job ${job.id}] failed: ${internal}`);
-    await failAndRefund(job, e instanceof UserError ? e.message : "Something went wrong while editing. You weren't charged — please try again.", internal);
+    const userFacing = e instanceof UserError || e instanceof TimelineTooLong;
+    // A failure the user can fix themselves is not an incident; anything else is worth a look.
+    if (!userFacing) reportError(stopped ? "job-deadline" : "job-failed", e, `job ${job.id} (${job.type}, attempt ${job.attempts})${stopped ? `, ${abortReason(deadline.signal)}` : ""}`);
+    await failAndRefund(
+      job,
+      userFacing
+        ? (e as Error).message
+        : stopped
+          ? "This edit took too long and was stopped. You weren't charged — please try again."
+          : "Something went wrong while editing. You weren't charged — please try again.",
+      internal,
+    );
+  } finally {
+    clearTimeout(timer);
+    // The downloaded clips and the job's scratch files never outlive the job (only the clip list stays).
+    await clearProjectScratch(job.projectId).catch((e) => console.error(`[job ${job.id}] cleanup failed: ${e instanceof Error ? e.message : e}`));
   }
 }
 

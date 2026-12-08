@@ -34,8 +34,9 @@ export async function projectCards(userId: string, limit: number) {
   );
 }
 
-export async function getOwnedProject(id: string, userId: string) {
-  const [p] = await db
+/** Pass `exec` (the transaction) when calling inside withUserLock. */
+export async function getOwnedProject(id: string, userId: string, exec: Exec = db) {
+  const [p] = await exec
     .select()
     .from(projects)
     .where(and(eq(projects.id, id), eq(projects.userId, userId)));

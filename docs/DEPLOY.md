@@ -13,12 +13,14 @@ Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Pos
 
 | Item | Cost |
 |---|---|
-| Server: 4 vCPU / 8 GB RAM / 80 GB SSD (Ubuntu 24.04) | ~$20–40 |
+| Server: 2 vCPU / 8 GB RAM / ~100 GB disk (Ubuntu 24.04), e.g. Hostinger KVM 2 | the plan's monthly price (compare renewal prices) |
 | Domain (.com via Cloudflare Registrar) | ~$1 (≈ $10–12/year) |
 | Cloudflare R2 | free up to 10 GB, then $0.015/GB, no download fees |
 | Resend (sign-in emails) | free up to 3,000/month |
 | AI (Gemini watches footage, Groq plans and transcribes) | ~$0.005–0.03 per video (measured), pay as you go |
 | Whop | % per sale only (see whop.com fees) |
+| Off-site backups (a second R2 bucket) | a few cents (one small encrypted dump a night) |
+| Alerts (a Discord or Slack webhook) and uptime check (UptimeRobot) | free |
 
 ---
 
@@ -26,7 +28,7 @@ Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Pos
 1. Create a Cloudflare account and buy your domain in **Domain Registration** (or move your existing domain's DNS to Cloudflare).
 
 ## Step 2 — Server
-1. Create an **Ubuntu 24.04** server with **4 vCPU, 8 GB RAM, 80 GB+ SSD**. Pick a region near your users (Singapore for India/Asia, Germany/US East for Europe/US). Providers: Hetzner, DigitalOcean, Vultr — compare prices.
+1. Create an **Ubuntu 24.04** server with **2 vCPU, 8 GB RAM, ~100 GB disk** (the launch target is a Hostinger KVM 2; what it can render is under [Capacity](#capacity-one-2-vcpu--8-gb-server)). Pick a region near your users (Singapore for India/Asia, Germany/US East for Europe/US). Providers: Hostinger, Hetzner, DigitalOcean, Vultr — compare prices.
 2. Add your SSH key while creating it. Note the server's **IP address**.
 
 ## Step 3 — DNS
@@ -95,7 +97,12 @@ openssl rand -hex 24         # use for POSTGRES_PASSWORD (also inside DATABASE_U
 bash deploy/deploy.sh
 ```
 
-The first build takes ~5 minutes. Then open `https://kivoedit.com/api/health` — it should say `{"ok":true,"db":"up"}`.
+The first build takes ~5 minutes. Then open `https://kivoedit.com/api/health` — it should say `"ok":true` and `"db":"up"`,
+and within a minute `"worker":{"ok":true,…}` (the worker's heartbeat) and the queue's oldest waiting job.
+
+`setup-server.sh` printed a **backup passphrase** notice: copy `/etc/kivoedit/backup.pass` into your password manager
+now — every backup is encrypted with it. Then set up alerts, off-site backups and the uptime check:
+[docs/OPERATIONS.md](OPERATIONS.md).
 
 If something is missing, the web/worker container stops with a clear list of missing settings:
 ```bash
@@ -105,9 +112,9 @@ docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
 ### Depth word
 
 Nothing to set up: the Docker image installs Chromium (Puppeteer draws the giant words with it) and the person cut-out
-model ships in `assets/models/modnet.onnx`. It makes a render heavier: roughly 20-40 s more per 30-second video on a
-4 vCPU server (the cut-out, `MATTE_THREADS`, default 4, runs only while a word is behind the person, while Chrome
-draws the words). Chrome uses about 250 MB while it draws; `LOOK_TABS` sets how many browsers draw at once (default a
+model ships in `assets/models/modnet.onnx`. It makes a render heavier: roughly 20-40 s more per 30-second video on 4
+vCPUs, about twice that on this 2 vCPU server (the cut-out, `MATTE_THREADS`, runs only while a word is behind the
+person, while Chrome draws the words). Chrome uses about 250 MB while it draws; `LOOK_TABS` sets how many browsers draw at once (default a
 third of the CPU threads, 1-4). A new version of the same cut (new text, music or graphics) reuses the cut-out. If
 Chrome or the model is missing, the edit still renders, with the classic graphics.
 
@@ -115,44 +122,68 @@ Chrome or the model is missing, the edit still renders, with the classic graphic
 
 Nothing to set up for people: they use the same person model (`assets/models/modnet.onnx`). Each costs a few seconds
 on a 15-second edit: the intro cuts out one frame; the outline and trail first judge every shot on a quick look and
-make the cut-out only for shots where the person is clear (about 10 s on a desktop CPU, more on 4 vCPU). Shots without
-a clear person get neither, and if anything fails the edit renders without them.
+make the cut-out only for shots where the person is clear (about 10 s on a desktop CPU, several times that on 2
+vCPUs: the gym job under [Capacity](#capacity-one-2-vcpu--8-gb-server)). Shots without a clear person get neither, and
+if anything fails the edit renders without them.
 
-Character intros on **cars and products** need the subject model, BiRefNet_lite (224 MB, MIT): `npm run models:fetch`
-puts it in `assets/models/`. It peaks at about 6 GB of memory for its one frame and takes 10-60 s, so only use it on a
-worker with 16 GB or more; it starts only when `SUBJECT_MIN_FREE_MB` (default 6500) is free and gives up after
-`SUBJECT_TIMEOUT_S` (default 150). The Docker image leaves it out, and the standard 4 vCPU / 8 GB server never needs
-it: without it, intros on things that aren't people freeze with a punch-in, flash and jolt instead of the cut-out.
+The cut-out is for people only. Character intros on cars and products still freeze on the beat and land with a
+punch-in, flash and jolt, without a cut-out.
 
 ## Step 11 — After launch
-- **Backups**: `crontab -e` and add
-  `0 3 * * * /opt/volt/deploy/backup.sh >> /var/log/volt-backup.log 2>&1`
-  (optional off-site copy: install rclone with an R2 remote named `r2`).
-- **Uptime monitoring**: add `https://kivoedit.com/api/health` to UptimeRobot (free).
-- **Updates**: `cd /opt/volt && bash deploy/deploy.sh` (pulls, rebuilds, migrates the database, restarts; running edits finish first).
-- **More rendering capacity**: `WORKERS=2 bash deploy/deploy.sh`, or move to a bigger server. Each worker renders one video at a time using `VOLT_CONCURRENCY` CPU threads of FFmpeg.
+- **Backups**: already scheduled by `setup-server.sh` (nightly at 03:17, encrypted, 14 days kept on the server). Add
+  the off-site copy and rehearse one restore: [docs/OPERATIONS.md](OPERATIONS.md#backups).
+- **Alerts**: set `ALERT_WEBHOOK_URL` (a Discord or Slack webhook) in `.env.production`. Failed edits, billing events that
+  match no plan or account, a stuck worker, low disk, failed backups and the email quota all post there.
+- **Error tracking**: create a free Sentry project and set `SENTRY_DSN` in `.env.production`. Errors from the web app and
+  the worker arrive there with their stack traces, scrubbed of personal data ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry)).
+- **Uptime monitoring**: add `https://kivoedit.com/api/health?strict=1` to UptimeRobot (free). It fails when the
+  database is down, the worker stops sending its heartbeat or a job has waited over 15 minutes, not only when the site is down.
+- **Updates**: `cd /opt/volt && bash deploy/deploy.sh` (pulls, rebuilds, saves a database dump, migrates the database, restarts; running edits finish first).
+- **More rendering capacity**: not `WORKERS=2` on this server (see [Capacity](#capacity-one-2-vcpu--8-gb-server)): move rendering to its own server.
 
-## Handling 1,000+ users
+## Capacity (one 2 vCPU / 8 GB server)
 
-KivoEdit keeps running when your laptop is off once it's on a server (steps above). Capacity, measured 16 Nov 2026 on a
-laptop that was also running the dev server and a worker:
+Rendering is the only part that needs this server's CPU: uploads and downloads go straight to R2 with signed links, and
+the AI runs at Gemini and Groq. Measured for the production audit on two real 4-clip jobs, pinned to 2 CPUs with this
+server's settings (one worker, `VOLT_CONCURRENCY=2`, `LOOK_TABS=1`) and AI calls off. Treat every
+figure as ±40% until the same two jobs have run on the server itself (launch checklist).
 
-| Part | Measured | What it means |
+| 15-second 1080×1920 edit | Time on 2 vCPU | Peak memory |
 |---|---|---|
-| Web + API (production build) | ~1,900 API requests/s (50 ms median) and ~87 full landing-page renders/s at 100 concurrent connections | One server handles far more than 1,000 users browsing at once |
-| Uploads / downloads | Go straight to Cloudflare R2 with signed links | Video traffic never touches the server |
-| AI (Gemini + Groq) | 5–15 s per edit, done by the providers | Scales with your API plan, not your server |
-| Rendering (FFmpeg) | ~10–25 s per 15–45 s video | The only part that needs your CPU |
+| Car: speed ramps, flashes, shake, freeze intro | 69 s | 0.9 GB |
+| Gym: cut-out intro, beat outline, clone trail | 122 s | 1.5 GB |
 
-Rendering is the bottleneck, so scale workers:
-- **Start (up to ~1,000 users):** one 4 vCPU / 8 GB server, `WORKERS=2`, `VOLT_CONCURRENCY=2`. Roughly 250–400 edits an
-  hour (6,000+ a day) — about 2–3 edits per user per day for 1,000 users with room for peaks.
-- **Growing:** move to 8 vCPU and `WORKERS=3–4`, or add worker-only servers. Every worker takes jobs from the same
-  Postgres queue (`FOR UPDATE SKIP LOCKED`), so they never clash; a crashed worker's job is re-queued automatically.
-- **Worker-only server:** same image, run only the `worker` service with `.env.production` pointing `DATABASE_URL` at
-  the main database (open Postgres to that server's IP only, or use a managed Postgres such as Neon).
-- **Keep `WORKERS × VOLT_CONCURRENCY` ≤ vCPUs** so renders don't fight for CPU.
+- **A change or hand edit** re-renders from the saved plan: 54 s (car) to 120 s (gym). Real jobs add 10–30 s of network
+  waits (AI planning, R2 transfers, transcription).
+- **Throughput:** about 40 car-style or 25 gym-style renders an hour at 100% CPU. Plan on **15–25 an hour** sustained,
+  which keeps CPU under 70% so the site and Postgres stay responsive. Every AI change and hand edit counts as a render.
+- **Bursts queue:** the 20th person to submit at the same moment waits roughly 30–50 minutes. A 60-second video takes
+  about 4–8 minutes (estimate: time grows with length).
+- **Memory:** one render 0.9–1.5 GB, Chrome for designed looks 0.25–0.5 GB more, web 0.3–0.6 GB, Postgres 0.2–0.5 GB,
+  OS, Docker and Caddy 0.5–0.8 GB: about 2.2–4 GB in all. `compose.prod.yml` caps the worker at 1.5 CPUs and 4 GB and
+  web at 1 GB, and tells the kernel to kill a render before Postgres.
+- **One worker.** A second render fits in memory but not in CPU: on 2 vCPUs both run about half as fast, so throughput
+  stays flat while waits and memory double. Keep `WORKERS=1` (`deploy.sh` warns otherwise).
+- **Disk fills first.** Phone footage is large (4K is roughly 350–450 MB a minute): a Free project at its 3-minute limit
+  is about 1.3 GB, a Pro project at 30 minutes about 12 GB. The worker deletes its downloaded copy of the clips after
+  every job (it fetches them from R2 again for the next change), refuses to start a job with less than
+  `MIN_FREE_DISK_GB` (15) free, removes the files of deleted projects and expires its cache by age. `deploy/monitor.sh`
+  alerts at 80% and 90% full ([docs/OPERATIONS.md](OPERATIONS.md#disk)).
 - Turn on **Gemini billing** before launch: the free tier allows only ~20 requests per model per day.
+
+### When to grow
+
+Grow when a measured trigger trips, not on a date: `/api/health` shows how long the oldest job has waited
+(`queue.oldestQueuedSec`), and the alerts cover disk. In order:
+
+1. **Rendering on its own server.** The cheapest step and roughly 2–4× the capacity, because this server is then left
+   to web and Postgres. Run only the `worker` service there, one worker per 2 dedicated vCPUs (CPU-optimised plans).
+   It reaches Postgres over a private link (WireGuard or Tailscale), never through port 5432 opened to the internet.
+   Every worker takes jobs from the same Postgres queue (`FOR UPDATE SKIP LOCKED`). Before a second worker runs, do the
+   multi-worker fix from the audit (P1: heartbeat and `locked_by` checks, one job folder per attempt).
+2. **Managed Postgres.** Point-in-time restore replaces the nightly dump, and the database leaves the disk that renders
+   fill. Add a connection pooler once more than about five processes connect (each opens up to `DB_POOL_SIZE`, 10).
+3. **More workers** on the same queue, and shared caches in R2 so any worker can serve a change without paying Gemini again.
 
 ## Launch checklist
 - [ ] `/api/health` OK, sign-in email arrives, Google sign-in works
@@ -163,3 +194,9 @@ Rendering is the bottleneck, so scale workers:
 - [ ] Terms & Privacy reviewed by a lawyer; support email set
 - [ ] Licensed music tracks added to `assets/music/manifest.json` (otherwise edits use the clips' own audio)
 - [ ] `ALLOW_DEV_PLAN_SWITCH=false`, `ALLOW_PRIVATE_URLS=false`, `WHOP_ENVIRONMENT=production`
+- [ ] `ALERT_WEBHOOK_URL` set, and a test alert arrives ([docs/OPERATIONS.md](OPERATIONS.md#alerts))
+- [ ] `SENTRY_DSN` set, a test event arrives, and the DSN has a rate limit ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry))
+- [ ] Backup passphrase in your password manager, off-site bucket set, one restore rehearsed with `deploy/restore.sh`
+- [ ] UptimeRobot watches `/api/health?strict=1`
+- [ ] Turnstile keys set (`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`) and email sign-in still works
+- [ ] The two benchmark jobs from [Capacity](#capacity-one-2-vcpu--8-gb-server) run on the server; numbers updated

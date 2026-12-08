@@ -1,8 +1,10 @@
 import { readFile, stat } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { createPartFromBase64, createPartFromUri, createUserContent, FileState, GoogleGenAI, MediaResolution } from "@google/genai";
 import type { Part } from "@google/genai";
+import { raceSignal, withJob } from "./abort";
 import { config } from "./config";
-import { addUsage, generate, ThinkingLevel } from "./ai";
+import { addUsage, geminiClient, generate, ThinkingLevel } from "./ai";
 import { SegmentSchema, type Asset, type ClipAnalysis, type Segment, type Usage } from "./types";
 import { clamp, round3 } from "./util";
 import { z } from "zod";
@@ -70,18 +72,24 @@ export async function videoPart(ai: GoogleGenAI, file: string): Promise<{ part: 
     const data = (await readFile(file)).toString("base64");
     return { part: createPartFromBase64(data, "video/mp4") };
   }
-  let uploaded = await ai.files.upload({ file, config: { mimeType: "video/mp4" } });
+  // Uploads take no abort signal: stop waiting after 5 minutes or at the job's deadline (an unfinished upload is
+  // deleted by Gemini after 48 hours).
+  let uploaded = await raceSignal(
+    ai.files.upload({ file, config: { mimeType: "video/mp4", httpOptions: { timeout: 120_000 } } }),
+    withJob(AbortSignal.timeout(5 * 60_000)),
+    "the upload to Gemini took over 5 minutes",
+  );
   const deadline = Date.now() + 120_000;
   while (uploaded.state === FileState.PROCESSING && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000));
-    uploaded = await ai.files.get({ name: uploaded.name! });
+    await sleep(2000, undefined, { signal: withJob() });
+    uploaded = await ai.files.get({ name: uploaded.name!, config: { abortSignal: withJob(AbortSignal.timeout(30_000)) } });
   }
   if (uploaded.state !== FileState.ACTIVE || !uploaded.uri) throw new Error(`Gemini file processing failed (${uploaded.state})`);
   const name = uploaded.name!;
   return {
     part: createPartFromUri(uploaded.uri, uploaded.mimeType ?? "video/mp4"),
     cleanup: async () => {
-      await ai.files.delete({ name }).catch(() => undefined);
+      await ai.files.delete({ name, config: { abortSignal: AbortSignal.timeout(15_000) } }).catch(() => undefined);
     },
   };
 }
@@ -91,7 +99,7 @@ export async function videoPart(ai: GoogleGenAI, file: string): Promise<{ part: 
  * standing by (the vision model), so a slow or queued Gemini is given up on sooner instead of stalling the edit.
  */
 export async function analyzeGemini(asset: Asset, proxy: string, usage: Usage, quick = false): Promise<ClipAnalysis> {
-  const ai = new GoogleGenAI({ apiKey: config.geminiKey });
+  const ai = geminiClient();
   const { part, cleanup } = await videoPart(ai, proxy);
   try {
     const { res, provider } = await generate({

@@ -113,6 +113,8 @@ export interface EditJobResult {
   options: EditOptions;
   /** Short message for the chat (revisions only). */
   reply: string | null;
+  /** Content hashes of the source clips (the keys of their cached analyses and transcripts). */
+  clipHashes: string[];
 }
 
 interface CachedAnalysis {
@@ -486,7 +488,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
 
   const costUsd = estimateCost(usage);
-  const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply };
+  const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply, clipHashes: assets.map((a) => a.sha256) };
   await writeFile(
     path.join(jobDir, "report.json"),
     JSON.stringify({ output, options, timingsMs, usage, costUsd, warnings, planner: edl.planner, shots: edl.shots.length }, null, 2),
@@ -582,6 +584,19 @@ export interface ManualEditInput {
   output?: string;
   jobDir?: string;
   onProgress?: (p: Progress) => void;
+  /** Longest timeline that may be rendered, in seconds (checked after clamping, before anything is rendered). */
+  maxSeconds?: number;
+}
+
+/** A hand edit whose timeline is longer than the cap (lib/actions.ts refuses these before they are queued, too). */
+export class TimelineTooLong extends Error {
+  constructor(
+    public readonly seconds: number,
+    public readonly maxSeconds: number,
+  ) {
+    super(`The timeline is ${Math.round(seconds)} s long. Videos can be up to ${maxSeconds} s: trim or remove some shots.`);
+    this.name = "TimelineTooLong";
+  }
 }
 
 /**
@@ -657,6 +672,7 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   if (!shots.length) throw new Error("The timeline has no clips left. Add at least one clip.");
   shots[0]!.transitionIn = "cut";
   const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
+  if (input.maxSeconds && duration > input.maxSeconds + 0.5) throw new TimelineTooLong(duration, input.maxSeconds);
 
   // Transcripts for the clips whose sound is heard (cache first; transcribed once if captions are on).
   report("transcribe", "Loading captions", 0.12);
@@ -721,5 +737,6 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     notices: [...notices],
     options,
     reply: edit.summary ? `Done: ${edit.summary}` : "Applied your changes.",
+    clipHashes: assets.map((a) => a.sha256),
   };
 }

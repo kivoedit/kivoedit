@@ -1,6 +1,7 @@
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z, ZodError } from "zod";
+import { reportError } from "./alert";
 import { auth } from "./auth";
 
 export class HttpError extends Error {
@@ -43,7 +44,9 @@ export function route<A extends unknown[]>(fn: (...args: A) => Promise<Response>
     } catch (e) {
       if (e instanceof HttpError) return json({ error: e.message, code: e.code }, e.status);
       if (e instanceof ZodError) return json({ error: e.issues[0]?.message ?? "Invalid request", issues: e.issues }, 400);
-      console.error(e);
+      // Unexpected: logged with its stack and alerted (lib/alert.ts), never shown to the user.
+      const req = args[0] instanceof Request ? args[0] : null;
+      reportError("api-error", e, req ? `${req.method} ${new URL(req.url).pathname}` : "API route");
       return json({ error: "Something went wrong. Please try again." }, 500);
     }
   };
