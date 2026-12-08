@@ -1,3 +1,4 @@
+import { introWindow } from "./intro";
 import type { SfxEvent } from "./sfx";
 import { isCategory, type Intensity, type SoundCategory } from "./sfx-catalog";
 import { shotDuration, VELOCITY, type EDL, type Transition, type Vibe, type Word } from "./types";
@@ -142,9 +143,20 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
     t += shotDuration(s);
   });
 
+  // 1b. Character intro: a hit and a camera shutter as the picture freezes (the title slams in with them), and a rush
+  //     of air as it plays on.
+  const intro = introWindow(edl);
+  if (intro) {
+    add({ t: intro.start, kind: "impact", priority: 3.5, gain: 1.1, why: "character intro: the freeze" });
+    add({ t: intro.start + 0.01, kind: "shutter", priority: 3.5, intensity: "medium", gain: 0.75, why: "character intro: freeze frame" });
+    add({ t: intro.end, kind: "whoosh", priority: 3, why: "character intro: plays on" });
+  }
+
   // 2. Graphics. A designed look draws its own and brings its own sounds.
   const look = Boolean(lookEvents);
   for (const g of look ? [] : (edl.graphics ?? [])) {
+    // The intro's title lands with the intro's own sounds.
+    if (intro && g.type === "hook" && g.start >= intro.start - 0.2 && g.start < intro.end) continue;
     switch (g.type) {
       case "hook":
         p.hook.forEach((kind, k) => add({ t: g.start + (k === 0 ? 0 : 0.02), kind, priority: 3, gain: k === 0 ? 1 : 0.7, why: "hook title" }));
@@ -187,9 +199,10 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
   for (const e of edl.emojis ?? []) add({ t: e.start + 0.04, kind: p.emoji, intensity: "soft", priority: 1.5, gain: 0.85, why: `emoji ${e.emoji}` });
   for (const b of edl.broll ?? []) add({ t: b.start, kind: p.broll, priority: 2.5, why: `B-roll: ${b.query}` });
 
-  // 5. The drop: on music edits, a riser into a bass hit on the first strong beat after the hook.
+  // 5. The drop: on music edits, a riser into a bass hit on the first strong beat after the hook (after a Character
+  //    intro, on the beat it plays on from: the riser builds through the hold).
   if (p.drop && edl.music && edl.beats?.length) {
-    const beat = edl.beats.find((b) => b >= 1.8 && b <= 4.5);
+    const beat = intro ? intro.end : edl.beats.find((b) => b >= 1.8 && b <= 4.5);
     if (beat !== undefined) {
       add({ t: beat, kind: "riser", span: Math.min(2, beat - 0.2), priority: 3, intensity: "medium", gain: 0.85, why: "build into the drop" });
       add({ t: beat, kind: "bass-drop", priority: 3, why: "the drop" });

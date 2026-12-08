@@ -30,6 +30,10 @@ That is the whole list for this release. Everything else below is either built i
 - **3D emojis** on captions: Microsoft Fluent Emoji (MIT licence), in `assets/emoji`.
 - Key words in a second caption colour, and zooms that land on them.
 - Voice clean-up for talking videos (rumble filter, light denoise, compression, de-esser, -16 LUFS), all in FFmpeg.
+- **Cut-out effects** (Character intro, Beat outline, Clone trail): the person model MODNet (Apache-2.0) in
+  `assets/models`, run on the worker's CPU. Nothing is sent anywhere and nothing is paid per edit. Intros on cars and
+  products can also use BiRefNet_lite (MIT, 224 MB, `npm run models:fetch`), but only on a worker with 16 GB or more
+  (it peaks at about 6 GB); without it they freeze without the cut-out.
 
 **`GROQ_API_KEY`:** captions, planning and quick AI viewing. Talking clips are always viewed this way: they are edited
 from the transcript, so Gemini isn't needed for them.

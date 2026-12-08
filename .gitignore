@@ -15,3 +15,7 @@ assets/sfx/wyzowl/
 
 # Internal test renders (computer voice over stock footage): never published
 public/showcase/inaction-*
+
+# Optional subject cut-out model (224 MB, `npm run models:fetch`); never committed
+assets/models/birefnet-lite.onnx
+assets/models/*.part

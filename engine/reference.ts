@@ -555,6 +555,10 @@ export function styleFrom(m: ReferenceMeasure, view: ReferenceView | null, sourc
     flash,
     shake: !talking && (m.jolts >= 18 || Boolean(view?.shake && m.jolts >= 6)),
     letterbox: m.letterbox,
+    // The cut-out effects aren't read from a reference yet: its style has none of them.
+    intro: false,
+    outline: false,
+    clones: false,
     ...(grade ? { grade } : {}),
   };
   const transitions = view?.transitions?.filter((t): t is Transition => (TRANSITIONS as readonly string[]).includes(t));

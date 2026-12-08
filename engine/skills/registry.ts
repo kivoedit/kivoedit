@@ -27,6 +27,8 @@ const storyline = src("FireRedTeam/FireRed-OpenStoryline", "Apache-2.0");
 const shortsKit = src("zaddy99999/video-editing-skills", "MIT");
 const hyperframes = src("heygen-com/hyperframes", "Apache-2.0");
 const modnet = src("ZHKKKe/MODNet (ONNX build: huggingface.co/Xenova/modnet)", "Apache-2.0");
+const birefnet = src("ZhengPeng7/BiRefNet (ONNX build: huggingface.co/onnx-community/BiRefNet_lite-ONNX)", "MIT");
+const ON_WORKER = { class: "local", notes: "Runs on the KivoEdit worker (FFmpeg and ONNX Runtime on its CPU). Footage never leaves the server." } as const;
 const remotion = src("remotion-dev/skills", "No licence on the skills repo; Remotion itself needs a paid company licence");
 const sfxKit = src("wyzowl/sfx-kit (SFX Kit by Wyzowl, v1.0.0)", "CC0-1.0");
 const fluent = src("microsoft/fluentui-emoji (Fluent Emoji 3D)", "MIT");
@@ -406,6 +408,61 @@ export const SKILLS: SkillManifest[] = [
     config: { "options.fx.shake": "a jolt on every beat", "options.fx.flash": "a flash on every bar" },
     security: LOCAL,
     tests: ["fx.render"],
+  }),
+  skill({
+    id: "motion.character-intro",
+    name: "Character intro",
+    description:
+      "The opening freezes on the subject on a beat: the background turns dark black and white, the subject pops out as a sticker with a white outline, the title slams in with a hit, and the video plays on from the drop. People are cut out on any worker; cars and products need the optional subject model on a large worker, and without a cut-out the freeze still lands with a punch-in, a flash and a jolt.",
+    category: "motion",
+    entry: ["engine/intro.ts#placeIntro", "engine/intro-render.ts#applyIntro", "engine/cutout.ts#cutoutFrame", "engine/graphics.ts#graphicsEvents"],
+    sources: [
+      modnet("The portrait-matting model, run at 512 px on the frozen frame."),
+      birefnet("Optional, for subjects that aren't people: the ONNX build run as is (assets/models/birefnet-lite.onnx, from `npm run models:fetch`)."),
+    ],
+    dependencies: { filters: ["setpts", "fps", "hue", "eq", "gblur", "lut", "alphamerge", "colorchannelmixer", "overlay", "scale", "crop", "vignette"], encoders: ["libx264"] },
+    input: "The opening shot (given room to hold) and the beat grid.",
+    output: "The opening shot with the hold drawn over it, the title retimed into the hold, and a hit, a shutter and a whoosh on it.",
+    config: {
+      "options.fx.intro": "on in the Car, Velocity and Gym templates, and from chat ('add a character intro')",
+      SUBJECT_MODEL: "path to the subject model, or 'off'",
+      SUBJECT_MIN_FREE_MB: "free memory the subject model needs before it starts (default 6500)",
+      SUBJECT_TIMEOUT_S: "time limit for one frame (default 150)",
+    },
+    compatibility: `${FFMPEG}. People: MODNet on the worker's CPU, well under a second. Other subjects: BiRefNet_lite in a child process, about 6 GB at its peak and 10-60 s for the frame, so only on workers with 16 GB or more; the standard 8 GB server holds without the cut-out.`,
+    security: ON_WORKER,
+    tests: ["intro.place", "fx.intro"],
+  }),
+  skill({
+    id: "motion.beat-outline",
+    name: "Beat outline",
+    description:
+      "A glowing neon outline around the person that flashes on every beat and fades before the next, in the template's colour. Only on shots where the cut-out is clean: every shot is judged first, so legs alone or a rope taken for an arm never get outlined.",
+    category: "motion",
+    entry: ["engine/cutfx.ts#prepareCutFx", "engine/cutfx.ts#judgeShots", "engine/cutfx.ts#cutFxGraph", "engine/segment.ts#shapeOf", "engine/segment.ts#fillHoles"],
+    sources: [modnet("The portrait-matting model for the person's matte.")],
+    dependencies: { filters: ["gblur", "lut", "blend", "geq", "color", "alphamerge", "overlay", "scale", "fps", "trim"], encoders: ["ffv1"] },
+    input: "The edit's shots, the beat grid and the person's matte.",
+    output: "A neon ring and glow round the person, laid over the graded edit.",
+    config: { "options.fx.outline": "on in the Viral and Gym templates, and from chat ('add a neon outline')", MATTE_THREADS: "CPU threads for the person model (default 4)" },
+    compatibility: `${FFMPEG}. MODNet on the worker's CPU: a quick look at 3 frames a second judges every shot, then 15 frames a second on the clean ones (under 10 s for a 15 s edit on a desktop CPU).`,
+    security: ON_WORKER,
+    tests: ["cutout.shape", "cutfx.plan", "cutfx.render"],
+  }),
+  skill({
+    id: "motion.clone-trail",
+    name: "Clone trail",
+    description: "On the drop, and every four bars after it, three copies of the person trail behind them, tinted towards the template's colour and fading out. Each trail stays inside its shot, on shots with a clean cut-out.",
+    category: "motion",
+    entry: ["engine/cutfx.ts#cloneWindows", "engine/cutfx.ts#cutFxGraph"],
+    sources: [modnet("The portrait-matting model for the person's matte.")],
+    dependencies: { filters: ["alphamerge", "setpts", "lutyuv", "overlay", "split", "scale"] },
+    input: "The edit's shots, the beat grid (for the drop) and the person's matte.",
+    output: "Delayed, tinted copies of the person under them during each trail.",
+    config: { "options.fx.clones": "on in the Velocity and Viral templates, and from chat ('add a clone trail')" },
+    compatibility: `${FFMPEG}. Shares the outline's matte; the copies are tinted in YUV, so they cost little.`,
+    security: ON_WORKER,
+    tests: ["cutfx.plan", "cutfx.render"],
   }),
   skill({
     id: "motion.transitions",

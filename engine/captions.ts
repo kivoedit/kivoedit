@@ -1,6 +1,7 @@
 import { canvasFor, dialogue, escapeText, EVENT_FORMAT, inlineColor, STYLE_FORMAT, styleLine } from "./ass";
 import { CAPTION_STYLES } from "./captionStyles";
 import { assSizeFactor, fontName, hasBundledFont, styleFont } from "./fonts";
+import type { SubjectBox } from "./cutout";
 import { graphicsEvents, graphicsStyles } from "./graphics";
 import { shotDuration, type CaptionEdit, type ClipAnalysis, type EDL, type TimelineWord, type Word } from "./types";
 
@@ -63,8 +64,11 @@ function chunkWords(words: Word[], perChunk: number, duration: number, maxChars 
   return chunks;
 }
 
-/** Build the ASS file: animated captions, motion graphics and the free-plan watermark. */
-export function buildAss(edl: EDL, words: Word[]): string {
+/**
+ * Build the ASS file: animated captions, motion graphics and the free-plan watermark. `introBox` = where a Character
+ * intro found its subject (the title goes where the subject leaves room).
+ */
+export function buildAss(edl: EDL, words: Word[], extras: { introBox?: SubjectBox | null } = {}): string {
   const cv = canvasFor(edl);
   const cap = CAPTION_STYLES[edl.captions.style];
   const position = edl.captions.position ?? "bottom";
@@ -137,7 +141,7 @@ export function buildAss(edl: EDL, words: Word[]): string {
     }
   }
 
-  lines.push(...graphicsEvents(edl, edl.graphics ?? []));
+  lines.push(...graphicsEvents(edl, edl.graphics ?? [], extras));
   if (edl.watermark) lines.push(dialogue(9, 0, edl.duration, "Mark", "{\\alpha&H60&}Made with KivoEdit"));
   return lines.join("\n") + "\n";
 }

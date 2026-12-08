@@ -45,11 +45,17 @@ export const FxSchema = z.object({
   shake: z.boolean().default(false),
   /** Black cinema bars at the top and bottom. */
   letterbox: z.boolean().default(false),
+  /** Character intro: the opening shot freezes on a beat, the subject is cut out with a white outline over a dark copy of the frame, and the title slams in. */
+  intro: z.boolean().default(false),
+  /** Beat outline: a glowing outline around the person that flashes on every beat. */
+  outline: z.boolean().default(false),
+  /** Clone trail: copies of the person trail behind them on the drop. */
+  clones: z.boolean().default(false),
   /** A colour grade instead of the style's own. */
   grade: z.enum(GRADE_IDS).optional().catch(undefined),
 });
 export type Fx = z.infer<typeof FxSchema>;
-export const NO_FX: Fx = { velocity: false, flash: false, shake: false, letterbox: false };
+export const NO_FX: Fx = { velocity: false, flash: false, shake: false, letterbox: false, intro: false, outline: false, clones: false };
 
 /** A caption word the user corrected (or removed with text ""), keyed by where it is spoken in the source clip. */
 export const CaptionEditSchema = z.object({ assetId: z.string().max(16), start: z.number().min(0), text: z.string().max(60) });
@@ -223,6 +229,12 @@ export const ShotSchema = z.object({
   stabilize: z.boolean().optional(),
   /** Velocity ramp (VELOCITY): races in, then slow motion. The shot then uses VELOCITY_GAIN x its length in footage. */
   velocity: z.boolean().optional(),
+  /**
+   * Character intro: `at` seconds into the shot the picture freezes for `hold` seconds (the subject cut out with a white
+   * outline over a dark black-and-white copy of the frame, the title slamming in), then plays on from where it froze.
+   * The hold is part of the shot's time on screen, so the last `hold` seconds of its footage are never shown.
+   */
+  intro: z.object({ at: z.number().min(0.1).max(10), hold: z.number().min(0.5).max(4) }).optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
 
@@ -336,8 +348,12 @@ export interface EDL {
   /** Beat times on the output timeline (music only) and how hard the picture pulses on them (0 = off). */
   beats?: number[];
   beatPulse?: number;
-  /** Template effects drawn at render time: a flash on every bar, a shake on every beat, cinema bars. */
-  fx?: { flash?: boolean; shake?: boolean; letterbox?: boolean };
+  /**
+   * Template effects drawn at render time: a flash on every bar, a shake on every beat, cinema bars, a glowing outline
+   * around the person on every beat, copies of the person trailing behind them on the drop (`neon` = the colour of the
+   * outline and the trail). The Character intro is on its shot (Shot.intro).
+   */
+  fx?: { flash?: boolean; shake?: boolean; letterbox?: boolean; outline?: boolean; clones?: boolean; neon?: string };
   /** What the quality check found in the rendered file (set after the render). */
   qc?: QcReport;
   /** The style it was cut in (sets the sound palette). */

@@ -111,6 +111,19 @@ draws the words). Chrome uses about 250 MB while it draws; `LOOK_TABS` sets how 
 third of the CPU threads, 1-4). A new version of the same cut (new text, music or graphics) reuses the cut-out. If
 Chrome or the model is missing, the edit still renders, with the classic graphics.
 
+### Cut-out effects (Character intro, Beat outline, Clone trail)
+
+Nothing to set up for people: they use the same person model (`assets/models/modnet.onnx`). Each costs a few seconds
+on a 15-second edit: the intro cuts out one frame; the outline and trail first judge every shot on a quick look and
+make the cut-out only for shots where the person is clear (about 10 s on a desktop CPU, more on 4 vCPU). Shots without
+a clear person get neither, and if anything fails the edit renders without them.
+
+Character intros on **cars and products** need the subject model, BiRefNet_lite (224 MB, MIT): `npm run models:fetch`
+puts it in `assets/models/`. It peaks at about 6 GB of memory for its one frame and takes 10-60 s, so only use it on a
+worker with 16 GB or more; it starts only when `SUBJECT_MIN_FREE_MB` (default 6500) is free and gives up after
+`SUBJECT_TIMEOUT_S` (default 150). The Docker image leaves it out, and the standard 4 vCPU / 8 GB server never needs
+it: without it, intros on things that aren't people freeze with a punch-in, flash and jolt instead of the cut-out.
+
 ## Step 11 — After launch
 - **Backups**: `crontab -e` and add
   `0 3 * * * /opt/volt/deploy/backup.sh >> /var/log/volt-backup.log 2>&1`

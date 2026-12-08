@@ -71,7 +71,7 @@ export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch
   toggle("zooms", "zoom|zooms|zoom-ins|punch-ins", "zooms");
   toggle("broll", "b-roll|broll|b roll|cutaways|stock footage", "B-roll");
   toggle("sfx", "sound effects|sfx|sounds", "sound effects");
-  const effect = (key: "velocity" | "flash" | "shake" | "letterbox", words: string, label: string) => {
+  const effect = (key: "velocity" | "flash" | "shake" | "letterbox" | "intro" | "outline" | "clones", words: string, label: string) => {
     if (new RegExp(`\\b(no|remove|without|turn off|stop|less)\\b[^.]*\\b(${words})\\b`).test(t)) {
       patch.fx = { ...patch.fx, [key]: false };
       done.push(`no ${label}`);
@@ -84,6 +84,9 @@ export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch
   effect("flash", "flash|flashes|strobe", "beat flashes");
   effect("shake", "shake|shakes|camera shake", "beat shake");
   effect("letterbox", "cinema bars|black bars|letterbox", "cinema bars");
+  effect("intro", "character intro|intro freeze|freeze frame intro|freeze-frame intro|freeze intro|player intro|car intro", "a character intro");
+  effect("outline", "neon outlines?|glow outlines?|glowing outlines?|beat outlines?|outline effect", "a beat outline");
+  effect("clones", "clone trail|clone effect|clones|echo trail|ghost trail|afterimages?|motion trail", "a clone trail");
   return { patch, done };
 }
 

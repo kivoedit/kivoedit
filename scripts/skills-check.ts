@@ -23,7 +23,9 @@ import { designBeats, designData, designPage, designScenes, designSfx, keyWord, 
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
 import { renderHtmlLayers } from "../engine/html-layer";
-import { matteAvailable, personMatte } from "../engine/segment";
+import { fillHoles, matteAvailable, personMatte, shapeOf } from "../engine/segment";
+import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
+import { introTitleY, introWindow, placeIntro } from "../engine/intro";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
 import { makeProxy } from "../engine/ingest";
 import { presetFor, shotBeatsFor, VIBE_PRESETS } from "../engine/presets";
@@ -40,7 +42,7 @@ import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl, velocityPts } from "../engine/render";
 import { readFile } from "node:fs/promises";
-import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -51,6 +53,8 @@ process.env.GROQ_API_KEY = "";
 // Paid and stock services stay out of the offline run too (AI sounds, studio sound, B-roll searches).
 for (const k of ["PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
 process.env.VOICE_ISOLATION = "off";
+// BiRefNet needs ~6 GB and up to a minute a frame: the check run cuts out people only.
+process.env.SUBJECT_MODEL = "off";
 
 const dir = path.join(config.workDir, "skills-check");
 type Outcome = "pass" | "fail" | "skip";
@@ -70,11 +74,11 @@ async function test(id: string, fn: () => Promise<string | void> | string | void
   }
 }
 
-/** A five-second clip from FFmpeg's own generators, encoded like a real export. */
-async function clip(name: string, video: string, audio: string, audioFilter?: string): Promise<string> {
+/** A clip from FFmpeg's own generators (five seconds unless said), encoded like a real export. */
+async function clip(name: string, video: string, audio: string, audioFilter?: string, seconds = 5): Promise<string> {
   const file = path.join(dir, `${name}.mp4`);
   await ffmpeg([
-    ...["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", audio, "-t", "5"],
+    ...["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", audio, "-t", String(seconds)],
     ...(audioFilter ? ["-af", audioFilter] : []),
     ...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", file],
   ]);
@@ -93,7 +97,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -220,6 +224,146 @@ await test("fx.render", async () => {
   return `${r.edl.shots.length} shots (${ramped} ramped), ${r.edl.duration.toFixed(1)} s, drift track, shakes, flashes, bars, teal grade; QC ${r.edl.qc?.status}`;
 });
 
+/* ------------------------------ Cut-out effects: Character intro, Beat outline, Clone trail ------------------------------ */
+await test("intro.place", () => {
+  // 130 bpm from 0: the freeze lands on the first beat from 0.4 s and holds whole beats, with footage left to play on.
+  const bi = 60 / 130;
+  const beats = Array.from({ length: 12 }, (_, k) => Math.round(k * bi * 1000) / 1000);
+  const p = placeIntro(3.2, beats);
+  assert(p, "no intro placed on a 3.2 s opening shot with music");
+  assert(p!.at >= 0.4 && beats.some((b) => Math.abs(b - p!.at) < 0.002), `the freeze should land on a beat from 0.4 s, got ${p!.at}`);
+  const k = p!.hold / bi;
+  assert(Math.round(k) >= 2 && Math.abs(k - Math.round(k)) < 0.01, `the hold should be whole beats, got ${p!.hold} s (${k.toFixed(2)} beats)`);
+  assert(p!.at + p!.hold <= 3.2 - 0.39, "the hold leaves no footage to play on");
+  const quiet = placeIntro(3.2);
+  assert(quiet?.at === 0.5 && quiet.hold === 1.6, `without music: at 0.5 s for 1.6 s, got ${JSON.stringify(quiet)}`);
+  assert(placeIntro(1.2) === null, "a 1.2 s shot has no room for an intro");
+  const shots = [ShotSchema.parse({ assetId: "a", in: 0, out: 3.2, intro: p }), ShotSchema.parse({ assetId: "a", in: 4, out: 6 })];
+  const w = introWindow({ shots });
+  assert(w && Math.abs(w.start - p!.at) < 1e-6 && Math.abs(w.end - p!.at - p!.hold) < 1e-6, "the intro's window should be its hold on the timeline");
+  // The title: above a subject low in the frame, below one high up, never over its middle.
+  const low = introTitleY({ x0: 0.2, y0: 0.45, x1: 0.8, y1: 1 }, 0.2);
+  const high = introTitleY({ x0: 0.2, y0: 0, x1: 0.8, y1: 0.55 }, 0.2);
+  assert(low + 0.1 <= 0.45, `the title should sit above a low subject, got its centre at ${low.toFixed(2)}`);
+  assert(high - 0.1 >= 0.55, `the title should sit below a high subject, got its centre at ${high.toFixed(2)}`);
+  return `freeze at ${p!.at} s for ${Math.round(k)} beats; title above or below the subject`;
+});
+await test("fx.intro", async () => {
+  // A Character intro on generated footage: nobody to cut out, so the freeze holds without a cut-out, and the edit
+  // still renders, lands the freeze on a beat with a hit, and passes QC. The clips are long enough for the opening
+  // shot to grow into footage no other shot uses (with too little footage the edit simply plays without an intro).
+  const beep = "sine=frequency=220:beep_factor=4:sample_rate=48000";
+  const sources = [await clip("intro-a", "testsrc2=size=1280x720:rate=30", beep, undefined, 12), await clip("intro-b", "mandelbrot=size=1280x720:rate=30", beep, undefined, 12)];
+  const r = await runEdit({
+    files: sources,
+    jobDir: path.join(dir, "job-intro"),
+    options: { vibe: "hype", length: 8, animation: "max", captions: { enabled: false, style: "bold" }, music: "auto", musicMood: "car", resolution: "720p", fx: { intro: true, flash: true } },
+  });
+  const intro = r.edl.shots[0]?.intro;
+  assert(intro, "the opening shot got no intro");
+  assert(r.edl.beats?.some((b) => Math.abs(b - intro!.at) < 0.01), `the freeze (${intro!.at} s) isn't on a beat`);
+  assert(r.edl.sfxLog?.some((e) => e.kind === "impact" && Math.abs(e.t - intro!.at) < 0.05), "no hit as it freezes");
+  assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
+  return `freeze at ${intro!.at} s for ${intro!.hold} s on the beat, with a hit; QC ${r.edl.qc?.status}`;
+});
+await test("cutout.shape", () => {
+  // A disc with a small hole and a big gap in it: what the shot judge measures, and what filling keeps open.
+  const w = 224;
+  const h = 384;
+  const a = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const inDisc = Math.hypot(x - 112, y - 200) < 90;
+      const hole = Math.hypot(x - 112, y - 150) < 6;
+      const gap = Math.hypot(x - 112, y - 240) < 30;
+      a[y * w + x] = inDisc && !hole && !gap ? 255 : 0;
+    }
+  }
+  const s = shapeOf(a, w, h);
+  assert(Math.abs(s.height - 180 / h) < 0.02, `height ${s.height.toFixed(3)}, expected ${(180 / h).toFixed(3)}`);
+  assert(s.holes > 0.1 && s.ragged > 3 && s.ragged < 9, `unexpected shape: holes ${s.holes.toFixed(2)}, ragged ${s.ragged.toFixed(1)}`);
+  const filled = fillHoles(a, w, h);
+  assert(filled[150 * w + 112] === 255, "the small hole should be filled in");
+  assert(filled[240 * w + 112] === 0, "the big gap should stay open");
+  const f = shapeOf(filled, w, h);
+  assert(f.holes < s.holes && f.holes > 0.1, `holes went from ${s.holes.toFixed(3)} to ${f.holes.toFixed(3)}`);
+  return `area ${s.area.toFixed(3)}, holes ${s.holes.toFixed(3)} → ${f.holes.toFixed(3)} filled, ragged ${s.ragged.toFixed(1)}`;
+});
+await test("cutfx.plan", () => {
+  // 140 bpm, an intro holding 0.429-2.143 s, then six 2 s shots.
+  const bi = 60 / 140;
+  const beats = Array.from({ length: 40 }, (_, k) => Math.round(k * bi * 1000) / 1000);
+  const shots = [ShotSchema.parse({ assetId: "a", in: 0, out: 3.2, intro: { at: 0.429, hold: 1.714 } }), ...[1, 2, 3, 4, 5, 6].map((i) => ShotSchema.parse({ assetId: "a", in: i * 3, out: i * 3 + 2 }))];
+  const plan = { shots, duration: 15.2, beats };
+  const flashes = outlineBeats(plan);
+  assert(flashes.length > 20 && !flashes.some((b) => b > 0.33 && b < 2.09), "the outline must not flash during the intro's hold");
+  const grid = evenGrid(beats);
+  assert(grid && Math.abs(grid.bi - bi) < 0.001, "library beats should read as an even grid");
+  assert(evenGrid([0, 0.5, 1.2, 1.6, 2.4]) === null, "uneven cuts aren't a grid");
+  const trail = cloneWindows(plan);
+  assert(trail.length >= 1 && Math.abs(trail[0]![0] - 2.143) < 0.01, `the trail should start on the drop (the end of the hold), got ${trail[0]?.[0]}`);
+  const bounds = [0, 3.2, 5.2, 7.2, 9.2, 11.2, 13.2, 15.2];
+  assert(trail.every(([a, b]) => bounds.some((s, i) => i + 1 < bounds.length && a >= s - 1e-6 && b <= bounds[i + 1]! + 1e-6)), "a trail window crosses a cut");
+  // Judging: a clean person passes; legs alone and a ragged, holed half-person fail.
+  const pieces = shotPieces(plan);
+  assert(pieces.length === 8 && Math.abs(pieces[1]![0] - 2.143) < 0.002, `the intro's hold should split the first shot: ${JSON.stringify(pieces)}`);
+  const frames = pieces.flatMap(([a, b], i) =>
+    [a + 0.05, (a + b) / 2, b - 0.05].map((t) => ({ t, ...(i === 2 ? { area: 0.12, height: 0.48, holes: 0.05, ragged: 6.5 } : i === 3 ? { area: 0.29, height: 0.88, holes: 0.27, ragged: 8.2 } : { area: 0.45, height: 0.95, holes: 0.08, ragged: 5 }) })),
+  );
+  const v = judgeShots(frames, pieces);
+  assert(v.clean === pieces.length - 2, `expected ${pieces.length - 2} clean pieces, got ${v.clean}`);
+  assert(!v.ranges.some(([a, b]) => a < pieces[2]![1] && b > pieces[2]![0]), "legs alone should not be outlined");
+  return `${flashes.length} flashes (none in the hold), trail ${trail.length}x from the drop, ${v.clean}/${pieces.length} pieces clean`;
+});
+await test("cutfx.render", async () => {
+  // A white disc gliding right on black and its matte, through the real graph: the outline flashes on the beat and
+  // is off outside the clean range; the trail shows behind the disc only inside its window.
+  const W = 540;
+  const H = 960;
+  const D = 3;
+  const video = path.join(dir, "cutfx-disc.mp4");
+  const matte = path.join(dir, "cutfx-disc.mkv");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:r=30:d=${D},format=yuv420p,geq=lum='255*lte(hypot(X-(100+150*T)\,Y-480)\,80)':cb=128:cr=128`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", video]);
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=224x384:r=15:d=${D},format=gray,geq=lum='255*lte(hypot(X*${(W / 224).toFixed(4)}-(100+150*T)\,Y*${(H / 384).toFixed(4)}-480)\,80)'`, "-c:v", "ffv1", matte]);
+  const fx: PreparedCutFx = { matte, ranges: [[0, 2.2]], outline: [0.5, 1.5], grid: null, clones: [[1, 2]], clean: 1, judged: 1, timings: {} };
+  const cf = cutFxGraph({ video: "[0:v]", matte: "[1:v]", width: W, height: H, fps: 30, duration: D, neon: "#3CF2FF", fx });
+  const out = path.join(dir, "cutfx-out.mp4");
+  await ffmpeg(["-v", "error", "-y", "-i", video, "-i", matte, "-filter_complex", [...cf.graph, `${cf.out}format=yuv420p[v]`].join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", out]);
+  const frameAt = async (t: number) => {
+    const f = path.join(dir, `cutfx-${t}.rgb`);
+    await ffmpeg(["-v", "error", "-y", "-ss", t.toFixed(3), "-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", f]);
+    return readFileSync(f);
+  };
+  // The share of a thin band just outside the disc (where the ring sits) that shows the neon's colour.
+  const ring = (px: Buffer, t: number) => {
+    const cx = 100 + 150 * t;
+    let tinted = 0;
+    let all = 0;
+    for (let y = 390; y < 570; y++) {
+      for (let x = Math.max(0, Math.floor(cx - 90)); x < Math.min(W, cx + 90); x++) {
+        const r = Math.hypot(x - cx, y - 480);
+        if (r < 80 || r > 86) continue;
+        all++;
+        const i = (y * W + x) * 3;
+        if (px[i + 1]! - px[i]! > 40 && px[i + 2]! - px[i]! > 40) tinted++;
+      }
+    }
+    return tinted / Math.max(1, all);
+  };
+  const lum = (px: Buffer, x: number, y: number) => (px[(y * W + x) * 3]! + px[(y * W + x) * 3 + 1]! + px[(y * W + x) * 3 + 2]!) / 3;
+  const [before, onBeat, between, inWindow, outside] = await Promise.all([0.3, 0.55, 0.8, 1.7, 2.6].map(frameAt));
+  const [rb, ro, rx] = [ring(before!, 0.3), ring(onBeat!, 0.55), ring(outside!, 2.6)];
+  assert(ro > 0.3, `the outline should flash on the beat (${(ro * 100).toFixed(0)}% of the ring)`);
+  assert(rb < 0.03, `the outline should be faint before the beat (${(rb * 100).toFixed(0)}% of the ring)`);
+  assert(rx === 0, `no outline outside the clean range (${(rx * 100).toFixed(0)}% of the ring)`);
+  // 22 px behind the disc's trailing edge: the copies cover it inside the window, nothing does outside it.
+  const trailIn = lum(inWindow!, 355 - 80 - 22, 480);
+  const trailOut = lum(between!, 220 - 80 - 22, 480);
+  assert(trailIn > 40, `no trail behind the disc inside the window (brightness ${trailIn.toFixed(0)})`);
+  assert(trailOut < 20, `a trail outside the window (brightness ${trailOut.toFixed(0)})`);
+  return `outline on ${(ro * 100).toFixed(0)}% of the ring on the beat, ${(rb * 100).toFixed(0)}% before, none outside; trail ${trailIn.toFixed(0)} in its window, ${trailOut.toFixed(0)} outside`;
+});
+
 /* ------------------------------ Edit like this video: reading a reference's style ------------------------------ */
 /** A reference video from FFmpeg's generators: the shots joined end to end, then one filter over the whole video. */
 async function referenceVideo(name: string, shots: string[], whole = ""): Promise<string> {
@@ -310,11 +454,11 @@ await test("reference.style", () => {
   return `“${describeStyle(s)}”; locks, Shorts, keep-my-cut and talking heads respected`;
 });
 await test("reference.pace", () => {
-  const p = presetFor({ vibe: "hype", fx: { velocity: false, flash: false, shake: false, letterbox: false }, pace: 2 });
+  const p = presetFor({ vibe: "hype", fx: NO_FX, pace: 2 });
   assert(p.shotSeconds[0] === 1.5 && p.shotSeconds[1] === 2.7, `a 2 s pace gave shots of ${p.shotSeconds.join("-")} s`);
   const beats = shotBeatsFor(p, 0.5);
   assert(beats.join() === "4,3,4,5", `a 2 s pace at 120 bpm gave ${beats.join()} beats`);
-  const fast = shotBeatsFor(presetFor({ vibe: "hype", fx: { velocity: true, flash: false, shake: false, letterbox: false }, pace: 0.3 }), 0.5);
+  const fast = shotBeatsFor(presetFor({ vibe: "hype", fx: { ...NO_FX, velocity: true }, pace: 0.3 }), 0.5);
   assert(fast.every((b) => b >= 2), `velocity shots must last two beats or more, got ${fast.join()}`);
   assert(shotBeatsFor(VIBE_PRESETS.hype, 0.5) === VIBE_PRESETS.hype.shotBeats, "without a reference the style's own rhythm must stay");
   // A new style asked for in the chat drops the reference's rhythm and transitions; other changes keep them.
@@ -376,7 +520,13 @@ await test("revise.parse", () => {
   assert(quiet?.patch.emojis === false && quiet?.patch.sfx === false, "“no emojis and no sound effects” should switch both off");
   const es = parseInstruction("captions in Spanish", options);
   assert(es?.patch.captions?.language === "es", "“captions in Spanish” should translate them");
-  return "plain-word requests are understood without AI (length, format, caption size, place and language, switches)";
+  assert(parseInstruction("add a clone trail", options)?.patch.fx?.clones === true, "“add a clone trail” should switch the trail on");
+  assert(parseInstruction("remove the beat outline", options)?.patch.fx?.outline === false, "“remove the beat outline” should switch it off");
+  assert(parseInstruction("add a character intro", options)?.patch.fx?.intro === true, "“add a character intro” should switch it on");
+  // Requests about something else that share a word stay with the AI editor.
+  assert(!parseInstruction("captions with an outline", options)?.patch.fx, "“captions with an outline” is about the captions, not the beat outline");
+  assert(!parseInstruction("add an intro", options)?.patch.fx, "“add an intro” may mean a title card, not a character intro");
+  return "plain-word requests are understood without AI (length, format, caption size, place and language, switches, cut-out effects)";
 });
 await test("flow.stutter", () => {
   // The stutter planners produce: three clips, each sliced into back-to-back 0.4 s pieces.

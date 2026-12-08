@@ -27,6 +27,7 @@
     "showcase": "tsx scripts/build-showcase.ts",
     "check": "tsx scripts/check.ts",
     "skills:check": "tsx scripts/skills-check.ts",
+    "models:fetch": "tsx scripts/models-fetch.ts",
     "setup": "tsx scripts/setup.ts",
     "sfx:kit": "tsx scripts/sfx-kit.ts",
     "emoji:fetch": "tsx scripts/emoji-fetch.ts"

@@ -43,7 +43,7 @@ export const FORMATS: Format[] = [
   {
     id: "car",
     label: "Car edit",
-    blurb: "Speed ramps, flashes, dark grade",
+    blurb: "Car intro, speed ramps, flashes",
     clip: "car-edit",
     vibe: "hype",
     length: 15,
@@ -52,14 +52,14 @@ export const FORMATS: Format[] = [
     captions: "impact",
     mode: "edit",
     category: "edits",
-    fx: { velocity: true, flash: true, shake: true, grade: "teal" },
+    fx: { velocity: true, flash: true, shake: true, intro: true, grade: "teal" },
     musicMood: "car",
-    brief: "Car edit: hard cuts on the beat, rolling shots and close-ups (wheels, lights, badge, interior), the model name as a short hook, end on the best hero shot.",
+    brief: "Car edit: open on a clean shot of the whole car (it freezes there for the intro), hard cuts on the beat, rolling shots and close-ups (wheels, lights, badge, interior), the model name as a short hook, end on the best hero shot.",
   },
   {
     id: "velocity",
     label: "Velocity edit",
-    blurb: "Races in, slow-mo on every beat",
+    blurb: "Races in, slow-mo, clone trail",
     clip: "velocity",
     vibe: "hype",
     length: 15,
@@ -68,14 +68,14 @@ export const FORMATS: Format[] = [
     captions: "impact",
     mode: "edit",
     category: "edits",
-    fx: { velocity: true, shake: true },
+    fx: { velocity: true, shake: true, intro: true, clones: true },
     musicMood: "phonk",
     brief: "Velocity edit: every shot races in and drops into slow motion on the beat; pick the most dynamic moments (jumps, turns, tricks, impacts).",
   },
   {
     id: "viral",
     label: "Beat drop",
-    blurb: "Hard cuts, flashes, zoom hits",
+    blurb: "Beat outline, clones, flashes",
     clip: "party",
     vibe: "hype",
     length: 15,
@@ -84,13 +84,13 @@ export const FORMATS: Format[] = [
     captions: "impact",
     mode: "edit",
     category: "edits",
-    fx: { flash: true, shake: true },
+    fx: { flash: true, shake: true, outline: true, clones: true },
     brief: "Viral short: a hook in the first second, fast cuts on the beat, zoom hits and flashes on the drops, end on the strongest shot.",
   },
   {
     id: "gym",
     label: "Gym edit",
-    blurb: "Speed ramps, hard cuts, red grade",
+    blurb: "Intro, speed ramps, red grade",
     clip: "gym",
     vibe: "fitness",
     length: 15,
@@ -99,9 +99,9 @@ export const FORMATS: Format[] = [
     captions: "impact",
     mode: "edit",
     category: "edits",
-    fx: { velocity: true, flash: true, grade: "punch" },
+    fx: { velocity: true, flash: true, intro: true, outline: true, grade: "punch" },
     musicMood: "phonk",
-    brief: "Gym edit: heaviest lifts first, hard cuts on every beat, slow motion on the best rep, high energy.",
+    brief: "Gym edit: open on the lifter clearly in frame (it freezes there for the intro), heaviest lifts first, hard cuts on every beat, slow motion on the best rep, high energy.",
   },
   {
     id: "cinematic",
@@ -213,7 +213,16 @@ const GRADE_NAMES: Record<NonNullable<Fx["grade"]>, string> = { teal: "teal grad
 /** The template's effects in plain words ("Speed ramps, flashes, shake, teal grade"), or its blurb when it has none. */
 export function effectsOf(f: Format): string {
   const fx = f.fx ?? {};
-  const parts = [fx.velocity && "speed ramps", fx.flash && "flashes", fx.shake && "beat shake", fx.letterbox && "cinema bars", fx.grade && GRADE_NAMES[fx.grade]].filter(Boolean) as string[];
+  const parts = [
+    fx.intro && "character intro",
+    fx.velocity && "speed ramps",
+    fx.flash && "flashes",
+    fx.shake && "beat shake",
+    fx.outline && "beat outline",
+    fx.clones && "clone trail",
+    fx.letterbox && "cinema bars",
+    fx.grade && GRADE_NAMES[fx.grade],
+  ].filter(Boolean) as string[];
   if (!parts.length) return f.blurb;
   const text = parts.join(", ");
   return text.charAt(0).toUpperCase() + text.slice(1);

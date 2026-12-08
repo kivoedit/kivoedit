@@ -6,7 +6,7 @@ Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words add
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
 them is linked into KivoEdit: one is AGPL, one has no licence, one needs a hosted VEED login, and most need a Python,
 Electron or headless-Chrome runtime that our worker does not have. What they do well was studied and then written as
-KivoEdit's own FFmpeg code. The result is 59 skills in 7 areas, all running in every edit today; six ideas
+KivoEdit's own FFmpeg code. The result is 62 skills in 7 areas, all running in every edit today; six ideas
 that would not help creators yet were left out on purpose (section 4). `npm run skills:check` proves the live ones on any machine.
 
 ## How to check it
@@ -106,6 +106,9 @@ skills only).
 | `motion.text-animation` Text animations | Live | Numbers count up, lists build line by line and key words get emphasis as they are said. | Worker + AI provider | `options.graphics` |
 | `motion.velocity` Velocity ramps | Live | Every montage shot races in and drops into slow motion, so each cut lands like a hit, with a deep whoosh where it slows; cuts stay on the beat. Velocity templates use two-beat shots. | On our worker | `options.fx.velocity` |
 | `motion.beat-fx` Beat flashes and shakes | Live | A camera shake on every beat and a white flash on every bar (at most one a second). | On our worker | `options.fx.shake`, `options.fx.flash` |
+| `motion.character-intro` Character intro | Live | The opening freezes on the subject on a beat: the background turns dark black and white, the subject pops out as a sticker with a white outline, the title slams in with a hit, and the video plays on from the drop. People are cut out on any worker (MODNet); cars and products need the optional BiRefNet_lite model on a 16 GB+ worker, and without a cut-out the freeze still lands with a punch-in, flash and jolt. | On our worker | `options.fx.intro` |
+| `motion.beat-outline` Beat outline | Live | A glowing neon outline round the person flashes on every beat, in the template's colour. Every shot is judged on a quick look first (size, height in frame, holes, ragged edge), so it only appears where the cut-out is clean; small holes are filled so it follows the silhouette. | On our worker | `options.fx.outline` |
+| `motion.clone-trail` Clone trail | Live | On the drop and every four bars after, three tinted copies of the person trail behind them and fade, never across a cut and only on shots with a clean cut-out. | On our worker | `options.fx.clones` |
 | `motion.transitions` Transitions | Live | Cut, flash, dip, zoom, whip, glitch, blur-in and a warm light leak, chosen per style and never more than the style allows, each with its own sound. | On our worker | `options.animation` |
 | `motion.overlays` Dynamic overlays | Live | A progress bar and the watermark on free videos (their sounds come from `audio.sound-design`). | On our worker | `options.watermark` |
 | `motion.intro-outro` Intro and outro | Live | A hook card to open and a call to action to close, in the style's own look. | On our worker | `options.note` |

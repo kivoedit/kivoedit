@@ -2,6 +2,8 @@ import { existsSync, readdirSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
+import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
+import { applyIntro, type IntroResult } from "./intro-render";
 import { lookGraph, prepareLook, type PreparedLook } from "./look";
 import { translateWords } from "./translate";
 import { writeSfxTrack } from "./sfx";
@@ -237,17 +239,26 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
       `[fg]scale=${fw}:${fh}:flags=lanczos[fgs];[bgb][fgs]overlay=${(W - fw) / 2}:${(H - fh) / 2},setsar=1`;
   }
   const steady = shot.stabilize ? `,deshake=rx=32:ry=32:edge=mirror,scale=${Math.round((W * 1.05) / 2) * 2}:${Math.round((H * 1.05) / 2) * 2},crop=${W}:${H}` : "";
+  // Character intro: every frame from the freeze on comes `hold` seconds later, and the fps filter fills the gap with
+  // the frame it froze on (applyIntro then draws the cut-out over it). The footage plays on from where it froze.
+  const intro = shot.intro && shot.intro.at + shot.intro.hold < D ? shot.intro : null;
+  const freeze = intro ? `,setpts=${expr(`if(gte(T,${n3(intro.at)}),PTS+${n3(intro.hold)}/TB,PTS)`)}` : "";
   const v =
-    `[0:v]${hdrToSdr(asset.hdr)}${shot.velocity ? velocityPts(D) : `setpts=(PTS-STARTPTS)/${n3(shot.speed)}`},fps=${fps},` +
+    `[0:v]${hdrToSdr(asset.hdr)}${shot.velocity ? velocityPts(D) : `setpts=(PTS-STARTPTS)/${n3(shot.speed)}`}${freeze},fps=${fps},` +
     framing +
     steady +
     effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0, zooms, beatFx) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
 
+  // The shot's own sound pauses with the picture: silence for the hold, then it carries on.
+  const gap = intro
+    ? `asplit=2[ga][gb];[ga]atrim=end=${n3(intro.at)},afade=t=out:st=${n3(Math.max(0, intro.at - 0.03))}:d=0.03[ga1];` +
+      `[gb]atrim=start=${n3(intro.at)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.03,adelay=${Math.round(intro.hold * 1000)}:all=1[gb1];[ga1][gb1]concat=n=2:v=0:a=1,`
+    : "";
   const a =
     shot.keepAudio && asset.hasAudio
-      ? `[0:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,` +
+      ? `[0:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,${gap}` +
         `afade=t=in:st=0:d=0.03,afade=t=out:st=${n3(Math.max(0, D - 0.04))}:d=0.04,apad,atrim=end=${n3(D)}[a]`
       : `anullsrc=r=48000:cl=stereo,atrim=end=${n3(D)}[a]`;
 
@@ -310,16 +321,27 @@ export async function renderEdl(
   // Where each shot starts on the output timeline, so beats can be placed inside it.
   const starts: number[] = [];
   edl.shots.reduce((t, s) => (starts.push(t), t + shotDuration(s)), 0);
+  // A Character intro's hold is drawn over by applyIntro: no beat jolts or flashes on the frame it freezes on.
+  const held = (i: number, local: number) => {
+    const h = edl.shots[i]!.intro;
+    return Boolean(h && local > h.at - 0.08 && local < h.at + h.hold + 0.04);
+  };
   const beatsIn = (i: number) => {
     const a = starts[i]!;
     const b = a + shotDuration(edl.shots[i]!);
-    return (edl.beats ?? []).filter((x) => x > a + 0.06 && x < b - 0.06).map((x) => x - a);
+    return (edl.beats ?? [])
+      .filter((x) => x > a + 0.06 && x < b - 0.06)
+      .map((x) => x - a)
+      .filter((x) => !held(i, x));
   };
   // Every fourth beat: the bars of the music (its grid starts on a downbeat).
   const barsIn = (i: number) => {
     const a = starts[i]!;
     const b = a + shotDuration(edl.shots[i]!);
-    return (edl.beats ?? []).filter((x, k) => k % 4 === 0 && x > a + 0.04 && x < b - 0.08).map((x) => x - a);
+    return (edl.beats ?? [])
+      .filter((x, k) => k % 4 === 0 && x > a + 0.04 && x < b - 0.08)
+      .map((x) => x - a)
+      .filter((x) => !held(i, x));
   };
   const zoomsIn = (i: number): LocalZoom[] => {
     const a = starts[i]!;
@@ -355,6 +377,19 @@ export async function renderEdl(
   );
   const cutaways = (await Promise.all(brollJobs)).filter((x): x is { b: Broll; file: string } => Boolean(x));
 
+  // Character intro (engine/intro.ts): drawn over its shot once every shot is rendered, when the machine has the most
+  // memory free for the subject model. Never fatal: without it the shot keeps a plain freeze.
+  let intro: IntroResult | null = null;
+  const introAt = edl.shots.findIndex((s) => s.intro && s.intro.at + s.intro.hold < shotDuration(s));
+  if (introAt >= 0) {
+    try {
+      intro = await applyIntro(segFiles[introAt]!, edl.shots[introAt]!.intro!, edl, (m) => console.warn(`[intro] ${m}`));
+      console.log(`[intro] ${intro.model ? `${intro.model} cut-out` : "no subject found, held without a cut-out"} in ${(intro.ms / 1000).toFixed(1)}s`);
+    } catch (e) {
+      console.warn(`[intro] left as a plain freeze: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
+
   // Depth word (engine/design.ts): the person's matte and the layer of giant words. Never fatal: without them the edit
   // renders with the classic graphics.
   let look: PreparedLook | null = null;
@@ -366,12 +401,24 @@ export async function renderEdl(
       console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
+  // Beat outline and Clone trail (engine/cutfx.ts): the person's matte, cut where they show. Never fatal either.
+  let cutfx: PreparedCutFx | null = null;
+  if (edl.fx?.outline || edl.fx?.clones) {
+    try {
+      cutfx = await prepareCutFx(edl, segFiles, dir);
+      const what = [cutfx.outline && `outline on ${cutfx.outline.length} beats`, cutfx.clones && `trail ${cutfx.clones.length}x`].filter(Boolean).join(", ");
+      const took = Object.entries(cutfx.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ");
+      console.log(`[cutfx] ${what}, ${cutfx.clean}/${cutfx.judged} shots clear enough${took ? `: ${took}` : ""}`);
+    } catch (e) {
+      console.warn(`[cutfx] left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+    }
+  }
   // Graphics the look drew itself stay out of the caption layer.
   const assEdl = look ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look!.handled.has(g.type)) } : edl;
   // Captions in another language: the same timing, translated words (engine/translate.ts). Speech spans and sounds
   // still follow the words as spoken.
   const captionWords = edl.captions.enabled && edl.captions.language ? await translateWords(words, edl.captions.language, (m) => console.warn(`[captions] ${m}`)) : words;
-  await writeFile(path.join(dir, "overlay.ass"), buildAss(assEdl, captionWords), "utf8");
+  await writeFile(path.join(dir, "overlay.ass"), buildAss(assEdl, captionWords, { introBox: intro?.box ?? null }), "utf8");
 
   const n = segFiles.length;
   const T = edl.duration;
@@ -403,6 +450,7 @@ export async function renderEdl(
         layer: (args.push("-i", path.basename(look.layer)), `[${nextInput++}:v]`),
       }
     : null;
+  const cutfxMatte = cutfx ? (args.push("-i", path.basename(cutfx.matte)), `[${nextInput++}:v]`) : null;
   const brollInputs = cutaways.map((c) => (args.push("-i", path.basename(c.file)), { ...c, label: `[${nextInput++}:v]` }));
   // Emojis: each image looped for as long as it shows (absolute paths: the pass runs inside the render folder).
   const pops = (edl.emojis ?? []).filter((e) => e.end - e.start >= 0.3 && e.start < edl.duration && existsSync(emojiFile(e.emoji)));
@@ -426,11 +474,22 @@ export async function renderEdl(
   });
   // Cinema bars (a template effect): black bands top and bottom, drawn with the grade so text still sits on top.
   const bars = edl.fx?.letterbox ? "drawbox=x=0:y=0:w=iw:h=ih*0.085:color=black:t=fill,drawbox=x=0:y=ih*0.915:w=iw:h=ih*0.09:color=black:t=fill" : "";
-  // Colour grade first, then the look's layers around the person, then text and graphics on top (so captions stay pure white).
-  if (look && lookInputs) {
+  // Colour grade first, then the look's layers around the person, then the outline and the trail (after the grade, so
+  // the neon stays pure), then text and graphics on top (so captions stay pure white).
+  if ((look && lookInputs) || (cutfx && cutfxMatte)) {
     graph.push(`${cv}${[edl.grade, bars].filter(Boolean).join(",") || "null"}[graded]`);
-    const lk = lookGraph({ video: "[graded]", matte: lookInputs.matte, layer: lookInputs.layer, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
-    graph.push(...lk.graph, `${lk.out}ass=overlay.ass${fontsOpt}[vass]`);
+    let vv = "[graded]";
+    if (look && lookInputs) {
+      const lk = lookGraph({ video: vv, matte: lookInputs.matte, layer: lookInputs.layer, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+      graph.push(...lk.graph);
+      vv = lk.out;
+    }
+    if (cutfx && cutfxMatte) {
+      const cf = cutFxGraph({ video: vv, matte: cutfxMatte, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, neon: edl.fx?.neon ?? "#FFFFFF", fx: cutfx });
+      graph.push(...cf.graph);
+      vv = cf.out;
+    }
+    graph.push(`${vv}ass=overlay.ass${fontsOpt}[vass]`);
   } else {
     graph.push(`${cv}${[edl.grade, bars].filter(Boolean).map((f) => `${f},`).join("")}ass=overlay.ass${fontsOpt}[vass]`);
   }
