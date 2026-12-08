@@ -13,7 +13,8 @@ import { DESIGNS } from "./sfx-synth";
  *           listed in its manifest.json
  *  kit      assets/sfx/wyzowl: SFX Kit by Wyzowl, 320 sounds, CC0 (scripts/sfx-kit.ts downloads it, checksummed),
  *           each with its sync point, loudness and how far it comes down under speech
- *  builtin  sounds designed in code (engine/sfx-synth.ts), generated once into the work dir: the floor that always works
+ *  builtin  sounds designed in code (engine/sfx-synth.ts), generated once into the work dir for the categories the
+ *           others don't cover: the floor that always works
  *
  * Every sound carries where its hit is (sync) and how loud it is (lufs, the kit's scale), so the mixer can place and
  * level a sound from any source the same way.
@@ -194,29 +195,49 @@ export function measure(st: Stereo, category: SoundCategory): { sync: number; lu
   return { sync: Math.round(sync * 1000) / 1000, lufs: Math.round(loudness150(st) * 10) / 10, duration: Math.round(a.duration * 1000) / 1000 };
 }
 
-async function loadBuiltin(): Promise<SoundFile[]> {
-  const dir = path.join(config.workDir, `sfx-builtin-v${BUILTIN_VERSION}`);
-  const manifest = path.join(dir, "manifest.json");
-  if (existsSync(manifest)) {
-    const list = JSON.parse(await readFile(manifest, "utf8")) as SoundFile[];
-    if (list.every((s) => existsSync(s.file))) return list;
-  }
-  await mkdir(dir, { recursive: true });
-  const list: SoundFile[] = [];
+/** The seed each built-in sound has always been made with (one per variant, in catalogue order), so a sound is the
+ * same whichever categories are generated. */
+function builtinSeed(category: SoundCategory, variant: number): number {
   let seed = 1;
-  for (const cat of SOUND_CATEGORIES) {
+  for (const c of SOUND_CATEGORIES) {
+    if (c === category) return seed + variant;
+    seed += DESIGNS[c]?.variants ?? 0;
+  }
+  return seed + variant;
+}
+
+/**
+ * Built-in sounds for the given categories, generated once per machine and kept in the work dir. Only categories no
+ * other source covers are asked for: with the kit installed that's the handful it lacks (scratch, slide-up,
+ * heartbeat, drumroll, crash); without it, everything.
+ */
+async function loadBuiltin(categories: SoundCategory[]): Promise<SoundFile[]> {
+  const dir = path.join(config.workDir, `sfx-builtin-v${BUILTIN_VERSION}`);
+  await mkdir(dir, { recursive: true });
+  const out: SoundFile[] = [];
+  for (const cat of categories) {
     const d = DESIGNS[cat];
     if (!d) continue;
+    const manifest = path.join(dir, `${cat}.json`);
+    if (existsSync(manifest)) {
+      const list = JSON.parse(await readFile(manifest, "utf8")) as SoundFile[];
+      if (list.length && list.every((s) => existsSync(s.file))) {
+        out.push(...list);
+        continue;
+      }
+    }
+    const list: SoundFile[] = [];
     for (let v = 0; v < d.variants; v++) {
-      const st = finish(d.make(rng(seed++ * 7919), v));
+      const st = finish(d.make(rng(builtinSeed(cat, v) * 7919), v));
       const m = measure(st, cat);
       const file = path.join(dir, `${cat}-${v + 1}.wav`);
       await writeWav(file, st);
       list.push({ id: `builtin:${cat}-${v + 1}`, category: cat, file, ...m, underVoice: -3, intensity: "medium", source: "builtin", rate: [0.94, 1.06], fits: CATEGORY[cat].align === "peak" ? m.sync : m.duration });
     }
+    await writeFile(manifest, JSON.stringify(list, null, 1));
+    out.push(...list);
   }
-  await writeFile(manifest, JSON.stringify(list, null, 1));
-  return list;
+  return out;
 }
 
 /* ---------------- the library ---------------- */
@@ -233,7 +254,9 @@ let loading: Promise<SoundLibrary> | null = null;
 /** Loaded once per process. The best source that has a category serves it; the others are not mixed in. */
 export function soundLibrary(): Promise<SoundLibrary> {
   loading ??= (async () => {
-    const [pro, kit, builtin] = await Promise.all([loadPro().catch(() => []), loadKit().catch(() => []), loadBuiltin()]);
+    const [pro, kit] = await Promise.all([loadPro().catch(() => []), loadKit().catch(() => [])]);
+    const covered = new Set([...pro, ...kit].map((s) => s.category));
+    const builtin = await loadBuiltin(SOUND_CATEGORIES.filter((c) => !covered.has(c)));
     const byCategory = new Map<SoundCategory, SoundFile[]>();
     for (const source of [pro, kit, builtin]) {
       for (const s of source) {

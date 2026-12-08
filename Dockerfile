@@ -24,8 +24,6 @@ FROM base AS runner
 ENV NODE_ENV=production
 # FFmpeg 7 (libass, libx264, zimg) + open-license fonts for captions/graphics (Montserrat, Noto incl. Devanagari),
 # and Chromium for the designed looks (Puppeteer drives it; the person cut-out model ships in assets/models).
-# The subject model for Character intros on cars and products (`npm run models:fetch`) is left out: it needs a
-# worker with 16 GB or more, and without it intros cut out people only.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg chromium fonts-montserrat fonts-noto-core fontconfig ca-certificates tini \
   && rm -rf /var/lib/apt/lists/* \
