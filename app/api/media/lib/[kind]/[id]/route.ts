@@ -40,7 +40,8 @@ export const GET = route(async (_req: Request, ctx: { params: Promise<{ kind: st
   await requireUser();
   const { kind, id } = await ctx.params;
   const file = await fileFor(kind, decodeURIComponent(id));
-  const body = file ? await readFile(file).catch(() => null) : null;
+  // The files live in folders chosen at run time (the app image ships them): not traced into the server build.
+  const body = file ? await readFile(/*turbopackIgnore: true*/ file).catch(() => null) : null;
   if (!file || !body) return new Response("Not found", { status: 404 });
   return new Response(new Uint8Array(body), {
     headers: { "Content-Type": TYPES[path.extname(file).toLowerCase()] ?? "application/octet-stream", "Content-Length": String(body.length), "Cache-Control": "private, max-age=86400" },
