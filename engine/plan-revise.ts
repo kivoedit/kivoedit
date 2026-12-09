@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { captionLanguageRequest, LANGUAGE_NAMES } from "./translate";
+import { DESIGN_INFO, DESIGNS, lookMenu, lookRequest } from "./design";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, VIBE_PRESETS } from "./presets";
@@ -21,7 +22,7 @@ import {
 } from "./types";
 import { clamp, overlap } from "./util";
 
-export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx">> & {
+export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx" | "design">> & {
   captions?: Partial<EditOptions["captions"]>;
   fx?: Partial<EditOptions["fx"]>;
 };
@@ -86,6 +87,18 @@ export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch
   effect("intro", "character intro|intro freeze|freeze frame intro|freeze-frame intro|freeze intro|player intro|car intro", "a character intro");
   effect("outline", "neon outlines?|glow outlines?|glowing outlines?|beat outlines?|outline effect", "a beat outline");
   effect("clones", "clone trail|clone effect|clones|echo trail|ghost trail|afterimages?|motion trail", "a clone trail");
+  // A designed look by name ("make it a halo edit", "studio look", "text behind me"), with that look's captions.
+  const look = lookRequest(text);
+  if (look && look !== o.design) {
+    patch.design = look;
+    if (look === "none") done.push("no designed look");
+    else {
+      const info = DESIGN_INFO[look];
+      if (o.captions.enabled && !patch.captions?.style) patch.captions = { ...patch.captions, style: info.caption };
+      if (o.graphics === "off") patch.graphics = "subtle";
+      done.push(`the ${info.label} look`);
+    }
+  }
   return { patch, done };
 }
 
@@ -248,6 +261,7 @@ const AiRevisionSchema = z.object({
     captionStyle: keep,
     music: keep,
     graphics: keep,
+    look: keep,
   }),
   shots: z.array(z.object({ moment: z.coerce.string(), in: z.coerce.number(), out: z.coerce.number(), effect: z.string().catch("none"), transitionIn: z.string().catch("cut"), fit: z.string().optional().catch(undefined) })),
   texts: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })).catch([]).default([]),
@@ -283,8 +297,13 @@ function schema(effects: string[], transitions: string[]) {
           captionStyle: { type: "string", enum: [KEEP, ...CAPTION_STYLE_IDS] },
           music: { type: "string", enum: [KEEP, "new", "none", "original"] },
           graphics: { type: "string", enum: [KEEP, ...GRAPHICS_LEVELS], description: "Motion graphics amount." },
+          look: {
+            type: "string",
+            enum: [KEEP, "none", ...DESIGNS],
+            description: `A designed look around the person (they're cut out of the frame so graphics sit behind them), for someone talking to camera: ${lookMenu()}. none = no look.`,
+          },
         },
-        required: ["length", "vibe", "animation", "aspect", "captions", "captionStyle", "music", "graphics"],
+        required: ["length", "vibe", "animation", "aspect", "captions", "captionStyle", "music", "graphics", "look"],
       },
       shots: { type: "array", description: "The complete new edit in playback order (not just the changed shots).", items: shotItem },
       graphics: { ...GRAPHICS_JSON_SCHEMA, description: "Complete list of motion graphics for the new edit (keep the current ones unless asked)." },
@@ -330,6 +349,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
       captions: options.captions.enabled ? options.captions.style : "off",
       music: options.music,
       motionGraphics: options.graphics,
+      look: options.design,
     },
     currentEdit: { shots: current, graphics: previous.graphics ?? [] },
     moments,
@@ -337,7 +357,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
   const prompt = [
     "You are KivoEdit, an AI video editor. The user wants to change their current edit.",
     "Apply the instruction with the smallest sensible change: keep everything they didn't ask to change.",
-    "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions and music.",
+    "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions, music and the designed look.",
     "If the request is impossible (e.g. footage that doesn't exist), keep the edit and say so in the reply.",
     "\"Show the whole shot\", \"don't crop\" or \"fit the video\" means fit: blur on those shots; \"fill the screen\" means fit: crop.",
     GRAPHICS_GUIDE,
@@ -366,6 +386,7 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
   if (c.music === "new") Object.assign(patch, { musicSeed: options.musicSeed + 1, music: "auto" });
   else if (c.music === "none" || c.music === "original") patch.music = c.music;
   if ((GRAPHICS_LEVELS as readonly string[]).includes(c.graphics)) patch.graphics = c.graphics as EditOptions["graphics"];
+  if (c.look === "none" || (DESIGNS as readonly string[]).includes(c.look)) patch.design = c.look as EditOptions["design"];
 
   const level = patch.animation ?? options.animation;
   const strength = { minimal: 0.3, medium: 0.6, max: 0.9 }[level];

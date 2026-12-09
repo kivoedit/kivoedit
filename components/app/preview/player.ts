@@ -139,7 +139,8 @@ export class PreviewEngine {
       this.captions = new CaptionLayer(this.capCanvas, script);
     } else this.captions.setScript(script);
 
-    if (lookOn) {
+    // Only looks that read right without a cut-out play live (the editor plays the last render for the rest).
+    if (lookOn && DESIGN_INFO[lookOn].live) {
       if (!this.look) this.look = new LookLayer(this.lookHost, edl.width, edl.height);
       this.look.setEdit(edl, lookOn);
     } else if (this.look) {
@@ -151,7 +152,7 @@ export class PreviewEngine {
     // Sound: the effects the render will mix (same plan, same seed), the music and the clip level.
     const lookEvents = lookOn ? (() => {
       const plan = designData(edl, lookOn, null);
-      return designSfx(plan.beats, plan.scenes);
+      return designSfx(plan.beats, plan.scenes, lookOn);
     })() : undefined;
     const vibe = edl.vibe ?? (edl.talking ? "talking" : "hype");
     const sfx =

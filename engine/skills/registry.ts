@@ -165,22 +165,22 @@ export const SKILLS: SkillManifest[] = [
   /* ------------------------------ 2. Captions and subtitles ------------------------------ */
   skill({
     id: "motion.designed-looks",
-    name: "Depth word",
+    name: "Designed looks",
     description:
-      "A giant word behind the person's head on every key phrase, like a magazine cover: the person is cut out of the frame only while a word is behind them, the fill changes each section, and each word lands with a deep hit.",
+      "Eight looks drawn around a person talking to camera, who is cut out of the frame so the graphics sit behind them. Word looks (Depth, Slam, Gold): a giant word behind the head on every key phrase, the person cut out only while a word is behind them; Slam words land with a hit and a camera jolt, Gold words shine over karaoke captions. Scene looks: Halo (a glowing ring that changes colour each section over the darkened footage, glass chips, cards, count-ups and lists), Studio (a coloured studio set each section, gold headings, glass cards), Explainer (paper and grid, marker headings with a highlighter, sticky notes and drawn arrows), Ribbon (two scrolling word ribbons crossing behind the person, bold slabs slamming in) and Collage (paper cut-outs, a white sticker outline, ransom-note headings, torn labels and stamps). Every beat has its own sound, and is laid out around where the head is while it's up (coming in front, on the chest, when the person leans in and leaves no room above the head), clear of the face and the captions.",
     category: "motion",
-    entry: ["engine/design.ts#designBeats", "engine/design-page.ts#designPage", "engine/look.ts#prepareLook", "engine/html-layer.ts#renderHtmlLayers", "engine/segment.ts#personMatte"],
+    entry: ["engine/design.ts#designBeats", "engine/design.ts#designData", "engine/design-page.ts#designPage", "engine/look.ts#prepareLook", "engine/look.ts#lookDrawings", "engine/look.ts#lookGraph", "engine/html-layer.ts#renderHtmlLayers", "engine/segment.ts#personMatte"],
     sources: [
       hyperframes("The approach: motion graphics written as HTML and CSS and captured frame by frame in headless Chrome. The renderer and the template are KivoEdit's own."),
       modnet("The person cut-out (an internal building block here, shared with the beat outline, the clone trail and the character intro): the trained portrait-matting model, its ONNX export (assets/models/modnet.onnx) run as is with ONNX Runtime."),
     ],
-    dependencies: { filters: ["alphamerge", "overlay", "gblur", "lut", "trim", "fps", "scale"], encoders: ["ffv1"] },
+    dependencies: { filters: ["alphamerge", "overlay", "gblur", "lut", "trim", "fps", "scale", "loop", "fade", "noise", "dilation", "colorchannelmixer", "eq", "vignette", "crop"], encoders: ["ffv1"] },
     input: "The edit's beats (hook, labels, numbers, lists, emphasis words; gaps filled from the transcript), the words as spoken, and the person's matte (a soft grey matte video that keeps hair and edges, from engine/segment.ts#personMatte).",
-    output: "A layer of giant words between the footage and the person, and a sound for every word.",
-    config: { "options.design": "none or depth (the Depth word format card)", LOOK_TABS: "browsers drawing at once (default a third of the CPU threads, 1-4)", MATTE_THREADS: "CPU threads for the person model (default 4)", MATTE_MODEL: "path to the model if it isn't in assets/models" },
-    compatibility: "Needs Chrome (Puppeteer's headless shell in development, the system Chromium in the Docker image). The person model runs on the worker's CPU (about 50-130 ms a frame at 224x384, 8-15 frames a second of video; no GPU or outside service). If the look can't be drawn, the edit renders with the classic graphics.",
+    output: "The look's layers around the person (a background or loop behind them, beats behind or in front of them, a shadow or outline), a sound for every beat, and for Slam a camera jolt on every word.",
+    config: { "options.design": "none, depth, slam, gold, halo, studio, explainer, ribbon or collage (each has a format card with its captions, graphics level, sounds and music feel)", LOOK_TABS: "browsers drawing at once (default a third of the CPU threads, 1-4)", MATTE_THREADS: "CPU threads for the person model (default 4)", MATTE_MODEL: "path to the model if it isn't in assets/models" },
+    compatibility: "Needs Chrome (Puppeteer's headless shell in development, the system Chromium in the Docker image). The person model runs on the worker's CPU (no GPU or outside service), 15 frames a second of video: at 224x384 for the word looks, only while a word is behind the person; at 256x448 for the whole video for the scene looks, which put the person on a new background (about 1.4x the time a frame, for a cleaner edge). Mattes and drawings are kept per project, so a version that only changes text redraws just those beats and one that only changes music redraws nothing. The scene looks show in the editor's last render, not the live preview. If the look can't be drawn (nobody in most of the frames, no model), the edit renders with the classic graphics.",
     security: ON_WORKER,
-    tests: ["looks.layers", "looks.chrome", "cutout.matte"],
+    tests: ["looks.layers", "looks.chrome", "looks.slam", "looks.gold", "looks.halo", "looks.studio", "looks.explainer", "looks.ribbon", "looks.collage", "cutout.matte"],
   }),
 
   skill({

@@ -120,7 +120,16 @@ const SPECS: Spec[] = [
   { id: "car-edit", format: "car", label: "Car edit", hook: "PURE SPEED", sources: [SRC.carHighway, SRC.carBuilding, SRC.carWaterfront, SRC.carRace], length: 12 },
   { id: "velocity", format: "velocity", label: "Velocity edit", hook: "SEND IT", sources: [SRC.kickflip, SRC.parkSkate, SRC.cyclist, SRC.sunsetSkate], length: 12 },
   // Designed looks (the person is cut out so the graphics sit behind her). Title only: she isn't given words to say.
+  // Word and ribbon looks take their poster early, before she leans in and covers more of what's behind her (long
+  // words survive her head best).
   { id: "look-depth", format: "depth", label: "Depth word", hook: "CONFIDENCE", sources: [SRC.vlogger], length: 8 },
+  { id: "look-slam", format: "slam", label: "Slam word", hook: "DISCIPLINE", poster: 0.35, sources: [SRC.vlogger], length: 8 },
+  { id: "look-gold", format: "gold", label: "Gold word", hook: "GREATNESS", poster: 0.35, sources: [SRC.vlogger], length: 8 },
+  { id: "look-halo", format: "halo", label: "Halo", hook: "3 habits of confident people", sources: [SRC.vlogger], length: 8 },
+  { id: "look-studio", format: "studio", label: "Studio", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
+  { id: "look-explainer", format: "explainer", label: "Explainer", hook: "How confidence works", sources: [SRC.vlogger], length: 8 },
+  { id: "look-ribbon", format: "ribbon", label: "Ribbon", hook: "NO EXCUSES", poster: 0.45, sources: [SRC.vlogger], length: 8 },
+  { id: "look-collage", format: "collage", label: "Collage", hook: "Be your own fan", sources: [SRC.vlogger], length: 8 },
 ];
 
 /** Sample narration with Windows' offline voice (no API, no quota). Text goes through a file, never the command line. */

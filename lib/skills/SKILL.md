@@ -64,16 +64,22 @@ Pass the user's intent in `prompt`, plus explicit options when they asked for so
 - `music`: `auto` (library track), `original` (keep clip audio), `none`
 - `variations`: 1–5 different takes (each counts as a video on the user's plan)
 - `mode`: `edit` (default — cut raw clips) or `enhance` (the video is already edited: keep the cut, add captions, zooms and graphics)
+- `look`: a designed look for someone talking to camera — they're cut out of the frame, so the graphics sit behind
+  them. `depth` (giant words behind the head), `slam` (giant words slam in with a hit), `gold` (a gold word, karaoke
+  captions), `halo` (a glowing ring, glass chips and cards), `studio` (a studio set, gold headings, glass cards),
+  `explainer` (paper and grid, marker headings, sticky notes), `ribbon` (scrolling word ribbons, bold slabs), `collage`
+  (paper cut-outs, ransom-note titles, stamps). Each brings its own captions, graphics and music feel unless you set them.
 
 Good prompts are concrete: *"30s gym reel, hard cuts on the beat, start with the deadlift, Impact captions"*,
-*"clean up this podcast clip, remove the ums, karaoke captions"*, *"enhance: add Comic captions and a hook"*.
+*"clean up this podcast clip, remove the ums, karaoke captions"*, *"enhance: add Comic captions and a hook"*,
+*"talking reel about saving money, a number card for every stat"* with `look: "halo"`.
 
 ## Changes
 
 Two ways to change a finished video:
 
 - **Plain words** — `kivoedit_edit_video`: "make it 20 seconds", "more zooms", "new music", "start with the beach shot",
-  "try a different take". The AI re-edits the video. Each video includes a few free changes; after that a change
+  "try a different take", "make it the Studio look", "switch to slam words", "no look". The AI re-edits the video. Each video includes a few free changes; after that a change
   counts as a new video. Tell the user if KivoEdit reports the plan limit.
 - **Exact edits** — call `kivoedit_get_timeline`, then `kivoedit_edit_timeline` with `operations` that use its numbers:
   `{"op":"delete_shot","shot":3}`, `{"op":"move_shot","shot":5,"to":1}`, `{"op":"trim_shot","shot":2,"start":4.1,"end":6}`

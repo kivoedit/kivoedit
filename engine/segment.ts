@@ -127,11 +127,14 @@ function getSession() {
   return session;
 }
 
-/** Model input size for a frame shape: short side 224, both sides multiples of 32 (what MODNet expects). */
-export function matteSize(width: number, height: number) {
+/**
+ * Model input size for a frame shape: short side 224 (or `side`, a multiple of 32), both sides multiples of 32 (what
+ * MODNet expects).
+ */
+export function matteSize(width: number, height: number, side = MODEL_SHORT_SIDE) {
   const short = Math.min(width, height);
   const long = Math.max(width, height);
-  const s = MODEL_SHORT_SIDE;
+  const s = Math.max(32, Math.round(side / 32) * 32);
   const l = Math.max(32, Math.round((s * long) / short / 32) * 32);
   return width <= height ? { w: s, h: l } : { w: l, h: s };
 }
@@ -314,10 +317,12 @@ export async function personMatte(
     fill?: boolean;
     keep?: MatteFrames;
     known?: MatteFrames;
+    /** The model's input, short side (default 224): larger draws a finer edge and costs about as much more as its pixels. */
+    side?: number;
   },
 ): Promise<Matte> {
   const { ort, s } = await getSession();
-  const { w, h } = matteSize(opts.width, opts.height);
+  const { w, h } = matteSize(opts.width, opts.height, opts.side);
   // Long talking videos get fewer matte frames: the cut-out is held between them and still lines up.
   const fps = Math.min(opts.fps ?? (opts.duration > 40 ? 10 : 15), 15);
   const plane = w * h;

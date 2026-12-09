@@ -21,7 +21,7 @@ import { ffmpeg } from "./ffmpeg";
  */
 
 export interface HtmlLayerJob {
-  /** The full page: it must define window.__init(data) and window.__frame(seconds). */
+  /** The full page: it must define window.__init(data), which may be called again with the next job's data, and window.__frame(seconds). */
   html: string;
   data: unknown;
   width: number;
@@ -60,6 +60,7 @@ export function lookTabs(): number {
 const STRETCH = 90;
 
 type Browser = Awaited<ReturnType<(typeof import("puppeteer"))["default"]["launch"]>>;
+type Page = Awaited<ReturnType<Browser["newPage"]>>;
 
 async function launch(): Promise<Browser> {
   const { default: puppeteer } = await import("puppeteer");
@@ -72,9 +73,11 @@ async function launch(): Promise<Browser> {
   });
 }
 
-/** Draw frames [from, to) of one job into `out`. */
-async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob, from: number, to: number, out: string): Promise<{ captured: number; y: number }> {
-  const ctx = browser.defaultBrowserContext();
+/**
+ * Draw frames [from, to) of one job into `out`. `pages` keeps each template loaded (fonts and all) for the next job
+ * that uses it: the page is simply given the new job's data, which is much cheaper than loading it again.
+ */
+async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob, from: number, to: number, out: string, pages: Map<string, Page>): Promise<{ captured: number; y: number }> {
   const encoder = spawn(config.ffmpeg, ["-v", "error", "-y", "-f", "image2pipe", "-framerate", String(job.fps), "-c:v", "png", "-i", "-", ...(job.still ? ["-frames:v", "1", "-update", "1"] : []), "-c:v", "copy", out], { windowsHide: true });
   let encErr = "";
   let encoderGone = false;
@@ -98,9 +101,16 @@ async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob,
   let captured = 0;
   let y = 0;
   try {
-    const page = await ctx.newPage();
-    await page.setViewport({ width: job.width, height: job.height, deviceScaleFactor: 1 });
-    await page.goto(pageUrl, { waitUntil: "load" });
+    let page = pages.get(pageUrl);
+    if (!page) {
+      page = await browser.newPage();
+      await page.setViewport({ width: job.width, height: job.height, deviceScaleFactor: 1 });
+      await page.goto(pageUrl, { waitUntil: "load" });
+      pages.set(pageUrl, page);
+    } else {
+      const vp = page.viewport();
+      if (vp?.width !== job.width || vp?.height !== job.height) await page.setViewport({ width: job.width, height: job.height, deviceScaleFactor: 1 });
+    }
     await page.evaluate(async (data) => {
       // Load every font before measuring: text is sized to fit, so it must be measured in the real font.
       await Promise.all(Array.from(document.fonts).map((f) => f.load().catch(() => null)));
@@ -132,7 +142,6 @@ async function drawStretch(browser: Browser, pageUrl: string, job: HtmlLayerJob,
   } finally {
     signal?.removeEventListener("abort", kill);
     encoder.stdin.end();
-    for (const p of await ctx.pages()) await p.close().catch(() => undefined);
   }
   await encoded;
   return { captured, y };
@@ -176,11 +185,12 @@ export async function renderHtmlLayers(jobs: HtmlLayerJob[], tabs = lookTabs()):
   let next = 0;
   const worker = async () => {
     const browser = await launch();
+    const loaded = new Map<string, Page>();
     try {
       while (next < order.length) {
         const task = order[next++]!;
         const job = jobs[task.job]!;
-        const r = await drawStretch(browser, pages.get(job.html)!, job, task.from, task.to, task.out);
+        const r = await drawStretch(browser, pages.get(job.html)!, job, task.from, task.to, task.out, loaded);
         captured[task.job]! += r.captured;
         offsets[task.job] = r.y;
       }

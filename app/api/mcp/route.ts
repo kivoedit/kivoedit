@@ -3,6 +3,7 @@ import { z, ZodError } from "zod";
 import { db } from "@/db";
 import { projects } from "@/db/schema";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
+import { lookMenu } from "@/engine/design";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { SKILLS } from "@/engine/skills/registry";
 import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
@@ -46,7 +47,7 @@ const editOptionsProps = {
   mode: { type: "string", enum: ["edit", "enhance", "shorts"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics. shorts = one long talking video (podcast, interview, vlog) becomes several Shorts, each a different moment; set variations to how many (2-5, each counts as a video) and length_seconds to the longest one may be." },
   template: { type: "string", enum: FORMATS.filter((f) => f.category).map((f) => f.id), description: "A KivoEdit template, which sets the pacing, effects, grade, captions and music feel: " + FORMATS.filter((f) => f.category).map((f) => `${f.id} (${f.label}: ${f.blurb})`).join("; ") + ". Car, velocity, viral and gym are for footage with no one talking." },
   caption_language: { type: "string", enum: [...CAPTION_LANGUAGES], description: "Show the captions translated into this language (en, es, pt, fr, de, it, id, hi). Omit for the language spoken." },
-  look: { type: "string", enum: ["none", ...DESIGNS], description: "A designed look for someone talking to camera: depth = a giant word behind their head on every key phrase (they're cut out of the frame so the word sits behind them). Default none." },
+  look: { type: "string", enum: ["none", ...DESIGNS], description: `A designed look for someone talking to camera (they're cut out of the frame so the graphics sit behind them): ${lookMenu()}. Each brings its own captions, graphics and music feel unless you set them. Default none.` },
   reference_url: {
     type: "string",
     description:
@@ -314,7 +315,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (KivoEdit decides).",
           "Caption styles: " + CAPTION_STYLE_IDS.map((c) => `${c} (${CAPTION_STYLES[c].label})`).join(", "),
           "Formats: 9:16, 1:1, 16:9. Motion graphics: off, subtle, rich.",
-          "Looks (for someone talking to camera): depth (a giant word behind the head on every key phrase).",
+          `Looks (for someone talking to camera): ${lookMenu()}.`,
           "Modes: edit (raw clips into a new video), enhance (keep the cut, add captions), shorts (one long talking video into 2-5 Shorts).",
           "Caption languages: " + CAPTION_LANGUAGES.join(", ") + " (translated captions; omit for the language spoken).",
           "Edit like a video: pass reference_url (a direct, Google Drive or Dropbox link) and the footage is edited the way that video is.",
