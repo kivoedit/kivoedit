@@ -126,21 +126,6 @@
     ]
   },
   {
-    "id": "look-depth",
-    "label": "Depth word",
-    "scene": null,
-    "src": "/showcase/look-depth.mp4",
-    "poster": "/showcase/look-depth.jpg",
-    "shots": 2,
-    "narrated": false,
-    "credits": [
-      {
-        "author": "Pexels User",
-        "page": "https://www.pexels.com/video/36931662/"
-      }
-    ]
-  },
-  {
     "id": "car-edit",
     "label": "Car edit",
     "scene": null,
@@ -287,6 +272,51 @@
     ]
   },
   {
+    "id": "look-depth",
+    "label": "Depth word",
+    "scene": null,
+    "src": "/showcase/look-depth.mp4",
+    "poster": "/showcase/look-depth.jpg",
+    "shots": 3,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-slam",
+    "label": "Slam word",
+    "scene": null,
+    "src": "/showcase/look-slam.mp4",
+    "poster": "/showcase/look-slam.jpg",
+    "shots": 4,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-gold",
+    "label": "Gold word",
+    "scene": null,
+    "src": "/showcase/look-gold.mp4",
+    "poster": "/showcase/look-gold.jpg",
+    "shots": 3,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
     "id": "look-halo",
     "label": "Halo",
     "scene": null,
@@ -352,36 +382,6 @@
     "scene": null,
     "src": "/showcase/look-collage.mp4",
     "poster": "/showcase/look-collage.jpg",
-    "shots": 3,
-    "narrated": false,
-    "credits": [
-      {
-        "author": "Pexels User",
-        "page": "https://www.pexels.com/video/36931662/"
-      }
-    ]
-  },
-  {
-    "id": "look-slam",
-    "label": "Slam word",
-    "scene": null,
-    "src": "/showcase/look-slam.mp4",
-    "poster": "/showcase/look-slam.jpg",
-    "shots": 4,
-    "narrated": false,
-    "credits": [
-      {
-        "author": "Pexels User",
-        "page": "https://www.pexels.com/video/36931662/"
-      }
-    ]
-  },
-  {
-    "id": "look-gold",
-    "label": "Gold word",
-    "scene": null,
-    "src": "/showcase/look-gold.mp4",
-    "poster": "/showcase/look-gold.jpg",
     "shots": 3,
     "narrated": false,
     "credits": [
