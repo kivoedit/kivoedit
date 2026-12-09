@@ -288,6 +288,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     talking: Boolean(draft.jumpCut),
     vibe: options.vibe,
     ...(draft.broll?.length ? { broll: draft.broll } : {}),
+    ...(draft.picks && (draft.picks.keywords.length || draft.picks.emojis.length) ? { picks: draft.picks } : {}),
     ...(draft.sounds?.length ? { sounds: draft.sounds.filter((c) => c.t >= 0 && c.t < duration) } : {}),
   };
 }

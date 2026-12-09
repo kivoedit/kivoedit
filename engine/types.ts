@@ -233,6 +233,12 @@ export const ShotSchema = z.object({
    * The hold is part of the shot's time on screen, so the last `hold` seconds of its footage are never shown.
    */
   intro: z.object({ at: z.number().min(0.1).max(10), hold: z.number().min(0.5).max(4) }).optional(),
+  /**
+   * Follow the speaker (engine/track.ts): where the person is, 0..1 across the way the crop moves (x for a wide clip in
+   * a tall frame, y for a tall clip in a wide one), at moments of the source clip (seconds), smoothed like a camera
+   * operator would move. The crop follows it (engine/motion.ts: framingAt); unset, it stays at cx/cy.
+   */
+  track: z.array(z.tuple([z.number(), z.number().min(0).max(1)])).max(120).optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
 
@@ -360,6 +366,12 @@ export interface EDL {
   sounds?: SoundCue[];
   /** Key words drawn in the highlight colour in the captions (lower case). */
   keywords?: string[];
+  /**
+   * What the AI planner picked from the transcript, in any language: the words to colour and the emoji moments, each
+   * anchored to a spoken word ("clip@second" in the source, like Broll.anchor) so the picks follow it through later
+   * cuts. The finishing layer uses them instead of its English word lists (engine/finish.ts: planFinish).
+   */
+  picks?: { keywords: string[]; emojis: Array<{ at: string; emoji: string }> };
   /** Which finishing touches are switched on (B-roll, emojis, zooms), whether or not any landed this time. */
   finish?: { broll: boolean; emojis: boolean; zooms: boolean };
   /** The sound effects the last render placed (for the editor and agents). */

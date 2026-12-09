@@ -1,5 +1,5 @@
 import { ffExpr, quote as expr } from "./ffexpr";
-import { VELOCITY, type Shot } from "./types";
+import { shotDuration, VELOCITY, type Shot } from "./types";
 
 /**
  * How a shot moves: its effect (zooms, pans, shakes), the transition it comes in on, beat bumps and shakes, bar
@@ -12,14 +12,20 @@ const n3 = (v: number) => v.toFixed(3);
 /**
  * How a shot's footage fills the W x H frame before it moves: the crop around the subject (`cx`, `cy`) that is scaled
  * to the frame, or, for blur fill, the whole picture fitted inside (`fit`: its size, centred) over a blurred copy.
- * Source pixels for the crop; output pixels for the fit.
+ * Source pixels for the crop; output pixels for the fit. `move`: the shot follows the speaker (Shot.track), so the
+ * crop's left edge (axis x) or top edge (axis y) changes over its time on screen: an expression of t, in source pixels
+ * (rounded down where it's used), that renderShot gives FFmpeg's crop and the preview evaluates every frame; `crop`
+ * then holds where it starts.
  */
 export interface ShotFraming {
   crop: { x: number; y: number; w: number; h: number };
   fit: { w: number; h: number } | null;
+  move?: { axis: "x" | "y"; expr: string };
 }
 
-export function shotFraming(shot: Pick<Shot, "cx" | "cy" | "fit">, source: { width: number; height: number }, W: number, H: number): ShotFraming {
+type FramedShot = Pick<Shot, "cx" | "cy" | "fit"> & Partial<Pick<Shot, "track" | "in" | "out" | "speed" | "velocity" | "intro">>;
+
+export function shotFraming(shot: FramedShot, source: { width: number; height: number }, W: number, H: number): ShotFraming {
   const r = W / H;
   const sw = source.width;
   const sh = source.height;
@@ -33,9 +39,115 @@ export function shotFraming(shot: Pick<Shot, "cx" | "cy" | "fit">, source: { wid
     crop = { x: 0, y: clip(Math.round(shot.cy * sh - h / 2), 0, sh - h), w: sw, h };
   }
   // Blur fill: only when the shapes differ enough to matter.
-  if (!(shot.fit === "blur" && Math.abs(sw / sh - r) / r > 0.15)) return { crop, fit: null };
+  if (!(shot.fit === "blur" && Math.abs(sw / sh - r) / r > 0.15)) {
+    const move = followCrop(shot, crop, sw, sh);
+    if (!move) return { crop, fit: null };
+    crop[move.axis] = move.start;
+    return move.expr ? { crop, fit: null, move: { axis: move.axis, expr: move.expr } } : { crop, fit: null };
+  }
   const wide = sw / sh > r;
   return { crop, fit: { w: wide ? W : Math.round((H * (sw / sh)) / 2) * 2, h: wide ? Math.round(W / (sw / sh) / 2) * 2 : H } };
+}
+
+/**
+ * Where the person is at second `t` of the source clip, from a shot's track (Shot.track): a smooth curve through its
+ * points (monotone cubic, so it never swings past them), held at either end.
+ */
+export function trackAt(track: ReadonlyArray<readonly [number, number]>, t: number): number {
+  const n = track.length;
+  if (!n) return 0.5;
+  if (n === 1 || t <= track[0]![0]) return track[0]![1];
+  if (t >= track[n - 1]![0]) return track[n - 1]![1];
+  let k = 0;
+  while (k < n - 2 && track[k + 1]![0] <= t) k++;
+  const gap = (i: number) => Math.max(1e-6, track[i + 1]![0] - track[i]![0]);
+  const slope = (i: number) => (track[i + 1]![1] - track[i]![1]) / gap(i);
+  // Tangents (Fritsch-Carlson, as in PCHIP): flat where the path turns, else a weighted harmonic mean of the slopes.
+  const tangent = (i: number) => {
+    if (i === 0) return slope(0);
+    if (i === n - 1) return slope(n - 2);
+    const a = slope(i - 1);
+    const b = slope(i);
+    if (a * b <= 0) return 0;
+    const w1 = 2 * gap(i) + gap(i - 1);
+    const w2 = gap(i) + 2 * gap(i - 1);
+    return (w1 + w2) / (w1 / a + w2 / b);
+  };
+  const h = gap(k);
+  const u = (t - track[k]![0]) / h;
+  const u2 = u * u;
+  const u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * track[k]![1] + (u3 - 2 * u2 + u) * h * tangent(k) + (-2 * u3 + 3 * u2) * track[k + 1]![1] + (u3 - u2) * h * tangent(k + 1);
+}
+
+/** Samples a second of a followed crop's path, and how far (source pixels) the straight pieces may stray from them. */
+const FOLLOW_RATE = 15;
+const FOLLOW_TOLERANCE = 0.3;
+
+/**
+ * The crop following the speaker: its edge along the axis the crop can move, sampled fifteen times a second through the
+ * shot's own clock (footageAt: speed, velocity ramp, an intro's hold), then as few straight pieces as stay within a
+ * third of a pixel, written as a sum of ramps (no nesting, so long shots stay short): edge(t) = p0 + sum of
+ * slope_k * clip(t - t_k, 0, d_k). Null when the shot has no track or the crop can't move; `expr` empty when the path
+ * stays put (start alone).
+ */
+function followCrop(shot: FramedShot, crop: ShotFraming["crop"], sw: number, sh: number): { axis: "x" | "y"; start: number; expr: string } | null {
+  const track = shot.track;
+  if (!track?.length || shot.in === undefined || shot.out === undefined) return null;
+  const axis = crop.w < sw ? "x" : crop.h < sh ? "y" : null;
+  if (!axis) return null;
+  const size = axis === "x" ? sw : sh;
+  const win = axis === "x" ? crop.w : crop.h;
+  const edge = (v: number) => Math.min(Math.max(v * size - win / 2, 0), size - win);
+  const timed = { in: shot.in, out: shot.out, speed: shot.speed ?? 1, velocity: shot.velocity, intro: shot.intro };
+  const D = shotDuration(timed);
+  // A little past the end: renderShot draws two slack frames the final pass trims.
+  const end = D + 0.15;
+  const pts: Array<[number, number]> = [];
+  for (let k = 0; k * (1 / FOLLOW_RATE) <= end + 1e-9; k++) {
+    const t = k / FOLLOW_RATE;
+    pts.push([t, edge(trackAt(track, shot.in + footageAt(timed, D, Math.min(t, D))))]);
+  }
+  const start = Math.round(pts[0]![1]);
+  const lo = Math.min(...pts.map((p) => p[1]));
+  const hi = Math.max(...pts.map((p) => p[1]));
+  if (hi - lo < 1) return { axis, start: Math.round((lo + hi) / 2), expr: "" };
+  // Fewest straight pieces within the tolerance: from each anchor, reach as far as the line still fits every point. A
+  // very long moving shot gets a looser fit rather than an expression too long for the command line.
+  const fit = (tolerance: number) => {
+    const anchors = [0];
+    let a = 0;
+    while (a < pts.length - 1) {
+      let b = a + 1;
+      for (let j = a + 2; j < pts.length; j++) {
+        const [t0, v0] = pts[a]!;
+        const [t1, v1] = pts[j]!;
+        let fits = true;
+        for (let m = a + 1; m < j && fits; m++) fits = Math.abs(v0 + ((v1 - v0) * (pts[m]![0] - t0)) / (t1 - t0) - pts[m]![1]) <= tolerance;
+        if (!fits) break;
+        b = j;
+      }
+      anchors.push(b);
+      a = b;
+    }
+    return anchors;
+  };
+  let tolerance = FOLLOW_TOLERANCE;
+  let anchors = fit(tolerance);
+  while (anchors.length > 240) anchors = fit((tolerance *= 2));
+  // Times to the millisecond, and each slope worked out from those rounded times, so every whole piece adds exactly its
+  // rise (rounding errors would otherwise add up along the shot).
+  const ms = (t: number) => Math.round(t * 1000) / 1000;
+  let expr = ms(pts[0]![1]).toString();
+  for (let k = 0; k + 1 < anchors.length; k++) {
+    const [t0, v0] = pts[anchors[k]!]!;
+    const [t1, v1] = pts[anchors[k + 1]!]!;
+    const d = ms(ms(t1) - ms(t0));
+    if (Math.abs(v1 - v0) < 0.01 || d <= 0) continue;
+    const slope = (v1 - v0) / d;
+    expr += `${slope < 0 ? "-" : "+"}${Math.abs(slope).toFixed(6).replace(/\.?0+$/, "")}*clip(t-${ms(t0)},0,${d})`;
+  }
+  return { axis, start, expr };
 }
 
 /** A speech-driven zoom on the shot's own clock: in at s, out by e, to scale 1+k; a punch snaps in, a push eases in. */
@@ -145,10 +257,10 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
 
   switch (shot.effect) {
     case "zoom_in":
-      zoom = `1+${n3(0.06 + 0.12 * s)}*t/${n3(D)}`;
+      zoom = `1+${n3(0.06 + 0.12 * s)}*min(1,t/${n3(D)})`;
       break;
     case "zoom_out":
-      zoom = `1+${n3(0.06 + 0.12 * s)}*(1-t/${n3(D)})`;
+      zoom = `1+${n3(0.06 + 0.12 * s)}*max(0,1-t/${n3(D)})`;
       break;
     case "punch_in":
       staticZoom = 1.1 + 0.1 * s;
@@ -160,11 +272,11 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
       break;
     case "pan_left":
       staticZoom = 1.12 + 0.06 * s;
-      x = `(in_w-out_w)*(1-t/${n3(D)})`;
+      x = `(in_w-out_w)*max(0,1-t/${n3(D)})`;
       break;
     case "pan_right":
       staticZoom = 1.12 + 0.06 * s;
-      x = `(in_w-out_w)*t/${n3(D)}`;
+      x = `(in_w-out_w)*min(1,t/${n3(D)})`;
       break;
     case "none":
       break;
@@ -264,8 +376,10 @@ export function motionFilters(m: ShotMotion, W: number, H: number): string {
  * corner), so the zoomed size is written out in full. Overlay reads its sizes per frame and needs none of this.
  */
 export function zoomCrop(W: number, H: number, zoom: string, x = "(in_w-out_w)/2", y = "(in_h-out_h)/2"): string {
-  const iw = `(trunc(${W}*(${zoom})/2)*2)`;
-  const ih = `(trunc(${H}*(${zoom})/2)*2)`;
+  // Never below 1: a window bigger than the picture makes FFmpeg's crop read past the frame (it crashed on the frames a
+  // shot is rendered past its end, where a zoom-out had gone under 1).
+  const iw = `(trunc(${W}*max(1,${zoom})/2)*2)`;
+  const ih = `(trunc(${H}*max(1,${zoom})/2)*2)`;
   const sized = (e: string) =>
     e
       .replace(/\b(in_w|iw)\b/g, iw)
@@ -283,7 +397,7 @@ export function motionAt(m: ShotMotion, W: number, H: number, t: number): { inW:
   let inW = W;
   let inH = H;
   if (m.zoom) {
-    const z = ffExpr(m.zoom)({ t });
+    const z = Math.max(1, ffExpr(m.zoom)({ t }));
     inW = Math.trunc((W * z) / 2) * 2;
     inH = Math.trunc((H * z) / 2) * 2;
   } else if (m.staticZoom > 1) {

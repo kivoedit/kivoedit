@@ -28,7 +28,20 @@ function interleave(sorted: Candidate[]): Candidate[] {
   return out;
 }
 
-const FILLERS = new Set(["um", "uh", "uhm", "umm", "erm", "er", "ah", "hmm", "mm", "mhm"]);
+/**
+ * Hesitation sounds that mean nothing wherever they occur, in the languages people talk to camera in most (never real
+ * words: "este", "like", "matlab" stay). The AI planner adds the ones it hears in each transcript (plan-speech.ts).
+ */
+const FILLERS = new Set(
+  (
+    "um uh uhm umm ummm erm ah ahh hmm hmmm mm mmm mhm uhh ehm ehh emm " + // English, and shared ("er" is German for "he")
+    "euh heu äh ähm öhm hm mmh " + // French, German, Italian
+    "अं उम उम्म हम्म अम्म " + // Hindi
+    "えー えーと えっと あー うーん 嗯 呃 额 음 으음 э эм ээ ммм" // Japanese, Chinese, Korean, Russian
+  ).split(" "),
+);
+/** A word as the filler lists see it: lower case, letters (with their accents and vowel signs) and digits only. */
+export const fillerToken = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}'-]/gu, "");
 
 /** Longest a talking-head shot runs before KivoEdit cuts to a new framing (keeps energy up on long takes). */
 const MAX_TALK_SHOT = 5.5;
@@ -79,7 +92,7 @@ function planJumpCuts(ctx: PlanContext): DraftPlan | null {
  * gaps, and alternate a punch-in so the cuts feel intentional. `bounds` keeps the padding off neighbouring words
  * (used when cutting single sentences). Returns the seconds added; stops once `budget` is used up.
  */
-export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots: Shot[], budget = Infinity, bounds?: [number, number]): number {
+export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots: Shot[], budget = Infinity, bounds?: [number, number], fillers?: ReadonlySet<string>): number {
   const asset = ctx.assets.find((a) => a.id === assetId);
   if (!asset) return 0;
   const level = ctx.options.animation;
@@ -110,8 +123,8 @@ export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots:
     run = [];
   };
   for (const w of words) {
-    const token = w.text.toLowerCase().replace(/[^a-z'-]/g, "");
-    if (FILLERS.has(token)) {
+    const token = fillerToken(w.text);
+    if (FILLERS.has(token) || fillers?.has(token)) {
       flush();
       continue;
     }

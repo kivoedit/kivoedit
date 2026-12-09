@@ -30,17 +30,19 @@ const clean = (w: string) =>
   w
     .toLowerCase()
     .replace(/[’]/g, "'")
-    .replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{N}%]+$/gu, "");
-const keyOf = (w: TimelineWord) => `${w.assetId}@${w.src}`;
+    .replace(/^[^\p{L}\p{N}$₹]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+const keyOf = (w: TimelineWord) => `${w.assetId}@${Math.round(w.src * 1000) / 1000}`;
+/** Words in a script the English lists can't judge (Devanagari, Arabic, CJK and the like): weighed by length alone. */
+const LATIN = /^[\p{Script=Latin}\p{N}\p{M}$₹€£%'.,-]*$/u;
 
-/** How much a word deserves to stand out (0 = not at all). */
-function wordWeight(w: TimelineWord, labels: Set<string>): number {
+/** How much a word deserves to stand out (0 = not at all). `long`: the length that counts as long in this transcript. */
+function wordWeight(w: TimelineWord, labels: Set<string>, long = 8): number {
   const c = clean(w.text);
   if (!c || COMMON.has(c)) return 0;
   if (/\d/.test(c) || /^[$₹€£]/.test(c)) return 3;
   if (labels.has(c)) return 2.5;
   if (POWER.has(c)) return 2;
-  if (c.length >= 8) return 1.2;
+  if (c.length >= long) return 1.2;
   if (/^[A-Z][a-z]/.test(w.text.trim()) && c.length >= 4) return 1;
   return 0;
 }
@@ -49,8 +51,18 @@ function wordWeight(w: TimelineWord, labels: Set<string>): number {
  * Key words: about one per caption phrase that has one worth it, drawn in the style's highlight colour. Returned as
  * "clip@second" keys so a word keeps its colour when the cut changes around it.
  */
-export function planKeywords(words: TimelineWord[], labels: string[], duration: number): string[] {
+export function planKeywords(words: TimelineWord[], labels: string[], duration: number, picked?: readonly string[]): string[] {
+  // The AI planner's picks (any language): the ones still in the cut, in order, within the same density cap.
+  if (picked?.length) {
+    const want = new Set(picked);
+    const cap = Math.max(3, Math.round(duration / 1.8));
+    return words.filter((w) => want.has(keyOf(w))).map(keyOf).slice(0, cap);
+  }
   const labelWords = new Set(labels.flatMap((t) => t.split(/\s+/).map(clean)).filter((x) => x.length >= 3 && !COMMON.has(x)));
+  // Another script: long is a little longer than the usual word there (little words are short in every language).
+  const other = words.filter((w) => !LATIN.test(clean(w.text))).length > words.length / 2;
+  const lens = other ? words.map((w) => clean(w.text).length).sort((a, b) => a - b) : [];
+  const long = other ? Math.max(4, (lens[Math.floor(lens.length / 2)] ?? 3) + 2) : 8;
   const out: string[] = [];
   let i = 0;
   while (i < words.length) {
@@ -59,7 +71,7 @@ export function planKeywords(words: TimelineWord[], labels: string[], duration: 
     let j = i + 1;
     while (j < words.length && words[j]!.start - words[j - 1]!.end < 0.3 && words[j]!.end - words[i]!.start < 1.4) phrase.push(words[j++]!);
     i = j;
-    const best = phrase.map((w) => ({ w, s: wordWeight(w, labelWords) })).sort((a, b) => b.s - a.s)[0];
+    const best = phrase.map((w) => ({ w, s: wordWeight(w, labelWords, long) })).sort((a, b) => b.s - a.s)[0];
     if (best && best.s >= 1.2) out.push(keyOf(best.w));
   }
   // Never more than one every ~1.8 s on average: the strongest stay.
@@ -152,7 +164,7 @@ export function planFinish(edl: EDL, options: EditOptions, broll: Broll[], o: { 
   edl.finish = { broll: options.broll, emojis: options.emojis, zooms: options.zooms };
   if (words.length < 6) return;
   const labels = (edl.graphics ?? []).filter((g) => g.type === "callout" || g.type === "emphasis" || g.type === "number").map((g) => `${g.text} ${g.value ?? ""}`);
-  const keywords = options.captions.enabled ? planKeywords(words, labels, edl.duration) : [];
+  const keywords = options.captions.enabled ? planKeywords(words, labels, edl.duration, edl.picks?.keywords) : [];
   if (keywords.length) edl.keywords = keywords;
   const keySet = new Set(keywords);
   if (broll.length) edl.broll = broll;
@@ -161,7 +173,8 @@ export function planFinish(edl: EDL, options: EditOptions, broll: Broll[], o: { 
     if (zooms.length) edl.zooms = zooms;
   }
   if (options.emojis && emojisSuit(options) && o.emojis) {
-    const emojis = planEmojis(words, edl.graphics ?? [], edl.duration, { keywords: keySet, spacing: options.graphics === "rich" ? 2.6 : 3.4 }).filter((e) => !(edl.broll ?? []).some((b) => e.start < b.end && e.end > b.start));
+    const picked = edl.picks?.emojis.length ? new Map(edl.picks.emojis.map((e) => [e.at, e.emoji])) : undefined;
+    const emojis = planEmojis(words, edl.graphics ?? [], edl.duration, { keywords: keySet, spacing: options.graphics === "rich" ? 2.6 : 3.4, picked }).filter((e) => !(edl.broll ?? []).some((b) => e.start < b.end && e.end > b.start));
     if (emojis.length) edl.emojis = emojis;
   }
 }

@@ -2,8 +2,9 @@ import { z } from "zod";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { looseText } from "./plan-ai";
-import { hookFromNote, jumpCut } from "./plan-rules";
+import { fillerToken, hookFromNote, jumpCut } from "./plan-rules";
 import { brollAvailable } from "./broll";
+import { EMOJIS } from "./emoji";
 import { GRAPHIC_TYPES, shotDuration, type Broll, type EDL, type Graphic, type Shot, type Usage, type Word } from "./types";
 import { clamp, overlap } from "./util";
 
@@ -99,6 +100,29 @@ function responseSchema(fixedCut: boolean, dense: boolean, extras: { broll: bool
           }
         : {}),
       title: { type: "string", description: "Short internal title for this edit (max 6 words)." },
+      keywords: {
+        type: "array",
+        description: "Words to colour in the captions: in each kept sentence that has one, the ONE spoken word that carries its point.",
+        items: {
+          type: "object",
+          properties: { sentence: { type: "string", description: "Id of the sentence." }, word: { type: "string", description: "The word exactly as it appears in that sentence." } },
+          required: ["sentence", "word"],
+        },
+      },
+      emojis: {
+        type: "array",
+        description: "Emoji pops above the captions, on a spoken word that names what the emoji shows.",
+        items: {
+          type: "object",
+          properties: {
+            sentence: { type: "string", description: "Id of the sentence." },
+            word: { type: "string", description: "The word exactly as it appears in that sentence." },
+            emoji: { type: "string", description: "One of the emoji names listed in the instructions." },
+          },
+          required: ["sentence", "word", "emoji"],
+        },
+      },
+      fillers: { type: "array", items: { type: "string" }, description: "Hesitation sounds in this transcript that mean nothing wherever they occur (e.g. um, uh, euh, ähm), exactly as written. Empty if none." },
       ...(fixedCut
         ? {}
         : {
@@ -152,6 +176,15 @@ const ResponseSchema = z.object({
     .array(z.object({ sentence: z.coerce.string(), word: looseText(40), query: looseText(80), seconds: z.coerce.number().optional().catch(undefined) }))
     .catch([])
     .default([]),
+  keywords: z
+    .array(z.object({ sentence: z.coerce.string(), word: looseText(40) }))
+    .catch([])
+    .default([]),
+  emojis: z
+    .array(z.object({ sentence: z.coerce.string(), word: looseText(40), emoji: z.coerce.string() }))
+    .catch([])
+    .default([]),
+  fillers: z.array(z.coerce.string()).catch([]).default([]),
 });
 
 /** Where a moment of a source clip plays in the final cut (null when that moment was cut out). */
@@ -243,6 +276,11 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
           "- emphasis: ONE word from or about what is said, at a peak or funny moment. Use sparingly.",
         ]),
     "- cta: only for 'rich', on the last kept sentence: a short ask that fits the video (follow, save, try it). Write every text for THIS video; never reuse wording from these instructions.",
+    "Captions (in the language spoken, whatever it is):",
+    "- keywords: in each kept sentence that has one, the ONE word a pro editor would colour: a number, a name, a result or the strongest word of the point. Skip sentences with nothing worth it; never a filler or a little word (and, the, is, hai, ki, que, de).",
+    `- emojis: about one every 4-6 seconds of kept speech, on a word that names what the emoji shows (money, time, a feeling, an idea, an action): never two in a row with the same emoji, not in the first 2 seconds. emoji is one of: ${EMOJIS.map((e) => e.id).join(", ")}.`,
+    "- fillers: hesitation sounds the transcript contains that mean nothing anywhere they occur (um, uh, euh, ähm and the like in the language spoken). Never real words.",
+    "Copy every word exactly as it appears in its sentence.",
     ...(wantBroll
       ? [
           `B-roll: pick up to ${brollCount} moments (about one every 10-14 seconds of kept speech, spread out) where the speaker names something concrete a camera could film: a place, an object, an activity or a scene. For each: the sentence, the word it starts on, a 2-5 word English stock-footage search describing the shot (what you would see, e.g. an activity or a scene, never an abstract idea), and 1.5-3 seconds. Not in the first 3 seconds or on the last sentence, never for people's names or logos.`,
@@ -269,6 +307,14 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   addUsage(usage, res);
   if (!res.text) throw new Error("The speech planner returned an empty response");
   const plan = ResponseSchema.parse(JSON.parse(res.text));
+  // The hesitations the AI heard, as single short words the transcript really has (never a phrase or a long word).
+  const spoken = new Set(sentences.flatMap((s) => s.words.map((w) => fillerToken(w.text))));
+  const heard = new Set(
+    plan.fillers
+      .map(fillerToken)
+      .filter((f) => f && f.length <= 8 && spoken.has(f))
+      .slice(0, 8),
+  );
   if (process.env.DEBUG_PLAN) console.log("[plan-speech]", JSON.stringify({ broll: plan.broll, wantBroll }));
 
   // 1. The story: chosen sentences in the order they were said, with the optional teaser moved to the front.
@@ -299,7 +345,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
       const j = all.indexOf(s.words[s.words.length - 1]!);
       const before = i > 0 ? all[i - 1]!.end + 0.01 : 0;
       const after = j >= 0 && j < all.length - 1 ? all[j + 1]!.start - 0.01 : Infinity;
-      jumpCut(ctx, s.assetId, s.words, shots, Infinity, [before, after]);
+      jumpCut(ctx, s.assetId, s.words, shots, Infinity, [before, after], heard);
     }
   }
   if (!shots.length) throw new Error("The speech plan produced no shots");
@@ -314,11 +360,11 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     const want = word
       .toLowerCase()
       .split(/\s+/)
-      .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
+      .map((w) => w.replace(/[^\p{L}\p{M}\p{N}]/gu, ""))
       .find((w) => w.length >= 2);
     if (!want) return null;
     for (const w of s.words) {
-      const d = w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      const d = w.text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
       if (d === want || (want.length >= 4 && d.startsWith(want.slice(0, Math.max(4, want.length - 2))))) {
         const t = outputTime(shots, s.assetId, w.start);
         if (t !== null) return t;
@@ -358,10 +404,10 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
 
   // 4. B-roll, anchored to the word it starts on (so it follows it through later edits).
   const wordIn = (s: Sentence, word: string | undefined): Word | undefined => {
-    const want = (word ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const want = (word ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
     if (!want) return undefined;
     return s.words.find((w) => {
-      const d = w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      const d = w.text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
       return d === want || (want.length >= 4 && d.startsWith(want.slice(0, Math.max(4, want.length - 2))));
     });
   };
@@ -376,5 +422,20 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     const start = Math.max(0, t - 0.12);
     broll.push({ start: r3(start), end: r3(Math.min(duration - 0.5, start + clamp(b.seconds ?? 2.2, 1.4, 3))), query: b.query.trim().slice(0, 80), layout: "full", anchor: `${s.assetId}@${r3(w.start)}` });
   }
-  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true, broll };
+  // 5. Key words and emoji moments, anchored to their spoken words like the B-roll (the finishing layer places them).
+  const anchorIn = (sentence: string, word: string | undefined): string | null => {
+    const s = byId.get(sentence);
+    if (!s || !chosen.includes(s)) return null;
+    const w = wordIn(s, word);
+    return w && outputTime(shots, s.assetId, w.start) !== null ? `${s.assetId}@${r3(w.start)}` : null;
+  };
+  const known = new Set(EMOJIS.map((e) => e.id));
+  const picks: NonNullable<DraftPlan["picks"]> = {
+    keywords: [...new Set(plan.keywords.map((k) => anchorIn(k.sentence, k.word)).filter((k): k is string => Boolean(k)))],
+    emojis: plan.emojis.flatMap((e) => {
+      const at = known.has(e.emoji) ? anchorIn(e.sentence, e.word) : null;
+      return at ? [{ at, emoji: e.emoji }] : [];
+    }),
+  };
+  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true, broll, picks };
 }

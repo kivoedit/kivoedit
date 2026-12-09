@@ -46,7 +46,10 @@ import { emojiAvailable } from "../engine/emoji-files";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl } from "../engine/render";
-import { velocityPts } from "../engine/motion";
+import { shotFraming, trackAt, velocityPts } from "../engine/motion";
+import { ffExpr } from "../engine/ffexpr";
+import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
+import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
 import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
@@ -104,7 +107,8 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "captions.fonts", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
+  // Every test this file runs (the source is the list, so a new test needs no second entry here).
+  const known = new Set([...readFileSync(path.join(process.cwd(), "scripts", "skills-check.ts"), "utf8").matchAll(/await test\("([a-z0-9.-]+)"/g)].map((m) => m[1]!));
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -846,6 +850,80 @@ await test("edit.instant", () => {
   assert(beatsPer.join() === "2,2,1", `the rhythm should stay (got ${beatsPer.join()} beats)`);
   assert(cutOnBeats([shot(0, 0.77), shot(5, 1.13), shot(10, 0.91), shot(20, 2)], oldBeats, newBeats, () => 60) === null, "a cut off the beat stays as it is");
   return "simple requests apply at once without AI, queued changes compose, new music keeps the cut on its beats";
+});
+await test("reframe.follow", () => {
+  // The camera operator: still while the person sways, a calm move when they really go somewhere.
+  const sway = Array.from({ length: 12 }, (_, k) => [k / 2, 0.5 + (k % 2 ? 0.02 : -0.02)] as [number, number | null]);
+  const still = cameraPath(sway, 0.04, 0.3)!;
+  assert(Math.max(...still.map((p) => p[1])) - Math.min(...still.map((p) => p[1])) < 0.01, "a swaying speaker should keep the camera still");
+  const walk = Array.from({ length: 16 }, (_, k) => [k / 2, k < 4 ? 0.3 : k < 10 ? 0.3 + (k - 4) * 0.06 : 0.66] as [number, number | null]);
+  const moved = cameraPath(walk, 0.04, 0.3)!;
+  assert(Math.abs(moved[moved.length - 1]![1] - 0.66) < 0.05, `the camera should end on the speaker after they move (at ${moved[moved.length - 1]![1]})`);
+  const speeds = moved.slice(1).map((p, i) => Math.abs(p[1] - moved[i]![1]) / 0.5);
+  assert(Math.max(...speeds) <= 0.3 + 1e-3, "the camera should never pan faster than its limit");
+  const blip = Array.from({ length: 9 }, (_, k) => [k / 2, k === 4 ? 0.9 : 0.4] as [number, number | null]);
+  assert(Math.max(...cameraPath(blip)!.map((p) => p[1])) < 0.45, "one stray frame (a wave, someone walking past) should not move the camera");
+  assert(cameraPath([[0, null], [0.5, null]]) === null, "nobody seen should give no path");
+
+  // The person in a matte: the centre of their head and shoulders, and whether someone as big stands next to them.
+  const w = 64;
+  const h = 36;
+  const matte = (boxes: Array<[number, number, number, number]>) => {
+    const a = new Uint8Array(w * h);
+    for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) a[y * w + x] = 255;
+    return a;
+  };
+  const one = subjectCentre(matte([[40, 6, 50, 36]]), w, h)!;
+  assert(Math.abs(one[0] - 44.5 / 64) < 0.02 && one[2] === 0, `one person should be found at their centre (got ${one})`);
+  const two = subjectCentre(matte([[8, 6, 18, 36], [40, 6, 51, 36]]), w, h)!;
+  assert(two[0] > 0.6 && two[2] > 0.8, `two people as big: follow the bigger, flag the group (got ${two})`);
+
+  // The crop follows the track the same way in the export (FFmpeg's crop) and the preview (the same expression).
+  const track: Array<[number, number]> = [[9.5, 0.3], [10, 0.3], [10.5, 0.36], [11, 0.48], [11.5, 0.55], [12, 0.56], [12.5, 0.56]];
+  const shot = { cx: 0.5, cy: 0.5, in: 10, out: 12, speed: 1, track };
+  const wide = { width: 1920, height: 1080 };
+  const f = shotFraming(shot, wide, 1080, 1920);
+  assert(f.move?.axis === "x" && f.crop.w === 608, "a wide clip in a tall frame should move its crop across");
+  const edge = (t: number) => Math.min(Math.max(trackAt(track, 10 + t) * 1920 - 304, 0), 1920 - 608);
+  for (const t of [0, 0.37, 0.8, 1.25, 1.9]) assert(Math.abs(ffExpr(f.move!.expr)({ t }) - edge(t)) < 1, `the crop expression should follow the track at ${t} s`);
+  assert(f.crop.x === Math.round(edge(0)), "the crop should start where the track starts");
+  const slow = shotFraming({ ...shot, speed: 0.5 }, wide, 1080, 1920);
+  assert(Math.abs(ffExpr(slow.move!.expr)({ t: 2 }) - edge(1)) < 1, "a slowed shot should follow the footage it shows (its own clock)");
+  assert(!shotFraming({ ...shot, track: [[9.5, 0.4], [12.5, 0.4]] }, wide, 1080, 1920).move, "a person who stays put should give a still crop");
+  assert(!shotFraming({ ...shot, fit: "blur" }, wide, 1080, 1920).move, "blur fill shows the whole picture: nothing to follow");
+  assert(cropAxis({ width: 1080, height: 1920 }, 1080, 1920) === null && cropAxis(wide, 1080, 1920) === "x" && cropAxis({ width: 1080, height: 1920 }, 1920, 1080) === "y", "the crop axis should match the shapes");
+  assert(tracked({ in: 10, out: 12, track }) && !tracked({ in: 10, out: 14, track }), "a track covers its shot, not footage past it");
+  const piece = shotPath(track, { in: 10, out: 12 })!;
+  assert(piece[0]![0] <= 10 && piece[piece.length - 1]![0] >= 12, "a shot's path should cover its footage");
+  return "the crop follows the speaker like a camera operator, the same in the export and the preview";
+});
+await test("captions.languages", () => {
+  // A Hindi talk: the planner's picks colour words and pop emojis whatever the language; without them the rules still
+  // find key words (by length, since the English lists don't know Hindi).
+  const said = "सबसे बड़ी पैसे की गलती जो लोग करते हैं वो है बचत को महीने के अंत तक टालना पहले बीस प्रतिशत बचत में डालें".split(" ");
+  const words = said.map((text, i) => ({ text, start: 0.4 + i * 0.4, end: 0.74 + i * 0.4, assetId: "a1", src: 0.4 + i * 0.4 }));
+  const at = (i: number) => `a1@${Math.round(words[i]!.src * 1000) / 1000}`;
+  const picked = [at(2), at(13), at(20)];
+  const keys = planKeywords(words, [], 10, picked);
+  assert(keys.join() === picked.join(), `the planner's key words should be used as they are (got ${keys.join()})`);
+  const ruled = planKeywords(words, [], 10);
+  assert(ruled.length >= 2 && !ruled.some((k) => [3, 5, 8, 10, 12, 14].some((i) => k === at(i))), `a Hindi talk without picks should still get key words, never little words (got ${ruled.length})`);
+  const emojis = planEmojis(words, [], 10, { picked: new Map([[at(11), "money-bag"], [at(20), "chart-up"]]) });
+  assert(emojis.map((e) => e.emoji).join() === "money-bag,chart-up", `the planner's emojis should pop on their words (got ${emojis.map((e) => e.emoji).join()})`);
+  // Fillers: hesitations in any script are cut, and the ones the planner heard; real words stay.
+  assert(fillerToken("Umm,") === "umm" && fillerToken("अं…") === "अं" && fillerToken("बचा") === "बचा", "filler tokens keep the letters and vowel signs of any script");
+  const ctx = { assets: [{ id: "a1", duration: 10 }], analyses: [], options: { animation: "medium", exclude: [] } } as never;
+  const talk = (list: string[]) => list.map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 }));
+  const kept = (list: string[], fillers?: Set<string>) => {
+    const shots: Shot[] = [];
+    jumpCut(ctx, "a1", talk(list), shots, Infinity, undefined, fillers);
+    return list.filter((_, i) => shots.some((s) => s.in <= i * 0.5 + 0.2 && s.out >= i * 0.5 + 0.2));
+  };
+  assert(kept(["so", "umm", "this", "उम्म", "works", "euh", "great"]).join(" ") === "so this works great", "hesitations in English, Hindi and French should be cut");
+  assert(kept(["ye", "aaa", "sahi", "hai"]).length === 4, "a word stays unless it's a known hesitation or the planner heard it as one");
+  assert(kept(["ye", "aaa", "sahi", "hai"], new Set(["aaa"])).join(" ") === "ye sahi hai", "the planner's fillers should be cut");
+  assert(kept(["er", "kommt", "morgen"]).length === 3, "German 'er' (he) is a word, not a hesitation");
+  return "key words, emojis and fillers work in any language (the planner's picks), with the English rules as the fallback";
 });
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";

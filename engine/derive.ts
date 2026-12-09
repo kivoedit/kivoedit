@@ -218,6 +218,8 @@ export function deriveCut(previous: EDL, options: EditOptions, edit: ManualEdit,
     shots.push(s);
   }
   if (!shots.length) throw new Error("The timeline has no clips left. Add at least one clip.");
+  // A new format crops along another axis or by another amount: the speaker is followed again for it when it renders.
+  if (o.aspect !== options.aspect) for (const s of shots) delete s.track;
   // A new track for a cut made on the beat: the cuts move onto the new track's beats, and the text with them.
   let graphics: Graphic[] | undefined;
   if (wanted === "reroll" && picked && beats?.length && previous.beats?.length && !edit.shots && !previous.talking) {

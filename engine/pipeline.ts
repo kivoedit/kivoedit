@@ -20,6 +20,7 @@ import { inspectRender, stripPlan, type QcStills } from "./qc";
 import { renderEdl } from "./render";
 import { deriveCut, deriveEdl, heardSources, musicWanted } from "./derive";
 import { emojiAvailable } from "./emoji-files";
+import { followSpeakers, tracked } from "./track";
 import { transcribe } from "./transcribe";
 import {
   EditOptionsSchema,
@@ -187,6 +188,9 @@ async function qualityCheck(edl: EDL, output: string, warnings: string[], want: 
   const strip = plan && (await made(plan.out)) ? { file: plan.out, count: plan.count, w: plan.w, h: plan.h } : undefined;
   return { thumb, strip };
 }
+
+/** The file if it's there (the analysis proxy only exists for clips analysed in this job). */
+const existsOr = (file: string) => (existsSync(file) ? file : null);
 
 /**
  * The whole product in one function: raw clips + options -> finished vertical video.
@@ -459,7 +463,17 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   edl.sources = sourcesOf(assets);
   // The finishing layer: key words in colour, zooms on them, emojis, and B-roll when something visual is named.
   report("plan", "Adding zooms, emojis and B-roll", 0.53);
-  const enhanced = await timed("enhance", () => enhanceEdl(edl, options, warnings));
+  // Meanwhile, crops that follow the speaker in clips wider than the frame (the model on the CPU while B-roll is
+  // searched for online).
+  const [enhanced] = await Promise.all([
+    timed("enhance", () => enhanceEdl(edl, options, warnings)),
+    timed("track", () =>
+      followSpeakers(edl, assets, { cacheDir, tmpDir: jobDir, proxy: (a) => existsOr(path.join(jobDir, "proxy", `${a.id}.mp4`)) }).catch((e) => {
+        warnings.push(`Couldn't follow the speaker: ${errorMessage(e).slice(0, 200)}`);
+        return null;
+      }),
+    ),
+  ]);
   if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
   // Talking edits are as long as what's said (pauses and fillers removed), so a shorter result is expected there.
   if (edl.duration < options.length - 1 && !edl.talking) {
@@ -653,6 +667,10 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   }
 
   const edl = deriveEdl(prev, cut, edit, { sources: sourcesOf(assets), analyses, emojis: emojiAvailable() });
+  // Shots the speaker-following hasn't looked at yet (footage the edit added, or every shot after a format change).
+  t0 = performance.now();
+  await followSpeakers(edl, assets, { cacheDir, tmpDir: jobDir, redo: (s) => !tracked(s) }).catch((e) => warnings.push(`Couldn't follow the speaker: ${errorMessage(e).slice(0, 200)}`));
+  timingsMs.track = Math.round(performance.now() - t0);
   // B-roll turned on: search for footage again (the derive step only re-times footage the edit already had).
   if (edl.talking && edit.finish?.broll === true) {
     edl.broll = prev.broll;

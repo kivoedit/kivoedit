@@ -1,5 +1,5 @@
 import { shotBeatsFor, type VibePreset } from "./presets";
-import type { Asset, ClipAnalysis, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word, Broll, SoundCue } from "./types";
+import type { Asset, ClipAnalysis, EDL, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word, Broll, SoundCue } from "./types";
 import { clamp, overlap, weightedPick } from "./util";
 
 export interface PlanContext {
@@ -30,6 +30,8 @@ export interface DraftPlan {
   broll?: Broll[];
   /** Extra sound cues the planner asked for. */
   sounds?: SoundCue[];
+  /** Key words and emoji moments the AI picked from the transcript (EDL.picks). */
+  picks?: EDL["picks"];
 }
 
 /** Subject position at a time in a clip (from the analysis), for reframing. */

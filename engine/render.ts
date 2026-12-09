@@ -31,14 +31,17 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
   // A couple of frames past its length (the last frame held): the final pass cuts it to its place on the timeline.
   const len = D + SHOT_SLACK_FRAMES / fps;
 
-  // Static crop to the frame's shape around the subject, then scale to the output size (engine/motion.ts: shotFraming,
-  // which the editor's preview uses too).
-  const { crop, fit } = shotFraming(shot, asset, W, H);
+  // Crop to the frame's shape around the subject, then scale to the output size (engine/motion.ts: shotFraming, which
+  // the editor's preview uses too). A shot that follows the speaker moves its crop over time (to the pixel: exact).
+  const { crop, fit, move } = shotFraming(shot, asset, W, H);
   const cw = crop.w;
   // Low-resolution sources (screen recordings, old phones) get a sharper scaler and light sharpening.
   const upscale = W / cw;
   const scaler = upscale > 1.5 ? `scale=${W}:${H}:flags=lanczos,unsharp=5:5:${upscale > 2.2 ? "0.8" : "0.5"}:5:5:0` : `scale=${W}:${H}:flags=bicubic`;
-  let framing = `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y},${scaler},setsar=1`;
+  const cropF = move
+    ? `crop=w=${crop.w}:h=${crop.h}:x=${move.axis === "x" ? expr(move.expr) : crop.x}:y=${move.axis === "y" ? expr(move.expr) : crop.y}:exact=1`
+    : `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y}`;
+  let framing = `${cropF},${scaler},setsar=1`;
   // Blur fill: the whole shot, fitted inside the frame, over a soft blurred copy that fills the rest. The copy is
   // blurred at a sixth of the size (fast) and scaled back up.
   if (fit) {

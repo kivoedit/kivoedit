@@ -178,8 +178,12 @@ export function shotLook(scene: Scene, i: number, local: number, fallback: Sourc
   const look = s.motion.look;
   const fadeAmt = look.fade && local < look.fade.d ? 1 - local / look.fade.d : 0;
   const blur = look.blurs.find((b) => local >= b.a && local < b.b);
+  // Following the speaker: the crop's edge at this moment, rounded down as FFmpeg's crop does.
+  const moved = framing.move ? Math.floor(ffExpr(framing.move.expr)({ t: local })) : null;
+  const cx = moved !== null && framing.move!.axis === "x" ? moved : framing.crop.x;
+  const cy = moved !== null && framing.move!.axis === "y" ? moved : framing.crop.y;
   return {
-    crop: [framing.crop.x / dims.width, framing.crop.y / dims.height, framing.crop.w / dims.width, framing.crop.h / dims.height],
+    crop: [cx / dims.width, cy / dims.height, framing.crop.w / dims.width, framing.crop.h / dims.height],
     fit: framing.fit ? [framing.fit.w / W, framing.fit.h / H] : null,
     scale: [W / m.inW, H / m.inH],
     offset: [m.x / m.inW, m.y / m.inH],
