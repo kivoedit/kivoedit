@@ -53,6 +53,7 @@ import { ffExpr } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
 import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
+import { followShots } from "../engine/timeline";
 import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
@@ -1040,6 +1041,32 @@ await test("enhance.render", async () => {
   assert(log.some((x) => x.why?.startsWith("zoom")) && log.some((x) => x.why?.startsWith("B-roll")) && log.some((x) => x.why?.startsWith("emoji")), "the zoom, emoji or cutaway has no sound");
   return `zoom, emoji, key word and B-roll rendered; ${log.length} effects; QC ${qc.status}`;
 });
+await test("edit.follow", () => {
+  // Shots trimmed, moved or deleted by hand: each graphic stays on its footage (a callout keeps its words).
+  const shot = (asset: string, inT: number, len: number): Shot => ShotSchema.parse({ assetId: asset, in: inT, out: inT + len, speed: 1, transitionIn: "cut" });
+  const g = (type: Graphic["type"], start: number, end: number, text = "") => ({ type, start, end, text }) as Graphic;
+  const before = [shot("a1", 0, 4), shot("a1", 10, 3), shot("a2", 0, 5)]; // on screen 0-4, 4-7, 7-12
+  const graphics = [g("progress", 0, 12), g("hook", 0, 2, "hook"), g("callout", 4.5, 6, "two"), g("callout", 6.94, 8.44, "lead"), g("callout", 8, 9.5, "three"), g("cta", 10, 12, "end")];
+  const at = (gs: Graphic[], text: string) => gs.find((x) => x.text === text);
+  const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.002;
+  // Shot 1 loses 0.4 s at its end: everything after it moves 0.4 s earlier with its footage.
+  const trim = followShots(graphics, before, [shot("a1", 0, 3.6), before[1]!, before[2]!]);
+  assert(near(at(trim, "two")?.start, 4.1) && near(at(trim, "three")?.start, 7.6), `after a 0.4 s trim the callouts should start at 4.1 and 7.6 s, not ${at(trim, "two")?.start} and ${at(trim, "three")?.start}`);
+  assert(at(trim, "hook")?.start === 0 && near(at(trim, "end")?.end, 11.6) && near(trim.find((x) => x.type === "progress")?.end, 11.6), "the hook should stay at the opening and the end card and progress bar end with the video");
+  // The footage under a callout's lead-in is trimmed away: it keeps its lead-in to the next shot.
+  const tail = followShots(graphics, before, [before[0]!, shot("a1", 10, 2.6), before[2]!]);
+  assert(near(at(tail, "lead")?.start, 6.54), `a callout 0.06 s before a cut should stay 0.06 s before it, at 6.54 s, not ${at(tail, "lead")?.start}`);
+  // Shot 3 moved to the front: its callout goes with it, and the rest move along.
+  const moved = followShots(graphics, before, [before[2]!, before[0]!, before[1]!]);
+  assert(near(at(moved, "three")?.start, 1) && near(at(moved, "two")?.start, 9.5), `after a move the callouts should start at 1 and 9.5 s, not ${at(moved, "three")?.start} and ${at(moved, "two")?.start}`);
+  // Shot 2 deleted: its callout goes with it.
+  const cut = followShots(graphics, before, [before[0]!, before[2]!]);
+  assert(!at(cut, "two") && near(at(cut, "three")?.start, 5), "a callout on a deleted shot should go, and the next one move up");
+  // An effect changed on a shot: nothing moves.
+  assert(followShots(graphics, before, before.map((s) => ({ ...s, effect: "zoom_in" as const }))) === graphics, "a change that keeps every shot's timing should leave the text alone");
+  return "a trim, a move and a delete keep each callout on its footage (lead-ins kept); the hook, end card and progress bar stay put; text on deleted footage goes";
+});
+
 await test("edit.instant", () => {
   const options = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto" });
   const graphics = [{ type: "hook", start: 0, end: 2 }, { type: "callout", start: 3, end: 4 }] as Graphic[];

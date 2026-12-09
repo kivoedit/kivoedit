@@ -1,5 +1,5 @@
-import type { BeatFx, LocalZoom } from "./motion";
-import { shotDuration, type EDL, type Shot } from "./types";
+import { footageAt, type BeatFx, type LocalZoom } from "./motion";
+import { shotDuration, type EDL, type Graphic, type Shot } from "./types";
 
 /**
  * Where things sit on an edit's timeline: when each shot starts, and which beats, bars and speech zooms fall inside
@@ -101,4 +101,81 @@ export function shotBeats(edl: Pick<EDL, "shots" | "beats" | "zooms" | "beatPuls
     zooms: zoomsIn(edl, starts, i),
     beatFx: { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(edl, starts, i) : undefined },
   };
+}
+
+type FollowShot = Pick<Shot, "assetId" | "in" | "out" | "speed" | "velocity" | "intro"> & { key?: string };
+
+/** When a shot first shows the footage `offset` seconds after its in point (seconds after it starts on screen). */
+function timeAtFootage(shot: FollowShot, D: number, offset: number): number {
+  if (!shot.velocity && !shot.intro) return offset / (shot.speed || 1);
+  let lo = 0;
+  let hi = D;
+  for (let k = 0; k < 40; k++) {
+    const mid = (lo + hi) / 2;
+    if (footageAt(shot, D, mid) < offset) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/**
+ * Graphics after the shots were trimmed, moved, split, duplicated or deleted: each stays on the footage it was on, so
+ * a callout keeps its words. The hook stays at the opening, an end card at the end, and the progress bar spans the
+ * video; a graphic whose footage was cut out goes with it. Footage found in more than one shot goes with the same
+ * shot (`key`, in the editor) or else the nearest one. Pure, for the editor and the server alike.
+ */
+export function followShots<G extends Pick<Graphic, "type" | "start" | "end">>(graphics: G[], before: FollowShot[], after: FollowShot[]): G[] {
+  if (!graphics.length || !before.length || !after.length) return graphics;
+  // Only looks changed (an effect, a crop): the text stays exactly where it was.
+  const timing = (s: FollowShot) => [s.assetId, s.in, s.out, s.speed || 1, Boolean(s.velocity), s.intro?.at ?? -1, s.intro?.hold ?? -1].join("|");
+  if (before.length === after.length && before.every((s, i) => timing(s) === timing(after[i]!))) return graphics;
+  const oldStarts = shotStarts(before);
+  const oldEnd = oldStarts[oldStarts.length - 1]! + shotDuration(before[before.length - 1]!);
+  const newStarts = shotStarts(after);
+  const newEnd = newStarts[newStarts.length - 1]! + shotDuration(after[after.length - 1]!);
+  const r3 = (n: number) => Math.round(n * 1000) / 1000;
+  const shotOf = (starts: number[], t: number) => {
+    let i = 0;
+    while (i + 1 < starts.length && starts[i + 1]! <= t) i++;
+    return i;
+  };
+  /** Where the footage on screen at old time `t` is on the new timeline (null: cut out). */
+  const place = (t: number): number | null => {
+    if (t < 0 || t >= oldEnd) return null;
+    const i = shotOf(oldStarts, t);
+    const s = before[i]!;
+    const x = s.in + footageAt(s, shotDuration(s), t - oldStarts[i]!);
+    let best = -1;
+    let score = Number.POSITIVE_INFINITY;
+    after.forEach((n, j) => {
+      if (n.assetId !== s.assetId || x < n.in - 1e-3 || x > n.out + 1e-3) return;
+      const sc = (s.key !== undefined && n.key === s.key ? 0 : 1e6) + Math.abs(j - i);
+      if (sc < score) {
+        score = sc;
+        best = j;
+      }
+    });
+    if (best < 0) return null;
+    const n = after[best]!;
+    const D = shotDuration(n);
+    return newStarts[best]! + Math.min(D, timeAtFootage(n, D, Math.max(0, x - n.in)));
+  };
+  const out: G[] = [];
+  for (const g of graphics) {
+    const len = Math.max(0.1, g.end - g.start);
+    if (g.type === "progress") out.push({ ...g, start: 0, end: r3(newEnd) });
+    else if (g.type === "hook") out.push(g);
+    else if (g.type === "cta" && g.end >= oldEnd - 0.05) out.push({ ...g, start: r3(Math.max(0, newEnd - len)), end: r3(newEnd) });
+    else {
+      // The first moment in the graphic's first half whose footage is still there: the graphic keeps its lead-in to it.
+      let start: number | null = null;
+      for (let k = 0; k <= 4 && start === null; k++) {
+        const probe = g.start + (len / 2) * (k / 4);
+        const at = place(probe);
+        if (at !== null) start = Math.max(0, at - (probe - g.start));
+      }
+      if (start !== null) out.push({ ...g, start: r3(start), end: r3(start + len) });
+    }
+  }
+  return out;
 }

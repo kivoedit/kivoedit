@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { footageRate, shotDuration, type CaptionPosition, type CaptionStyleId, type Effect, type GraphicType, type ManualEdit, type Transition } from "@/engine/types";
+import { followShots } from "@/engine/timeline";
 import { api } from "@/lib/client-api";
 import type { EditableTimeline } from "@/lib/projects";
 
@@ -112,7 +113,12 @@ export function useDraft(versionId: string | null) {
   const sourceDuration = useCallback((assetId: string) => tl?.sources.find((s) => s.id === assetId)?.duration || 0, [tl]);
 
   const change = useCallback((label: string, fn: (d: Draft) => Draft) => {
-    setDraft((d) => (d ? fn(d) : d));
+    setDraft((d) => {
+      if (!d) return d;
+      const next = fn(d);
+      // Shots trimmed, moved, split or deleted: text stays on its footage, as the export will place it.
+      return next.shots !== d.shots && next.graphics === d.graphics ? { ...next, graphics: followShots(d.graphics, d.shots, next.shots) } : next;
+    });
     if (label && log.current[log.current.length - 1] !== label) log.current.push(label);
   }, []);
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CAPTION_POSITIONS, CAPTION_STYLE_IDS, EFFECTS, GRAPHIC_TYPES, TRANSITIONS, footageRate, shotDuration, type ManualEdit } from "@/engine/types";
+import { followShots } from "@/engine/timeline";
 import { HttpError } from "./api";
 import type { EditableTimeline } from "./projects";
 
@@ -147,7 +148,8 @@ export function applyOps(tl: EditableTimeline, ops: TimelineOp[]): ManualEdit {
     if (!shots.length) throw new HttpError(400, "That would delete every shot. Keep at least one.");
     edit.shots = shots.map(({ ref: _r, ...s }) => s);
   }
-  if (touched.texts) edit.graphics = texts.map(({ ref: _r, ...t }) => ({ ...t, text: t.text ?? "" }));
+  // Text times are read on the timeline as it was listed: with shots changed too, text stays on its footage.
+  if (touched.texts) edit.graphics = (touched.shots ? followShots(texts, tl.shots, shots) : texts).map(({ ref: _r, ...t }) => ({ ...t, text: t.text ?? "" }));
   shots = [];
   texts = [];
   return edit;

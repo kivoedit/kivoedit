@@ -794,15 +794,15 @@ export const SKILLS: SkillManifest[] = [
     name: "Edits in plain words",
     description: "Ask for a change in a sentence, or tap a suggestion such as shorter, more movement or new music.",
     category: "shortform",
-    entry: ["engine/plan-revise.ts#planRevision", "engine/plan-revise.ts#patchForFix", "engine/plan-revise.ts#parseInstruction"],
+    entry: ["engine/plan-revise.ts#planRevision", "engine/plan-revise.ts#patchForFix", "engine/plan-revise.ts#parseInstruction", "engine/timeline.ts#followShots"],
     sources: [chatCut("Edits proposed by the agent, applied as real timeline changes."), storyline("Refinement by conversation.")],
     dependencies: { services: ["planner-llm"] },
     input: "The current edit and an instruction.",
     output: "A new version of the edit.",
     config: {},
-    compatibility: `${FFMPEG}. Common requests are understood without AI (and shown at once in the editor's live preview); the rest need a planner key.`,
+    compatibility: `${FFMPEG}. Common requests are understood without AI (and shown at once in the editor's live preview); the rest need a planner key. Shots trimmed, moved or deleted (by chat or by hand) keep each graphic on its footage.`,
     security: PLANNER,
-    tests: ["revise.parse", "edit.instant"],
+    tests: ["revise.parse", "edit.instant", "edit.follow"],
   }),
 
   /* ------------------------------ 7. Export and quality control ------------------------------ */

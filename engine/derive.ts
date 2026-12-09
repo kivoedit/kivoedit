@@ -2,6 +2,7 @@ import { timelineWords } from "./captions";
 import { planFinish, retimeBroll, wantsBroll } from "./finish";
 import { sanitizeGraphics } from "./graphics";
 import { clamp, round3 } from "./num";
+import { followShots } from "./timeline";
 import { footageRate, shotDuration, type CaptionEdit, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type ManualEdit, type MusicChoice, type Shot } from "./types";
 
 /**
@@ -258,8 +259,10 @@ export function deriveEdl(
 ): EDL {
   const { options, duration } = cut;
   const size = outputSize(options.aspect, options.resolution);
-  // Text that now runs past the end (the video got shorter) slides back to end with the video instead of vanishing.
-  const fitted = (edit.graphics ?? cut.graphics ?? previous.graphics ?? []).map((g) => {
+  // Shots trimmed, moved or deleted: the text stays on its footage (a callout keeps its words; text on footage that was
+  // cut goes with it). Text that now runs past the end slides back to end with the video instead of vanishing.
+  const carried = edit.graphics ?? cut.graphics ?? (edit.shots ? followShots(previous.graphics ?? [], previous.shots, cut.shots) : previous.graphics) ?? [];
+  const fitted = carried.map((g) => {
     const len = Math.max(0.5, g.end - g.start);
     return g.end > duration && g.type !== "progress" ? { ...g, start: Math.max(0, duration - len), end: duration } : g;
   });
