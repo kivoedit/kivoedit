@@ -156,9 +156,9 @@ bash deploy/restore.sh --into-live /var/backups/volt/volt-2026-12-07-0317.sql.gz
 It asks you to type RESTORE, stops web and worker, saves a dump of the current database first, restores and starts
 them again. Then check `/api/health` and sign in.
 
-**On a new server** (the old one is gone): run `deploy/setup-server.sh`, put the saved passphrase in
+**On a new server** (the old one is gone): run `bash deploy/setup-server.sh`, put the saved passphrase in
 `/etc/kivoedit/backup.pass` (`chmod 600`), fill `/etc/kivoedit/backup.env`, create `.env.production` and run
-`deploy/deploy.sh`. Then:
+`bash deploy/deploy.sh`. Then:
 
 ```bash
 bash deploy/restore.sh --list

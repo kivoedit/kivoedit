@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 # One-time setup for a fresh Ubuntu 24.04 server (run as root):  bash deploy/setup-server.sh
-# Safe to run again on a live server: every step checks before it changes anything.
+# Safe to run again: every step checks before it changes anything. The package upgrade can restart Docker (and with it
+# the site and a running render), so on a live server run it when nothing is rendering.
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 apt-get update && apt-get upgrade -y
-apt-get install -y docker.io docker-compose-v2 git ufw fail2ban unattended-upgrades gnupg rclone curl
+apt-get install -y git ufw fail2ban unattended-upgrades gnupg rclone curl
+# Docker: keep one that is already installed. Hostinger's Docker template ships Docker's own docker-ce packages, which
+# Ubuntu's docker.io would replace (apt removes the running engine and every container stops).
+command -v docker >/dev/null || apt-get install -y docker.io docker-compose-v2
 systemctl enable --now docker
 
 # Docker logs rotate (the default json-file driver grows without limit until the disk is full).
@@ -64,12 +68,13 @@ ENV
   )
 fi
 
-# Nightly backup and the 5-minute checks (disk, backup age, unhealthy containers).
+# Nightly backup and the 5-minute checks (disk, backup age, unhealthy containers). Run through bash: a checkout without
+# the scripts' executable bit (one made on Windows, for example) would otherwise fail every night with "Permission denied".
 cat > /etc/cron.d/kivoedit <<CRON
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-17 3 * * * root $APP_DIR/deploy/backup.sh >> /var/log/kivoedit-backup.log 2>&1
-*/5 * * * * root $APP_DIR/deploy/monitor.sh >> /var/log/kivoedit-monitor.log 2>&1
+17 3 * * * root /bin/bash $APP_DIR/deploy/backup.sh >> /var/log/kivoedit-backup.log 2>&1
+*/5 * * * * root /bin/bash $APP_DIR/deploy/monitor.sh >> /var/log/kivoedit-monitor.log 2>&1
 CRON
 chmod 644 /etc/cron.d/kivoedit
 cat > /etc/logrotate.d/kivoedit <<'ROTATE'
@@ -82,7 +87,7 @@ cat > /etc/logrotate.d/kivoedit <<'ROTATE'
 }
 ROTATE
 
-echo "Server ready. Next: put the KivoEdit code in $APP_DIR, create .env.production, run deploy/deploy.sh"
+echo "Server ready. Next: put the KivoEdit code in $APP_DIR, create .env.production, run bash deploy/deploy.sh"
 if [ "${NEW_PASSPHRASE:-0}" = 1 ]; then
   echo
   echo "IMPORTANT: backups are encrypted with the passphrase in /etc/kivoedit/backup.pass."
