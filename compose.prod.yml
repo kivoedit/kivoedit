@@ -55,11 +55,10 @@ services:
       VOLT_SERVICE: worker
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       WORKER_HEARTBEAT_FILE: /tmp/kivoedit-worker.alive
-      # 2 vCPU defaults: thread pools sized for 2 CPUs (Node can't see the container's limit), the cut-out model on 2
-      # threads, one browser drawing designed looks.
+      # 2 vCPU defaults: thread pools sized for 2 CPUs (Node can't see the container's limit) and the cut-out model on 2
+      # threads. One Chrome (driven by Remotion) draws the graphics and looks, one batch at a time.
       VOLT_CPUS: ${VOLT_CPUS:-2}
       MATTE_THREADS: ${MATTE_THREADS:-2}
-      LOOK_TABS: ${LOOK_TABS:-1}
     cpus: 1.5
     mem_limit: 4g
     # The worker touches this file every 30 s from a timer (worker/index.ts); older than 2 minutes means it is stuck.

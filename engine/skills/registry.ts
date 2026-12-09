@@ -24,6 +24,7 @@ const chatCut = src("0xsline/OpenChatCut", "AGPL-3.0");
 const storyline = src("FireRedTeam/FireRed-OpenStoryline", "Apache-2.0");
 const shortsKit = src("zaddy99999/video-editing-skills", "MIT");
 const hyperframes = src("heygen-com/hyperframes", "Apache-2.0");
+const remotion = src("remotion-dev/remotion (remotion.dev; free for companies of up to 3 people, a company licence beyond)", "Remotion License");
 const modnet = src("ZHKKKe/MODNet (ONNX build: huggingface.co/Xenova/modnet)", "Apache-2.0");
 const ON_WORKER = { class: "local", notes: "Runs on the KivoEdit worker (FFmpeg and ONNX Runtime on its CPU). Footage never leaves the server." } as const;
 const sfxKit = src("wyzowl/sfx-kit (SFX Kit by Wyzowl, v1.0.0)", "CC0-1.0");
@@ -169,18 +170,19 @@ export const SKILLS: SkillManifest[] = [
     description:
       "Eight looks drawn around a person talking to camera, who is cut out of the frame so the graphics sit behind them. Word looks (Depth, Slam, Gold): a giant word behind the head on every key phrase, the person cut out only while a word is behind them; Slam words land with a hit and a camera jolt, Gold words shine over karaoke captions. Scene looks: Halo (a glowing ring that changes colour each section over the darkened footage, glass chips, cards, count-ups and lists), Studio (a coloured studio set each section, gold headings, glass cards), Explainer (paper and grid, marker headings with a highlighter, sticky notes and drawn arrows), Ribbon (two scrolling word ribbons crossing behind the person, bold slabs slamming in) and Collage (paper cut-outs, a white sticker outline, ransom-note headings, torn labels and stamps). Every beat has its own sound, and is laid out around where the head is while it's up (coming in front, on the chest, when the person leans in and leaves no room above the head), clear of the face and the captions.",
     category: "motion",
-    entry: ["engine/design.ts#designBeats", "engine/design.ts#designData", "engine/design-page.ts#designPage", "engine/look.ts#prepareLook", "engine/look.ts#lookDrawings", "engine/look.ts#lookGraph", "engine/html-layer.ts#renderHtmlLayers", "engine/segment.ts#personMatte", "engine/segment.ts#SteadyMatte", "engine/segment.ts#MatteMemo"],
+    entry: ["engine/design.ts#designBeats", "engine/design.ts#designData", "engine/design-page.ts#designPage", "engine/look.ts#prepareLook", "engine/look.ts#lookDrawings", "engine/look.ts#lookGraph", "engine/remotion-render.ts#renderLayers", "remotion/DesignFrame.tsx#DesignFrame", "engine/segment.ts#personMatte", "engine/segment.ts#SteadyMatte", "engine/segment.ts#MatteMemo"],
     sources: [
-      hyperframes("The approach: motion graphics written as HTML and CSS and captured frame by frame in headless Chrome. The renderer and the template are KivoEdit's own."),
+      hyperframes("The approach: motion graphics written as HTML and CSS and drawn frame by frame. The look pages are KivoEdit's own."),
+      remotion("The renderer: each look's page runs inside a Remotion composition, captured by Remotion in headless Chrome (only the rows a drawing uses, a held frame once)."),
       modnet("The person cut-out (an internal building block here, shared with the beat outline, the clone trail and the character intro): the trained portrait-matting model, its ONNX export (assets/models/modnet.onnx) run as is with ONNX Runtime."),
     ],
     dependencies: { filters: ["alphamerge", "overlay", "gblur", "lut", "trim", "fps", "scale", "loop", "fade", "noise", "dilation", "colorchannelmixer", "eq", "vignette", "crop"], encoders: ["ffv1"] },
     input: "The edit's beats (hook, labels, numbers, lists, emphasis words; gaps filled from the transcript), the words as spoken, and the person's matte (a soft grey matte video that keeps hair and edges, from engine/segment.ts#personMatte).",
     output: "The look's layers around the person (a background or loop behind them, beats behind or in front of them, a shadow or outline), a sound for every beat, and for Slam a camera jolt on every word.",
-    config: { "options.design": "none, depth, slam, gold, halo, studio, explainer, ribbon or collage (each has a format card with its captions, graphics level, sounds and music feel)", LOOK_TABS: "browsers drawing at once (default a third of the CPU threads, 1-4)", MATTE_THREADS: "CPU threads for the person model (default 4)", MATTE_MODEL: "path to the model if it isn't in assets/models" },
-    compatibility: "Needs Chrome (Puppeteer's headless shell in development, the system Chromium in the Docker image). The person model runs on the worker's CPU (no GPU or outside service), 15 frames a second of video: at 224x384 for the word looks, only while a word is behind the person; at 256x448 for the whole video for the scene looks, which put the person on a new background (about 1.4x the time a frame, for a cleaner edge). Parts of the person the model loses for a few frames are mended from the frames around them (engine/segment.ts SteadyMatte, a few ms a frame). The model's answers are kept by picture per project (MatteMemo), with frames taken at the same places in every shot, so a trim or a reorder runs the model only on the shots that changed and finds the head in the same frames (the drawings are reused too). Mattes and drawings are kept per project, so a version that only changes text redraws just those beats and one that only changes music redraws nothing. The scene looks show in the editor's last render, not the live preview. If the look can't be drawn (nobody in most of the frames, no model), the edit renders with the classic graphics.",
+    config: { "options.design": "none, depth, slam, gold, halo, studio, explainer, ribbon or collage (each has a format card with its captions, graphics level, sounds and music feel)", MATTE_THREADS: "CPU threads for the person model (default 4)", MATTE_MODEL: "path to the model if it isn't in assets/models" },
+    compatibility: "Needs Chrome, driven by Remotion (a Chrome Headless Shell already on the machine in development, the system Chromium in the Docker image; nothing is downloaded). The person model runs on the worker's CPU (no GPU or outside service), 15 frames a second of video: at 224x384 for the word looks, only while a word is behind the person; at 256x448 for the whole video for the scene looks, which put the person on a new background (about 1.4x the time a frame, for a cleaner edge). Parts of the person the model loses for a few frames are mended from the frames around them (engine/segment.ts SteadyMatte, a few ms a frame). The model's answers are kept by picture per project (MatteMemo), with frames taken at the same places in every shot, so a trim or a reorder runs the model only on the shots that changed and finds the head in the same frames (the drawings are reused too). Mattes and drawings are kept per project, so a version that only changes text redraws just those beats and one that only changes music redraws nothing. The scene looks show in the editor's last render, not the live preview. If the look can't be drawn (nobody in most of the frames, no model), the edit renders with the classic graphics.",
     security: ON_WORKER,
-    tests: ["looks.layers", "looks.chrome", "looks.slam", "looks.gold", "looks.halo", "looks.studio", "looks.explainer", "looks.ribbon", "looks.collage", "cutout.matte", "cutout.steady", "cutout.memo"],
+    tests: ["looks.layers", "looks.remotion", "looks.slam", "looks.gold", "looks.halo", "looks.studio", "looks.explainer", "looks.ribbon", "looks.collage", "cutout.matte", "cutout.steady", "cutout.memo"],
   }),
 
   skill({
@@ -302,30 +304,30 @@ export const SKILLS: SkillManifest[] = [
   skill({
     id: "motion.titles",
     name: "Animated titles",
-    description: "A hook card to open and a call to action to close, in five drawn styles: box, poster, cinema, marker and comic.",
+    description: "A hook card to open and a call to action to close, in five drawn styles: box, poster, cinema, marker and comic. Drawn by Remotion with real motion (words that spring in, a drawn underline, a comic burst), the same components in the export and the preview.",
     category: "motion",
-    entry: ["engine/graphics.ts#graphicsEvents", "engine/graphics.ts#graphicsStyles"],
+    entry: ["remotion/graphics/spec.ts#graphicSpecs", "remotion/graphics/Graphic.tsx#Graphic", "engine/graphics-layer.ts#prepareGraphics", "engine/graphics.ts#graphicsEvents"],
     sources: [ffmpegSkill("Title cards drawn by FFmpeg from a brand kit instead of a browser."), shortsKit("Hook plate first, captions last.")],
-    dependencies: { filters: ["ass"], assets: ["public/fonts"] },
+    dependencies: { filters: ["overlay", "ass"], assets: ["public/fonts"] },
     input: "Hook and call-to-action text, and the style.",
-    output: "Animated hook and cta events in the overlay track.",
+    output: "Animated hook and call-to-action layers (transparent, only the rows they use), under the captions. If Chrome can't draw them, libass draws the classic versions.",
     config: { "options.hookStyle": "box, poster, cinema, marker, comic", "options.graphics": "off, subtle or rich", "options.note": "ask for a specific ending" },
-    security: LOCAL,
-    tests: ["graphics.ass"],
+    security: ON_WORKER,
+    tests: ["graphics.ass", "graphics.remotion"],
   }),
   skill({
     id: "motion.callouts",
     name: "Lower thirds and callouts",
     description: "Short labels that name what is on screen, placed clear of faces in talking videos. Never crowded: up to 4 (subtle) or 7 (rich) on a short video, one per 18 or 9 seconds on a longer one, spread over the whole video with the hook and the call to action always kept.",
     category: "motion",
-    entry: ["engine/graphics.ts#graphicsEvents", "engine/graphics.ts#sanitizeGraphics"],
+    entry: ["remotion/graphics/spec.ts#graphicSpecs", "remotion/graphics/Graphic.tsx#Graphic", "engine/graphics.ts#sanitizeGraphics"],
     sources: [openEdit("Place text off faces and off graphics already burned into the footage.")],
-    dependencies: { filters: ["ass"] },
+    dependencies: { filters: ["overlay"] },
     input: "Callout text and time.",
-    output: "Callout events.",
+    output: "Callout layers: an accent bar grows, then the label wipes out of it.",
     config: { "options.graphics": "off, subtle or rich" },
-    security: LOCAL,
-    tests: ["graphics.ass", "graphics.cap"],
+    security: ON_WORKER,
+    tests: ["graphics.ass", "graphics.cap", "graphics.remotion"],
   }),
   skill({
     id: "motion.text-animation",
@@ -334,12 +336,12 @@ export const SKILLS: SkillManifest[] = [
     category: "motion",
     entry: ["engine/graphics.ts#rulesGraphics", "engine/plan-ai.ts#GRAPHICS_GUIDE"],
     sources: [hyperframes("Seekable, deterministic animation: the same input always renders the same frames.")],
-    dependencies: { filters: ["ass"], services: ["planner-llm"] },
+    dependencies: { filters: ["overlay"], services: ["planner-llm"] },
     input: "Transcript and plan.",
-    output: "number, list and emphasis graphics.",
+    output: "number, list and emphasis graphics, drawn by Remotion (a smooth count-up, items that wipe in, a word that lands with an impact ring).",
     config: { "options.graphics": "off, subtle or rich" },
     security: PLANNER,
-    tests: ["graphics.ass"],
+    tests: ["graphics.ass", "graphics.remotion"],
   }),
   skill({
     id: "motion.velocity",
@@ -376,7 +378,7 @@ export const SKILLS: SkillManifest[] = [
     description:
       "The opening freezes on the subject on a beat: the background turns dark black and white, the subject pops out as a sticker with a white outline, the title slams in with a hit, and the video plays on from the drop. The cut-out is for people only; on cars and products the intro still freezes and lands, without a cut-out, with a punch-in, a flash and a jolt.",
     category: "motion",
-    entry: ["engine/intro.ts#placeIntro", "engine/intro-render.ts#applyIntro", "engine/cutout.ts#cutoutFrame", "engine/graphics.ts#graphicsEvents"],
+    entry: ["engine/intro.ts#placeIntro", "engine/intro-render.ts#applyIntro", "engine/cutout.ts#cutoutFrame", "remotion/graphics/spec.ts#graphicSpecs"],
     sources: [modnet("The portrait-matting model, run at 512 px on the frozen frame.")],
     dependencies: { filters: ["setpts", "fps", "hue", "eq", "gblur", "lut", "alphamerge", "colorchannelmixer", "overlay", "scale", "crop", "vignette"], encoders: ["libx264"] },
     input: "The opening shot (given room to hold) and the beat grid.",
@@ -386,7 +388,7 @@ export const SKILLS: SkillManifest[] = [
     },
     compatibility: `${FFMPEG}. People: MODNet on the worker's CPU, well under a second. Cars and products are not cut out; the freeze lands without it.`,
     security: ON_WORKER,
-    tests: ["intro.place", "fx.intro"],
+    tests: ["intro.place", "fx.intro", "graphics.remotion"],
   }),
   skill({
     id: "motion.beat-outline",

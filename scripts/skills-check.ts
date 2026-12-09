@@ -27,10 +27,10 @@ import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTime
 import { joltFilter, lookDrawings } from "../engine/look";
 import { FORMATS } from "../lib/formats";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
-import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
-import { fontUrl, renderHtmlLayers } from "../engine/html-layer";
+import { closeLayerBrowser, groupByHeight, renderLayers, type LayerJob } from "../engine/remotion-render";
+import { changingFrames, graphicSpecs } from "../remotion/graphics/spec";
 import { fillHoles, frameSelect, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
@@ -588,6 +588,47 @@ await test("graphics.ass", () => {
   }
   return `${GRAPHIC_TYPES.length} graphic types × 5 title styles render`;
 });
+await test("graphics.remotion", async () => {
+  assert(edl, "needs the end-to-end edit");
+  // Where and when: every type and title style gets a spec with its rows inside the frame and its moving moments
+  // inside its time; a held graphic is captured once.
+  const half = { ...edl!, width: 540, height: 960, talking: true, fx: undefined, shots: edl!.shots.map((s) => ({ ...s, intro: undefined })) } as EDL;
+  const all: Graphic[] = [
+    { type: "callout", start: 0.5, end: 2.5, text: "Day 1 in Tokyo" },
+    { type: "number", start: 3, end: 5, text: "steps a day", value: "10,000" },
+    { type: "list", start: 5.5, end: 8.5, text: "Morning routine", items: ["Water first", "Ten minutes of light", "A short walk"] },
+    { type: "emphasis", start: 9, end: 10.2, text: "Wait" },
+    { type: "cta", start: 10.5, end: 13, text: "Follow for part 2" },
+    { type: "progress", start: 0, end: 13, text: "" },
+  ];
+  const hooks = (["box", "poster", "cinema", "marker", "comic"] as const).map((hookStyle) => graphicSpecs({ ...half, hookStyle }, [{ type: "hook", start: 0, end: 1.6, text: "3 things I wish I knew before" }])[0]!);
+  const specs = [...hooks, ...graphicSpecs(half, all)];
+  assert(specs.length === 10, `expected 10 graphics drawn by Remotion (the progress bar stays in libass), got ${specs.length}`);
+  for (const sp of specs) {
+    const len = sp.end - sp.start;
+    assert(sp.band.y >= 0 && sp.band.h > 0 && sp.band.y + sp.band.h <= 960, `${sp.kind}: rows ${sp.band.y}+${sp.band.h} are outside the frame`);
+    assert(sp.motion.every(([a, b]) => a >= 0 && b <= len + 1e-6 && b > a), `${sp.kind}: a moving stretch is outside its time`);
+    const frames = Math.round(len * 30);
+    const changing = changingFrames(sp.motion, 30, frames);
+    assert(changing[0] === 0 && (sp.kind === "cinema" || changing.length < frames), `${sp.kind}: ${changing.length} of ${frames} frames would be captured`);
+  }
+  // The intro title lands where the Character intro's subject leaves room.
+  const intro = graphicSpecs({ ...half, shots: [{ ...half.shots[0]!, intro: { at: 0.5, hold: 1.4 } }, ...half.shots.slice(1)] } as EDL, [{ type: "hook", start: 0.6, end: 1.9, text: "Meet the new beast" }], { x0: 0.3, y0: 0.45, x1: 0.7, y1: 1 } as never);
+  assert(intro[0]?.kind === "intro" && intro[0].y < 960 * 0.45, `the intro title should sit above the subject: ${intro[0]?.kind} at ${intro[0]?.y}`);
+  // Batching: tall and short drawings aren't forced into one tall batch when separate page loads are cheaper.
+  const groups = groupByHeight([{ h: 1920, n: 10 }, { h: 300, n: 400 }, { h: 320, n: 400 }], 1080);
+  assert(groups.length === 2 && groups.some((g) => g.length === 2), `expected the two short drawings batched together: ${JSON.stringify(groups)}`);
+  // Drawn: every graphic at half size, in one pass.
+  const jobs: LayerJob[] = specs.map((spec, i) => ({ content: { comp: "graphic", spec }, width: 540, height: 960, fps: 10, duration: spec.end - spec.start, band: true, out: path.join(dir, `gfx-${i}-${spec.kind}.mov`) }));
+  const stats = await renderLayers(jobs);
+  jobs.forEach((j, i) => {
+    assert(existsSync(j.out) && statSync(j.out).size > 2000, `Remotion didn't draw the ${specs[i]!.kind} graphic`);
+    assert(stats[i]!.captured > 0 && stats[i]!.captured <= stats[i]!.frames, `${specs[i]!.kind}: nothing captured`);
+  });
+  const captured = stats.reduce((t, x) => t + x.captured, 0);
+  const frames = stats.reduce((t, x) => t + x.frames, 0);
+  return `${specs.length} graphics (5 title styles, callout, number, list, emphasis, call to action) drawn in ${((stats[0]?.ms ?? 0) / 1000).toFixed(1)}s, ${captured} of ${frames} frames captured`;
+});
 await test("music.beats", async () => {
   const tracks = await loadTracks(config.musicDir);
   if (!tracks.length) return "skip: no music library in assets/music";
@@ -767,14 +808,17 @@ await test("looks.layers", () => {
   assert(beats.every((b) => sfx.some((e) => e.kind === "impact" && Math.abs(e.t - b.start) < 0.01)), "every giant word should land with a hit");
   return `${beats.length} giant words in 20 s, ${scenes.length} fills, cut-out on ${ranges.reduce((t, [a, e]) => t + e - a, 0).toFixed(1)} s, ${sfx.length} sounds`;
 });
-await test("looks.chrome", async () => {
-  // Draws a moment of Depth word in Chrome: proves Puppeteer finds a browser and the font and CSS load.
+await test("looks.remotion", async () => {
+  // Draws a moment of Depth word through Remotion: proves the bundle builds, Chrome is found, and the page, its fonts
+  // and its CSS load inside the composition.
   const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
   const out = path.join(dir, "depth-behind.mov");
-  const [stats] = await renderHtmlLayers([{ html: designPage(fontUrl), data: designData(tiny, "depth", null), width: 540, height: 960, fps: 10, duration: 1.5, out, dir }], 1);
-  assert(existsSync(out) && statSync(out).size > 3000, "Chrome didn't draw the giant word");
-  assert(stats!.captured > 0, "no frames were captured");
-  return `Chrome drew ${stats!.captured} frames of a giant word`;
+  const [stats] = await renderLayers([{ content: { comp: "design", look: "depth", data: designData(tiny, "depth", null) }, width: 540, height: 960, fps: 10, duration: 1.5, out, band: true }]);
+  assert(existsSync(out) && statSync(out).size > 3000, "Remotion didn't draw the giant word");
+  assert(stats!.captured > 0 && stats!.captured < stats!.frames, `expected the held frames to be reused: ${stats!.captured} of ${stats!.frames} captured`);
+  const [codec, w, h] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out], { encoding: "utf8" }).trim().split(",");
+  assert(codec === "png" && Number(h) < 960, `expected a PNG layer of only the rows it uses, got ${codec} ${w}x${h}`);
+  return `drew ${stats!.captured} of ${stats!.frames} frames of a giant word (${w}x${h}, rows from y ${stats!.y})`;
 });
 
 /*
@@ -864,16 +908,16 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const base = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", graphics: "subtle" });
   const tweak = quickTweaks(ask, base).patch;
   assert(tweak.design === look && tweak.captions?.style === info.caption, `the chat should switch to ${look} with ${info.caption} captions`);
-  // Drawn in Chrome at half size: the first beat, and the set or one second of the loop.
+  // Drawn by Remotion at half size: the first beat, and the set or one second of the loop.
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
   const { drawings } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   const beat = drawings.find((d) => d.name.startsWith("look-beat-"))!;
   const scene = drawings.find((d) => !d.name.startsWith("look-beat-"));
   assert(beat && (info.word || scene), "nothing to draw");
-  const picked = [beat, ...(scene ? [scene] : [])].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`), dir }));
-  const stats = await renderHtmlLayers(picked, 1);
+  const picked: LayerJob[] = [beat, ...(scene ? [scene] : [])].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`) }));
+  const stats = await renderLayers(picked);
   picked.forEach((j, i) => {
-    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);
+    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Remotion didn't draw the ${path.basename(j.out)}`);
     assert(stats[i]!.captured > 0 && stats[i]!.y >= 0 && stats[i]!.y < 960, `${path.basename(j.out)}: nothing captured`);
   });
   const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");
@@ -1239,6 +1283,7 @@ const width = Math.max(...results.map((r) => r.id.length));
 console.log("\nKivoEdit skills check\n");
 for (const r of results) console.log(`  ${ICON[r.outcome]} ${r.id.padEnd(width)}  ${r.detail}`);
 const failed = new Set(results.filter((r) => r.outcome === "fail").map((r) => r.id));
+await closeLayerBrowser();
 if (only) process.exit(failed.size ? 1 : 0);
 const skipped = new Set(results.filter((r) => r.outcome === "skip").map((r) => r.id));
 const liveSkills = SKILLS.filter((s) => s.status === "live");

@@ -26,6 +26,7 @@
     "showcase": "tsx scripts/build-showcase.ts",
     "check": "tsx scripts/check.ts",
     "skills:check": "tsx scripts/skills-check.ts",
+    "remotion:bundle": "tsx scripts/remotion-bundle.ts",
     "setup": "tsx scripts/setup.ts",
     "sfx:kit": "tsx scripts/sfx-kit.ts",
     "emoji:fetch": "tsx scripts/emoji-fetch.ts"
@@ -33,6 +34,10 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1169.0",
     "@aws-sdk/s3-request-presigner": "^3.1169.0",
+    "@remotion/bundler": "4.0.549",
+    "@remotion/layout-utils": "4.0.549",
+    "@remotion/player": "4.0.549",
+    "@remotion/renderer": "4.0.549",
     "@sentry/nextjs": "^11.23.0",
     "@sentry/node": "^11.23.0",
     "@whop/sdk": "^2.8.1",
@@ -44,10 +49,9 @@
     "next": "^16.4.6",
     "onnxruntime-node": "^1.31.1",
     "postgres": "^3.4.7",
-    "puppeteer": "^25.19.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "standardwebhooks": "^1.1.1",
+    "remotion": "4.0.549",
     "tailwind-merge": "^3.7.0",
     "zod": "^4.6.7"
   },

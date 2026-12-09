@@ -1024,7 +1024,7 @@ const LOOK_FAMILIES: Record<string, string[]> = {
 
 /**
  * The page's HTML. `fontUrl` turns a bundled font's file name into a link the page can load: a file:// link on the
- * worker (engine/html-layer.ts), /fonts/... in the editor's preview. `look` loads only that look's fonts (every
+ * worker (remotion/DesignFrame.tsx, through the Remotion bundle's fonts), /fonts/... in the editor's preview. `look` loads only that look's fonts (every
  * font when it's left out). Pure: no Node imports.
  */
 export function designPage(fontUrl: (file: string) => string, look?: string): string {

@@ -3,6 +3,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
 import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
+import { DESIGN_INFO, isDesign } from "./design";
+import { hasRemotionGraphics, prepareGraphics, type PreparedGraphics } from "./graphics-layer";
 import { applyIntro, type IntroResult } from "./intro-render";
 import { joltFilter, layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
@@ -18,7 +20,7 @@ import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type 
 import { qcGraph, type QcStills } from "./qc";
 import { modernGrade } from "./presets";
 import { SHOT_SLACK_FRAMES, shotBeats, shotFrames, shotStarts } from "./timeline";
-import { shotDuration, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
+import { shotDuration, type Asset, type Broll, type EDL, type Graphic, type Shot, type Word } from "./types";
 import { limiter } from "./util";
 
 const n3 = (v: number) => v.toFixed(3);
@@ -255,6 +257,22 @@ export async function renderEdl(
     );
   }
 
+  // Motion graphics (engine/graphics-layer.ts), drawn by Remotion while the look is prepared. A look's own graphics are
+  // left to it. Never fatal: graphics that couldn't be drawn go to the libass layer instead.
+  const lookHandles = new Set<Graphic["type"]>(edl.design && isDesign(edl.design) ? DESIGN_INFO[edl.design].handles : []);
+  const gfxWanted = (edl.graphics ?? []).filter((g) => !lookHandles.has(g.type));
+  const gfxP: Promise<PreparedGraphics | null> = hasRemotionGraphics(gfxWanted)
+    ? stage("graphics", () => prepareGraphics(edl, gfxWanted, dir, { dir: cacheDir }, intro?.box ?? null)).then(
+        (g) => {
+          console.log(`[graphics] ${g.layers.length} by Remotion: ${g.made} drawn (${g.captured} frames), ${g.reused} from the cache, ${(g.ms / 1000).toFixed(1)}s`);
+          return g;
+        },
+        (e: unknown) => {
+          console.warn(`[graphics] drawn by libass instead: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+          return null;
+        },
+      )
+    : Promise.resolve(null);
   // A designed look (engine/design.ts): the person's matte and the look's drawings. Never fatal: without them the edit
   // renders with the classic graphics.
   let look: PreparedLook | null = null;
@@ -278,8 +296,9 @@ export async function renderEdl(
       console.warn(`[cutfx] left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
-  // Graphics the look drew itself stay out of the caption layer.
-  const assEdl = look ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look!.handled.has(g.type)) } : edl;
+  // Graphics the look or Remotion drew stay out of the caption layer.
+  const gfx = await gfxP;
+  const assEdl = look || gfx ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look?.handled.has(g.type) && !gfx?.drawn.has(g.type)) } : edl;
   // Captions in another language: the same timing, translated words (engine/translate.ts). Speech spans and sounds
   // still follow the words as spoken.
   const captionWords = edl.captions.enabled && edl.captions.language ? await translateWords(words, edl.captions.language, (m) => console.warn(`[captions] ${m}`)) : words;
@@ -320,6 +339,8 @@ export async function renderEdl(
       }
     : null;
   const cutfxMatte = cutfx ? (args.push("-i", path.relative(dir, cutfx.matte)), `[${nextInput++}:v]`) : null;
+  // Graphics drawn by Remotion (they may sit in the project's render cache, outside this folder).
+  const gfxInputs = (gfx?.layers ?? []).map((l) => (args.push("-i", path.relative(dir, l.file)), { ...l, label: `[${nextInput++}:v]` }));
   const brollInputs = cutaways.map((c) => (args.push("-i", path.relative(dir, c.file)), { ...c, label: `[${nextInput++}:v]` }));
   // Emojis: each image looped for as long as it shows (absolute paths: the pass runs inside the render folder).
   const pops = (edl.emojis ?? []).filter((e) => e.end - e.start >= 0.3 && e.start < edl.duration && existsSync(emojiFile(e.emoji)));
@@ -348,9 +369,9 @@ export async function renderEdl(
   const bars = edl.fx?.letterbox ? "drawbox=x=0:y=0:w=iw:h=ih*0.085:color=black:t=fill,drawbox=x=0:y=ih*0.915:w=iw:h=ih*0.09:color=black:t=fill" : "";
   // Colour grade first, then the look's layers around the person, then the outline and the trail (after the grade, so
   // the neon stays pure), then text and graphics on top (so captions stay pure white).
+  graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
+  let vv = "[graded]";
   if ((look && lookInputs) || (cutfx && cutfxMatte)) {
-    graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
-    let vv = "[graded]";
     if (look && lookInputs) {
       const lk = lookGraph({ video: vv, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
       graph.push(...lk.graph);
@@ -366,10 +387,13 @@ export async function renderEdl(
       graph.push(...cf.graph);
       vv = cf.out;
     }
-    graph.push(`${vv}ass=overlay.ass${fontsOpt}[vass]`);
-  } else {
-    graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).map((f) => `${f},`).join("")}ass=overlay.ass${fontsOpt}[vass]`);
   }
+  // Motion graphics, each from its start, under the captions (and the watermark, which the libass layer draws last).
+  gfxInputs.forEach((l, i) => {
+    graph.push(`${l.label}trim=duration=${n3(Math.max(0.05, l.end - l.start))},setpts=PTS-STARTPTS+${n3(l.start)}/TB,format=rgba[gfx${i}]`, `${vv}[gfx${i}]overlay=0:${l.y}:format=auto:eof_action=pass[gfo${i}]`);
+    vv = `[gfo${i}]`;
+  });
+  graph.push(`${vv}ass=overlay.ass${fontsOpt}[vass]`);
   // Emojis spring up above the captions (overshoot, settle, a gentle float, shrink away).
   let vo = "[vass]";
   if (popInputs.length) {

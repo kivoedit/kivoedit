@@ -3,9 +3,9 @@ import path from "node:path";
 import { BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
 import { designPage } from "./design-page";
 import { ffmpeg } from "./ffmpeg";
-import { fontUrl, renderHtmlLayers, type HtmlLayerJob } from "./html-layer";
 import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
+import { renderLayers, type LayerJob } from "./remotion-render";
 import { cleanMatte, matteAvailable, MatteFrames, MatteMemo, matteSize, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { cutTimes, shotJoinList } from "./timeline";
@@ -54,7 +54,7 @@ export interface PreparedLook {
   /** Slam word: when the camera jolts (seconds). */
   jolts: number[];
   timings: Record<string, number>;
-  /** Frames Chrome actually captured (the rest were reused or came from the cache). */
+  /** Frames actually captured (the rest repeated the frame before or came from the cache). */
   captured: number;
   /** Drawings made this time, and drawings taken from the cache. */
   drawn: number;
@@ -111,7 +111,7 @@ function beatData(d: DesignData, b: Beat): { data: DesignData; len: number } {
 export interface LookDrawing {
   /** Its cache name: a hash of everything it's drawn from. */
   name: string;
-  job: Omit<HtmlLayerJob, "out" | "dir">;
+  job: Omit<LayerJob, "out">;
   ext: "mov" | "png";
 }
 
@@ -134,9 +134,9 @@ function loopHead(h: HeadBox): HeadBox {
  */
 export function lookDrawings(plan: DesignData, look: Design, size: { width: number; height: number; fps: number }) {
   const info = DESIGN_INFO[look];
-  const page = designPage(fontUrl, look);
-  // Named by the page itself too: a change to how the look is drawn draws everything again.
-  const v = keyOf({ page });
+  // Named by the page itself too (and by the renderer): a change to how the look is drawn draws everything again.
+  const v = keyOf({ page: designPage((file) => file, look), renderer: "remotion-1" });
+  const content = (data: DesignData) => ({ comp: "design" as const, look, data });
   const { width: W, height: H, fps } = size;
   const drawings: LookDrawing[] = [];
   const add = (d: LookDrawing) => {
@@ -145,14 +145,14 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
   const beats = plan.beats.map((b) => {
     const { data, len } = beatData(plan, b);
     const name = `look-beat-${keyOf({ v, data, fps })}`;
-    add({ name, ext: "mov", job: { html: page, data, width: W, height: H, fps, duration: data.duration, band: true } });
+    add({ name, ext: "mov", job: { content: content(data), width: W, height: H, fps, duration: data.duration, band: true } });
     return { beat: b, name, len };
   });
   const setName = (variant: number) => `look-set-${keyOf({ v, look, variant, W, H, head: plan.head })}`;
   if (info.set) {
     for (const variant of [...new Set(plan.scenes.map((s) => s.variant))]) {
       const data: DesignData = { ...plan, part: "set", variant, duration: 1, beats: [], scenes: [], captions: null, icons: {} };
-      add({ name: setName(variant), ext: "png", job: { html: page, data, width: W, height: H, fps: 1, duration: 1, still: true } });
+      add({ name: setName(variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
     }
   }
   const loops: string[] = [];
@@ -163,7 +163,7 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
       const data: DesignData = { ...plan, part: "loop", variant: s.variant, duration: seconds, head: loopHead(s.head ?? plan.head), beats: [], scenes: [], captions: null, icons: {}, loopSeconds: seconds, ...(loopText ? { loopText } : {}) };
       const name = `look-loop-${keyOf({ v, data, lfps })}`;
       loops.push(name);
-      add({ name, ext: "mov", job: { html: page, data, width: W, height: H, fps: lfps, duration: seconds, band: true } });
+      add({ name, ext: "mov", job: { content: content(data), width: W, height: H, fps: lfps, duration: seconds, band: true } });
     });
   }
   return { drawings, beats, setName, loops };
@@ -272,7 +272,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
       });
   matteP.catch(() => undefined);
 
-  // 4. The drawings, by Chrome on a transparent background while the cut-out runs. Any already in the cache are reused.
+  // 4. The drawings, by Remotion on a transparent background while the cut-out runs. Any already in the cache are reused.
   const { drawings, beats: beatAt, setName, loops: loopNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
   const scenes = plan.scenes;
 
@@ -285,8 +285,8 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     }),
   );
   const missing = drawings.filter((d) => !found.has(d.name));
-  const jobs: HtmlLayerJob[] = missing.map((d) => ({ ...d.job, out: path.join(dir, `${d.name}.${d.ext}`), dir }));
-  const [matte, stats] = await Promise.all([matteP, jobs.length ? t("draw", () => renderHtmlLayers(jobs)) : Promise.resolve([])]);
+  const jobs: LayerJob[] = missing.map((d) => ({ ...d.job, out: path.join(dir, `${d.name}.${d.ext}`) }));
+  const [matte, stats] = await Promise.all([matteP, jobs.length ? t("draw", () => renderLayers(jobs)) : Promise.resolve([])]);
   await rm(memoTmp, { recursive: true, force: true }).catch(() => undefined);
   await Promise.all(
     missing.map(async (d, i) => {

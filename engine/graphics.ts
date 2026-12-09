@@ -145,7 +145,7 @@ export function splitHook(text: string): { kicker: string; title: string } {
   return { kicker: words.slice(0, k).join(" ").toLowerCase(), title: words.slice(k).join(" ") };
 }
 
-function parseValue(v: string) {
+export function parseValue(v: string) {
   const m = v.match(/^([^\d]*)([\d][\d,]*\.?\d*)(.*)$/);
   if (!m) return null;
   const raw = m[2]!;
@@ -153,7 +153,7 @@ function parseValue(v: string) {
   return { prefix: m[1]!, n: Number(raw.replace(/,/g, "")), suffix: m[3]!, decimals, commas: raw.includes(",") };
 }
 
-function formatNumber(n: number, p: NonNullable<ReturnType<typeof parseValue>>) {
+export function formatNumber(n: number, p: NonNullable<ReturnType<typeof parseValue>>) {
   const fixed = n.toFixed(p.decimals);
   const out = p.commas ? Number(fixed).toLocaleString("en-US", { minimumFractionDigits: p.decimals, maximumFractionDigits: p.decimals }) : fixed;
   return `${p.prefix}${out}${p.suffix}`;
