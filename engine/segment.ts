@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readSync, writeSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { config } from "./config";
@@ -35,6 +36,8 @@ export interface Matte {
   coverage: number;
   /** With `stats`: the shape of the matte in every frame the model ran on. */
   frames?: MatteShape[];
+  /** With `memo`: each frame's picture (MatteMemo), null where the frame was left empty. */
+  pictures?: Array<string | null>;
 }
 
 /** How a matte is shaped in one frame, to tell a clean cut-out from a broken one (see shapeOf). */
@@ -415,6 +418,117 @@ function meanChange(a: Uint8Array, b: Uint8Array): number {
   return n ? sum / n : 0;
 }
 
+interface MemoIndex {
+  v: 1;
+  w: number;
+  h: number;
+  clean: boolean;
+  /** Each saved frame: its picture's hash and how many pixels the model put inside the person. */
+  frames: Array<[string, number]>;
+}
+
+/**
+ * The model's answers kept by picture, across versions of a project: a frame whose picture (the model's input, byte for
+ * byte) was seen by an earlier pass skips the model. Shots are rendered one by one and only joined, so a trim or a
+ * reorder keeps the pictures of every shot it didn't touch, and the next version runs the model on the changed shot only
+ * (personMatte also takes its frames at the same place in every shot, so they line up after the cut moves).
+ * Saved as an FFV1 file of the raw answers plus a JSON list of their pictures; answers found in this job are spilled
+ * to a raw file in `tmp`, so memory doesn't grow with the video. close() before deleting `tmp`.
+ */
+export class MatteMemo {
+  private readonly at = new Map<string, { fd: number; i: number; on: number }>();
+  private readonly fds: number[] = [];
+  private spill: { fd: number; n: number } | null = null;
+  /** Answers taken from the memo, and pictures seen for the first time. */
+  hits = 0;
+  added = 0;
+
+  private constructor(
+    private readonly w: number,
+    private readonly h: number,
+    private readonly clean: boolean,
+    private readonly tmp: string,
+  ) {}
+
+  private get plane() {
+    return this.w * this.h;
+  }
+
+  /** The saved memos at `bases` (paths without .mkv/.json) for model inputs of w x h; any that don't match are skipped. */
+  static async open(bases: string[], o: { w: number; h: number; clean: boolean; tmp: string }): Promise<MatteMemo> {
+    const memo = new MatteMemo(o.w, o.h, o.clean, o.tmp);
+    for (const [k, base] of bases.entries()) {
+      const idx = await readFile(`${base}.json`, "utf8")
+        .then((x) => JSON.parse(x) as MemoIndex)
+        .catch(() => null);
+      if (!idx || idx.v !== 1 || idx.w !== o.w || idx.h !== o.h || idx.clean !== o.clean || !idx.frames?.length) continue;
+      const raw = path.join(o.tmp, `memo-in-${k}.gray`);
+      try {
+        await ffmpeg(["-v", "error", "-y", "-i", `${base}.mkv`, "-f", "rawvideo", "-pix_fmt", "gray", raw]);
+      } catch {
+        continue;
+      }
+      const fd = openSync(raw, "r");
+      memo.fds.push(fd);
+      idx.frames.forEach(([hash, on], i) => {
+        if (!memo.at.has(hash)) memo.at.set(hash, { fd, i, on });
+      });
+    }
+    return memo;
+  }
+
+  get(hash: string): { alpha: Uint8Array; on: number } | undefined {
+    const e = this.at.get(hash);
+    if (!e) return undefined;
+    const alpha = new Uint8Array(this.plane);
+    if (readSync(e.fd, alpha, 0, this.plane, e.i * this.plane) !== this.plane) return undefined;
+    this.hits++;
+    return { alpha, on: e.on };
+  }
+
+  add(hash: string, got: { alpha: Uint8Array; on: number }): void {
+    if (this.at.has(hash)) return;
+    if (!this.spill) {
+      const fd = openSync(path.join(this.tmp, "memo-new.gray"), "w+");
+      this.fds.push(fd);
+      this.spill = { fd, n: 0 };
+    }
+    writeSync(this.spill.fd, got.alpha, 0, this.plane, this.spill.n * this.plane);
+    this.at.set(hash, { fd: this.spill.fd, i: this.spill.n++, on: got.on });
+    this.added++;
+  }
+
+  /** Save the answers for `pictures` (a pass's Matte.pictures), in order, as `base`.mkv and `base`.json. */
+  async save(base: string, pictures: Array<string | null>): Promise<boolean> {
+    const order = [...new Set(pictures.filter((x): x is string => x !== null && this.at.has(x)))];
+    if (!order.length) return false;
+    const raw = path.join(this.tmp, "memo-out.gray");
+    const fd = openSync(raw, "w");
+    const buf = new Uint8Array(this.plane);
+    const frames: Array<[string, number]> = [];
+    try {
+      for (const hash of order) {
+        const e = this.at.get(hash)!;
+        if (readSync(e.fd, buf, 0, this.plane, e.i * this.plane) !== this.plane) continue;
+        writeSync(fd, buf);
+        frames.push([hash, e.on]);
+      }
+    } finally {
+      closeSync(fd);
+    }
+    if (!frames.length) return false;
+    await ffmpeg(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", `${this.w}x${this.h}`, "-r", "1", "-i", raw, "-c:v", "ffv1", `${base}.mkv`]);
+    await writeFile(`${base}.json`, JSON.stringify({ v: 1, w: this.w, h: this.h, clean: this.clean, frames } satisfies MemoIndex));
+    await rm(raw, { force: true });
+    return true;
+  }
+
+  close(): void {
+    for (const fd of this.fds.splice(0)) closeSync(fd);
+    this.spill = null;
+  }
+}
+
 /** Matte frames by time (MatteFrames.at), with how many pixels are inside the cut-out. */
 export type MatteFrames = Map<number, { alpha: Uint8Array; on: number }>;
 export const MatteFrames = {
@@ -434,6 +548,9 @@ export const MatteFrames = {
  * every frame's matte as the model and `clean` left it (by MatteFrames.at); `known` reuses such frames from an earlier
  * pass over the same video with the same `clean`, instead of running the model on them again. `steady` = brief
  * dropouts mended from the frames either side (SteadyMatte), never across `cuts` (seconds where the picture cuts).
+ * `memo` = answers kept by picture across versions (MatteMemo, opened for this size and `clean`); with the video's
+ * frame rate (`srcFps`, a whole multiple of `fps`) each matte frame is then taken at the same place in its shot (the
+ * shot's first frame, then every few), so a shot that moved brings the same pictures. Matte.pictures lists them.
  */
 export async function personMatte(
   video: string,
@@ -453,6 +570,8 @@ export async function personMatte(
     side?: number;
     steady?: boolean;
     cuts?: number[];
+    memo?: MatteMemo;
+    srcFps?: number;
   },
 ): Promise<Matte> {
   const { ort, s } = await getSession();
@@ -486,6 +605,26 @@ export async function personMatte(
     else for (const a of steady.push(alpha, rgb, cutAt.has(index))) writeSync(out, a);
     index++;
   };
+  // With a memo: each matte frame from the first video frame in its stretch that lies a whole number of stretches into
+  // its shot, so the frames picked from a shot don't depend on where the shot sits in the video.
+  const ratio = opts.srcFps ? opts.srcFps / fps : 0;
+  const align = opts.memo && Number.isInteger(ratio) && ratio >= 2 ? ratio : 0;
+  const cutFrames = align ? [...new Set((opts.cuts ?? []).map((c) => Math.round(c * opts.srcFps!)))].sort((a, b) => a - b) : [];
+  const shotStart = (j: number) => {
+    let start = 0;
+    for (const c of cutFrames) {
+      if (c > j) break;
+      start = c;
+    }
+    return start;
+  };
+  const lastFrame = Math.max(0, Math.round(opts.duration * (opts.srcFps ?? 0)) - 1);
+  const pick = (k: number) => {
+    for (let j = k * align; j < (k + 1) * align && j <= lastFrame; j++) if ((j - shotStart(j)) % align === 0) return j;
+    return Math.min(k * align, lastFrame);
+  };
+  const pictures: Array<string | null> = [];
+  let picture: string | null = null;
 
   const model = async (rgb: Buffer) => {
     // MODNet input: RGB scaled to [-1, 1], channels first.
@@ -514,9 +653,12 @@ export async function personMatte(
   };
 
   const infer = async (rgb: Buffer, t: number) => {
-    const known = opts.known?.get(MatteFrames.at(t));
+    picture = opts.memo ? createHash("md5").update(rgb).digest("hex") : null;
+    // Frames kept by time stand for the same picture only when frames aren't picked per shot.
+    const known = (align ? undefined : opts.known?.get(MatteFrames.at(t))) ?? (picture ? opts.memo!.get(picture) : undefined);
     if (known) reused++;
     const got = known ?? (await model(rgb));
+    if (picture) opts.memo!.add(picture, got);
     opts.keep?.set(MatteFrames.at(t), got);
     let { alpha } = got;
     const { on } = got;
@@ -537,17 +679,27 @@ export async function personMatte(
       const count = Math.min(CHUNK, total - first);
       const times = Array.from({ length: count }, (_, k) => (first + k) / fps);
       if (!times.some(wanted)) {
-        for (let k = 0; k < count; k++) put(empty, null);
+        for (let k = 0; k < count; k++) {
+          put(empty, null);
+          pictures.push(null);
+        }
         continue;
       }
-      await ffmpeg(["-v", "error", "-y", "-ss", (first / fps).toFixed(3), "-i", video, "-frames:v", String(count), "-vf", `fps=${fps},scale=${w}:${h}:flags=bilinear`, "-f", "rawvideo", "-pix_fmt", "rgb24", rgbFile]);
+      // Chunks start on whole seconds (8 s each), so the seek lands exactly on a frame and `n` counts from it.
+      const frames = align ? `select='${times.map((_, k) => `eq(n,${pick(first + k) - first * align})`).join("+")}',` : `fps=${fps},`;
+      await ffmpeg(["-v", "error", "-y", "-ss", (first / fps).toFixed(3), "-i", video, "-frames:v", String(count), "-vf", `${frames}scale=${w}:${h}:flags=bilinear`, ...(align ? ["-fps_mode", "passthrough"] : []), "-f", "rawvideo", "-pix_fmt", "rgb24", rgbFile]);
       const fd = openSync(rgbFile, "r");
       try {
         for (let k = 0; k < count; k++) {
           const got = readSync(fd, frame, 0, frameBytes, null);
           // Past the last decoded frame (rounding at the very end): hold an empty matte.
-          if (got !== frameBytes || !wanted(times[k]!)) put(empty, null);
-          else put(await infer(frame, times[k]!), frame);
+          if (got !== frameBytes || !wanted(times[k]!)) {
+            put(empty, null);
+            pictures.push(null);
+          } else {
+            put(await infer(frame, times[k]!), frame);
+            pictures.push(picture);
+          }
         }
       } finally {
         closeSync(fd);
@@ -567,5 +719,5 @@ export async function personMatte(
   if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran - reused}/${total} frames through the model (${reused} reused), ${(runMs / Math.max(1, ran - reused)).toFixed(1)} ms each${steady ? `, ${steady.mended} mended` : ""}`);
 
   const head = heads.length ? { x: median(heads.map((b) => b.x)), y: median(heads.map((b) => b.y)), w: median(heads.map((b) => b.w)), top: median(heads.map((b) => b.top ?? b.y)) } : null;
-  return { file: outFile, fps, width: w, height: h, head, coverage: ran ? withPerson / ran : 0, ...(opts.stats ? { frames: shapes } : {}) };
+  return { file: outFile, fps, width: w, height: h, head, coverage: ran ? withPerson / ran : 0, ...(opts.stats ? { frames: shapes } : {}), ...(opts.memo ? { pictures } : {}) };
 }

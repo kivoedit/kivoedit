@@ -5,8 +5,8 @@
  *   npm run skills:check            offline: no API keys used, nothing sent anywhere
  *   npm run skills:check -- --live  also transcribes one generated clip (needs GROQ_API_KEY)
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
 import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
@@ -29,7 +29,7 @@ import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
 import { fontUrl, renderHtmlLayers } from "../engine/html-layer";
-import { fillHoles, matteAvailable, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
+import { fillHoles, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
@@ -374,7 +374,7 @@ await test("cutfx.render", async () => {
   const matte = path.join(dir, "cutfx-disc.mkv");
   await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:r=30:d=${D},format=yuv420p,geq=lum='255*lte(hypot(X-(100+150*T)\,Y-480)\,80)':cb=128:cr=128`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", video]);
   await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=224x384:r=15:d=${D},format=gray,geq=lum='255*lte(hypot(X*${(W / 224).toFixed(4)}-(100+150*T)\,Y*${(H / 384).toFixed(4)}-480)\,80)'`, "-c:v", "ffv1", matte]);
-  const fx: PreparedCutFx = { matte, ranges: [[0, 2.2]], outline: [0.5, 1.5], grid: null, clones: [[1, 2]], clean: 1, judged: 1, timings: {} };
+  const fx: PreparedCutFx = { matte, ranges: [[0, 2.2]], outline: [0.5, 1.5], grid: null, clones: [[1, 2]], clean: 1, judged: 1, timings: {}, matteReused: 0 };
   const cf = cutFxGraph({ video: "[0:v]", matte: "[1:v]", width: W, height: H, fps: 30, duration: D, neon: "#3CF2FF", fx });
   const out = path.join(dir, "cutfx-out.mp4");
   await ffmpeg(["-v", "error", "-y", "-i", video, "-i", matte, "-filter_complex", [...cf.graph, `${cf.out}format=yuv420p[v]`].join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", out]);
@@ -666,6 +666,58 @@ await test("cutout.matte", async () => {
   assert(existsSync(out), "no matte file was written");
   assert(m.width === 224 && m.height === 384, `unexpected matte size ${m.width}x${m.height}`);
   return `MODNet ran on ${Math.round(m.fps)} frames a second at ${m.width}x${m.height}`;
+});
+await test("cutout.memo", async () => {
+  // A trim moves every later shot by an odd number of frames. The next version still finds the untouched shot's
+  // pictures in the memo (frames are taken at the same places in each shot), and its matte is a fresh run's.
+  if (!matteAvailable()) throw new Error("assets/models/modnet.onnx is missing");
+  const W = 540;
+  const H = 960;
+  const shot = async (name: string, src: string, frames: number) => {
+    const f = path.join(dir, `memo-${name}.mp4`);
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `${src}=size=${W}x${H}:rate=30`, "-frames:v", String(frames), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-g", "30", "-pix_fmt", "yuv420p", f]);
+    return f;
+  };
+  const join = async (name: string, parts: string[]) => {
+    const list = path.join(dir, `memo-${name}.txt`);
+    writeFileSync(list, parts.map((p) => `file '${p.replace(/\\/g, "/")}'`).join("\n"));
+    const f = path.join(dir, `memo-${name}.mp4`);
+    await ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", f]);
+    return f;
+  };
+  const [one, oneTrimmed, two] = await Promise.all([shot("one", "testsrc2", 30), shot("one-trim", "testsrc2", 27), shot("two", "testsrc", 30)]);
+  const a = await join("a", [one, two]);
+  const b = await join("b", [oneTrimmed, two]);
+  const size = { ...matteSize(W, H), clean: false };
+  const run = async (video: string, seconds: number, cut: number, from: string[], tag: string) => {
+    const tmp = await mkdtemp(path.join(dir, `memo-${tag}-`));
+    const memo = await MatteMemo.open(from, { ...size, tmp });
+    try {
+      const m = await personMatte(video, path.join(dir, `memo-${tag}.mkv`), { width: W, height: H, duration: seconds, fps: 15, srcFps: 30, cuts: [cut], memo });
+      await memo.save(path.join(tmp, "saved"), m.pictures ?? []);
+      return { m, hits: memo.hits, saved: path.join(tmp, "saved") };
+    } finally {
+      memo.close();
+    }
+  };
+  const va = await run(a, 2, 1, [], "a");
+  const vb = await run(b, 1.9, 0.9, [va.saved], "b");
+  const fresh = await run(b, 1.9, 0.9, [], "fresh");
+  const gray = async (f: string) => {
+    await ffmpeg(["-v", "error", "-y", "-i", f, "-f", "rawvideo", "-pix_fmt", "gray", `${f}.gray`]);
+    return readFileSync(`${f}.gray`);
+  };
+  const [xb, xf] = await Promise.all([gray(vb.m.file), gray(fresh.m.file)]);
+  assert(xb.length > 0 && xb.length === xf.length, `matte sizes differ: ${xb.length} and ${xf.length} bytes`);
+  let off = 0;
+  for (let i = 0; i < xb.length; i++) if (Math.abs(xb[i]! - xf[i]!) > 1) off++;
+  const frames = vb.m.pictures?.length ?? 0;
+  // Shot two starts on frame 27 of version B: matte frames 14 on are its pictures.
+  const later = frames - 14;
+  assert(fresh.hits === 0, "a fresh memo found pictures");
+  assert(vb.hits >= later, `only ${vb.hits} of ${frames} frames found in the memo after the trim (the untouched shot alone has ${later})`);
+  assert(off <= xb.length * 0.001, `the matte made from the memo differs from a fresh run in ${off} pixels`);
+  return `after a 3-frame trim, ${vb.hits} of ${frames} frames came from the memo (the untouched shot: all ${later}), and the matte matches a fresh run`;
 });
 await test("looks.layers", () => {
   // A 20-second talk: the planner's beats plus the gaps filled from the transcript, then what each look makes of them.

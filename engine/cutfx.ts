@@ -1,9 +1,9 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
-import { matteAvailable, personMatte, type Matte, type MatteFrames, type MatteShape } from "./segment";
+import { matteAvailable, MatteMemo, matteSize, personMatte, type Matte, type MatteFrames, type MatteShape } from "./segment";
 import { cutTimes, shotJoinList } from "./timeline";
 import { shotDuration, type EDL } from "./types";
 
@@ -33,6 +33,8 @@ export interface PreparedCutFx {
   clean: number;
   judged: number;
   timings: Record<string, number>;
+  /** Cut-out frames whose picture an earlier version had already been through the model (MatteMemo). */
+  matteReused: number;
 }
 
 /** The trail: how far behind each copy is (seconds) and how strongly it shows. */
@@ -192,28 +194,48 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
   const D = edl.duration;
   const clean = await t("join", () => joinShots(edl, segFiles, dir));
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const key = keyOf({ v: 6, cut: cache.cut, pieces, windows, outline: wantOutline });
+  const key = keyOf({ v: 7, cut: cache.cut, pieces, windows, outline: wantOutline });
   const name = `cutfx-matte-${key}`;
   const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
   const kept = hit ? await readCachedJson<Saved>(hit[0]!) : null;
   let saved: Saved;
+  let matteReused = 0;
   if (hit && kept) {
     saved = { ...kept, matte: { ...kept.matte, file: hit[1]! } };
   } else {
     const size = { width: edl.width, height: edl.height, duration: D, clean: true };
-    // 1. A quick look, three frames a second, to judge every shot. Its frames are every fifth of the matte proper's,
-    // which takes them as they are.
-    const seen: MatteFrames = new Map();
-    const look = await t("judge", () => personMatte(clean, path.join(dir, `cutfx-look-${key}.mkv`), { ...size, fps: 3, ranges: pieces, stats: true, keep: seen }));
-    const verdict = judgeShots(look.frames ?? [], pieces);
-    if (!verdict.ranges.length) throw new Error(`no shot with a clear person in it (${pieces.length} judged)`);
-    // 2. The matte proper, only where something will be drawn.
-    const draw = wantOutline ? verdict.ranges : within(windows, verdict.ranges);
-    if (!draw.length) throw new Error("the trail's shots have no clear person in them");
-    const made = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true, known: seen, steady: true, cuts: cutTimes(edl.shots, edl.fps) }));
-    const matte = { ...made, file: await fileIntoCache(cache.dir, `${name}.mkv`, made.file) };
-    saved = { matte, ranges: verdict.ranges, clean: verdict.clean, judged: pieces.length };
-    await jsonIntoCache(cache.dir, `${name}.json`, saved);
+    const cuts = cutTimes(edl.shots, edl.fps);
+    // The model's answers kept by picture between versions (MatteMemo): a trim runs the model on the changed shot only.
+    // The quick look's frames are among the matte proper's (both are taken at the same places in each shot), which
+    // finds them in the memo instead of running the model on them again.
+    const memoTmp = await mkdtemp(path.join(dir, "memo-"));
+    const memoHit = await fromCache(cache.dir, ["cutfx-memo.json", "cutfx-memo.mkv"]);
+    const memo = await MatteMemo.open(memoHit ? [memoHit[0]!.slice(0, -".json".length)] : [], { ...matteSize(edl.width, edl.height), clean: true, tmp: memoTmp });
+    try {
+      // 1. A quick look, three frames a second, to judge every shot.
+      const seen: MatteFrames = new Map();
+      const look = await t("judge", () => personMatte(clean, path.join(dir, `cutfx-look-${key}.mkv`), { ...size, fps: 3, ranges: pieces, stats: true, keep: seen, memo, srcFps: edl.fps, cuts }));
+      const verdict = judgeShots(look.frames ?? [], pieces);
+      if (!verdict.ranges.length) throw new Error(`no shot with a clear person in it (${pieces.length} judged)`);
+      // 2. The matte proper, only where something will be drawn.
+      const draw = wantOutline ? verdict.ranges : within(windows, verdict.ranges);
+      if (!draw.length) throw new Error("the trail's shots have no clear person in them");
+      const { pictures, ...made } = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true, known: seen, steady: true, cuts, memo, srcFps: edl.fps }));
+      matteReused = memo.hits;
+      if (memo.added) {
+        const base = path.join(memoTmp, "cutfx-memo");
+        if (await memo.save(base, [...(look.pictures ?? []), ...(pictures ?? [])])) {
+          await fileIntoCache(cache.dir, "cutfx-memo.mkv", `${base}.mkv`);
+          await fileIntoCache(cache.dir, "cutfx-memo.json", `${base}.json`);
+        }
+      }
+      const matte = { ...made, file: await fileIntoCache(cache.dir, `${name}.mkv`, made.file) };
+      saved = { matte, ranges: verdict.ranges, clean: verdict.clean, judged: pieces.length };
+      await jsonIntoCache(cache.dir, `${name}.json`, saved);
+    } finally {
+      memo.close();
+      await rm(memoTmp, { recursive: true, force: true }).catch(() => undefined);
+    }
   }
   const inside = (b: number) => saved.ranges.some(([s, e]) => b >= s + 0.03 && b <= e - 0.1);
   const outline = wantOutline ? outlineBeats(edl).filter(inside) : [];
@@ -228,6 +250,7 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
     clean: saved.clean,
     judged: saved.judged,
     timings,
+    matteReused,
   };
 }
 

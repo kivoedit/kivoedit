@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
 import { designPage } from "./design-page";
@@ -6,7 +6,7 @@ import { ffmpeg } from "./ffmpeg";
 import { fontUrl, renderHtmlLayers, type HtmlLayerJob } from "./html-layer";
 import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
-import { cleanMatte, matteAvailable, MatteFrames, personMatte, type HeadBox, type Matte } from "./segment";
+import { cleanMatte, matteAvailable, MatteFrames, MatteMemo, matteSize, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { cutTimes, shotJoinList } from "./timeline";
 import type { EDL, Graphic } from "./types";
@@ -59,6 +59,8 @@ export interface PreparedLook {
   /** Drawings made this time, and drawings taken from the cache. */
   drawn: number;
   reused: number;
+  /** Cut-out frames whose picture an earlier version had already been through the model (MatteMemo). */
+  matteReused: number;
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -112,6 +114,9 @@ export interface LookDrawing {
   job: Omit<HtmlLayerJob, "out" | "dir">;
   ext: "mov" | "png";
 }
+
+/** Frames a second for the head probe: about 16 over the video, at most 2 a second and at least one every 2 s. */
+const probeFps = (duration: number) => (duration <= 12 ? 2 : duration <= 24 ? 1 : 0.5);
 
 /**
  * A section's head for its loop, on a coarse grid (about 30 px across, 40 px down): a ring a third of the frame wide
@@ -195,6 +200,21 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const plan0 = designData(edl, look, null);
   if (!plan0.beats.length && !info.set && !info.loop) throw new Error("no key phrases to put behind the person");
   const size = { width: edl.width, height: edl.height, duration: edl.duration };
+  const cuts = cutTimes(edl.shots, edl.fps);
+
+  // The model's answers are kept by picture between versions (MatteMemo): after a trim or a reorder, only the shots
+  // that changed go through the model again, and the head is found in the same frames, so the drawings are reused too.
+  const memoTmp = await mkdtemp(path.join(dir, "memo-"));
+  const openMemo = async (name: string, side: number | undefined, clean: boolean) => {
+    const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
+    return MatteMemo.open(hit ? [hit[0]!.slice(0, -".json".length)] : [], { ...matteSize(edl.width, edl.height, side), clean, tmp: memoTmp });
+  };
+  const keepMemo = async (memo: MatteMemo, name: string, pictures: Array<string | null> | undefined) => {
+    const base = path.join(memoTmp, name);
+    if (!pictures || !memo.added || !(await memo.save(base, pictures))) return;
+    await fileIntoCache(cache.dir, `${name}.mkv`, `${base}.mkv`);
+    await fileIntoCache(cache.dir, `${name}.json`, `${base}.json`);
+  };
 
   // 2. Where the head is over time (and whether anyone is there): a quick look at a frame or two a second, kept per cut
   //    so every version places its graphics the same way (and so reuses their drawings). Each beat is laid out around
@@ -204,7 +224,14 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   let probe = probeHit ? await readCachedJson<{ head: HeadBox | null; coverage: number; heads?: HeadSample[] }>(probeHit[0]!) : null;
   if (!probe) {
     const frames: MatteFrames = new Map();
-    const p = await t("probe", () => personMatte(clean, path.join(dir, "look-probe.mkv"), { ...size, fps: Math.min(2, Math.max(0.5, 16 / edl.duration)), keep: frames }));
+    const memo = await openMemo("look-memo-probe", undefined, false);
+    let p: Matte;
+    try {
+      p = await t("probe", () => personMatte(clean, path.join(dir, "look-probe.mkv"), { ...size, fps: probeFps(edl.duration), keep: frames, memo, srcFps: edl.fps, cuts }));
+      await keepMemo(memo, "look-memo-probe", p.pictures);
+    } finally {
+      memo.close();
+    }
     const heads = [...frames]
       .sort((a, b) => a[0] - b[0])
       .flatMap(([ms, f]) => {
@@ -222,17 +249,26 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const fps = 15;
   const ranges = always ? undefined : matteRanges(plan.beats);
   const matteOpts = always ? { side: ALWAYS_SIDE, clean: true, fill: true } : {};
-  const matteName = `look-matte-${keyOf({ v: 5, cut: cache.cut, fps, ranges: ranges ?? "all", ...matteOpts })}`;
+  const matteName = `look-matte-${keyOf({ v: 6, cut: cache.cut, fps, ranges: ranges ?? "all", ...matteOpts })}`;
+  const memoName = always ? "look-memo-scene" : "look-memo-word";
+  let matteReused = 0;
   const hit = await fromCache(cache.dir, [`${matteName}.json`, `${matteName}.mkv`]);
   const saved = hit ? await readCachedJson<Matte>(hit[0]!) : null;
   const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
   const matteP: Promise<Matte> = cached
     ? Promise.resolve(cached)
     : t("matte", async () => {
-        const m = await personMatte(clean, path.join(dir, "look-matte.mkv"), { ...size, fps, ...(ranges ? { ranges } : {}), ...matteOpts, steady: true, cuts: cutTimes(edl.shots, edl.fps) });
-        const file = await fileIntoCache(cache.dir, `${matteName}.mkv`, m.file);
-        await jsonIntoCache(cache.dir, `${matteName}.json`, { ...m, file });
-        return { ...m, file };
+        const memo = await openMemo(memoName, matteOpts.side, Boolean(matteOpts.clean));
+        try {
+          const { pictures, ...m } = await personMatte(clean, path.join(dir, "look-matte.mkv"), { ...size, fps, ...(ranges ? { ranges } : {}), ...matteOpts, steady: true, cuts, memo, srcFps: edl.fps });
+          await keepMemo(memo, memoName, pictures);
+          matteReused = memo.hits;
+          const file = await fileIntoCache(cache.dir, `${matteName}.mkv`, m.file);
+          await jsonIntoCache(cache.dir, `${matteName}.json`, { ...m, file });
+          return { ...m, file };
+        } finally {
+          memo.close();
+        }
       });
   matteP.catch(() => undefined);
 
@@ -251,6 +287,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const missing = drawings.filter((d) => !found.has(d.name));
   const jobs: HtmlLayerJob[] = missing.map((d) => ({ ...d.job, out: path.join(dir, `${d.name}.${d.ext}`), dir }));
   const [matte, stats] = await Promise.all([matteP, jobs.length ? t("draw", () => renderHtmlLayers(jobs)) : Promise.resolve([])]);
+  await rm(memoTmp, { recursive: true, force: true }).catch(() => undefined);
   await Promise.all(
     missing.map(async (d, i) => {
       const y = stats[i]?.y ?? 0;
@@ -298,6 +335,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     captured: stats.reduce((s, x) => s + x.captured, 0),
     drawn: missing.length,
     reused: drawings.length - missing.length,
+    matteReused,
   };
 }
 

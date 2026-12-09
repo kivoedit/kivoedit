@@ -261,7 +261,7 @@ export async function renderEdl(
   if (edl.design) {
     try {
       look = await stage("look", () => prepareLook(edl, segFiles, dir, { dir: cacheDir, cut }));
-      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.drawn} drawn (${look.captured} frames), ${look.reused} from the cache`);
+      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.drawn} drawn (${look.captured} frames), ${look.reused} from the cache${look.matteReused ? ` · ${look.matteReused} cut-out frames reused` : ""}`);
     } catch (e) {
       console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
@@ -273,7 +273,7 @@ export async function renderEdl(
       cutfx = await stage("cutfx", () => prepareCutFx(edl, segFiles, dir, { dir: cacheDir, cut }));
       const what = [cutfx.outline && `outline on ${cutfx.outline.length} beats`, cutfx.clones && `trail ${cutfx.clones.length}x`].filter(Boolean).join(", ");
       const took = Object.entries(cutfx.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ");
-      console.log(`[cutfx] ${what}, ${cutfx.clean}/${cutfx.judged} shots clear enough${took ? `: ${took}` : ""}`);
+      console.log(`[cutfx] ${what}, ${cutfx.clean}/${cutfx.judged} shots clear enough${took ? `: ${took}` : ""}${cutfx.matteReused ? ` · ${cutfx.matteReused} cut-out frames reused` : ""}`);
     } catch (e) {
       console.warn(`[cutfx] left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
