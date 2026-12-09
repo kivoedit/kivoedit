@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by backup.sh, restore.sh and monitor.sh (sourced, not run). Expects to be sourced from /opt/volt/deploy.
+# Shared by backup.sh, restore.sh and monitor.sh (sourced, not run). Expects to be sourced from /opt/kivoedit/deploy.
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE="docker compose -f $APP_DIR/compose.prod.yml --env-file $APP_DIR/.env.production"

@@ -1,8 +1,11 @@
-import { PLANS, TRIAL } from "@/lib/plans";
+import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS, LANGUAGE_NAMES } from "@/engine/types";
+import { maxClipsFree, maxClipsPaid, PLANS, TRIAL } from "@/lib/plans";
 
 const usd = (v: number) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 const paid = [PLANS.agent, PLANS.creator, PLANS.pro];
 const trialPlan = PLANS[TRIAL.plan];
+const languages = CAPTION_LANGUAGES.map((l) => LANGUAGE_NAMES[l]);
+const orList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}` : (xs[0] ?? ""));
 
 export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your AI" | "Plans & billing" | "Privacy" }> = [
   {
@@ -15,14 +18,14 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
     q: "Do I need editing experience?",
     a: "No. There is no timeline to learn and no preset to set up: you bring the footage and say what you want in plain words. If you like editing by hand, the timeline editor is there too, to trim and move shots and change text, captions and music.",
   },
-  { group: "Product", q: "What footage works best?", a: "Normal phone clips — workouts, trips, food, nights out, day-in-the-life, talking to camera. Vertical or horizontal, with or without speech. Up to 30 clips per video, or paste a Google Drive, Dropbox or direct video link." },
-  { group: "Product", q: "How long does an edit take?", a: "Usually 1–3 minutes after your clips finish uploading. Changes from the chat are faster, because KivoEdit has already watched your footage." },
+  { group: "Product", q: "What footage works best?", a: `Normal phone clips — workouts, trips, food, nights out, day-in-the-life, talking to camera. Vertical or horizontal, with or without speech. Up to ${maxClipsPaid()} clips per video on paid plans (${maxClipsFree()} on Free), or paste a Google Drive, Dropbox or direct video link.` },
+  { group: "Product", q: "How long does an edit take?", a: "About 2 minutes for a short video once your clips finish uploading; longer videos take longer. Changes from the chat are faster, because KivoEdit has already watched your footage." },
   { group: "Product", q: "Can I change the edit after it's made?", a: "As much as you like. In the chat, ask for anything you'd tell an editor: “make it 20 seconds”, “more zooms”, “start with the sunset”, “add a hook”, “no captions”, “switch to square”, “calmer music”. Or open the timeline and change it by hand. Every change becomes a new version, so you can always go back." },
   { group: "Product", q: "Can it edit videos with no one talking, like car or gym edits?", a: "Yes. The viral edit templates (Car edit, Velocity edit, Beat drop, Gym edit) cut your footage to the beat of the music with speed ramps into slow motion, flashes, camera shakes and a colour grade. No face or voice needed." },
   { group: "Product", q: "Can it turn a long video into Shorts?", a: "Yes. Choose “Long video → Shorts”, drop one podcast, interview or vlog and pick 2 to 5 Shorts. Each one is a different moment that stands on its own, vertical, cut tight and captioned. Each Short counts as one video." },
-  { group: "Product", q: "Can the captions be in another language?", a: "Yes: English, Spanish, Portuguese, French, German, Italian, Indonesian or Hindi, timed to the speech. Pick the language in the composer, or ask in the chat (“captions in Spanish”)." },
+  { group: "Product", q: "Can the captions be in another language?", a: `Yes: ${orList(languages)}, timed to the speech. Pick the language in the composer, or ask in the chat (“captions in Spanish”).` },
   { group: "Product", q: "Can KivoEdit work on a video I already edited?", a: "Yes — choose “Add captions”. KivoEdit keeps your cut, order and audio exactly, and adds captions, punch-in zooms and motion graphics on top. Great for podcasts, interviews and talking videos." },
-  { group: "Product", q: "Which caption fonts can I use?", a: "Twelve caption styles, each with its own font, colors and animation — from Bold Pop and Impact to Comic, Bubble, Marker and Cinema. The preview uses the same font file as the export, so what you pick is what you get." },
+  { group: "Product", q: "Which caption fonts can I use?", a: `${CAPTION_STYLE_IDS.length} caption styles, each with its own font, colors and animation — from Bold Pop and Impact to Comic, Bubble, Marker and Cinema. The preview uses the same font file as the export, so what you pick is what you get.` },
   { group: "Product", q: "What are the motion graphics?", a: "Kinetic hook titles, numbers that count up when you say them, callout labels, numbered lists, impact words, end cards and a progress bar. KivoEdit places them where they fit; you can turn them up, down or off." },
   { group: "Product", q: "Does it work for talking-head videos?", a: "Yes. The Talking head template keeps every phrase in order, removes pauses and filler words like “um”, and adds subtle punch-ins so the jump cuts feel intentional." },
   { group: "Product", q: "Can I paste a YouTube or TikTok link?", a: "Not yet — only use footage you own. Google Drive, Dropbox and direct video links work today; for other sites, download your video and upload the file." },

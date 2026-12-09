@@ -221,13 +221,12 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             </span>
             <span className="text-fog">{me.usage.period === "month" ? `resets ${resets}` : "free videos in total"}</span>
           </div>
-          <Progress dark value={me.usage.limit ? me.usage.used / me.usage.limit : 0} />
+          <Progress value={me.usage.limit ? me.usage.used / me.usage.limit : 0} />
         </div>
       </div>
 
       {me.billing.trial.available && me.plan.id === "free" && (
         <div className="relative mt-6 overflow-hidden rounded-[24px] border border-edge bg-night-2">
-          <div aria-hidden className="beam pointer-events-none absolute -inset-1/2 opacity-60" />
           <div className="relative flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[28px] font-extrabold leading-tight tracking-[-0.035em]">

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 /**
  * Site-wide "pause motion" switch for the marketing videos and animations (WCAG 2.2.2 Pause, Stop, Hide).
  * Stored on <html data-motion> so CSS can pause animations too. Defaults to paused for reduced-motion and
- * Save-Data visitors; they can still opt in with the Play button.
+ * Save-Data visitors. setMotionPaused is there for a pause / play control; no page shows one at the moment.
  */
 const KEY = "volt-motion";
 

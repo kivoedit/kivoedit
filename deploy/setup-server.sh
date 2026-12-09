@@ -38,7 +38,7 @@ fi
 # Automatic security updates.
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
-mkdir -p /opt/volt /var/backups/volt /var/lib/kivoedit
+mkdir -p /opt/kivoedit /var/backups/volt /var/lib/kivoedit
 chmod 700 /var/backups/volt
 
 # Backups: an encryption passphrase only root can read, and the off-site settings to fill in (docs/OPERATIONS.md).
@@ -49,7 +49,7 @@ if [ ! -s /etc/kivoedit/backup.pass ]; then
 fi
 if [ ! -f /etc/kivoedit/backup.env ]; then
   (umask 077 && cat > /etc/kivoedit/backup.env <<'ENV'
-# Off-site backup copies (deploy/backup.sh). Use a bucket that is NOT the media bucket, with its own API token.
+# Off-site backup copies (deploy/backup.sh): a bucket at another provider than the videos (Supabase), with its own token.
 # Cloudflare R2: create bucket "kivoedit-backups" and an Object Read & Write token for that bucket only.
 # BACKUP_REMOTE=offsite:kivoedit-backups/db
 # RCLONE_CONFIG_OFFSITE_TYPE=s3

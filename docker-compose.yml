@@ -1,4 +1,4 @@
-# Local development database. Files are stored on disk in dev (STORAGE_DRIVER=local) and in Cloudflare R2 in production.
+# Local development database. Files are stored on disk in dev (STORAGE_DRIVER=local) and in Supabase Storage in production.
 name: volt
 services:
   postgres:

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build and (re)start KivoEdit. Run on the server from /opt/volt:  bash deploy/deploy.sh
+# Build and (re)start KivoEdit. Run on the server from /opt/kivoedit:  bash deploy/deploy.sh
 # One worker is right for a 2 vCPU server (docs/DEPLOY.md, Capacity). WORKERS=N runs more, for bigger servers only.
 set -euo pipefail
 cd "$(dirname "$0")/.."

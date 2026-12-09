@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { FAQ } from "@/components/marketing/faq";
-import { PageHero, TopLight } from "@/components/marketing/Landing";
+import { PageHero } from "@/components/marketing/Landing";
 import { FaqList } from "@/components/marketing/Sections";
 import { Footer } from "@/components/marketing/Footer";
 
@@ -11,7 +11,6 @@ export default function FaqPage() {
   return (
     <>
       <div className="relative isolate overflow-hidden">
-        <TopLight />
         <div className="mx-auto max-w-3xl px-5 pb-24 pt-16 sm:px-6 sm:pt-24">
           <PageHero
             eyebrow="Help"

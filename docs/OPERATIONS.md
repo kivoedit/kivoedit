@@ -1,7 +1,7 @@
 # Running KivoEdit in production
 
 What watches the server, what to do when something alerts, and how to restore a backup. Setting the server up is
-[DEPLOY.md](DEPLOY.md). Commands below run on the server from `/opt/volt`, where
+[DEPLOY.md](DEPLOY.md). Commands below run on the server from `/opt/kivoedit`, where
 `C="docker compose -f compose.prod.yml --env-file .env.production"`.
 
 ## Alerts
@@ -113,7 +113,8 @@ At 90%: `df -h /`, then `docker system df` (`docker image prune -a` removes old 
 
 ## Backups
 
-- **What**: the Postgres database (accounts, projects, plans, billing). Videos are in R2 and are not part of it.
+- **What**: the Postgres database (accounts, projects, plans, billing). Videos are in Supabase Storage and are not
+  part of it.
 - **When**: nightly at 03:17 (`/etc/cron.d/kivoedit`), and before every deploy (`deploy.sh` stops if that dump fails).
 - **How**: `pg_dump` to a temporary file → checked (`gzip -t` and pg_dump's closing line) → encrypted with AES-256 →
   checked to decrypt → moved into `/var/backups/volt/volt-<date>-<time>.sql.gz.gpg`. A broken dump never replaces a good one.
@@ -124,7 +125,11 @@ At 90%: `df -h /`, then `docker system df` (`docker image prune -a` removes old 
 
 ### Off-site copy (do this before launch)
 
-1. Cloudflare → R2 → create a bucket `kivoedit-backups` (not the media bucket).
+The copy goes to a different provider from the videos on purpose: a Cloudflare R2 bucket (free up to 10 GB), with a
+token that opens that bucket only. (Supabase's S3 keys open every bucket in a project, so a backups bucket beside the
+videos would share the media key.)
+
+1. Cloudflare → R2 → create a bucket `kivoedit-backups`.
 2. R2 → Manage API tokens → Create: *Object Read & Write*, limited to `kivoedit-backups` only.
 3. `nano /etc/kivoedit/backup.env`: uncomment the lines and fill in the key, secret and endpoint.
 4. `bash deploy/backup.sh` → the last line says `copied to offsite:kivoedit-backups/db`; `bash deploy/restore.sh --list`
@@ -162,10 +167,11 @@ bash deploy/restore.sh --fetch volt-2026-12-07-0317.sql.gz.gpg --into-live
 
 ## Deleting data
 
-- **A project** (the trash button): its rows go at once, then its R2 files and the worker's folder and cached analyses
-  of its clips. If R2 or the worker can't be reached, the worker retries every 30 seconds and alerts after 3 failures.
+- **A project** (the trash button): its rows go at once, then its stored files and the worker's folder and cached
+  analyses of its clips. If storage or the worker can't be reached, the worker retries every 30 seconds and alerts
+  after 3 failures.
 - **An account** (Billing → Delete account, confirmed by typing the email): any paid plan is cancelled in Whop at once
-  (refunds stay a decision made in Whop), then every row is deleted, all of the user's R2 files (`u/<id>/`) and the
+  (refunds stay a decision made in Whop), then every row is deleted, all of the user's stored files (`u/<id>/`) and the
   worker's files. If Whop can't be reached, nothing is deleted and the user is asked to try again, so nobody keeps
   paying for a deleted account.
 

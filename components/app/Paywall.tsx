@@ -11,7 +11,7 @@ import { Spinner, cx } from "../ui";
  * the user just tried, and goes straight to Whop checkout. Plans only change after Whop's signed webhook confirms.
  */
 export type PaywallReason = "quota" | "plan" | "limit" | "app_editor" | "watermark" | "upgrade";
-const EVENT = "volt:paywall";
+const EVENT = "kivo:paywall";
 
 export function openPaywall(detail: { reason: PaywallReason; message?: string }) {
   window.dispatchEvent(new CustomEvent(EVENT, { detail }));
@@ -137,7 +137,6 @@ export function PaywallHost() {
   return (
     <div className="fixed inset-0 z-[90] flex items-end justify-center bg-white/60 p-0 backdrop-blur-md sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby="paywall-title" aria-describedby="paywall-body" tabIndex={-1} className="relative isolate max-h-[92dvh] w-full max-w-3xl animate-[pop_.25s_ease-out_both] overflow-y-auto rounded-t-[24px] border border-edge-2 bg-night-2 p-6 shadow-[0_40px_120px_-40px_rgb(12_12_12/0.35)] outline-none sm:rounded-[24px] sm:p-8">
-        <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 opacity-80" />
         <button type="button" onClick={close} aria-label="Close" className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-xl text-fog transition hover:bg-black/[0.04] hover:text-snow">
           <IconX className="size-4" />
         </button>

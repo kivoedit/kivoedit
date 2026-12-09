@@ -23,8 +23,8 @@ const FAN: Array<[string, number, number]> = [
 ];
 
 /**
- * Sign up / sign in, in dropmax.io's language: one white page, Google first (white, 56px), then the email link with
- * the glossy primary button. Large screens get a showcase panel: the hero's WebGL light and three real edits.
+ * Sign up / sign in: one white page, Google first (white, 56px), then the email link with the glossy primary
+ * button. Large screens get a showcase panel: the hero's WebGL light and three real edits.
  * Google and email both create the account on first use.
  */
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {

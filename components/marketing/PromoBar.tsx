@@ -26,9 +26,9 @@ const Spark = ({ delay }: { delay: number }) => (
 );
 
 /**
- * dropmax.io's pink promo bar, livened up without touching a colour: the stripes slide, a soft light sweeps across
- * the bar, the black tags carry a glyph and a glint, sparkles twinkle between the lines and the edges fade out. It
- * pauses under the pointer. Every line is a standing fact about the offer: no countdown, no fake discount.
+ * The pink promo bar, livened up without touching a colour: the stripes slide, a soft light sweeps across the bar, the
+ * black tags carry a glyph and a glint, sparkles twinkle between the lines and the edges fade out. It pauses under the
+ * pointer. Every line is a standing fact about the offer: no countdown, no fake discount.
  */
 export function PromoBar() {
   const items: Array<[ReactNode, string, string]> = [

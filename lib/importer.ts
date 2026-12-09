@@ -101,7 +101,7 @@ function safeLookup(hostname: string, options: dns.LookupOptions, callback: (err
 function get(url: URL, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     const mod = url.protocol === "https:" ? https : http;
-    const req = mod.get(url, { lookup: safeLookup as never, signal, timeout: 60_000, headers: { "User-Agent": "VoltImporter/1.0", Accept: "video/*,*/*;q=0.8" } }, resolve);
+    const req = mod.get(url, { lookup: safeLookup as never, signal, timeout: 60_000, headers: { "User-Agent": "KivoEditImporter/1.0", Accept: "video/*,*/*;q=0.8" } }, resolve);
     req.on("timeout", () => req.destroy(new ImportError("The link stopped responding.")));
     req.on("error", reject);
   });

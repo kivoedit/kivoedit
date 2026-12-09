@@ -13,8 +13,7 @@ export default async function ReviewPage() {
   const [can, mine] = await Promise.all([hasFinishedVideo(session.user.id), myReview(session.user.id)]);
   const first = (session.user.name || "").trim().split(/\s+/)[0] ?? "";
   return (
-    <div className="rails relative isolate flex min-h-dvh flex-col overflow-hidden text-snow">
-      <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-[640px]" />
+    <div className="relative isolate flex min-h-dvh flex-col overflow-hidden text-snow">
       <div className="px-6 py-6">
         <Logo dark />
       </div>

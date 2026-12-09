@@ -106,7 +106,7 @@ const TOOLS = [
     name: "kivoedit_create_video",
     title: "Create a video from links",
     description:
-      "Create an edited video from 1-10 video links (direct .mp4/.mov links, Google Drive or Dropbox share links). KivoEdit downloads, watches, cuts, captions and renders it, usually in 1-3 minutes. Uses 1 video from the user's plan. Returns a project_id — then call kivoedit_get_video to check progress and get the download link.",
+      "Create an edited video from 1-10 video links (direct .mp4/.mov links, Google Drive or Dropbox share links). KivoEdit downloads, watches, cuts, captions and renders it, usually in about 2 minutes. Uses 1 video from the user's plan. Returns a project_id — then call kivoedit_get_video to check progress and get the download link.",
     inputSchema: {
       type: "object",
       properties: { video_urls: { type: "array", items: { type: "string", description: "e.g. https://drive.google.com/file/d/…/view" }, minItems: 1, maxItems: 10, description: "Links to the raw clips, in story order." }, ...editOptionsProps },
@@ -349,7 +349,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         await db.delete(projects).where(and(eq(projects.id, id), eq(projects.userId, user.id)));
         throw e;
       }
-      return text(`Started. KivoEdit is downloading and editing the video (usually 1-3 minutes).\nproject_id: ${id}\nCheck progress with kivoedit_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
+      return text(`Started. KivoEdit is downloading and editing the video (usually about 2 minutes).\nproject_id: ${id}\nCheck progress with kivoedit_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued", editor_url: editor(id) });
     }
 
     case "kivoedit_upload_files": {
@@ -374,7 +374,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
       const id = str("project_id");
       await completeUploads(user.id, id);
       await startGeneration(user.id, id, generateInput(a), "agent");
-      return text(`Editing started for ${id} (usually 1-3 minutes). Check progress with kivoedit_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
+      return text(`Editing started for ${id} (usually about 2 minutes). Check progress with kivoedit_get_video. Editor: ${editor(id)}`, { project_id: id, status: "queued" });
     }
 
     case "kivoedit_get_video": {
@@ -485,7 +485,7 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "kivoedit-mcp-server", title: "KivoEdit — AI video editor", version: "1.1.0" },
         instructions:
-          "KivoEdit turns raw video clips into finished, captioned, beat-synced videos with motion graphics. Use kivoedit_create_video for links, or kivoedit_upload_files + kivoedit_start_video for local files. Editing takes 1-3 minutes: poll kivoedit_get_video every ~20 seconds, then share the download link. For changes, use kivoedit_edit_video with plain words (the AI re-edits), or kivoedit_get_timeline + kivoedit_edit_timeline for exact cuts, caption fixes and text (rendered as asked, free).",
+          "KivoEdit turns raw video clips into finished, captioned, beat-synced videos with motion graphics. Use kivoedit_create_video for links, or kivoedit_upload_files + kivoedit_start_video for local files. Editing usually takes about 2 minutes: poll kivoedit_get_video every ~20 seconds, then share the download link. For changes, use kivoedit_edit_video with plain words (the AI re-edits), or kivoedit_get_timeline + kivoedit_edit_timeline for exact cuts, caption fixes and text (rendered as asked, free).",
       });
     }
     case "ping":
@@ -493,8 +493,7 @@ async function handle(msg: RpcMessage, user: User, origin: string): Promise<Json
     case "tools/list":
       return ok({ tools: TOOLS });
     case "tools/call": {
-      // Tools were named volt_* and then editmax_* before the KivoEdit rename; older agent configs keep working.
-      const name = String(msg.params?.name ?? "").replace(/^(volt|editmax)_/, "kivoedit_");
+      const name = String(msg.params?.name ?? "");
       const args = (msg.params?.arguments ?? {}) as Json;
       try {
         return ok(await callTool(name, args, user, origin));

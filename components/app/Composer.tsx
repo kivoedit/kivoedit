@@ -44,12 +44,8 @@ export interface ComposerPlan {
 export type ComposerMode = "edit" | "enhance" | "shorts";
 
 export interface ComposerHandle {
-  apply: (p: { style?: Vibe | "auto"; prompt?: string }) => void;
-  openFiles: () => void;
-  openLink: () => void;
   pickFormat: (id: string) => void;
   pickCaption: (id: CaptionStyleId | "auto") => void;
-  setMode: (mode: ComposerMode) => void;
   /** Choose the reference video ("Edit like this video"). */
   openReference: () => void;
 }
@@ -74,7 +70,7 @@ type Aspect = "auto" | "9:16" | "1:1" | "16:9";
 const MODES: Array<{ id: ComposerMode; label: string; short: string; hint: string }> = [
   { id: "edit", label: "AI edit", short: "AI edit", hint: "Raw clips in, a finished video out: cuts, captions, zooms, music and sound." },
   { id: "enhance", label: "Add captions", short: "Captions", hint: "Keep your own cut. KivoEdit adds captions, key words, emojis and zooms." },
-  { id: "shorts", label: "Long video → Shorts", short: "Shorts", hint: "One podcast, vlog or YouTube video in; several captioned Shorts out, each a different moment." },
+  { id: "shorts", label: "Long video → Shorts", short: "Shorts", hint: "One podcast, interview or vlog in (an upload or a Drive, Dropbox or direct link); several captioned Shorts out, each a different moment." },
 ];
 
 /** One-tap requests, added to the prompt as plain words (the editor understands them like typed ones). */
@@ -85,9 +81,9 @@ const QUICK: Record<ComposerMode, string[]> = {
 };
 
 const DROP: Record<ComposerMode, { title: string; sub: string }> = {
-  edit: { title: "Drop your raw clips here", sub: "or click to choose files · paste a link with the 🔗 button" },
+  edit: { title: "Drop your raw clips here", sub: "or click to choose files · paste a link with the link button" },
   enhance: { title: "Drop your finished video here", sub: "your cut and sound stay exactly as they are" },
-  shorts: { title: "Drop one long video here", sub: "a podcast, interview, vlog or YouTube video · up to your plan's minutes" },
+  shorts: { title: "Drop one long video here", sub: "a podcast, interview or vlog: an upload or a Drive, Dropbox or direct link · up to your plan's minutes" },
 };
 
 const PLACEHOLDER: Record<ComposerMode, string> = {
@@ -233,14 +229,6 @@ export const Composer = forwardRef<
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
 
   useImperativeHandle(ref, () => ({
-    apply: (p) => {
-      if (p.style) setStyle(p.style);
-      if (p.prompt !== undefined) setPrompt(p.prompt);
-      textRef.current?.focus();
-    },
-    openFiles: () => inputRef.current?.click(),
-    // The link box focuses itself when it appears.
-    openLink: () => setShowLink(true),
     pickFormat: (id) => {
       if (id !== "auto") clearReference();
       pickFormat(formatById(id));
@@ -250,7 +238,6 @@ export const Composer = forwardRef<
       setCaptionsOn(true);
       setCaptionStyle(id);
     },
-    setMode,
   }));
 
   useEffect(() => () => clips.forEach((c) => URL.revokeObjectURL(c.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -455,7 +442,7 @@ export const Composer = forwardRef<
                   {styleRef.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(styleRef.duration)}</span>}
                   {phase === "uploading" && styleRef.file && (
                     <div className="absolute inset-x-1 bottom-1">
-                      <Progress dark value={progress.__reference ?? 0} className="h-1" />
+                      <Progress value={progress.__reference ?? 0} className="h-1" />
                     </div>
                   )}
                 </div>
@@ -479,7 +466,7 @@ export const Composer = forwardRef<
                   {c.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(c.duration)}</span>}
                   {phase === "uploading" && (
                     <div className="absolute inset-x-1 bottom-1">
-                      <Progress dark value={progress[c.key] ?? 0} className="h-1" />
+                      <Progress value={progress[c.key] ?? 0} className="h-1" />
                     </div>
                   )}
                 </div>

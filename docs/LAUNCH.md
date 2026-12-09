@@ -24,16 +24,18 @@ The free tier is fine for testing: set `VISION_PARALLEL=1` and `VISION_MAX_FRAME
 takes about 2 clips a minute on it, so edits with many clips are slow. Before real users upload footage, add a payment
 method in Groq to move to its paid Developer tier (pay as you go).
 
-## 2. Music library (before launch, optional)
+## 2. Music library (optional)
 
-KivoEdit ships only a generated test beat, which is never put into real edits. Buy or license tracks you're allowed to use
-inside an app (a business/SaaS licence), put the files in `assets/music/`, and add each to `assets/music/manifest.json`:
+KivoEdit ships 7 royalty-free tracks synthesized in code by `scripts/make-music.ts`, so edits have music from day one.
+To add more, buy or license tracks you're allowed to use inside an app (a business/SaaS licence), put the files in
+`assets/music/`, and add each to `assets/music/manifest.json`:
 
 ```json
 { "id": "drive-128", "file": "drive-128.mp3", "title": "Drive", "moods": ["energetic", "hype"], "bpm": 128, "offset": 0.12, "duration": 142, "license": "Your licence name / receipt id" }
 ```
 
-`offset` is where the first beat lands (seconds); `bpm` must be constant. Set `MUSIC_DIR=assets/music`.
+`offset` is where the first beat lands (seconds); `bpm` must be constant. `assets/music` is the default folder
+(`MUSIC_DIR` changes it).
 
 ## 3. Payments and the paywall — Whop (≈30 min)
 
@@ -75,22 +77,28 @@ console.cloud.google.com → APIs & Services → Credentials → OAuth client (W
 `http://localhost:3100/api/auth/callback/google` (this PC) and `https://kivoedit.com/api/auth/callback/google` (server).
 Then `npm run setup -- --google` — it tests the client ID and secret live before saving them.
 
-## 6. Video storage — Cloudflare R2 (≈15 min)
+## 6. Video storage — Supabase Storage (≈15 min)
 
-1. Cloudflare → R2 → create a bucket (e.g. `volt-media`).
-2. R2 → Manage API tokens → create a token with **Object Read & Write** on that bucket.
-3. Bucket → Settings → **CORS**: allow `PUT` and `GET` from `https://kivoedit.com` with header `Content-Type`
-   (browsers upload straight to R2 with signed links).
-4. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `S3_REGION=auto`,
-   `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check` → R2 ✔.
+KivoEdit talks to Supabase Storage through its S3 API (not yet tested against a live Supabase project; the launch
+checklist in DEPLOY.md has the upload test).
+
+1. supabase.com → new project near your server → **Storage** → create a **private** bucket, e.g. `kivoedit-media`.
+2. Storage → Settings → **S3 Connection**: turn it on, copy the endpoint and region, and create an access key.
+3. Storage → Settings: raise the **upload file size limit** (KivoEdit accepts clips up to 4 GB; the Free plan stops at
+   50 MB, so real footage needs Pro).
+4. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, `S3_REGION` (the
+   project's region, e.g. `ap-southeast-1`), `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check`
+   opens the bucket and must show ✔.
+
+Step by step, with what each setting means: [DEPLOY.md](DEPLOY.md#step-4--storage-supabase).
 
 ## 7. Deploy (≈45 min)
 
 Full details: [DEPLOY.md](DEPLOY.md). In short:
 
-1. Domain: kivoedit.com. Server: a **VPS** with Docker (4 vCPU / 8 GB or more, e.g. Hostinger KVM 4 or Hetzner
-   CX32, ≈ $10–20/month). Shared "web hosting" or Node.js app hosting can't run KivoEdit: it needs Docker for the
-   database and the FFmpeg video worker.
+1. Domain: kivoedit.com. Server: a **VPS** with Docker, 2 vCPU / 8 GB / ~100 GB disk (e.g. Hostinger KVM 2,
+   ≈ $9–15/month; what it can render is under [Capacity](DEPLOY.md#capacity-one-2-vcpu--8-gb-server)). Shared "web
+   hosting" or Node.js app hosting can't run KivoEdit: it needs Docker for the database and the FFmpeg video worker.
 2. Point kivoedit.com's A record (and `www`) at the server's IP.
 3. Copy `.env.production.example` to `.env.production` and fill it in (everything from steps 1–6; the domain,
    `APP_URL=https://kivoedit.com`, sender and support address are already filled in; add a fresh `BETTER_AUTH_SECRET`).
@@ -110,6 +118,6 @@ Full details: [DEPLOY.md](DEPLOY.md). In short:
 
 ## What only you can do
 
-Creating the accounts (Groq, Whop, Resend, Cloudflare, Google Cloud), pasting secret keys, payout and
+Creating the accounts (Groq, Whop, Resend, Supabase, Cloudflare for DNS and Turnstile, Google Cloud), pasting secret keys, payout and
 KYC details in Whop, buying the domain and server, DNS changes, licensing music, and the legal pages. Everything else
 is in the code.

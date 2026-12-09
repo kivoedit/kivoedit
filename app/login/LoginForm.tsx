@@ -157,7 +157,7 @@ export function LoginForm({ next, googleEnabled, turnstileSiteKey = null }: { ne
         </p>
       )}
       <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-fog">
-        {["No editing skills needed", "Ready in minutes", "Cancel anytime"].map((t) => (
+        {["No editing skills needed", "Ready in about 2 minutes", "Cancel anytime"].map((t) => (
           <li key={t} className="inline-flex items-center gap-1">
             <IconCheck className="size-3.5 text-snow" /> {t}
           </li>
