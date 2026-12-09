@@ -40,6 +40,18 @@ function sign(op: string, key: string, exp: number, extra = "") {
   return createHmac("sha256", secret).update(`${op}\n${key}\n${exp}\n${extra}`).digest("base64url");
 }
 
+/**
+ * Read links expire on a grid as long as the life asked for, so every link to a file made in one stretch of that grid
+ * is the same link. The editor asks for the project every few seconds: a new link each time made the player's <video>
+ * load again from the start (and play by itself), and missed the browser's cache for posters and strips. A link from
+ * here lasts at least `sec`, at most twice that. Returns the grid line the stretch started on, and the expiry.
+ */
+export function steadyExpiry(sec: number, now = Date.now() / 1000): { from: number; exp: number } {
+  const life = Math.max(60, Math.round(sec));
+  const from = Math.floor(now / life) * life;
+  return { from, exp: from + 2 * life };
+}
+
 /** Used by the /api/storage route to check a local signed URL. */
 export function verifyLocalSignature(op: string, key: string, exp: string | null, sig: string | null, extra = ""): boolean {
   if (!exp || !sig || Number(exp) < Date.now() / 1000) return false;
@@ -62,7 +74,7 @@ const localDriver: Storage = {
   },
   async presignGet(key, opts = {}) {
     assertKey(key);
-    const exp = Math.floor(Date.now() / 1000) + (opts.expiresSec ?? 3600);
+    const { exp } = steadyExpiry(opts.expiresSec ?? 3600);
     const dn = opts.downloadName ?? "";
     const q = new URLSearchParams({ op: "get", exp: String(exp), sig: sign("get", key, exp, dn) });
     if (dn) q.set("dn", dn);
@@ -123,8 +135,11 @@ const s3Driver: Storage = {
   async presignGet(key, opts = {}) {
     assertKey(key);
     const disposition = opts.downloadName ? `attachment; filename="${opts.downloadName.replace(/"/g, "")}"` : undefined;
+    // Signed as at the start of the stretch, so the link (its X-Amz-Date and signature) stays the same through it.
+    const { from, exp } = steadyExpiry(opts.expiresSec ?? 3600);
     return getSignedUrl(client(), new GetObjectCommand({ Bucket: bucket(), Key: key, ResponseContentDisposition: disposition }), {
-      expiresIn: opts.expiresSec ?? 3600,
+      signingDate: new Date(from * 1000),
+      expiresIn: exp - from,
     });
   },
   async putFile(key, file, contentType) {
@@ -178,7 +193,7 @@ export async function previewUrl(key: string, expiresSec = 6 * 3600): Promise<st
     return `${url.pathname}${url.search}`;
   }
   assertKey(key);
-  const exp = Math.floor(Date.now() / 1000) + expiresSec;
+  const { exp } = steadyExpiry(expiresSec);
   return `/api/media/stream/${key}?${new URLSearchParams({ exp: String(exp), sig: sign("stream", key, exp) })}`;
 }
 

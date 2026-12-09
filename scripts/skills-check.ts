@@ -5,6 +5,7 @@
  *   npm run skills:check            offline: no API keys used, nothing sent anywhere
  *   npm run skills:check -- --live  also transcribes one generated clip (needs GROQ_API_KEY)
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
@@ -25,6 +26,7 @@ import { fillBeats } from "../engine/beats";
 import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
 import { joltFilter, lookDrawings } from "../engine/look";
 import { FORMATS } from "../lib/formats";
+import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
@@ -87,13 +89,13 @@ async function test(id: string, fn: () => Promise<string | void> | string | void
   }
 }
 
-/** A clip from FFmpeg's own generators (five seconds unless said), encoded like a real export. */
-async function clip(name: string, video: string, audio: string, audioFilter?: string, seconds = 5): Promise<string> {
+/** A clip from FFmpeg's own generators (five seconds unless said), encoded like a real export (or full range, as phones and stock sites deliver). */
+async function clip(name: string, video: string, audio: string, audioFilter?: string, seconds = 5, pixFmt: "yuv420p" | "yuvj420p" = "yuv420p"): Promise<string> {
   const file = path.join(dir, `${name}.mp4`);
   await ffmpeg([
     ...["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", audio, "-t", String(seconds)],
     ...(audioFilter ? ["-af", audioFilter] : []),
-    ...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", file],
+    ...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", pixFmt, "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", file],
   ]);
   return file;
 }
@@ -221,9 +223,10 @@ await test("fx.velocity", async () => {
   return `${(2 * VELOCITY_GAIN).toFixed(2)} s of footage → ${p.duration.toFixed(2)} s on screen (fast, then slow motion)`;
 });
 await test("fx.render", async () => {
-  // An edit with every template effect on: velocity ramps, beat shakes and flashes, cinema bars, a template grade.
+  // An edit with every template effect on: velocity ramps, beat shakes and flashes, cinema bars, a template grade. One
+  // source is full range (yuvj420p, as phones and stock sites deliver): the export must still be standard range.
   const beep = "sine=frequency=220:beep_factor=4:sample_rate=48000";
-  const sources = [await clip("fx-a", "testsrc2=size=1280x720:rate=60", beep), await clip("fx-b", "mandelbrot=size=1280x720:rate=60", beep)];
+  const sources = [await clip("fx-a", "testsrc2=size=1280x720:rate=60", beep), await clip("fx-b", "mandelbrot=size=1280x720:rate=60", beep, undefined, 5, "yuvj420p")];
   const r = await runEdit({
     files: sources,
     jobDir: path.join(dir, "job-fx"),
@@ -235,7 +238,9 @@ await test("fx.render", async () => {
   assert(r.edl.fx?.shake && r.edl.fx.flash && r.edl.fx.letterbox, "the beat effects and bars didn't reach the edit");
   assert(r.edl.music?.trackId === "em-drift", `the car feel should pick the drift track, got ${r.edl.music?.trackId}`);
   assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
-  return `${r.edl.shots.length} shots (${ramped} ramped), ${r.edl.duration.toFixed(1)} s, drift track, shakes, flashes, bars, teal grade; QC ${r.edl.qc?.status}`;
+  const [pix, range] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,color_range", "-of", "csv=p=0", r.output], { encoding: "utf8" }).trim().split(",");
+  assert(pix === "yuv420p" && range !== "pc", `the export should be standard-range yuv420p from a full-range source, got ${pix} (${range})`);
+  return `${r.edl.shots.length} shots (${ramped} ramped), ${r.edl.duration.toFixed(1)} s, drift track, shakes, flashes, bars, teal grade, ${pix} ${range} from a full-range source; QC ${r.edl.qc?.status}`;
 });
 
 /* ------------------------------ Cut-out effects: Character intro, Beat outline, Clone trail ------------------------------ */
@@ -1081,8 +1086,17 @@ await test("edit.instant", () => {
   assert(hook?.length === 1 && hook[0]!.type === "callout", "“remove the hook” should drop only the hook");
   const both = said("bigger captions and no music");
   assert(both?.edit.captions?.size === 1.25 && both.edit.music?.enabled === false, "two simple requests in one sentence should both apply");
+  // Several changes to the captions share one "captions", in any order.
+  const caps = (text: string) => JSON.stringify(said(text)?.edit.captions ?? null);
+  const want = (text: string, expected: Record<string, unknown>) => assert(caps(text) === JSON.stringify({ enabled: true, ...expected }), `“${text}” should give ${JSON.stringify(expected)}, got ${caps(text)}`);
+  want("bigger captions at the top", { size: 1.25, position: "top" });
+  want("karaoke captions at the bottom", { style: "karaoke", position: "bottom" });
+  want("make the captions bold and smaller", { style: "bold", size: 0.8 });
+  want("move the subtitles to the middle of the screen", { position: "middle" });
+  want("captions at the bottom, neon style", { position: "bottom", style: "neon" });
+  want("cinematic captions on top", { style: "cinema", position: "top" });
   // Anything not fully understood goes to the AI whole.
-  for (const text of ["captions in Spanish", "make it 20 seconds", "bigger captions and make it punchier", "add lofi music", "remove the second shot"]) assert(!said(text), `“${text}” needs the AI`);
+  for (const text of ["captions in Spanish", "make it 20 seconds", "bigger captions and make it punchier", "add lofi music", "remove the second shot", "make the hook bigger and captions at the top", "clean up the captions"]) assert(!said(text), `“${text}” needs the AI`);
 
   // Changes made while another renders go as one edit; two new tracks can't be one.
   const one = composeEdits({ captions: { size: 1.25 }, summary: "Bigger captions" }, { music: { enabled: false }, summary: "No music" });
@@ -1104,6 +1118,33 @@ await test("edit.instant", () => {
   assert(beatsPer.join() === "2,2,1", `the rhythm should stay (got ${beatsPer.join()} beats)`);
   assert(cutOnBeats([shot(0, 0.77), shot(5, 1.13), shot(10, 0.91), shot(20, 2)], oldBeats, newBeats, () => 60) === null, "a cut off the beat stays as it is");
   return "simple requests apply at once without AI, queued changes compose, new music keeps the cut on its beats";
+});
+await test("storage.links", async () => {
+  // The editor asks for the project every few seconds: a read link has to come out the same each time, or the player
+  // loads its video again from the start (and plays it by itself).
+  const at = 1_000_000;
+  const a = steadyExpiry(6 * 3600, at);
+  const b = steadyExpiry(6 * 3600, at + 3000);
+  assert(a.exp === b.exp && a.from === b.from, "links made 50 minutes apart in one stretch should be the same");
+  for (const now of [at, at + 10_000, at + 21_599]) {
+    const left = steadyExpiry(6 * 3600, now).exp - now;
+    assert(left >= 6 * 3600 && left <= 12 * 3600, `a 6-hour link should last 6 to 12 hours (${Math.round(left / 360) / 10} h)`);
+  }
+  const saved = process.env.STORAGE_SIGNING_SECRET;
+  process.env.STORAGE_SIGNING_SECRET ||= "skills-check";
+  try {
+    const key = "u/a/p/b/src/clip.mp4";
+    const one = await previewUrl(key);
+    await new Promise((r) => setTimeout(r, 1100));
+    const two = await previewUrl(key);
+    assert(one === two, `two links to one file a second apart should be the same link:\n${one}\n${two}`);
+    const q = new URL(one, "http://localhost").searchParams;
+    assert(verifyLocalSignature("get", key, q.get("exp"), q.get("sig")), "the steady link should still verify");
+  } finally {
+    if (saved === undefined) delete process.env.STORAGE_SIGNING_SECRET;
+    else process.env.STORAGE_SIGNING_SECRET = saved;
+  }
+  return "read links stay the same through each stretch (a 6-hour link lasts 6 to 12 hours), so polling never reloads the player";
 });
 await test("reframe.follow", () => {
   // The camera operator: still while the person sways, a calm move when they really go somewhere.

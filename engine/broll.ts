@@ -4,7 +4,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { withJob } from "./abort";
 import { config } from "./config";
-import { ffmpeg, probe } from "./ffmpeg";
+import { ffmpeg, LIMITED_RANGE, probe } from "./ffmpeg";
 import { zoomCrop } from "./motion";
 import type { Broll, Graphic, TimelineWord } from "./types";
 
@@ -271,6 +271,6 @@ export async function renderBroll(b: Broll, W: number, H: number, fps: number, o
   const vf =
     `scale=${cw}:${ch}:force_original_aspect_ratio=increase:flags=bicubic,crop=${cw}:${ch},fps=${fps},setsar=1,` +
     `${zoomCrop(cw, ch, Z)},` +
-    `eq=saturation=1.08:contrast=1.03,format=yuv420p`;
+    `eq=saturation=1.08:contrast=1.03,${LIMITED_RANGE}`;
   await ffmpeg(["-v", "error", "-y", "-ss", n3(offset), "-t", n3(D + 0.2), "-i", b.file, "-vf", vf, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-t", n3(D), out]);
 }

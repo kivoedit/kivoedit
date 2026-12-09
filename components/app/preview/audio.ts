@@ -125,10 +125,26 @@ export class PreviewAudio {
       node.connect(this.voice);
     }
     this.voice.gain.value = setup.originalAudioVolume;
+    this.musicVol.gain.value = setup.music?.volume ?? 0;
+    if (!this.held) this.load(setup);
+  }
+
+  /**
+   * The sound files wait for the picture: a new player's first frame needs its footage, and the song and effects (a
+   * few MB, nothing heard until play) would share the connection with it. Released by the first frame, or by play.
+   */
+  private held = true;
+
+  release(): void {
+    if (!this.held) return;
+    this.held = false;
+    if (this.setup) this.load(this.setup);
+  }
+
+  private load(setup: MixSetup): void {
     const m = setup.music;
     if (m && this.musicEl.src !== new URL(m.url, location.href).href) this.musicEl.src = m.url;
     if (!m) this.musicEl.removeAttribute("src");
-    this.musicVol.gain.value = m?.volume ?? 0;
     // Effects in use load now, so they're ready when their moment comes.
     for (const p of setup.sfx) void this.buffer(p.id);
   }
@@ -151,6 +167,7 @@ export class PreviewAudio {
   /** Start the mix at timeline time `t0` (the clock's anchor: ctx time `at`). */
   start(t0: number, at: number): void {
     this.stop();
+    this.release();
     const s = this.setup;
     if (!s) return;
     void this.ctx.resume();

@@ -13,7 +13,7 @@ import { renderBroll } from "./broll";
 import { emojiFile } from "./emoji-files";
 import { emojiPlacement, emojiPop } from "./finish";
 import { config } from "./config";
-import { chain, CommandError, expr, ffmpeg, hdrToSdr } from "./ffmpeg";
+import { chain, CommandError, expr, ffmpeg, hdrToSdr, LIMITED_RANGE } from "./ffmpeg";
 import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type LocalZoom } from "./motion";
 import { qcGraph, type QcStills } from "./qc";
 import { modernGrade } from "./presets";
@@ -63,7 +63,7 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
     steady +
     motionFilters(shotMotion(shot, D, pulses, edl.beatPulse ?? 0, zooms, beatFx), W, H) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
-    `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
+    `,setsar=1,${LIMITED_RANGE},tpad=stop_mode=clone:stop_duration=1[v]`;
 
   // The shot's own sound pauses with the picture: silence for the hold, then it carries on.
   const gap = intro
@@ -121,7 +121,7 @@ export interface RenderResult {
 }
 
 /** Bump when renderShot or applyIntro would draw the same shot differently: cached work made before is then remade. */
-const RENDER_VERSION = 4;
+const RENDER_VERSION = 5;
 
 export interface RenderOptions {
   /** The project's render cache (engine/render-cache.ts). Unset: the job's own folder, so nothing is reused. */
@@ -440,11 +440,11 @@ export async function renderEdl(
     n3(T),
     path.resolve(output),
   ];
-  const plain = [...args, "-filter_complex", [...graph, `${vo}null[vout]`].join(";"), ...encode];
+  const plain = [...args, "-filter_complex", [...graph, `${vo}${LIMITED_RANGE}[vout]`].join(";"), ...encode];
   // The quality check's picture half and the version's stills ride along: the finished frames are measured as they are
   // encoded, instead of decoding the file again afterwards (a full-size H.264 decode, the slow part of the check).
   const tap = opts.qc ? qcGraph("[vqc]", null, opts.qc.stills, true) : null;
-  const tapped = tap && [...args, "-filter_complex", [...graph, `${vo}split=2[vout][vqc0]`, `[vqc0]trim=duration=${n3(T)}[vqc]`, ...tap.graph].join(";"), ...encode, ...tap.outputs];
+  const tapped = tap && [...args, "-filter_complex", [...graph, `${vo}${LIMITED_RANGE},split=2[vout][vqc0]`, `[vqc0]trim=duration=${n3(T)}[vqc]`, ...tap.graph].join(";"), ...encode, ...tap.outputs];
 
   const finalStart = performance.now();
   // Kept with the job's files, so a slow or broken final pass can be run again by hand.

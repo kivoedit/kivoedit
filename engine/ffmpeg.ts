@@ -148,6 +148,13 @@ export async function probe(file: string, opts: { remote?: boolean } = {}): Prom
 }
 
 /**
+ * Every file the engine writes is standard (limited) range. Phones and stock sites often deliver full range (yuvj420p),
+ * and format=yuv420p alone keeps a frame's range, so a full-range source came out as full-range H.264, which some
+ * players and app uploads read with the wrong levels. scale converts it (a no-op on limited-range frames).
+ */
+export const LIMITED_RANGE = "scale=out_range=tv,format=yuv420p";
+
+/**
  * Filter chain that converts HDR (HLG/PQ) to SDR bt709; empty for SDR input. It works in 32-bit float per pixel, so put
  * it after the frame rate drop, the crop and the downscale: on a 4K clip that is a quarter of the pixels or fewer.
  */

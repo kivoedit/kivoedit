@@ -21,7 +21,7 @@ const ON = "(?:add|turn on|switch on|show|put|enable|bring back|i want|with|use)
 
 /** Words that carry no request of their own ("can you please make the captions bigger"). */
 const FILLER = new Set(
-  "please pls plz can could would will you u make it its it's the a an all any some bit little lot much more slightly just also and then too now i want wanna like me my video edit clip this that these those way kind of to be is are so thanks thank ok okay hey bro yeah yes do let lets let's we our them they there here again instead one ones in on at for with from up down turn set keep give get go change switch put".split(
+  "please pls plz can could would will you u make it its it's the a an all any some bit little lot much more slightly just also and then too now i want wanna like me my video edit clip this that these those way kind of to be is are so thanks thank ok okay hey bro yeah yes do let lets let's we our them they there here again instead one ones in on at for with from up down turn set keep give get go change switch put move place position".split(
     " ",
   ),
 );
@@ -65,7 +65,10 @@ export function instantEdit(text: string, ctx: Context): InstantEdit | null {
   };
   const captions = (patch: NonNullable<ManualEdit["captions"]>) => (edit.captions = { ...edit.captions, ...patch });
 
-  // Captions: off / on, size, place, style.
+  // Captions: off / on, then what changes about them. A message about the captions can change several things in any
+  // order, sharing one "captions" ("bigger captions at the top", "captions bold and smaller"), so each change is found
+  // by its own words. Whatever is left that isn't understood still sends the whole message to the AI.
+  const aboutCaptions = new RegExp(`\\b${CAPS}\\b`).test(t);
   if (take(new RegExp(`\\b${OFF} (?:the )?${CAPS}\\b|\\b${CAPS} (?:off|away)\\b`))) {
     captions({ enabled: false });
     done.push("captions off");
@@ -73,26 +76,34 @@ export function instantEdit(text: string, ctx: Context): InstantEdit | null {
     captions({ enabled: true });
     done.push("captions on");
   }
-  const size = ctx.options.captions.size ?? 1;
-  if (take(new RegExp(`\\b(?:bigger|larger|huge|giant|increase)\\b(?: the)? ${CAPS}\\b|\\b${CAPS}\\b(?: \\w+){0,2} (?:bigger|larger|huge)\\b`))) {
-    captions({ enabled: true, size: Math.min(1.6, Math.round(size * 1.25 * 100) / 100) });
-    done.push("bigger captions");
-  } else if (take(new RegExp(`\\b(?:smaller|tiny|decrease)\\b(?: the)? ${CAPS}\\b|\\b${CAPS}\\b(?: \\w+){0,2} (?:smaller|tiny)\\b`))) {
-    captions({ enabled: true, size: Math.max(0.6, Math.round((size / 1.25) * 100) / 100) });
-    done.push("smaller captions");
-  }
-  const at = take(new RegExp(`\\b${CAPS}\\b(?: \\w+){0,3} (?:at|to|on|in) the (top|middle|center|centre|bottom)\\b|\\b(top|middle|center|centre|bottom) ${CAPS}\\b`));
-  if (at) {
-    const where = (at[1] ?? at[2] ?? "").replace(/center|centre/, "middle") as "top" | "middle" | "bottom";
-    captions({ enabled: true, position: where });
-    done.push(`captions at the ${where}`);
-  }
-  for (const id of CAPTION_STYLE_IDS) {
-    if (take(new RegExp(`\\b(?:${STYLE_WORDS[id]})(?: style)? ${CAPS}\\b|\\b${CAPS}(?: style)? (?:to )?(?:${STYLE_WORDS[id]})\\b`))) {
+  if (aboutCaptions) {
+    const style = (id: CaptionStyleId) => {
       captions({ enabled: true, style: id });
       done.push(`${id} captions`);
-      break;
+    };
+    // A style's other names ("clean", "movie") count only next to the word captions: alone they can mean anything.
+    let styled = CAPTION_STYLE_IDS.find((id) => take(new RegExp(`\\b(?:${STYLE_WORDS[id]})(?: style)? ${CAPS}\\b|\\b${CAPS}(?: style)? (?:to )?(?:${STYLE_WORDS[id]})\\b`)));
+    if (styled) style(styled);
+    const size = ctx.options.captions.size ?? 1;
+    if (take(/\b(?:bigger|larger|huge|giant|increase)\b/)) {
+      captions({ enabled: true, size: Math.min(1.6, Math.round(size * 1.25 * 100) / 100) });
+      done.push("bigger captions");
+    } else if (take(/\b(?:smaller|tiny|decrease)\b/)) {
+      captions({ enabled: true, size: Math.max(0.6, Math.round((size / 1.25) * 100) / 100) });
+      done.push("smaller captions");
     }
+    const at = take(/\b(?:at|to|on|in|near)(?: the)? (top|middle|center|centre|bottom)(?: of the (?:screen|frame|video))?\b|\bup (top)\b|\b(top|middle|center|centre|bottom)\b/);
+    if (at) {
+      const where = (at[1] ?? at[2] ?? at[3] ?? "").replace(/center|centre/, "middle") as "top" | "middle" | "bottom";
+      captions({ enabled: true, position: where });
+      done.push(`captions at the ${where}`);
+    }
+    // A style by its own name needs no "captions" beside it ("captions at the bottom, karaoke").
+    if (!styled) {
+      styled = CAPTION_STYLE_IDS.find((id) => take(new RegExp(`\\b${id}(?: style)?\\b`)));
+      if (styled) style(styled);
+    }
+    t = t.replace(new RegExp(`\\b${CAPS}\\b|\\b(?:size|font)\\b`, "g"), " ");
   }
 
   // Finishing switches.

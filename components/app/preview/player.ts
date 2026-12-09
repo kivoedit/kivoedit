@@ -25,6 +25,8 @@ export interface PlayerEvents {
   onPlay?: () => void;
   onPause?: () => void;
   onTime?: (t: number) => void;
+  /** The first picture is on screen (the footage has loaded). */
+  onFirstFrame?: () => void;
 }
 
 interface Source {
@@ -62,6 +64,7 @@ export class PreviewEngine {
   private anchorWall = 0;
   private raf = 0;
   private dirty = true;
+  private drawn = false;
   private n = 0;
   private lastEmit = 0;
   private lastSig = "";
@@ -333,14 +336,15 @@ export class PreviewEngine {
     const { i, local } = place;
     const at = place.t;
 
-    // Footage: the shot on screen, and the next one or two waiting on their first frame.
+    // Footage: the shot on screen, and the next one or two waiting on their first frame. A new player loads only what
+    // it shows until that is on screen: the others would share the connection with it.
     const slot = (k: number) => `${k}:${scene.shots[k]!.shot.assetId}:${scene.shots[k]!.shot.in}`;
     const f = footage(scene, i, local);
     const target = exactMode ? f.frame : f.time;
     // Settled on the right frame: within half a frame of its middle.
     const tol = (k: number) => frameLength(scene, k) * 0.45;
     const wants: Want[] = [{ slot: slot(i), src: this.url(scene.shots[i]!.shot.assetId), time: target, rate: f.rate, play: this.playing, tol: tol(i) }];
-    for (let k = i + 1; k < scene.shots.length && k <= i + 2; k++) {
+    for (let k = i + 1; this.drawn && k < scene.shots.length && k <= i + 2; k++) {
       if (k === i + 2 && scene.shots[i + 1]!.D > 1.5) break;
       wants.push({ slot: slot(k), src: this.url(scene.shots[k]!.shot.assetId), time: footage(scene, k, 0).frame, rate: 0, play: false, tol: tol(k) });
     }
@@ -355,7 +359,7 @@ export class PreviewEngine {
     const bw: Want[] = [];
     if (b && this.brollUrl[b.broll.key]) bw.push({ slot: `${b.broll.key}@${b.broll.start}`, src: this.brollUrl[b.broll.key]!, time: b.time, rate: 1, play: this.playing });
     const nb = nextBroll(scene, at);
-    if (nb && nb !== b?.broll && this.brollUrl[nb.key]) bw.push({ slot: `${nb.key}@${nb.start}`, src: this.brollUrl[nb.key]!, time: 0, rate: 0, play: false });
+    if (nb && this.drawn && nb !== b?.broll && this.brollUrl[nb.key]) bw.push({ slot: `${nb.key}@${nb.start}`, src: this.brollUrl[nb.key]!, time: 0, rate: 0, play: false });
     this.brolls.sync(bw);
     for (const w of bw) {
       const v = this.brolls.element(w.slot);
@@ -388,7 +392,15 @@ export class PreviewEngine {
       n: this.n++,
     };
     // Until the shot's footage is ready, the last picture stays (no black flash on a cut or a seek).
-    if (frame.shot) this.compositor.draw(frame);
+    if (frame.shot) {
+      this.compositor.draw(frame);
+      if (!this.drawn) {
+        this.drawn = true;
+        this.events.onFirstFrame?.();
+        // The footage is in: now the song and the effects.
+        this.audio.release();
+      }
+    }
     this.look?.frame(at);
     if (!this.capturing) {
       this.captions?.render(at, scene.W, scene.H, !this.playing);

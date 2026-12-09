@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DESIGN_INFO } from "@/engine/design";
 import { instantEdit } from "@/engine/instant";
-import type { Aspect, EDL, EditOptions, ManualEdit } from "@/engine/types";
+import { shotDuration, type Aspect, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
 import { api, ApiError, type Me } from "@/lib/client-api";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import type { ProjectDetail } from "@/lib/projects";
@@ -198,13 +198,31 @@ export function Editor({ initial }: { initial: Detail }) {
   // Looks drawn around the cut-out person (Halo, Studio...) need the server's matte: those play the last render.
   const previewable = !liveEdl?.design || DESIGN_INFO[liveEdl.design]?.live !== false;
   const live = Boolean(liveEdl && preview.data && !noPreview && !showRender && previewable);
+  // Under the player, the timeline of what it plays: a change still rendering shows its own shots and text.
+  const shownTimeline = useMemo(
+    () => (version && live && liveEdl && !editing ? liveTimeline(liveEdl, version.timeline, preview.data?.versionId === version.id ? preview.data.edl.shots : undefined) : (version?.timeline ?? null)),
+    [version, live, liveEdl, editing, preview.data],
+  );
   const timeRef = useRef(time);
   timeRef.current = time;
+  // The last render's <video>: its picture covers the live preview until the preview's first frame.
+  const lastVideo = useRef<HTMLVideoElement | null>(null);
+  const wasLive = useRef(live);
   useEffect(() => {
-    // Switching between the render and the live preview: stay at the same moment, paused.
+    if (wasLive.current === live) return;
+    wasLive.current = live;
+    // Switching between the render and the live preview: stay at the same moment, paused. pause() also cancels the
+    // autoplay of a render that lands, so it doesn't start by itself.
     setPlaying(false);
     const p = videoRef.current;
-    if (p) p.currentTime = Math.min(timeRef.current, p.duration || timeRef.current);
+    // The render's own clock where it has one (timeupdate lags a playing video by up to a quarter second).
+    const at = live && lastVideo.current ? lastVideo.current.currentTime : timeRef.current;
+    if (p) {
+      p.currentTime = Math.min(at, p.duration || at);
+      p.pause();
+    }
+    // The preview has taken its cover (a child's effect runs first): let the old <video> go.
+    if (live) lastVideo.current = null;
   }, [live]);
   useEffect(() => {
     setSelShot(null);
@@ -383,12 +401,14 @@ export function Editor({ initial }: { initial: Detail }) {
                         console.warn(`[preview] off: ${why}`);
                         setNoPreview(why);
                       }}
+                      cover={lastVideo}
                       className="size-full cursor-pointer"
                     />
                   ) : (
                     <video
                       ref={(el) => {
                         videoRef.current = el;
+                        if (el) lastVideo.current = el;
                       }}
                       key={version.id}
                       src={version.videoUrl}
@@ -499,7 +519,7 @@ export function Editor({ initial }: { initial: Detail }) {
                 <p className="font-label truncate text-[12.5px] text-fog">
                   {editing && draftApi.draft
                     ? `${draftApi.draft.shots.length} shots · ${draftApi.draft.graphics.length} text · drag to reorder`
-                    : `${version.timeline.shots.length} shots · ${version.timeline.graphics.length} text${version.timeline.music ? " · music" : ""}`}
+                    : `${(shownTimeline ?? version.timeline).shots.length} shots · ${(shownTimeline ?? version.timeline).graphics.length} text${(shownTimeline ?? version.timeline).music ? " · music" : ""}`}
                 </p>
                 <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Timeline zoom">
                   <button type="button" onClick={() => setZoom(ZOOMS[zoomAt - 1]!)} disabled={zoomAt <= 0} aria-label="Zoom out" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
@@ -512,13 +532,13 @@ export function Editor({ initial }: { initial: Detail }) {
                 </div>
               </div>
               <div className="flex gap-2">
-                <TrackLabels music={!editing && Boolean(version.timeline.music)} />
+                <TrackLabels music={!editing && Boolean((shownTimeline ?? version.timeline).music)} />
                 <div ref={scrollerRef} className="scroll-thin min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
                   <div className="p-1" style={{ width: `${zoom * 100}%` }}>
                     {editing ? (
                       <TimelineEditor api={draftApi} selected={selShot} onSelect={setSelShot} selectedGraphic={selGfx} onSelectGraphic={setSelGfx} time={time} onSeek={seek} />
                     ) : (
-                      <TimelineView tl={version.timeline} time={time} onSeek={seek} />
+                      <TimelineView tl={shownTimeline ?? version.timeline} time={time} onSeek={seek} />
                     )}
                   </div>
                 </div>
@@ -798,6 +818,27 @@ function TrackLabels({ music }: { music: boolean }) {
       )}
     </div>
   );
+}
+
+/**
+ * The timeline of an edit the preview plays before its render lands (a chat change, an AI plan), worked out the way the
+ * server sums up a version (lib/projects.ts, timelineOf). A shot keeps its thumbnail only while the version had the same
+ * footage in that place.
+ */
+function liveTimeline(edl: EDL, base: Timeline, was: EDL["shots"] | undefined): Timeline {
+  // The strip's thumbnails stay while the cut is the version's own: shot by shot from the version's data, or by clip
+  // and length while that data is still loading.
+  const sameCut = was
+    ? was.length === edl.shots.length && edl.shots.every((s, i) => s.assetId === was[i]!.assetId && Math.abs(s.in - was[i]!.in) < 0.05)
+    : base.shots.length === edl.shots.length && edl.shots.every((s, i) => s.assetId === base.shots[i]!.clip && Math.abs(shotDuration(s) - base.shots[i]!.d) < 0.05);
+  return {
+    duration: edl.duration,
+    shots: edl.shots.map((s) => ({ d: Math.round(shotDuration(s) * 100) / 100, clip: s.assetId, effect: s.effect, transition: s.transitionIn, speech: s.keepAudio })),
+    graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text || g.value || "" })),
+    music: edl.music?.trackId ?? null,
+    captions: { enabled: edl.captions.enabled, style: edl.captions.style },
+    strip: sameCut ? base.strip : null,
+  };
 }
 
 function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek: (t: number) => void }) {
