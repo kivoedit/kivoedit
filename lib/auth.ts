@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { db } from "@/db";
 import { account, session, user, verification } from "@/db/schema";
+import { canSignUp, INVITE_ONLY } from "./access";
 import { alert } from "./alert";
 import { reserveSignInEmail, sendMagicLinkEmail, SignInEmailLimited } from "./email";
 
@@ -55,8 +56,20 @@ export const auth = betterAuth({
     },
   },
   session: { expiresIn: 60 * 60 * 24 * 30, updateAge: 60 * 60 * 24 },
+  databaseHooks: {
+    user: {
+      create: {
+        // Every new account, by email link or Google, passes the invite list (SIGNUP_ALLOWLIST, lib/access.ts). The
+        // error sends the browser back to the sign-in page with ?error=INVITE_ONLY.
+        before: async (u) => {
+          if (!canSignUp(u.email)) throw new APIError("FORBIDDEN", { code: "INVITE_ONLY", message: INVITE_ONLY });
+        },
+      },
+    },
+  },
   hooks: {
-    // Before a sign-in email goes out: the Turnstile check (when configured), then the per-address limit (lib/email.ts).
+    // Before a sign-in email goes out: the Turnstile check (when configured), the invite list for an address with no
+    // account yet, then the per-address limit (lib/email.ts).
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/sign-in/magic-link") return;
       if (turnstileSiteKey()) {
@@ -67,6 +80,9 @@ export const auth = betterAuth({
       }
       const email = (ctx.body as { email?: unknown } | undefined)?.email;
       if (typeof email === "string" && email.includes("@")) {
+        if (!canSignUp(email) && !(await ctx.context.internalAdapter.findUserByEmail(email.trim()))) {
+          throw new APIError("FORBIDDEN", { code: "INVITE_ONLY", message: INVITE_ONLY });
+        }
         try {
           await reserveSignInEmail(email);
         } catch (e) {

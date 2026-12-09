@@ -42,7 +42,8 @@ edits never use it.
 | Domain | kivoedit.com | ~$10–12 / year |
 
 Hand edits in the timeline editor and agents' `kivoedit_edit_timeline` calls use **no AI at all** — they only cost render
-time on your own server.
+time on your own server. They are unlimited on every plan; `FREE_HAND_EDITS_PER_DAY` can cap them on Free if renders
+start to crowd the server.
 
 ## 3. AI cost per video
 

@@ -11,7 +11,8 @@ import { withJob } from "@/engine/abort";
 /**
  * File storage with two drivers:
  * - local: files on disk under .volt/storage, served through signed URLs by /api/storage/* (development)
- * - s3:    any S3-compatible bucket, e.g. Cloudflare R2 (production). Browser uploads go straight to the bucket.
+ * - s3:    an S3-compatible bucket: Supabase Storage through its S3 API in production. Browser uploads go straight to
+ *          the bucket.
  * Both expose the same signed-URL flow, so the browser and worker code is identical.
  */
 export interface Storage {
@@ -102,19 +103,32 @@ const localDriver: Storage = {
   },
 };
 
-/* ---------------- S3 / R2 driver ---------------- */
+/* ---------------- S3 driver (Supabase Storage) ---------------- */
 
-let s3: S3Client | null = null;
-const client = () =>
-  (s3 ??= new S3Client({
-    region: process.env.S3_REGION || "auto",
+/**
+ * An S3 client for the bucket in S3_* (lib/setup-checks.ts tests the settings with one too). Supabase Storage's S3 API
+ * (https://<project-ref>.storage.supabase.co/storage/v1/s3) needs path-style addresses (the bucket in the path, not in
+ * the host name) and the project's region in S3_REGION.
+ */
+export function makeS3Client(): S3Client {
+  return new S3Client({
+    region: process.env.S3_REGION,
     endpoint: process.env.S3_ENDPOINT || undefined,
     forcePathStyle: true,
     credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "", secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "" },
+    // Checksums only where S3 requires one (DeleteObjects). By default the SDK adds a CRC32 to every upload: in a
+    // presigned PUT link it is the checksum of an empty body (AAAAAA==), which no real upload matches, and a server
+    // upload goes out aws-chunked with the checksum in a trailer. Plain uploads work with every S3-compatible store.
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     // Without these a stalled connection waits forever: 10 s to connect, a minute of silence on the socket, and a
     // 30-minute ceiling on any one request (a 4 GB transfer on a slow link).
     requestHandler: { connectionTimeout: 10_000, socketTimeout: 60_000, requestTimeout: 30 * 60_000, throwOnRequestTimeout: true },
-  }));
+  });
+}
+
+let s3: S3Client | null = null;
+const client = () => (s3 ??= makeS3Client());
 /** Quick calls (HEAD, list, delete) give up after 30 s; every call also stops with the running job (engine/abort.ts). */
 const quick = () => ({ abortSignal: withJob(AbortSignal.timeout(30_000)) });
 const transfer = () => ({ abortSignal: withJob() });

@@ -177,6 +177,14 @@ bash deploy/restore.sh --fetch volt-2026-12-07-0317.sql.gz.gpg --into-live
 
 ## Sign-in protection
 
+- **Invite-only sign-up** (`SIGNUP_ALLOWLIST`): comma-separated addresses that may create an account, and
+  `@example.com` entries for whole domains. While it is set, anyone else is told "KivoEdit is invite-only for now."
+  before a sign-in email goes out, and Google sign-in can't create their account either (checked when the account
+  would be created). People who already have an account always sign in. Empty: anyone can sign up, and production
+  start-up warns.
+- **Founder access** (`FOUNDER_EMAILS`): these accounts get the Pro plan's limits with no subscription while checkout
+  is off (no Whop keys), and Plan & billing shows "Founder access (Pro)". Once checkout is on, founders get the plan
+  they pay for. List founders in `SIGNUP_ALLOWLIST` too, so they can create their accounts.
 - Sign-in emails per address: 3 per 15 minutes and 10 a day, counted in Postgres (Gmail dots and `+tags` count as one address).
 - The Resend quota is counted (`RESEND_DAILY_QUOTA` 100, `RESEND_MONTHLY_QUOTA` 3000: the free plan) and alerts at
   70, 90 and 100%. Raise both when you upgrade Resend.
@@ -195,7 +203,9 @@ All optional; the defaults suit the 2 vCPU server.
 | `ALERT_THROTTLE_MIN` | 15 | Minutes between repeats of the same alert from the app |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | (none) | Bot check on sign-in; off while either is unset |
 | `RESEND_DAILY_QUOTA`, `RESEND_MONTHLY_QUOTA` | 100, 3000 | Your Resend plan's limits, for the quota alerts |
-| `FREE_HAND_EDITS_PER_DAY` | 10 | Timeline edits a Free account can render per 24 hours |
+| `SIGNUP_ALLOWLIST` | (none: open) | Who may create an account; see [Sign-in protection](#sign-in-protection) |
+| `FOUNDER_EMAILS` | (none) | Accounts with Pro's limits while checkout is off |
+| `FREE_HAND_EDITS_PER_DAY` | (none: no limit) | A cap on the timeline edits a Free account can render per 24 hours (each is a full render) |
 | `JOB_DEADLINE_MIN` | 60 | Longest an edit may run before it is stopped and refunded |
 | `MIN_FREE_DISK_GB` | 15 (2 in development) | The worker takes no job with less free disk |
 | `CACHE_MAX_AGE_DAYS` | `RAW_RETENTION_DAYS` + 1 | Age at which the worker's cache files are deleted |

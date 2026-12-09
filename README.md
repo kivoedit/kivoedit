@@ -68,7 +68,9 @@ Storage (dev: .volt/storage · prod: Supabase) ◄──── Worker (npm run w
 - **Web app and MCP** share `lib/actions.ts`, so the app, the API and outside agents behave the same.
 - **Plans** reserve a video when a job is queued and refund it if the job fails. Hand edits on the timeline use no AI
   and no videos.
-- **Accounts**: Better Auth (email links through Resend, Google). **Payments**: Whop. **Storage**: local disk in
+- **Accounts**: Better Auth (email links through Resend, Google). For the private test, `SIGNUP_ALLOWLIST` makes
+  sign-up invite-only and `FOUNDER_EMAILS` gives founders Pro's limits while checkout is off
+  ([docs/OPERATIONS.md](docs/OPERATIONS.md#sign-in-protection)). **Payments**: Whop. **Storage**: local disk in
   development, Supabase Storage through its S3 API in production. **Errors and alerts**: Sentry and a Discord or
   Slack webhook.
 - Each run writes `.volt/jobs/<id>/` with `edl.json` (the plan), `analysis.json` and `report.json` (timings, cost

@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { config } from "@/engine/config";
+import { signupRestricted } from "./access";
+import { billingEnabled } from "./billing-config";
 
 /**
  * Tracks real edits can use: entries in the music library's manifest.json (MUSIC_DIR, default assets/music) whose file
@@ -50,13 +52,17 @@ export function checkEnv(service: "web" | "worker"): void {
   need("BETTER_AUTH_URL", "same as APP_URL");
   if (e.BETTER_AUTH_SECRET && e.BETTER_AUTH_SECRET.length < 32) errors.push("BETTER_AUTH_SECRET — must be at least 32 characters");
   if (e.APP_URL && !e.APP_URL.startsWith("https://")) errors.push("APP_URL — must start with https:// in production");
-  if (e.STORAGE_DRIVER !== "s3") errors.push("STORAGE_DRIVER — must be s3 (Cloudflare R2) in production");
-  for (const k of ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Cloudflare R2 storage");
+  if (e.STORAGE_DRIVER !== "s3") errors.push("STORAGE_DRIVER — must be s3 (Supabase Storage) in production");
+  for (const k of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Supabase Storage (Storage → Settings → S3 Connection)");
+  if (e.S3_REGION === "auto" && e.S3_ENDPOINT?.includes(".supabase.co"))
+    warnings.push("S3_REGION=auto — use the region shown on Supabase's S3 Connection page (e.g. us-east-1)");
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
   if (!e.GROQ_API_KEY)
     warnings.push("GROQ_API_KEY missing — edits use the basic rule-based editor and have no captions (talking clips are still cut at pauses found in the audio)");
   if (service === "web" && !(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET)) warnings.push("Google sign-in not configured — email links only");
+  if (service === "web" && !signupRestricted()) warnings.push("SIGNUP_ALLOWLIST is empty — sign-up is open to anyone");
+  if (service === "web" && e.FOUNDER_EMAILS?.trim() && billingEnabled()) warnings.push("FOUNDER_EMAILS is ignored while checkout is on — founders get the plan they pay for");
   if (service === "web" && !(e.WHOP_API_KEY && e.WHOP_PLAN_CREATOR_MONTHLY)) warnings.push("Whop not configured (WHOP_API_KEY / WHOP_PLAN_*) — upgrades disabled");
   if (service === "web" && e.WHOP_API_KEY && !e.WHOP_WEBHOOK_SECRET) errors.push("WHOP_WEBHOOK_SECRET — required when Whop is configured, or paid plans never activate");
   if (e.WHOP_API_KEY && e.WHOP_ENVIRONMENT === "sandbox") warnings.push("WHOP_ENVIRONMENT=sandbox — checkout uses test payments");

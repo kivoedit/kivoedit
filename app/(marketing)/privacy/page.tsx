@@ -8,7 +8,8 @@ export default function PrivacyPage() {
   const l = legal();
   const providers: Array<[string, string, string]> = [
     ["Groq", "Views small still frames of your clips to find the best moments, transcribes speech for captions, and plans edits from text", "API terms: inputs aren't used for training"],
-    ["Cloudflare (R2)", "Stores uploads, finished videos and thumbnails", "Encrypted at rest"],
+    ["Supabase (Storage)", "Stores uploads, finished videos and thumbnails", "Encrypted at rest"],
+    ["Cloudflare (R2)", "Keeps an off-site copy of our database backups", "Encrypted on our server before upload"],
     ["Whop", "Checkout, subscriptions and payouts", "Handles your card details — we never see them"],
     ["Resend", "Sends sign-in links and service emails", "Your email address only"],
     ["Cloudflare (Turnstile)", "Checks that sign-ins come from a person, not a bot", "Only on the sign-in page"],

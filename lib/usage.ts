@@ -1,14 +1,16 @@
 import { and, eq, gte, sql as dsql } from "drizzle-orm";
 import { db, withUserLock, type Exec } from "@/db";
 import { usage, user } from "@/db/schema";
+import { effectivePlan, isFounder } from "./access";
 import { newId } from "./id";
-import { planOf, type Plan } from "./plans";
+import { planOf, PLANS, type Plan } from "./plans";
 
 export const currentPeriod = (d = new Date()) => d.toISOString().slice(0, 7);
 
+/** The plan a user's limits come from: their own, or Pro for a founder while checkout is off (lib/access.ts). */
 export async function userPlan(userId: string): Promise<Plan> {
-  const [row] = await db.select({ plan: user.plan }).from(user).where(eq(user.id, userId));
-  return planOf(row?.plan);
+  const [row] = await db.select({ plan: user.plan, email: user.email }).from(user).where(eq(user.id, userId));
+  return effectivePlan(planOf(row?.plan), row?.email);
 }
 
 /**
@@ -22,17 +24,21 @@ function quotaWindowStart(periodStart: Date | null | undefined, now = new Date()
   return monthStart;
 }
 
-/** Videos used in the plan's window: lifetime for Free, the current billing period for paid plans. */
+/**
+ * Videos used in the plan's window: lifetime for Free, the current billing period for paid plans. A founder (while
+ * checkout is off) gets Pro's monthly allowance.
+ */
 export async function quota(userId: string, exec: Exec = db) {
-  const [row] = await exec.select({ plan: user.plan, periodStart: user.planPeriodStart, renewsAt: user.planRenewsAt }).from(user).where(eq(user.id, userId));
-  const plan = planOf(row?.plan);
+  const [row] = await exec.select({ plan: user.plan, email: user.email, periodStart: user.planPeriodStart, renewsAt: user.planRenewsAt }).from(user).where(eq(user.id, userId));
+  const founder = isFounder(row?.email);
+  const plan = founder ? PLANS.pro : planOf(row?.plan);
   const since = plan.period === "lifetime" ? null : quotaWindowStart(row?.periodStart);
   const [sum] = await exec
     .select({ n: dsql<number>`coalesce(sum(${usage.delta}), 0)::int` })
     .from(usage)
     .where(since ? and(eq(usage.userId, userId), gte(usage.createdAt, since)) : eq(usage.userId, userId));
   const used = Math.max(0, sum?.n ?? 0);
-  return { plan, used, limit: plan.videos, remaining: Math.max(0, plan.videos - used), since, renewsAt: row?.renewsAt ?? null };
+  return { plan, founder, used, limit: plan.videos, remaining: Math.max(0, plan.videos - used), since, renewsAt: row?.renewsAt ?? null };
 }
 
 /** Reserve videos when a job is queued; refunded automatically if the job fails. */

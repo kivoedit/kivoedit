@@ -38,6 +38,8 @@ export function uploadFile(url: string, file: File, contentType: string, onProgr
 export interface Me {
   user: { id: string; name: string; email: string; image?: string | null };
   plan: import("./plans").Plan;
+  /** Founder access (FOUNDER_EMAILS, while checkout is off): `plan` is Pro, with no subscription. */
+  founder: boolean;
   usage: { used: number; limit: number; remaining: number; period: "lifetime" | "month"; since: string | null; renewsAt: string | null };
   subscription: {
     /** After a plan switch: the plan that takes over when this one ends. */

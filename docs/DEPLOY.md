@@ -92,7 +92,7 @@ bash deploy/setup-server.sh
 ```bash
 cd /opt/kivoedit
 cp .env.production.example .env.production
-nano .env.production        # fill everything from steps 1–8
+nano .env.production        # fill everything from steps 1–8, plus SIGNUP_ALLOWLIST and FOUNDER_EMAILS
 openssl rand -base64 48      # use for BETTER_AUTH_SECRET
 openssl rand -hex 24         # use for POSTGRES_PASSWORD (also inside DATABASE_URL)
 bash deploy/deploy.sh
@@ -104,6 +104,10 @@ and within a minute `"worker":{"ok":true,…}` (the worker's heartbeat) and the 
 `setup-server.sh` printed a **backup passphrase** notice: copy `/etc/kivoedit/backup.pass` into your password manager
 now — every backup is encrypted with it. Then set up alerts, off-site backups and the uptime check:
 [docs/OPERATIONS.md](OPERATIONS.md).
+
+For the private test, set `SIGNUP_ALLOWLIST` to the founders' addresses (only they can create accounts) and
+`FOUNDER_EMAILS` to the same addresses (Pro's limits while checkout is off):
+[docs/OPERATIONS.md](OPERATIONS.md#sign-in-protection).
 
 If something is missing, the web/worker container stops with a clear list of missing settings:
 ```bash
@@ -196,6 +200,8 @@ Grow when a measured trigger trips, not on a date: `/api/health` shows how long 
 - [ ] Terms & Privacy reviewed by a lawyer; support email set
 - [ ] Optional: licensed music added to `assets/music/manifest.json`, next to the 7 generated tracks
 - [ ] `ALLOW_DEV_PLAN_SWITCH=false`, `ALLOW_PRIVATE_URLS=false`, `WHOP_ENVIRONMENT=production`
+- [ ] Sign-up: `SIGNUP_ALLOWLIST` lists exactly who may join (an unlisted address is told it's invite-only), or is
+      emptied on purpose for the public launch
 - [ ] `ALERT_WEBHOOK_URL` set, and a test alert arrives ([docs/OPERATIONS.md](OPERATIONS.md#alerts))
 - [ ] `SENTRY_DSN` set, a test event arrives, and the DSN has a rate limit ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry))
 - [ ] Backup passphrase in your password manager, off-site bucket set, one restore rehearsed with `deploy/restore.sh`

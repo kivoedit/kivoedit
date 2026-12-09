@@ -575,10 +575,13 @@ export function describeEdit(edit: ManualEdit): string {
   return parts.join(" · ") || "Edit";
 }
 
-/** Timeline (hand) edits a Free account may render per 24 hours. */
-export const freeHandEditsPerDay = () => {
-  const n = Number(process.env.FREE_HAND_EDITS_PER_DAY);
-  return process.env.FREE_HAND_EDITS_PER_DAY && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 10;
+/**
+ * Timeline (hand) edits a Free account may render per 24 hours: FREE_HAND_EDITS_PER_DAY when it is a positive number,
+ * otherwise null, no limit (the default: hand edits use no AI). Each one is still a full render, hence the option.
+ */
+export const freeHandEditsPerDay = (): number | null => {
+  const n = Math.floor(Number(process.env.FREE_HAND_EDITS_PER_DAY));
+  return Number.isFinite(n) && n > 0 ? n : null;
 };
 
 /** Change an edit from the chat, a quick-fix button or the format picker. Each video includes free revisions by plan. */
@@ -624,9 +627,9 @@ export async function startRevision(
         throw new HttpError(400, `The timeline is ${Math.round(seconds)} s long. Videos can be up to ${cap} s: trim or remove some shots.`, "too_long");
       }
     }
-    if (manual && q.plan.id === "free") {
-      // Free hand edits still cost a full render, so the Free plan gets a daily allowance (paid plans: unlimited).
-      const allowance = freeHandEditsPerDay();
+    const allowance = manual && q.plan.id === "free" ? freeHandEditsPerDay() : null;
+    if (allowance !== null) {
+      // A cap on Free hand edits, when FREE_HAND_EDITS_PER_DAY sets one (paid plans: never).
       const [row] = await tx
         .select({ n: count() })
         .from(jobs)
