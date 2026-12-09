@@ -106,7 +106,8 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "captions.fonts", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "looks.slam", "looks.gold", "looks.halo", "looks.studio", "looks.explainer", "looks.ribbon", "looks.collage", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
+  // Every test this file runs (the source is the list, so a new test needs no second entry here).
+  const known = new Set([...readFileSync(path.join(process.cwd(), "scripts", "skills-check.ts"), "utf8").matchAll(/await test\("([a-z0-9.-]+)"/g)].map((m) => m[1]!));
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
