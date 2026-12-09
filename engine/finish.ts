@@ -63,7 +63,7 @@ export function planKeywords(words: TimelineWord[], labels: string[], duration: 
   const other = words.filter((w) => !LATIN.test(clean(w.text))).length > words.length / 2;
   const lens = other ? words.map((w) => clean(w.text).length).sort((a, b) => a - b) : [];
   const long = other ? Math.max(4, (lens[Math.floor(lens.length / 2)] ?? 3) + 2) : 8;
-  const out: string[] = [];
+  const out: Array<{ key: string; s: number }> = [];
   let i = 0;
   while (i < words.length) {
     // A phrase: words until a pause, or about 1.4 s.
@@ -72,11 +72,13 @@ export function planKeywords(words: TimelineWord[], labels: string[], duration: 
     while (j < words.length && words[j]!.start - words[j - 1]!.end < 0.3 && words[j]!.end - words[i]!.start < 1.4) phrase.push(words[j++]!);
     i = j;
     const best = phrase.map((w) => ({ w, s: wordWeight(w, labelWords, long) })).sort((a, b) => b.s - a.s)[0];
-    if (best && best.s >= 1.2) out.push(keyOf(best.w));
+    if (best && best.s >= 1.2) out.push({ key: keyOf(best.w), s: best.s });
   }
-  // Never more than one every ~1.8 s on average: the strongest stay.
+  // Never more than one every ~1.8 s on average: the strongest stay (ties: the earlier), in the order they're said.
   const cap = Math.max(3, Math.round(duration / 1.8));
-  return out.slice(0, Math.max(cap, 0));
+  if (out.length <= cap) return out.map((k) => k.key);
+  const strong = new Set([...out.keys()].sort((a, b) => out[b]!.s - out[a]!.s || a - b).slice(0, cap));
+  return out.filter((_, k) => strong.has(k)).map((k) => k.key);
 }
 
 /**

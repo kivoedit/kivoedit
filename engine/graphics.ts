@@ -23,6 +23,8 @@ const WHITE = "#FFFFFF";
 
 // Not counting the progress bar. "subtle" leaves room for a hook plus three point labels (a typical 3-tips video).
 const LIMITS: Record<Exclude<GraphicsLevel, "off">, number> = { subtle: 4, rich: 7 };
+/** On longer videos, at most one graphic every this many seconds (never fewer than LIMITS). */
+const SPACING: Record<Exclude<GraphicsLevel, "off">, number> = { subtle: 18, rich: 9 };
 const MIN_DUR: Record<Graphic["type"], number> = { hook: 1.4, callout: 1.4, number: 1.3, list: 2, emphasis: 0.7, cta: 1.5, progress: 1 };
 const CENTER = new Set<Graphic["type"]>(["number", "emphasis", "list"]);
 
@@ -61,13 +63,15 @@ export function rulesGraphics(duration: number, words: Word[], level: GraphicsLe
   return out;
 }
 
-/** Clamp, de-overlap and cap graphics so the screen never gets cluttered. */
-/** `talking`: labels, numbers, lists and emphasis share the top band on talking videos, so they never overlap there. */
-/** `dense`: a designed look, which puts a beat on every key phrase (they arrive already one at a time). */
+/**
+ * Clamp, de-overlap and cap graphics so the screen never gets cluttered. `talking`: labels, numbers, lists and emphasis
+ * share the top band on talking videos, so they never overlap there. `dense`: a designed look, which puts a beat on
+ * every key phrase (they arrive already one at a time).
+ */
 export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel, talking = false, dense = false): Graphic[] {
   if (level === "off") return [];
   const minDur = (t: Graphic["type"]) => (dense && t !== "hook" && t !== "cta" && t !== "progress" ? Math.min(MIN_DUR[t], 0.9) : MIN_DUR[t]);
-  const limit = dense ? Math.max(LIMITS[level], Math.ceil(duration / 2) + 3) : LIMITS[level];
+  const limit = dense ? Math.max(LIMITS[level], Math.ceil(duration / 2) + 3) : Math.max(LIMITS[level], Math.round(duration / SPACING[level]));
   const sorted = graphics
     .map((g) => ({
       ...g,
@@ -83,7 +87,6 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
     .sort((a, b) => a.start - b.start);
 
   const out: Graphic[] = [];
-  let count = 0;
   // The hook owns the opening: nothing else pops up while it's on screen. A place label waits for it to finish;
   // numbers and emphasis words are tied to the moment they're said, so they're dropped instead.
   const hookEnd = sorted.find((g) => g.type === "hook" && g.start < 1)?.end ?? 0;
@@ -98,15 +101,26 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
       if (g.type !== "callout" || hookEnd + 0.15 + len > duration) continue;
       g = { ...g, start: hookEnd + 0.15, end: hookEnd + 0.15 + len };
     }
-    if (count >= limit) continue;
     // Never two centre graphics, two hooks or two callouts on screen at once (on talking videos, nothing in the top band).
     const band = (type: Graphic["type"]) => CENTER.has(type) || (talking && type === "callout");
     const clash = out.some((x) => x.start < g.end && g.start < x.end && (x.type === g.type || (band(x.type) && band(g.type))));
     if (clash) continue;
     out.push(g);
-    count++;
   }
-  return out;
+  // Over the cap: the hook and the call to action stay, and the rest are thinned evenly over the video (keeping the
+  // first ones put every graphic of a long video in its first twenty seconds).
+  const counted = out.filter((g) => g.type !== "progress");
+  if (counted.length <= limit) return out;
+  const keep = new Set(counted.filter((g) => g.type === "hook" || g.type === "cta"));
+  const rest = counted.filter((g) => !keep.has(g));
+  const n = Math.max(0, limit - keep.size);
+  for (let k = 0; k < n; k++) {
+    const target = ((k + 0.5) / n) * duration;
+    let best: Graphic | null = null;
+    for (const g of rest) if (!keep.has(g) && (!best || Math.abs(g.start - target) < Math.abs(best.start - target))) best = g;
+    if (best) keep.add(best);
+  }
+  return out.filter((g) => g.type === "progress" || keep.has(g));
 }
 
 /* ---------------- rendering ---------------- */

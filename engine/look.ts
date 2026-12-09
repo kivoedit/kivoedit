@@ -8,7 +8,7 @@ import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { cleanMatte, matteAvailable, MatteFrames, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
-import { shotJoinList } from "./timeline";
+import { cutTimes, shotJoinList } from "./timeline";
 import type { EDL, Graphic } from "./types";
 
 /**
@@ -114,6 +114,16 @@ export interface LookDrawing {
 }
 
 /**
+ * A section's head for its loop, on a coarse grid (about 30 px across, 40 px down): a ring a third of the frame wide
+ * doesn't show a shift that small, and sections of the same colour whose speaker barely moved (a locked-off camera, no
+ * punch-ins) then share one loop instead of each drawing its own.
+ */
+function loopHead(h: HeadBox): HeadBox {
+  const snap = (v: number, step: number) => Math.round(v / step) * step;
+  return { ...h, x: snap(h.x, 0.028), y: snap(h.y, 0.02), w: snap(h.w, 0.04), ...(h.top != null ? { top: snap(h.top, 0.02) } : {}) };
+}
+
+/**
  * Every drawing a look needs for this plan (pure): each beat on its own (its times starting at 0), each colour's set,
  * each section's loop, named by what they're drawn from so a new version finds the ones that didn't change.
  */
@@ -145,7 +155,7 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
     const { fps: lfps, seconds } = info.loop;
     plan.scenes.forEach((s, i) => {
       const loopText = look === "ribbon" ? ribbonText(plan.beats, s, i) : undefined;
-      const data: DesignData = { ...plan, part: "loop", variant: s.variant, duration: seconds, head: s.head ?? plan.head, beats: [], scenes: [], captions: null, icons: {}, loopSeconds: seconds, ...(loopText ? { loopText } : {}) };
+      const data: DesignData = { ...plan, part: "loop", variant: s.variant, duration: seconds, head: loopHead(s.head ?? plan.head), beats: [], scenes: [], captions: null, icons: {}, loopSeconds: seconds, ...(loopText ? { loopText } : {}) };
       const name = `look-loop-${keyOf({ v, data, lfps })}`;
       loops.push(name);
       add({ name, ext: "mov", job: { html: page, data, width: W, height: H, fps: lfps, duration: seconds, band: true } });
@@ -212,14 +222,14 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const fps = 15;
   const ranges = always ? undefined : matteRanges(plan.beats);
   const matteOpts = always ? { side: ALWAYS_SIDE, clean: true, fill: true } : {};
-  const matteName = `look-matte-${keyOf({ v: 4, cut: cache.cut, fps, ranges: ranges ?? "all", ...matteOpts })}`;
+  const matteName = `look-matte-${keyOf({ v: 5, cut: cache.cut, fps, ranges: ranges ?? "all", ...matteOpts })}`;
   const hit = await fromCache(cache.dir, [`${matteName}.json`, `${matteName}.mkv`]);
   const saved = hit ? await readCachedJson<Matte>(hit[0]!) : null;
   const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
   const matteP: Promise<Matte> = cached
     ? Promise.resolve(cached)
     : t("matte", async () => {
-        const m = await personMatte(clean, path.join(dir, "look-matte.mkv"), { ...size, fps, ...(ranges ? { ranges } : {}), ...matteOpts });
+        const m = await personMatte(clean, path.join(dir, "look-matte.mkv"), { ...size, fps, ...(ranges ? { ranges } : {}), ...matteOpts, steady: true, cuts: cutTimes(edl.shots, edl.fps) });
         const file = await fileIntoCache(cache.dir, `${matteName}.mkv`, m.file);
         await jsonIntoCache(cache.dir, `${matteName}.json`, { ...m, file });
         return { ...m, file };

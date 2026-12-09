@@ -284,6 +284,137 @@ const median = (xs: number[]) => {
   return s[Math.floor(s.length / 2)]!;
 };
 
+/** How many frames either side are weighed when mending a dropout (seconds: 3 frames at 15 a second). */
+const STEADY_SECONDS = 0.2;
+/**
+ * A cut inside a clip: the picture changes by more than this from one frame to the next (mean, per channel, of 255),
+ * and by STEADY_JUMP times more than it did the frame before (handheld footage moves by 20-30 a frame, steadily).
+ */
+const STEADY_CUT = 30;
+const STEADY_JUMP = 2.5;
+
+/**
+ * Brief dropouts mended. MODNet sometimes loses part of a person for a frame or a few (the lit top of a light headscarf
+ * against a light wall, mostly as they move), which a new background shows as a bite out of them. Each pixel is put
+ * back to the median of the frames around it (`radius` either side, in the same shot), when the person had it both
+ * before and after this frame: a lapse shorter than that comes back, while anything that lasts (a fold of cloth,
+ * someone leaning in) stays as the model saw it, and an edge moving one way keeps exactly its place (also where the
+ * window can't be centred, at the ends of a shot). It only ever adds: a hand waving quickly is never taken out. Frames go in in order and come out `2 * radius` frames later (a window starts
+ * with the shot at its first frames); `fix` reshapes each frame it changed (filling holes).
+ */
+export class SteadyMatte {
+  private frames: Array<{ alpha: Uint8Array; shot: number; real: boolean }> = [];
+  /** Stream index of frames[0], and of the next frame to come out. */
+  private first = 0;
+  private next = 0;
+  private shot = 0;
+  private lastRgb: Uint8Array | null = null;
+  private lastChange = 0;
+  /** Frames it changed. */
+  mended = 0;
+
+  constructor(
+    private readonly plane: number,
+    private readonly radius: number,
+    private readonly fix?: (alpha: Uint8Array) => Uint8Array,
+  ) {}
+
+  /**
+   * The next frame in: its matte, and its picture (rgb24 at the matte's size, to see cuts), or null for a frame left
+   * empty on purpose (never mended, and never mends another). `cut`: it starts a new shot (a sudden jump in the picture
+   * counts as one too). Out: the frames now final, in order.
+   */
+  push(alpha: Uint8Array, rgb: Uint8Array | null, cut = false): Uint8Array[] {
+    const change = rgb && this.lastRgb ? meanChange(this.lastRgb, rgb) : 0;
+    if (cut || (change > STEADY_CUT && change > STEADY_JUMP * this.lastChange)) this.shot++;
+    this.lastChange = change;
+    if (rgb) (this.lastRgb ??= new Uint8Array(rgb.length)).set(rgb);
+    else this.lastRgb = null;
+    this.frames.push({ alpha, shot: this.shot, real: Boolean(rgb) });
+    const out: Uint8Array[] = [];
+    while (this.first + this.frames.length - 1 - this.next >= 2 * this.radius) out.push(this.emit());
+    return out;
+  }
+
+  /** The frames still held, at the end. */
+  flush(): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    while (this.next < this.first + this.frames.length) out.push(this.emit());
+    return out;
+  }
+
+  private emit(): Uint8Array {
+    const got = this.mend(this.next - this.first);
+    this.next++;
+    const drop = this.next - 2 * this.radius - this.first;
+    if (drop > 0) {
+      this.frames.splice(0, drop);
+      this.first += drop;
+    }
+    return got;
+  }
+
+  private mend(i: number): Uint8Array {
+    const f = this.frames[i]!;
+    if (!f.real) return f.alpha;
+    const r = this.radius;
+    // The frames of this shot around it: centred, or starting (ending) with the shot near its first (last) frames.
+    const same = (j: number) => j >= 0 && j < this.frames.length && this.frames[j]!.real && this.frames[j]!.shot === f.shot;
+    let lo = i;
+    let hi = i;
+    while (i - lo < 2 * r && same(lo - 1)) lo--;
+    while (hi - i < 2 * r && same(hi + 1)) hi++;
+    let size = Math.min(2 * r + 1, hi - lo + 1);
+    if (size % 2 === 0) size--;
+    if (size < 3) return f.alpha;
+    const start = Math.max(lo, Math.min(i - (size >> 1), hi - size + 1));
+    const win = this.frames.slice(start, start + size).map((g) => g.alpha);
+    const mid = size >> 1;
+    const self = i - start;
+    const a = f.alpha;
+    const vals = new Uint8Array(size);
+    let out: Uint8Array | null = null;
+    for (let p = 0; p < this.plane; p++) {
+      const v = a[p]!;
+      if (v >= 250) continue;
+      // Only a pixel most of the others have more of, before this frame and after it, can rise.
+      let above = 0;
+      let early = false;
+      let late = false;
+      for (let k = 0; k < size; k++)
+        if (win[k]![p]! > v + 4) {
+          above++;
+          if (k < self) early = true;
+          else if (k > self) late = true;
+        }
+      if (above <= mid || !early || !late) continue;
+      for (let k = 0; k < size; k++) {
+        // Insertion sort: a handful of values.
+        const x = win[k]![p]!;
+        let j = k;
+        while (j > 0 && vals[j - 1]! > x) (vals[j] = vals[j - 1]!), j--;
+        vals[j] = x;
+      }
+      const m = vals[mid]!;
+      if (m > v + 4) (out ??= new Uint8Array(a))[p] = m;
+    }
+    if (!out) return a;
+    this.mended++;
+    return this.fix ? this.fix(out) : out;
+  }
+}
+
+/** Mean change between two rgb24 pictures, per channel (of 255), from every seventh pixel. */
+function meanChange(a: Uint8Array, b: Uint8Array): number {
+  let sum = 0;
+  let n = 0;
+  for (let q = 0; q + 2 < a.length; q += 21) {
+    sum += Math.abs(a[q]! - b[q]!) + Math.abs(a[q + 1]! - b[q + 1]!) + Math.abs(a[q + 2]! - b[q + 2]!);
+    n += 3;
+  }
+  return n ? sum / n : 0;
+}
+
 /** Matte frames by time (MatteFrames.at), with how many pixels are inside the cut-out. */
 export type MatteFrames = Map<number, { alpha: Uint8Array; on: number }>;
 export const MatteFrames = {
@@ -301,7 +432,8 @@ export const MatteFrames = {
  * that isn't of people, where the model would otherwise outline odd shapes). `stats` = the shape of every matte
  * (Matte.frames, measured before `fill`); `fill` = small holes inside the person filled in (fillHoles). `keep` collects
  * every frame's matte as the model and `clean` left it (by MatteFrames.at); `known` reuses such frames from an earlier
- * pass over the same video with the same `clean`, instead of running the model on them again.
+ * pass over the same video with the same `clean`, instead of running the model on them again. `steady` = brief
+ * dropouts mended from the frames either side (SteadyMatte), never across `cuts` (seconds where the picture cuts).
  */
 export async function personMatte(
   video: string,
@@ -319,6 +451,8 @@ export async function personMatte(
     known?: MatteFrames;
     /** The model's input, short side (default 224): larger draws a finer edge and costs about as much more as its pixels. */
     side?: number;
+    steady?: boolean;
+    cuts?: number[];
   },
 ): Promise<Matte> {
   const { ort, s } = await getSession();
@@ -343,6 +477,15 @@ export async function personMatte(
   let reused = 0;
   let withPerson = 0;
   let runMs = 0;
+  // Every frame goes out through `put`, in order (the mending holds a few back to see what comes after them).
+  const steady = opts.steady ? new SteadyMatte(plane, Math.max(1, Math.round(STEADY_SECONDS * fps)), opts.fill ? (a) => fillHoles(a, w, h) : undefined) : null;
+  const cutAt = new Set((opts.cuts ?? []).map((c) => Math.round(c * fps)));
+  let index = 0;
+  const put = (alpha: Uint8Array, rgb: Uint8Array | null) => {
+    if (!steady) writeSync(out, alpha);
+    else for (const a of steady.push(alpha, rgb, cutAt.has(index))) writeSync(out, a);
+    index++;
+  };
 
   const model = async (rgb: Buffer) => {
     // MODNet input: RGB scaled to [-1, 1], channels first.
@@ -394,7 +537,7 @@ export async function personMatte(
       const count = Math.min(CHUNK, total - first);
       const times = Array.from({ length: count }, (_, k) => (first + k) / fps);
       if (!times.some(wanted)) {
-        for (let k = 0; k < count; k++) writeSync(out, empty);
+        for (let k = 0; k < count; k++) put(empty, null);
         continue;
       }
       await ffmpeg(["-v", "error", "-y", "-ss", (first / fps).toFixed(3), "-i", video, "-frames:v", String(count), "-vf", `fps=${fps},scale=${w}:${h}:flags=bilinear`, "-f", "rawvideo", "-pix_fmt", "rgb24", rgbFile]);
@@ -403,13 +546,14 @@ export async function personMatte(
         for (let k = 0; k < count; k++) {
           const got = readSync(fd, frame, 0, frameBytes, null);
           // Past the last decoded frame (rounding at the very end): hold an empty matte.
-          if (got !== frameBytes || !wanted(times[k]!)) writeSync(out, empty);
-          else writeSync(out, await infer(frame, times[k]!));
+          if (got !== frameBytes || !wanted(times[k]!)) put(empty, null);
+          else put(await infer(frame, times[k]!), frame);
         }
       } finally {
         closeSync(fd);
       }
     }
+    for (const a of steady?.flush() ?? []) writeSync(out, a);
     closeSync(out);
     await ffmpeg(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", `${w}x${h}`, "-r", String(fps), "-i", grayFile, "-c:v", "ffv1", outFile]);
   } finally {
@@ -420,7 +564,7 @@ export async function personMatte(
     }
     await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }
-  if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran - reused}/${total} frames through the model (${reused} reused), ${(runMs / Math.max(1, ran - reused)).toFixed(1)} ms each`);
+  if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran - reused}/${total} frames through the model (${reused} reused), ${(runMs / Math.max(1, ran - reused)).toFixed(1)} ms each${steady ? `, ${steady.mended} mended` : ""}`);
 
   const head = heads.length ? { x: median(heads.map((b) => b.x)), y: median(heads.map((b) => b.y)), w: median(heads.map((b) => b.w)), top: median(heads.map((b) => b.top ?? b.y)) } : null;
   return { file: outFile, fps, width: w, height: h, head, coverage: ran ? withPerson / ran : 0, ...(opts.stats ? { frames: shapes } : {}) };

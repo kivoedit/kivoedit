@@ -4,7 +4,7 @@ import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, personMatte, type Matte, type MatteFrames, type MatteShape } from "./segment";
-import { shotJoinList } from "./timeline";
+import { cutTimes, shotJoinList } from "./timeline";
 import { shotDuration, type EDL } from "./types";
 
 /**
@@ -192,7 +192,7 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
   const D = edl.duration;
   const clean = await t("join", () => joinShots(edl, segFiles, dir));
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const key = keyOf({ v: 5, cut: cache.cut, pieces, windows, outline: wantOutline });
+  const key = keyOf({ v: 6, cut: cache.cut, pieces, windows, outline: wantOutline });
   const name = `cutfx-matte-${key}`;
   const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
   const kept = hit ? await readCachedJson<Saved>(hit[0]!) : null;
@@ -210,7 +210,7 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
     // 2. The matte proper, only where something will be drawn.
     const draw = wantOutline ? verdict.ranges : within(windows, verdict.ranges);
     if (!draw.length) throw new Error("the trail's shots have no clear person in them");
-    const made = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true, known: seen }));
+    const made = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true, known: seen, steady: true, cuts: cutTimes(edl.shots, edl.fps) }));
     const matte = { ...made, file: await fileIntoCache(cache.dir, `${name}.mkv`, made.file) };
     saved = { matte, ranges: verdict.ranges, clean: verdict.clean, judged: pieces.length };
     await jsonIntoCache(cache.dir, `${name}.json`, saved);

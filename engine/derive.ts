@@ -263,7 +263,9 @@ export function deriveEdl(
     const len = Math.max(0.5, g.end - g.start);
     return g.end > duration && g.type !== "progress" ? { ...g, start: Math.max(0, duration - len), end: duration } : g;
   });
-  const graphics = sanitizeGraphics(fitted, duration, "rich", previous.talking ?? false);
+  // A designed look's beats come one every couple of seconds (finalize.ts sizes them the same way).
+  const dense = options.design !== "none" && options.graphics !== "off";
+  const graphics = sanitizeGraphics(fitted, duration, "rich", previous.talking ?? false, dense);
   const edl: EDL = {
     ...previous,
     ...size,

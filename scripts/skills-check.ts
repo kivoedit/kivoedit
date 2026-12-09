@@ -12,7 +12,7 @@ import { buildAss } from "../engine/captions";
 import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
 import { config, loadEnv } from "../engine/config";
 import { ffmpeg, probe } from "../engine/ffmpeg";
-import { graphicsEvents } from "../engine/graphics";
+import { graphicsEvents, sanitizeGraphics } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
@@ -29,7 +29,7 @@ import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
 import { fontUrl, renderHtmlLayers } from "../engine/html-layer";
-import { fillHoles, matteAvailable, personMatte, shapeOf } from "../engine/segment";
+import { fillHoles, matteAvailable, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
@@ -302,6 +302,42 @@ await test("cutout.shape", () => {
   assert(f.holes < s.holes && f.holes > 0.1, `holes went from ${s.holes.toFixed(3)} to ${f.holes.toFixed(3)}`);
   return `area ${s.area.toFixed(3)}, holes ${s.holes.toFixed(3)} → ${f.holes.toFixed(3)} filled, ragged ${s.ragged.toFixed(1)}`;
 });
+await test("cutout.steady", () => {
+  // A person (a disc) over 30 matte frames: a two-frame bite, a hand there for one frame, a steady move, a cut to
+  // another shot and a frame left empty on purpose. The repair must put back the bite and touch nothing else.
+  const w = 64;
+  const h = 64;
+  const disc = (cx: number, cy: number, r: number, out?: (x: number, y: number) => boolean) => {
+    const a = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.hypot(x - cx, y - cy) < r && !out?.(x, y)) a[y * w + x] = 255;
+    return a;
+  };
+  const frames: Uint8Array[] = [];
+  for (let i = 0; i < 30; i++) {
+    if (i === 4 || i === 5) frames.push(disc(32, 32, 16, (x, y) => x < 28 && y < 28));
+    else if (i === 7) {
+      const a = disc(32, 32, 16);
+      for (let y = 6; y < 14; y++) for (let x = 52; x < 60; x++) a[y * w + x] = 255;
+      frames.push(a);
+    } else if (i < 10) frames.push(disc(32, 32, 16));
+    else if (i < 20) frames.push(disc(32 + (i - 10) * 2, 32, 16));
+    else if (i === 25) frames.push(new Uint8Array(w * h));
+    else frames.push(disc(12, 32, 10));
+  }
+  const grey = new Uint8Array(w * h * 3).fill(128);
+  const st = new SteadyMatte(w * h, 3);
+  const out: Uint8Array[] = [];
+  frames.forEach((a, i) => out.push(...st.push(a, i === 25 ? null : grey, i === 20)));
+  out.push(...st.flush());
+  assert(out.length === 30, `${out.length} frames came out of 30`);
+  const at = (i: number, x: number, y: number) => out[i]![y * w + x]!;
+  assert(at(4, 24, 24) === 255 && at(5, 24, 24) === 255 && frames[4]![24 * w + 24] === 0, "the bite in frames 4 and 5 wasn't put back");
+  assert(at(7, 56, 10) === 255, "the hand that was there for one frame was taken out");
+  for (let i = 10; i < 20; i++) assert(out[i]!.every((v, p) => v === frames[i]![p]), `frame ${i} of the steady move was changed`);
+  assert([20, 21, 22].every((i) => at(i, 32, 32) === 0), "the person from the shot before the cut was put into the next shot");
+  assert(out[25]!.every((v) => v === 0), "the frame left empty on purpose was filled");
+  return `a 2-frame bite put back (${st.mended} frames mended); a one-frame hand, a steady move, a cut and an empty frame left as they were`;
+});
 await test("cutfx.plan", () => {
   // 140 bpm, an intro holding 0.429-2.143 s, then six 2 s shots.
   const bi = 60 / 140;
@@ -513,6 +549,28 @@ await test("captions.fonts", () => {
     assert(Math.abs(measured - (LINE_HEIGHTS[family] ?? 0)) < 0.001, `${family}: line height ${measured}, engine/fonts.ts says ${LINE_HEIGHTS[family]}`);
   }
   return `${Object.keys(BUNDLED_FONTS).length} fonts bundled, line heights match`;
+});
+await test("graphics.cap", () => {
+  // A 72 s talking video with a point every 3 s: the cap grows with the length and is spread over the whole video,
+  // and a designed look (a beat on every key phrase) keeps every one.
+  const D = 72;
+  const many: Graphic[] = [
+    { type: "hook", start: 0, end: 2, text: "The big idea" },
+    ...Array.from({ length: 22 }, (_, k): Graphic => ({ type: "callout", start: 3 + k * 3, end: 4.6 + k * 3, text: `Point ${k + 1}` })),
+    { type: "cta", start: 70, end: 72, text: "Follow for more" },
+  ];
+  const rich = sanitizeGraphics(many, D, "rich", true);
+  assert(rich.length === 8, `rich kept ${rich.length} of ${many.length}, expected 8 (one every 9 s)`);
+  assert(rich.some((g) => g.type === "hook") && rich.some((g) => g.type === "cta"), "the hook or the call to action was dropped");
+  const late = rich.filter((g) => g.type === "callout" && g.start > D / 2).length;
+  assert(late >= 2, `${late} points in the second half: the cap kept the first ones instead of spreading them`);
+  const subtle = sanitizeGraphics(many, D, "subtle", true);
+  assert(subtle.length === 4, `subtle kept ${subtle.length}, expected 4`);
+  const short = sanitizeGraphics(many.filter((g) => g.end <= 15), 15, "rich", true);
+  assert(short.length === 5, `a 15 s video kept ${short.length} of 5`);
+  const look = sanitizeGraphics(many, D, "rich", true, true);
+  assert(look.length === many.length, `a designed look kept ${look.length} of ${many.length}`);
+  return `72 s: rich ${rich.length} (${late} in the second half), subtle ${subtle.length}, a designed look all ${look.length}`;
 });
 await test("graphics.ass", () => {
   assert(edl, "needs the end-to-end edit");

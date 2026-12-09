@@ -24,6 +24,14 @@ export function shotFrames(shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed
   return starts.map((t, i) => Math.max(1, Math.round((i + 1 < starts.length ? starts[i + 1]! : end) * fps) - Math.round(t * fps)));
 }
 
+/** Where the picture cuts to the next shot in the export (seconds, on whole frames): every shot's start but the first. */
+export function cutTimes(shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed" | "velocity">>, fps: number): number[] {
+  let at = 0;
+  return shotFrames(shots, fps)
+    .slice(0, -1)
+    .map((n) => (at += n) / fps);
+}
+
 /** Frames the shot renders carry past their length, so the final pass can cut each one to its exact frame count. */
 export const SHOT_SLACK_FRAMES = 2;
 
