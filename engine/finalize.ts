@@ -1,22 +1,22 @@
 import { endingMin, maxHold, pinGraphics, placeGraphics, shotFlow, storySlot } from "./flow";
 import { offShape, type DraftPlan, type PlanContext } from "./plan-common";
-import { allowedEffects, allowedTransitions, LOOKS } from "./presets";
+import { allowedEffects, allowedTransitions, GRADES, LOOKS } from "./presets";
 import { fillBeats, sequenceBeats } from "./beats";
+import { INTRO_ROOM, introWindow, placeIntro } from "./intro";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
-import { shotDuration, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot, type TextOverlay } from "./types";
-import { clamp, overlap, round3 } from "./util";
+import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot } from "./types";
+import { outputSize } from "./derive";
+import { clamp, overlap, round3 } from "./num";
 
 const MIN_SHOT = 0.35;
 
+/** The colour of the Beat outline and the Clone trail, matched to the grade (white when there's none). */
+const NEON: Record<NonNullable<EditOptions["fx"]["grade"]> | "none", string> = { teal: "#3CF2FF", punch: "#FF2D55", neon: "#FF3DF2", film: "#FFD08A", mono: "#FFFFFF", none: "#FFFFFF" };
+
 /** Output pixel size: the short side is 1080 (or 720) for every aspect ratio. */
-export function outputSize(aspect: EditOptions["aspect"], resolution: EditOptions["resolution"]) {
-  const short = resolution === "720p" ? 720 : 1080;
-  const long = Math.round((short * 16) / 9 / 2) * 2;
-  if (aspect === "1:1") return { width: short, height: short };
-  if (aspect === "16:9") return { width: long, height: short };
-  return { width: short, height: long };
-}
+/** Output size for an aspect and resolution (engine/derive.ts, shared with the editor's preview). */
+export { outputSize };
 
 /**
  * Turn any draft (AI or rules) into a safe, renderable EDL:
@@ -44,6 +44,8 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     if (!effects.has(s.effect)) s.effect = "none";
     if (!transitions.has(s.transitionIn)) s.transitionIn = "cut";
     if (s.fit !== "blur" || !offShape(asset, options.aspect)) delete s.fit;
+    // A Character intro is placed afresh on every plan (step 4c).
+    delete s.intro;
     if (isDuplicate(s)) return null;
     return s;
   };
@@ -90,6 +92,26 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     total = shots.reduce((sum, s) => sum + shotDuration(s), 0);
   }
   if (!shots.length) throw new Error("The edit plan had no usable shots.");
+
+  // 2b. Character intro (a template effect): the opening shot freezes for a moment, so it needs about INTRO_ROOM
+  //     seconds on screen. It grows into footage no other shot shows, after it first, then before it. (The hold has no
+  //     footage of its own: the last seconds of the shot's footage are simply never shown.) Step 4 trims the end of
+  //     the edit to make up the length.
+  const introOn = options.fx.intro && flowOn;
+  if (introOn) {
+    const s0 = shots[0]!;
+    const asset = assets.get(s0.assetId)!;
+    const need = (INTRO_ROOM - shotDuration(s0)) * s0.speed;
+    if (need > 0) {
+      const same = shots.filter((s) => s !== s0 && s.assetId === s0.assetId);
+      const next = Math.min(asset.duration, ...same.filter((s) => s.in >= s0.out - 0.01).map((s) => s.in));
+      const prev = Math.max(0, ...same.filter((s) => s.out <= s0.in + 0.01).map((s) => s.out));
+      const after = clamp(next - s0.out, 0, need);
+      s0.out += after;
+      s0.in -= clamp(s0.in - prev, 0, need - after);
+      remember();
+    }
+  }
 
   // 3. Snap every cut to the nearest beat (music only). Speech shots are only ever extended, never cut short.
   if (ctx.beats && ctx.beatInterval && !draft.jumpCut) {
@@ -174,12 +196,35 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     }
   }
 
+  // 4b. Velocity ramps (a template effect): each montage shot keeps its length on screen, so its cut stays on the beat,
+  //     and plays VELOCITY_GAIN x as much footage: it races in, then drops into slow motion. A shot that plays its
+  //     own sound, or whose clip runs out of footage, stays as it is.
+  if (options.fx.velocity && !draft.jumpCut && !options.keepCut) {
+    for (const s of shots) {
+      // The intro's shot plays at normal speed: the freeze is its moment.
+      if (s.keepAudio || s.velocity || (introOn && s === shots[0])) continue;
+      const asset = assets.get(s.assetId)!;
+      const D = shotDuration(s);
+      if (D < 0.45) continue;
+      const need = D * VELOCITY_GAIN;
+      const a = s.in + need <= asset.duration - 0.02 ? s.in : asset.duration - 0.02 - need;
+      if (a < 0) continue;
+      Object.assign(s, { in: a, out: a + need, speed: 1, velocity: true });
+    }
+  }
+
   shots[0]!.transitionIn = "cut";
   for (const s of shots) {
     s.in = round3(s.in);
     s.out = round3(s.out);
   }
   const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
+
+  // 4c. Character intro: the freeze, on a beat of the opening shot (it starts at 0, so its clock is the edit's).
+  if (introOn) {
+    const intro = placeIntro(shotDuration(shots[0]!), music && ctx.beats ? ctx.beats : undefined);
+    if (intro) shots[0]!.intro = intro;
+  }
 
   // 5. Motion graphics: AI graphics + legacy texts (as hooks), then de-cluttered. Spoken numbers become count-ups only
   //    when no AI planned the graphics (the AI labels them properly; the rules can't tell "11 labs" from a number).
@@ -193,11 +238,19 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
   let pool = [...planned, ...hooks, ...rulesGraphics(duration, planner === "ai" ? [] : spoken, options.graphics)];
   if (dense) pool = sequenceBeats(fillBeats(sequenceBeats(pool), spoken, duration, options.graphics === "rich" ? 2.6 : 3.4));
   // Times are stored to the millisecond: timeline readers (the editor, agents over MCP) see 6.507, not 6.5070000000000014.
-  const graphics = sanitizeGraphics(pool, duration, options.graphics, Boolean(draft.jumpCut), dense).map((g) => ({
+  let graphics = sanitizeGraphics(pool, duration, options.graphics, Boolean(draft.jumpCut), dense).map((g) => ({
     ...g,
     start: round3(g.start),
     end: round3(g.end),
   }));
+  // The opening hook becomes the Character intro's title: it slams in as the picture freezes and leaves as it plays on.
+  // Nothing else shares the screen with it.
+  const hold = introWindow({ shots });
+  if (hold) {
+    const hook = graphics.find((g) => g.type === "hook" && g.start < 2.5);
+    graphics = graphics.filter((g) => g === hook || g.type === "progress" || g.end <= hold.start || g.start >= hold.end);
+    if (hook) Object.assign(hook, { start: round3(hold.start + 0.03), end: round3(hold.end - 0.02) });
+  }
 
   const size = outputSize(options.aspect, options.resolution);
   return {
@@ -206,14 +259,25 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     fps: 30,
     duration,
     shots,
-    texts: [] as TextOverlay[],
     graphics,
     accent: LOOKS[options.vibe].accent,
-    grade: options.colorGrade ? LOOKS[options.vibe].grade : "",
+    grade: options.colorGrade ? (options.fx.grade ? GRADES[options.fx.grade] : LOOKS[options.vibe].grade) : "",
     hookStyle: options.hookStyle ?? LOOKS[options.vibe].hook,
     ...(options.design !== "none" ? { design: options.design } : {}),
     beats: music && ctx.beats ? ctx.beats.filter((b) => b <= duration + 0.01) : undefined,
     beatPulse: options.animation === "minimal" ? 0 : LOOKS[options.vibe].beatPulse * (options.animation === "max" ? 1 : 0.6),
+    ...(options.fx.flash || options.fx.shake || options.fx.letterbox || options.fx.outline || options.fx.clones
+      ? {
+          fx: {
+            flash: options.fx.flash,
+            shake: options.fx.shake,
+            letterbox: options.fx.letterbox,
+            ...(options.fx.outline ? { outline: true } : {}),
+            ...(options.fx.clones ? { clones: true } : {}),
+            ...(options.fx.outline || options.fx.clones ? { neon: NEON[options.fx.grade ?? "none"] } : {}),
+          },
+        }
+      : {}),
     sfx: options.sfx,
     music,
     originalAudioVolume: options.music === "auto" ? preset.originalAudioVolume : 1,
@@ -224,6 +288,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
     talking: Boolean(draft.jumpCut),
     vibe: options.vibe,
     ...(draft.broll?.length ? { broll: draft.broll } : {}),
+    ...(draft.picks && (draft.picks.keywords.length || draft.picks.emojis.length) ? { picks: draft.picks } : {}),
     ...(draft.sounds?.length ? { sounds: draft.sounds.filter((c) => c.t >= 0 && c.t < duration) } : {}),
   };
 }

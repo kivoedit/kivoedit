@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { PLANS } from "@/lib/plans";
 
-export const alt = "KivoEdit: turn your raw footage into fully edited videos in just minutes";
+export const alt = "KivoEdit: turn your raw footage into fully edited videos in about 2 minutes";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -76,15 +77,15 @@ export default function OpengraphImage() {
               <span style={{ fontWeight: 600 }}>Turn your raw footage into</span>
               <span style={{ fontWeight: 800 }}>fully edited videos</span>
               <div style={{ display: "flex", fontWeight: 600 }}>
-                <span>in just&nbsp;</span>
-                <span style={{ fontWeight: 800, borderBottom: "6px solid rgba(12,12,12,0.16)" }}>minutes.</span>
+                <span>in about&nbsp;</span>
+                <span style={{ fontWeight: 800, borderBottom: "6px solid rgba(12,12,12,0.16)" }}>2 minutes.</span>
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
               <div style={{ display: "flex", alignItems: "center", height: 58, padding: "0 28px", flexShrink: 0, whiteSpace: "nowrap", borderRadius: 14, background: "#0075fd", color: "#ffffff", fontFamily: "Poppins", fontWeight: 600, fontSize: 22 }}>
                 Try it for free
               </div>
-              <span style={{ fontSize: 19, fontWeight: 600, color: "#6b6f76", whiteSpace: "nowrap" }}>2 free videos, no card needed</span>
+              <span style={{ fontSize: 19, fontWeight: 600, color: "#6b6f76", whiteSpace: "nowrap" }}>{PLANS.free.videos} free videos, no card needed</span>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, paddingRight: 40 }}>{posters.map(phone)}</div>

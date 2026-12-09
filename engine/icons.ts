@@ -1,7 +1,6 @@
 /**
- * Icons for the designed looks: KivoEdit's own simple line icons (24 x 24 grid, drawn with a 2 px round stroke), so
- * there's nothing to license. The planner picks one per key phrase from ICON_NAMES; guessIcon() picks one from the
- * words when it didn't.
+ * Icons for the designed looks' chips and cards: KivoEdit's own simple line icons (24 x 24 grid, drawn with a 2 px
+ * round stroke), so there's nothing to license. guessIcon() picks one from a beat's words (engine/design.ts).
  */
 
 export const ICONS = {

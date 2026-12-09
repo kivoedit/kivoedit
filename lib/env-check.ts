@@ -1,17 +1,33 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { config } from "@/engine/config";
+import { signupOpen } from "./access";
+import { billingEnabled } from "./billing-config";
+
+/**
+ * Tracks real edits can use: entries in the music library's manifest.json (MUSIC_DIR, default assets/music) whose file
+ * exists, leaving out development test signals the way engine/music.ts does.
+ */
+function musicTrackCount(): number {
+  const dir = config.musicDir;
+  try {
+    const m = JSON.parse(readFileSync(/*turbopackIgnore: true*/ path.join(dir, "manifest.json"), "utf8")) as { tracks?: Array<{ file?: unknown; license?: unknown; devOnly?: unknown }> };
+    return (m.tracks ?? []).filter(
+      (t) => typeof t.file === "string" && t.devOnly !== true && !/development only|test signal/i.test(String(t.license ?? "")) && existsSync(/*turbopackIgnore: true*/ path.resolve(dir, t.file)),
+    ).length;
+  } catch {
+    return 0; // no manifest, or not JSON
+  }
+}
+
 /** What's not connected yet, for the development banner in the app (never shown in production). */
 export function devSetupGaps(): Array<{ key: string; what: string; fix: string; href?: string }> {
   if (process.env.NODE_ENV === "production") return [];
   const e = process.env;
   const gaps: Array<{ key: string; what: string; fix: string; href?: string }> = [];
-  if (!e.GROQ_API_KEY) gaps.push({ key: "groq", what: "Captions are off", fix: "add GROQ_API_KEY (free key)", href: "https://console.groq.com/keys" });
-  if (!e.GEMINI_API_KEY)
-    gaps.push({
-      key: "gemini",
-      what: e.GROQ_API_KEY ? "Clips are viewed from still frames only (Groq vision)" : "AI editing is off (basic rules only)",
-      fix: "add GEMINI_API_KEY (free key) so the AI watches the whole video",
-      href: "https://aistudio.google.com/apikey",
-    });
-  if (!e.MUSIC_DIR || e.MUSIC_DIR.includes("samples")) gaps.push({ key: "music", what: "No music library", fix: "add licensed tracks to assets/music (see docs/COSTS.md)" });
+  if (!e.GROQ_API_KEY)
+    gaps.push({ key: "groq", what: "AI editing and captions are off (basic rules only)", fix: "add GROQ_API_KEY (free key)", href: "https://console.groq.com/keys" });
+  if (!musicTrackCount()) gaps.push({ key: "music", what: "No music library", fix: "add tracks to assets/music with a manifest.json entry (see docs/COSTS.md)" });
   return gaps;
 }
 
@@ -31,23 +47,25 @@ export function checkEnv(service: "web" | "worker"): void {
   const need = (key: string, why: string) => !e[key] && errors.push(`${key} — ${why}`);
 
   need("DATABASE_URL", "Postgres connection string");
-  need("APP_URL", "public https URL, e.g. https://volt.example.com");
+  need("APP_URL", "public https URL, e.g. https://kivoedit.com");
   need("BETTER_AUTH_SECRET", "random 32+ character secret");
   need("BETTER_AUTH_URL", "same as APP_URL");
   if (e.BETTER_AUTH_SECRET && e.BETTER_AUTH_SECRET.length < 32) errors.push("BETTER_AUTH_SECRET — must be at least 32 characters");
   if (e.APP_URL && !e.APP_URL.startsWith("https://")) errors.push("APP_URL — must start with https:// in production");
-  if (e.STORAGE_DRIVER !== "s3") errors.push("STORAGE_DRIVER — must be s3 (Cloudflare R2) in production");
-  for (const k of ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Cloudflare R2 storage");
+  if (e.STORAGE_DRIVER !== "s3") errors.push("STORAGE_DRIVER — must be s3 (Supabase Storage) in production");
+  for (const k of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Supabase Storage (Storage → Settings → S3 Connection)");
+  if (e.S3_REGION === "auto" && e.S3_ENDPOINT?.includes(".supabase.co"))
+    warnings.push("S3_REGION=auto — use the region shown on Supabase's S3 Connection page (e.g. us-east-1)");
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
-  if (!e.GEMINI_API_KEY)
-    warnings.push(
-      e.GROQ_API_KEY
-        ? "GEMINI_API_KEY missing — clips are viewed from still frames by the Groq vision model (no full-video understanding)"
-        : "GEMINI_API_KEY missing — edits use the basic rule-based editor",
-    );
-  if (!e.GROQ_API_KEY) warnings.push("GROQ_API_KEY missing — no captions (talking clips are still cut at pauses found in the audio)");
+  if (!e.GROQ_API_KEY)
+    warnings.push("GROQ_API_KEY missing — edits use the basic rule-based editor and have no captions (talking clips are still cut at pauses found in the audio)");
   if (service === "web" && !(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET)) warnings.push("Google sign-in not configured — email links only");
+  // The founder test is invite-only: an empty list would close sign-up to everyone, so say so at start-up instead.
+  if (service === "web" && !e.SIGNUP_ALLOWLIST?.trim() && !signupOpen())
+    errors.push("SIGNUP_ALLOWLIST — who may create an account (comma-separated emails or @domain); SIGNUP_OPEN=true opens sign-up to anyone instead");
+  if (service === "web" && e.SIGNUP_OPEN === "true") warnings.push("SIGNUP_OPEN=true — anyone can create an account");
+  if (service === "web" && e.FOUNDER_EMAILS?.trim() && billingEnabled()) warnings.push("FOUNDER_EMAILS is ignored while checkout is on — founders get the plan they pay for");
   if (service === "web" && !(e.WHOP_API_KEY && e.WHOP_PLAN_CREATOR_MONTHLY)) warnings.push("Whop not configured (WHOP_API_KEY / WHOP_PLAN_*) — upgrades disabled");
   if (service === "web" && e.WHOP_API_KEY && !e.WHOP_WEBHOOK_SECRET) errors.push("WHOP_WEBHOOK_SECRET — required when Whop is configured, or paid plans never activate");
   if (e.WHOP_API_KEY && e.WHOP_ENVIRONMENT === "sandbox") warnings.push("WHOP_ENVIRONMENT=sandbox — checkout uses test payments");
@@ -56,7 +74,12 @@ export function checkEnv(service: "web" | "worker"): void {
   if (service === "web" && !e.SUPPORT_EMAIL) warnings.push("SUPPORT_EMAIL missing — the footer Contact link shows a placeholder");
   if (service === "web" && (!e.LEGAL_ENTITY || !e.LEGAL_ADDRESS || !e.LEGAL_JURISDICTION))
     warnings.push("LEGAL_ENTITY / LEGAL_ADDRESS / LEGAL_JURISDICTION missing — Terms and Privacy show placeholders instead of who runs KivoEdit");
-  if (e.MUSIC_DIR?.includes("samples")) warnings.push("MUSIC_DIR points at the dev test beat — add licensed tracks to assets/music");
+  if (!musicTrackCount()) warnings.push("No music tracks in MUSIC_DIR (default assets/music) — edits keep the clips' own sound");
+  if (!e.ALERT_WEBHOOK_URL) warnings.push("ALERT_WEBHOOK_URL missing — alerts (failed edits, billing problems, a stuck worker, low disk) only reach the logs");
+  if (!e.SENTRY_DSN) warnings.push("SENTRY_DSN missing — no error tracking: errors reach only the logs and the alerts");
+  else if (!/^https?:\/\/[^@\s/]+@[^\s/]+(\/[^\s]*)?\/\d+$/.test(e.SENTRY_DSN)) warnings.push("SENTRY_DSN doesn't look like a Sentry DSN (https://<key>@<host>/<project id>) — Sentry will ignore it");
+  if (service === "web" && !(e.TURNSTILE_SITE_KEY && e.TURNSTILE_SECRET_KEY))
+    warnings.push("TURNSTILE_SITE_KEY / TURNSTILE_SECRET_KEY missing — the sign-in form has no bot check (the per-email limits still apply)");
 
   for (const w of warnings) console.warn(`[env] warning: ${w}`);
   if (errors.length) {

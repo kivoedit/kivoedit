@@ -11,7 +11,8 @@ import { loadEnv } from "../engine/config";
 import { VIDEO_EXTENSIONS } from "../engine/ingest";
 import { runEdit } from "../engine/pipeline";
 import { VIBE_PRESETS } from "../engine/presets";
-import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, DESIGNS, MUSIC_MODES, VIBES, type CaptionStyleId, type Vibe } from "../engine/types";
+import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, DESIGNS, MUSIC_MODES, NO_FX, VIBES, type CaptionStyleId, type Fx, type GraphicsLevel, type Vibe } from "../engine/types";
+import { FORMATS } from "../lib/formats";
 
 const HELP = `
 KivoEdit — raw clips in, finished vertical video out.
@@ -24,9 +25,13 @@ Usage: npm run edit -- <folder or files...> [options]
   --captions    ${CAPTION_STYLE_IDS.join(" | ")} | off | auto (default: auto = vibe's style)
   --music       ${MUSIC_MODES.join(" | ")}                         (default: auto)
   --note        free text for the AI, e.g. "start with the sunset shot"
-  --design      depth | halo | studio | explainer | ribbon | collage: a designed look around the person
+  --design      depth: giant words behind the person (Depth word)
   --brief       a format's style brief (what the app's format cards send), e.g. "Gym montage: hard cuts on every beat"
-  --res         1080p | 720p                                   (default: 1080p)
+  --template    a template card (car, velocity, viral, gym, cinematic, ...): its style, length, captions, effects,
+                music feel and brief, as when you pick it in the app (flags given here still win)
+  --fx          effects on top, comma-separated: velocity, flash, shake, letterbox, intro, outline, clones;
+                no-<effect> turns one off, e.g. --fx intro,no-velocity
+  --res        1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark
   --seed        number; change it to get a different edit      (default: 1)
   --music-dir   folder with manifest.json + tracks             (default: assets/music)
@@ -55,10 +60,12 @@ async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
-      vibe: { type: "string", default: "hype" },
-      length: { type: "string", default: "30" },
-      animation: { type: "string", default: "medium" },
-      captions: { type: "string", default: "auto" },
+      vibe: { type: "string" },
+      length: { type: "string" },
+      animation: { type: "string" },
+      captions: { type: "string" },
+      template: { type: "string" },
+      fx: { type: "string" },
       music: { type: "string", default: "auto" },
       note: { type: "string" },
       brief: { type: "string" },
@@ -66,7 +73,7 @@ async function main() {
       res: { type: "string", default: "1080p" },
       watermark: { type: "boolean", default: false },
       seed: { type: "string", default: "1" },
-      graphics: { type: "string", default: "subtle" },
+      graphics: { type: "string" },
       aspect: { type: "string", default: "9:16" },
       "no-sfx": { type: "boolean", default: false },
       "music-dir": { type: "string" },
@@ -82,6 +89,24 @@ async function main() {
 
   const files = collectFiles(positionals);
   if (!files.length) throw new Error("No video files found.");
+  // A template sets what its card sets in the app; flags given on the command line win.
+  const card = values.template ? FORMATS.find((f) => f.id === values.template) : undefined;
+  if (values.template && !card) throw new Error(`Unknown template "${values.template}". Use one of: ${FORMATS.map((f) => f.id).join(", ")}`);
+  values.vibe ??= card ? String(card.vibe) : "hype";
+  values.length ??= card ? String(card.length) : "30";
+  values.animation ??= card?.animation ?? "medium";
+  values.captions ??= card && card.captions !== "auto" ? card.captions : "auto";
+  values.graphics ??= card?.graphics ?? "subtle";
+  values.brief ??= card?.brief || undefined;
+  if (card?.design && !values.design) values.design = card.design;
+  const fx: Fx = { ...NO_FX, ...card?.fx };
+  for (const raw of (values.fx ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const off = raw.startsWith("no-");
+    const key = off ? raw.slice(3) : raw;
+    if (!(key in NO_FX)) throw new Error(`Unknown effect "${raw}". Use: ${Object.keys(NO_FX).join(", ")}`);
+    (fx as Record<string, unknown>)[key] = !off;
+  }
+  const effects = Object.entries(fx).flatMap(([k, v]) => (v === true ? [k] : []));
   // "auto" works like the app: the engine picks the style / length after watching the footage.
   const autoVibe = values.vibe === "auto";
   const autoLength = values.length === "auto";
@@ -93,7 +118,7 @@ async function main() {
       ? { enabled: false, style: VIBE_PRESETS[vibe].defaultCaption }
       : { enabled: true, style: (captionArg === "auto" ? VIBE_PRESETS[vibe].defaultCaption : captionArg) as CaptionStyleId };
 
-  console.log(`\nVolt: ${files.length} clip(s) → ${values.length}s ${vibe} edit (${values.animation} animation)\n`);
+  console.log(`\nVolt: ${files.length} clip(s) → ${values.length}s ${vibe} edit (${values.animation} animation)${card ? `, ${card.label} template` : ""}${effects.length ? `, effects: ${effects.join(" ")}` : ""}\n`);
   const started = Date.now();
   let lastStage = "";
   const result = await runEdit({
@@ -114,8 +139,10 @@ async function main() {
       resolution: values.res as "720p" | "1080p",
       watermark: values.watermark,
       seed: Number(values.seed),
-      graphics: values.graphics as "off" | "subtle" | "rich",
+      graphics: values.graphics as GraphicsLevel,
       aspect: values.aspect as "9:16" | "1:1" | "16:9",
+      fx,
+      ...(card?.musicMood ? { musicMood: card.musicMood } : {}),
       sfx: !values["no-sfx"],
     },
     onProgress: (p) => {
@@ -134,7 +161,7 @@ async function main() {
   console.log(`  Music:    ${edl.music ? `${edl.music.trackId} (${edl.music.bpm} BPM)` : "none"}`);
   console.log(`  Timings:  ${Object.entries(result.timingsMs).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")}`);
   console.log(
-    `  AI cost:  ~$${result.costUsd.toFixed(4)} (gemini ${result.usage.geminiInputTokens}/${result.usage.geminiOutputTokens} tokens, groq ${result.usage.groqInputTokens}/${result.usage.groqOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
+    `  AI cost:  ~$${result.costUsd.toFixed(4)} (groq ${result.usage.groqInputTokens}/${result.usage.groqOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
   );
   if (result.warnings.length) {
     console.log("\n  Notes:");

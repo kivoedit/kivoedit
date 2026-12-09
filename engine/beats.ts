@@ -1,10 +1,9 @@
-import { guessIcon, isIcon } from "./icons";
 import type { Graphic, Word } from "./types";
 
 /**
- * Beats for the designed looks: something on screen for every key phrase, not two or three graphics per video.
- * The planner picks most of them (with icons); this fills the gaps it left from the transcript, so even an edit planned
- * without AI gets a pop every few seconds, each landing on the word it shows.
+ * Beats for Depth word: a giant word for every key phrase, not two or three graphics per video. The planner picks
+ * most of them; this fills the gaps it left from the transcript, so even an edit planned without AI gets a word every
+ * few seconds, each landing as it is said.
  */
 
 const STOP = new Set(
@@ -99,7 +98,7 @@ export function fillBeats(graphics: Graphic[], words: Word[], duration: number, 
     }
     const start = Math.max(0, pick.at - 0.06);
     const end = Math.min(next - 0.12, start + 1.9, duration);
-    if (end - start >= 1) out.push({ type: "callout", start, end, text: pick.text, icon: guessIcon(pick.text) });
+    if (end - start >= 1) out.push({ type: "callout", start, end, text: pick.text });
     t = Math.max(start, t + 0.3);
   }
   return out.sort((a, b) => a.start - b.start);
@@ -107,7 +106,7 @@ export function fillBeats(graphics: Graphic[], words: Word[], duration: number, 
 
 /**
  * Designed looks show one beat at a time: each ends just before the next begins (min 1 s on screen, else the later one
- * goes). Hooks, progress bars and end cards keep their own times. Icons are checked, or guessed from the text.
+ * goes). Hooks, progress bars and end cards keep their own times.
  */
 export function sequenceBeats(graphics: Graphic[]): Graphic[] {
   const fixed = graphics.filter((g) => g.type === "progress" || g.type === "cta" || g.type === "hook");
@@ -122,8 +121,7 @@ export function sequenceBeats(graphics: Graphic[]): Graphic[] {
       if (g.start - prev.start < 1) continue;
       prev.end = g.start - 0.08;
     }
-    const icon = isIcon(g.icon) ? g.icon : g.type === "callout" || g.type === "number" || g.type === "cta" ? guessIcon(`${g.text} ${g.value ?? ""}`) : undefined;
-    out.push({ ...g, ...(icon ? { icon } : { icon: undefined }) });
+    out.push({ ...g });
   }
-  return [...fixed, ...out].sort((a, b) => a.start - b.start).map((g) => (g.icon === undefined ? (({ icon: _i, ...rest }) => rest)(g) : g));
+  return [...fixed, ...out].sort((a, b) => a.start - b.start);
 }

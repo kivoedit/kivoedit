@@ -23,75 +23,6 @@
     ]
   },
   {
-    "id": "gym",
-    "label": "Gym montage",
-    "scene": "gym",
-    "src": "/showcase/gym.mp4",
-    "poster": "/showcase/gym.jpg",
-    "shots": 2,
-    "narrated": true,
-    "credits": [
-      {
-        "author": "Kaboompics.com",
-        "page": "https://www.pexels.com/video/7314350/"
-      },
-      {
-        "author": "Tima Miroshnichenko",
-        "page": "https://www.pexels.com/video/5319426/"
-      },
-      {
-        "author": "Yaroslav Shuraev",
-        "page": "https://www.pexels.com/video/8477593/"
-      }
-    ]
-  },
-  {
-    "id": "raw-gym",
-    "label": "Raw footage",
-    "scene": null,
-    "src": "/showcase/raw-gym.mp4",
-    "poster": "/showcase/raw-gym.jpg",
-    "shots": 3,
-    "narrated": false,
-    "credits": [
-      {
-        "author": "Kaboompics.com",
-        "page": "https://www.pexels.com/video/7314350/"
-      },
-      {
-        "author": "Tima Miroshnichenko",
-        "page": "https://www.pexels.com/video/5319426/"
-      },
-      {
-        "author": "Yaroslav Shuraev",
-        "page": "https://www.pexels.com/video/8477593/"
-      }
-    ]
-  },
-  {
-    "id": "party",
-    "label": "Viral reel",
-    "scene": "city",
-    "src": "/showcase/party.mp4",
-    "poster": "/showcase/party.jpg",
-    "shots": 2,
-    "narrated": true,
-    "credits": [
-      {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
-      },
-      {
-        "author": "Katrin Bolovtsova",
-        "page": "https://www.pexels.com/video/5978956/"
-      },
-      {
-        "author": "Belén Montero",
-        "page": "https://www.pexels.com/video/34636825/"
-      }
-    ]
-  },
-  {
     "id": "travel",
     "label": "Travel vlog",
     "scene": "beach",
@@ -111,29 +42,6 @@
       {
         "author": "Laura Rudi",
         "page": "https://www.pexels.com/video/39856655/"
-      }
-    ]
-  },
-  {
-    "id": "golden",
-    "label": "Cinematic",
-    "scene": "sunset",
-    "src": "/showcase/golden.mp4",
-    "poster": "/showcase/golden.jpg",
-    "shots": 1,
-    "narrated": true,
-    "credits": [
-      {
-        "author": "Dasha",
-        "page": "https://www.pexels.com/video/17613386/"
-      },
-      {
-        "author": "Evgenij Mikhailov",
-        "page": "https://www.pexels.com/video/33491955/"
-      },
-      {
-        "author": "Natali Yakubovych",
-        "page": "https://www.pexels.com/video/11212682/"
       }
     ]
   },
@@ -218,12 +126,188 @@
     ]
   },
   {
+    "id": "car-edit",
+    "label": "Car edit",
+    "scene": null,
+    "src": "/showcase/car-edit.mp4",
+    "poster": "/showcase/car-edit.jpg",
+    "shots": 11,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Erik Mclean",
+        "page": "https://www.pexels.com/video/39371400/"
+      },
+      {
+        "author": "Erik Mclean",
+        "page": "https://www.pexels.com/video/39733707/"
+      },
+      {
+        "author": "Erik Mclean",
+        "page": "https://www.pexels.com/video/39285143/"
+      },
+      {
+        "author": "Angela Victoria",
+        "page": "https://www.pexels.com/video/39896584/"
+      }
+    ]
+  },
+  {
+    "id": "velocity",
+    "label": "Velocity edit",
+    "scene": null,
+    "src": "/showcase/velocity.mp4",
+    "poster": "/showcase/velocity.jpg",
+    "shots": 13,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Themba Mtegha",
+        "page": "https://www.pexels.com/video/33670184/"
+      },
+      {
+        "author": "Andres Idda Bianchi",
+        "page": "https://www.pexels.com/video/32361183/"
+      },
+      {
+        "author": "Evgenij Mikhailov",
+        "page": "https://www.pexels.com/video/33491955/"
+      },
+      {
+        "author": "Themba Mtegha",
+        "page": "https://www.pexels.com/video/33659788/"
+      }
+    ]
+  },
+  {
+    "id": "gym",
+    "label": "Gym montage",
+    "scene": "gym",
+    "src": "/showcase/gym.mp4",
+    "poster": "/showcase/gym.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Kaboompics.com",
+        "page": "https://www.pexels.com/video/7314350/"
+      },
+      {
+        "author": "Tima Miroshnichenko",
+        "page": "https://www.pexels.com/video/5319426/"
+      },
+      {
+        "author": "Yaroslav Shuraev",
+        "page": "https://www.pexels.com/video/8477593/"
+      }
+    ]
+  },
+  {
+    "id": "raw-gym",
+    "label": "Raw footage",
+    "scene": null,
+    "src": "/showcase/raw-gym.mp4",
+    "poster": "/showcase/raw-gym.jpg",
+    "shots": 3,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Kaboompics.com",
+        "page": "https://www.pexels.com/video/7314350/"
+      },
+      {
+        "author": "Tima Miroshnichenko",
+        "page": "https://www.pexels.com/video/5319426/"
+      },
+      {
+        "author": "Yaroslav Shuraev",
+        "page": "https://www.pexels.com/video/8477593/"
+      }
+    ]
+  },
+  {
+    "id": "party",
+    "label": "Viral reel",
+    "scene": "city",
+    "src": "/showcase/party.mp4",
+    "poster": "/showcase/party.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      },
+      {
+        "author": "Katrin Bolovtsova",
+        "page": "https://www.pexels.com/video/5978956/"
+      },
+      {
+        "author": "Belén Montero",
+        "page": "https://www.pexels.com/video/34636825/"
+      }
+    ]
+  },
+  {
+    "id": "golden",
+    "label": "Cinematic",
+    "scene": "sunset",
+    "src": "/showcase/golden.mp4",
+    "poster": "/showcase/golden.jpg",
+    "shots": 1,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "Dasha",
+        "page": "https://www.pexels.com/video/17613386/"
+      },
+      {
+        "author": "Evgenij Mikhailov",
+        "page": "https://www.pexels.com/video/33491955/"
+      },
+      {
+        "author": "Natali Yakubovych",
+        "page": "https://www.pexels.com/video/11212682/"
+      }
+    ]
+  },
+  {
     "id": "look-depth",
     "label": "Depth word",
     "scene": null,
     "src": "/showcase/look-depth.mp4",
     "poster": "/showcase/look-depth.jpg",
-    "shots": 2,
+    "shots": 3,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-slam",
+    "label": "Slam word",
+    "scene": null,
+    "src": "/showcase/look-slam.mp4",
+    "poster": "/showcase/look-slam.jpg",
+    "shots": 4,
+    "narrated": false,
+    "credits": [
+      {
+        "author": "Pexels User",
+        "page": "https://www.pexels.com/video/36931662/"
+      }
+    ]
+  },
+  {
+    "id": "look-gold",
+    "label": "Gold word",
+    "scene": null,
+    "src": "/showcase/look-gold.mp4",
+    "poster": "/showcase/look-gold.jpg",
+    "shots": 3,
     "narrated": false,
     "credits": [
       {
@@ -238,7 +322,7 @@
     "scene": null,
     "src": "/showcase/look-halo.mp4",
     "poster": "/showcase/look-halo.jpg",
-    "shots": 2,
+    "shots": 3,
     "narrated": false,
     "credits": [
       {
@@ -253,7 +337,7 @@
     "scene": null,
     "src": "/showcase/look-studio.mp4",
     "poster": "/showcase/look-studio.jpg",
-    "shots": 1,
+    "shots": 3,
     "narrated": false,
     "credits": [
       {
@@ -268,7 +352,7 @@
     "scene": null,
     "src": "/showcase/look-explainer.mp4",
     "poster": "/showcase/look-explainer.jpg",
-    "shots": 2,
+    "shots": 3,
     "narrated": false,
     "credits": [
       {
@@ -283,7 +367,7 @@
     "scene": null,
     "src": "/showcase/look-ribbon.mp4",
     "poster": "/showcase/look-ribbon.jpg",
-    "shots": 2,
+    "shots": 4,
     "narrated": false,
     "credits": [
       {
@@ -298,7 +382,7 @@
     "scene": null,
     "src": "/showcase/look-collage.mp4",
     "poster": "/showcase/look-collage.jpg",
-    "shots": 1,
+    "shots": 3,
     "narrated": false,
     "credits": [
       {

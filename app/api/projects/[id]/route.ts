@@ -2,10 +2,10 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { projects, versions } from "@/db/schema";
+import { deleteProject } from "@/lib/actions";
 import { HttpError, json, parseBody, requireUser, route } from "@/lib/api";
 import { rateLimit } from "@/lib/ratelimit";
-import { activeJob, getOwnedProject, projectDetail } from "@/lib/projects";
-import { storage } from "@/lib/storage";
+import { getOwnedProject, projectDetail } from "@/lib/projects";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -42,13 +42,11 @@ export const PATCH = route(async (req: Request, ctx: Ctx) => {
   return json({ ok: true });
 });
 
-/** DELETE /api/projects/:id — delete the project and all its files. */
+/** DELETE /api/projects/:id — delete the project and all its files (storage now, the worker's copies by cleanup task). */
 export const DELETE = route(async (_req: Request, ctx: Ctx) => {
   const user = await requireUser();
+  rateLimit("write", user.id);
   const { id } = await ctx.params;
-  await getOwnedProject(id, user.id);
-  if (await activeJob(id)) throw new HttpError(409, "Wait for the current edit to finish before deleting.");
-  await storage.deletePrefix(`u/${user.id}/p/${id}/`);
-  await db.delete(projects).where(eq(projects.id, id));
+  await deleteProject(user.id, id);
   return json({ ok: true });
 });

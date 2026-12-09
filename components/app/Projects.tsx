@@ -122,7 +122,7 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
           <IconFilm className="size-6" />
         </span>
         <p className="mt-5 text-[20px] font-bold tracking-[-0.02em] text-snow">No videos yet</p>
-        <p className="mx-auto mt-2 max-w-xs text-[15px] leading-relaxed text-fog">Drop your raw clips and KivoEdit cuts, captions and scores them in about two minutes.</p>
+        <p className="mx-auto mt-2 max-w-xs text-[15px] leading-relaxed text-fog">Drop your raw clips and KivoEdit cuts, captions and scores them in about 2 minutes.</p>
         <Link href="/app" className="btn-glow font-label mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-volt px-5 text-[14.5px] font-semibold text-white">
           <IconPlus className="size-4" /> Make your first video
         </Link>

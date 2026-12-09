@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { db, type Exec } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
-import { shotDuration, type EDL } from "@/engine/types";
+import { ShotSchema, shotDuration, type EDL, type Shot } from "@/engine/types";
 import { HttpError } from "./api";
+import { BACKGROUND_JOBS } from "./jobs";
+import { withoutServerPaths } from "./preview";
 import { storage } from "./storage";
 
 /** The quality report in the shape the editor and MCP clients show. */
@@ -34,8 +36,9 @@ export async function projectCards(userId: string, limit: number) {
   );
 }
 
-export async function getOwnedProject(id: string, userId: string) {
-  const [p] = await db
+/** Pass `exec` (the transaction) when calling inside withUserLock. */
+export async function getOwnedProject(id: string, userId: string, exec: Exec = db) {
+  const [p] = await exec
     .select()
     .from(projects)
     .where(and(eq(projects.id, id), eq(projects.userId, userId)));
@@ -47,7 +50,8 @@ export async function activeJob(projectId: string, exec: Exec = db): Promise<Job
   const [j] = await exec
     .select()
     .from(jobs)
-    .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ["queued", "running"])))
+    // Background work (preview copies) never holds up a change.
+    .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ["queued", "running"]), notInArray(jobs.type, BACKGROUND_JOBS)))
     .orderBy(desc(jobs.createdAt))
     .limit(1);
   return j ?? null;
@@ -85,7 +89,12 @@ export async function editableTimeline(versionId: string, userId: string) {
     duration: edl.duration,
     width: edl.width,
     height: edl.height,
-    shots: edl.shots.map((s) => ({ assetId: s.assetId, in: s.in, out: s.out, speed: s.speed, cx: s.cx, cy: s.cy, effect: s.effect, strength: s.strength, transitionIn: s.transitionIn, keepAudio: s.keepAudio, ...(s.fit === "blur" ? { fit: "blur" as const } : {}), ...(s.stabilize ? { stabilize: true } : {}) })),
+    // Every field a shot has (speed ramps and the Character intro included), so a hand edit sends back exactly what it
+    // didn't change. Anything else on a stored shot is dropped.
+    shots: edl.shots.map((s): Shot => {
+      const r = ShotSchema.safeParse(s);
+      return r.success ? r.data : s;
+    }),
     graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text ?? "", value: g.value, items: g.items })),
     captions: { enabled: edl.captions.enabled, style: edl.captions.style, position: edl.captions.position ?? "bottom", size: edl.captions.size ?? 1 },
     words: (edl.words ?? []).map((w) => ({ start: w.start, end: w.end, text: w.text, assetId: w.assetId, src: w.src })),
@@ -101,8 +110,21 @@ export async function editableTimeline(versionId: string, userId: string) {
 
 export type EditableTimeline = Awaited<ReturnType<typeof editableTimeline>>;
 
+const plannedOf = (p: { edl: EDL; options: unknown }) => ({ edl: withoutServerPaths(p.edl), options: p.options });
+
 const publicJob = (j: Job | null) =>
-  j && { id: j.id, type: j.type, status: j.status, stage: j.stage, message: j.message, progress: j.progress, error: j.error, createdAt: j.createdAt };
+  j && {
+    id: j.id,
+    type: j.type,
+    status: j.status,
+    stage: j.stage,
+    message: j.message,
+    progress: j.progress,
+    error: j.error,
+    createdAt: j.createdAt,
+    /** The change as planned, while it renders: the editor plays it live (null once the job is over). */
+    planned: (j.status === "queued" || j.status === "running") && j.preview ? plannedOf(j.preview as { edl: EDL; options: unknown }) : null,
+  };
 
 /** Everything the editor page needs, with short-lived signed URLs for media. */
 export async function projectDetail(id: string, userId: string) {
@@ -111,7 +133,7 @@ export async function projectDetail(id: string, userId: string) {
     db.select().from(assets).where(eq(assets.projectId, id)).orderBy(asc(assets.position)),
     db.select().from(versions).where(eq(versions.projectId, id)).orderBy(desc(versions.number)),
     db.select().from(messages).where(eq(messages.projectId, id)).orderBy(asc(messages.createdAt)),
-    db.select().from(jobs).where(eq(jobs.projectId, id)).orderBy(desc(jobs.createdAt)).limit(1),
+    db.select().from(jobs).where(and(eq(jobs.projectId, id), notInArray(jobs.type, BACKGROUND_JOBS))).orderBy(desc(jobs.createdAt)).limit(1),
   ]);
   const job = lastJobs[0] ?? null;
 
@@ -120,6 +142,8 @@ export async function projectDetail(id: string, userId: string) {
       id: v.id,
       number: v.number,
       kind: v.kind,
+      /** The planner's name for this cut (each Short of a batch has its own). */
+      title: (v.edl as EDL).title ?? null,
       instruction: v.instruction,
       duration: v.duration,
       planner: v.planner,

@@ -4,6 +4,7 @@
  * Add licensed tracks next to these any time; the engine picks by mood.
  *
  *   npx tsx scripts/make-music.ts        → assets/music/*.m4a + manifest.json (keeps any other tracks listed there)
+ *   ONLY=em-drift npx tsx scripts/make-music.ts   → just that track
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -582,7 +583,83 @@ const SONGS: Song[] = [
       }
     },
   },
+  {
+    id: "em-drift",
+    title: "Drift",
+    moods: ["phonk", "drift", "car", "aggressive", "energetic", "hype", "trap", "workout"],
+    bpm: 130,
+    bars: 48,
+    build(m, b, s16) {
+      // C# minor: the riff walks the minor pentatonic, the 808 follows i - VI - VII - v and slides into each change.
+      const roots = [37, 33, 35, 32];
+      const riff = [73, 76, 73, 80, 78, 76, 73, 71, 73, 76, 73, 80, 83, 80, 78, 76];
+      const hit = [0, 3, 6, 8, 10, 12, 14];
+      for (let bar = 0; bar < this.bars; bar++) {
+        const intro = bar < 4;
+        const breakdown = bar >= 28 && bar < 32;
+        const root = roots[Math.floor(bar / 2) % 4]!;
+        const next = roots[(Math.floor(bar / 2) + 1) % 4]!;
+        // The cowbell riff: syncopated hits, the second half of the phrase an octave-lift answer.
+        hit.forEach((k, n) => {
+          const note = riff[((bar % 2) * 8 + n) % 16]!;
+          m.add(cowbell(note), b(bar, k), intro ? 0.22 : 0.3, n % 2 ? 0.25 : -0.25, 0.18);
+        });
+        if (intro || breakdown) {
+          if (bar === 3 || bar === 31) for (let k = 0; k < 16; k++) m.add(hat(), b(bar, k), 0.12 + k * 0.012, 0.15);
+          continue;
+        }
+        // Half-time drums: kick on 1 and the "and" of 2, clap and snare on 3.
+        m.add(kick(1.2, 8), b(bar, 0), 0.72);
+        m.add(kick(1.0, 9), b(bar, 6), 0.55);
+        if (bar % 2 === 1) m.add(kick(1.0, 9), b(bar, 11), 0.45);
+        m.add(clap(), b(bar, 8), 0.62, 0, 0.14);
+        m.add(snare(190), b(bar, 8), 0.38);
+        // Hats in 8ths, with a 32nd-note roll closing every other bar.
+        for (let k = 0; k < 16; k += 2) m.add(hat(), b(bar, k), 0.36, 0.2);
+        if (bar % 2 === 1) for (let k = 0; k < 8; k++) m.add(hat(), b(bar, 12) + k * s16 * 0.5, 0.26 + k * 0.015, -0.2);
+        if (bar % 8 === 7) m.add(hat(true), b(bar, 14), 0.3, 0.3);
+        // The 808: one long note per two bars, sliding into the next root at the end of the second bar.
+        if (bar % 2 === 0) m.add(glide808(reg(root, 30), reg(next, 30), 7.6 * 4 * s16 * 0.25), b(bar, 0), 0.95);
+      }
+    },
+  },
 ];
+
+/** A tuned 808-style cowbell: two square waves a fifth-ish apart through a band-pass, a short metallic decay. */
+function cowbell(note: number, dur = 0.22): Float32Array {
+  const out = new Float32Array(len(dur + 0.08));
+  const f1 = midi(note);
+  const f2 = f1 * 1.4829;
+  const bp = new Biquad("bp", Math.min(5200, f1 * 2.4), 1.4);
+  let p1 = 0;
+  let p2 = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / SR;
+    p1 = (p1 + f1 / SR) % 1;
+    p2 = (p2 + f2 / SR) % 1;
+    const sq = (p1 < 0.5 ? 1 : -1) * 0.6 + (p2 < 0.5 ? 1 : -1) * 0.4;
+    const env = Math.min(1, t / 0.002) * (Math.exp(-t * 26) * 0.75 + Math.exp(-t * 7) * 0.25) * (t > dur ? Math.max(0, 1 - (t - dur) / 0.06) : 1);
+    out[i] = bp.run(sq) * env * 1.8;
+  }
+  return out;
+}
+
+/** An 808 that glides from one note to the next over its last quarter (the phonk slide). */
+function glide808(from: number, to: number, dur: number): Float32Array {
+  const out = new Float32Array(len(dur + 0.05));
+  const fa = midi(from);
+  const fb = midi(to);
+  let ph = 0;
+  for (let i = 0; i < out.length; i++) {
+    const t = i / SR;
+    const k = Math.min(1, Math.max(0, (t - dur * 0.72) / (dur * 0.26)));
+    const f = fa * Math.pow(fb / fa, k * k * (3 - 2 * k));
+    ph += (TAU * f * (1 + 0.5 * Math.exp(-t * 40))) / SR;
+    const env = Math.min(1, t / 0.004) * Math.exp(-t * 0.9) * (t > dur ? Math.max(0, 1 - (t - dur) / 0.05) : 1);
+    out[i] = Math.tanh(Math.sin(ph) * 3.2) * env * 0.85;
+  }
+  return out;
+}
 
 function sine(note: number, dur: number, gain = 1): Float32Array {
   const out = new Float32Array(len(dur + 0.05));
@@ -608,7 +685,14 @@ const existing = existsSync(manifestPath) ? ((JSON.parse(readFileSync(manifestPa
 const ours = new Set(SONGS.map((s) => s.id));
 const tracks: unknown[] = existing.filter((t) => !ours.has(t.id));
 
+// ONLY=id[,id]: make just these tracks and keep the rest of the manifest as it is (no rewrite of the other files).
+const only = process.env.ONLY ? new Set(process.env.ONLY.split(",")) : null;
 for (const song of SONGS) {
+  if (only && !only.has(song.id)) {
+    const kept = existing.find((t) => t.id === song.id);
+    if (kept) tracks.push(kept);
+    continue;
+  }
   seed = song.id.length * 9973;
   const beat = 60 / song.bpm;
   const s16 = beat / 4;

@@ -112,6 +112,10 @@ export const assets = pgTable(
     sourceUrl: text("source_url"),
     error: text("error"),
     position: integer("position").notNull().default(0),
+    /** The editor's preview copy (H.264, 720p, a keyframe every half second), made by the worker after the first edit. */
+    proxyKey: text("proxy_key"),
+    /** What the worker learned about the clip (engine id, size, length, sound, hash, words spoken): lib/preview.ts. */
+    meta: jsonb("meta"),
     createdAt: now("created_at"),
   },
   (t) => [index("assets_project_idx").on(t.projectId)],
@@ -217,6 +221,8 @@ export const jobs = pgTable(
     stage: text("stage"),
     message: text("message"),
     progress: real("progress").notNull().default(0),
+    /** The edit as planned, before it is rendered: the editor plays it live while the render runs. */
+    preview: jsonb("preview"),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
     lockedBy: text("locked_by"),
@@ -225,7 +231,12 @@ export const jobs = pgTable(
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: now("created_at"),
   },
-  (t) => [index("jobs_queue_idx").on(t.status, t.priority, t.createdAt), index("jobs_project_idx").on(t.projectId)],
+  (t) => [
+    index("jobs_queue_idx").on(t.status, t.priority, t.createdAt),
+    index("jobs_project_idx").on(t.projectId),
+    // Per-user counts (the Free plan's daily hand-edit allowance).
+    index("jobs_user_idx").on(t.userId, t.createdAt),
+  ],
 );
 
 export const messages = pgTable(
@@ -295,6 +306,60 @@ export const reviews = pgTable(
     updatedAt: now("updated_at"),
   },
   (t) => [uniqueIndex("reviews_user_uq").on(t.userId), index("reviews_status_idx").on(t.status, t.createdAt)],
+);
+
+/**
+ * Sign-in emails sent, one row per email, keyed by a keyed hash of the normalized address (never the address itself).
+ * Limits sends per address (lib/email.ts); rows older than two days are swept by the worker.
+ */
+export const authEmailSends = pgTable(
+  "auth_email_sends",
+  {
+    id: text("id").primaryKey(),
+    emailKey: text("email_key").notNull(),
+    createdAt: now("created_at"),
+  },
+  (t) => [index("auth_email_sends_key_idx").on(t.emailKey, t.createdAt), index("auth_email_sends_created_idx").on(t.createdAt)],
+);
+
+/** Sign-in emails sent per UTC day ("2026-12-07") and month ("2026-12"), for the email provider's quota alerts. */
+export const emailCounters = pgTable("email_counters", {
+  period: text("period").primaryKey(),
+  sent: integer("sent").notNull().default(0),
+});
+
+/** Each worker process writes here every 30 s (worker/index.ts); /api/health reports the newest. */
+export const workerHeartbeats = pgTable("worker_heartbeats", {
+  /** hostname:pid */
+  workerId: text("worker_id").primaryKey(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  seenAt: timestamp("seen_at", { withTimezone: true }).notNull(),
+  /** The job it is running, if any. */
+  jobId: text("job_id"),
+  /** Free space on the worker's disk (its work folder). */
+  diskFreeBytes: bigint("disk_free_bytes", { mode: "number" }),
+});
+
+/**
+ * Files to remove after a project or a whole account is deleted, carried out by the worker (lib/retention.ts): the
+ * storage prefixes once more (the web request already tried, and may have failed), then the worker's own copies (the
+ * project's work folder, the cached analyses and transcripts of its clips). A row is deleted once it is done. Worker
+ * replicas on one server share one volume, so one pass is enough; a second worker server would need its own pass.
+ */
+export const cleanupTasks = pgTable(
+  "cleanup_tasks",
+  {
+    id: text("id").primaryKey(),
+    projectIds: jsonb("project_ids").$type<string[]>().notNull(),
+    /** Storage prefixes to delete, e.g. "u/<user>/p/<project>/" or "u/<user>/". */
+    storagePrefixes: jsonb("storage_prefixes").$type<string[]>().notNull().default([]),
+    /** Failed attempts so far (an alert goes out after the third). */
+    attempts: integer("attempts").notNull().default(0),
+    /** project_deleted | account_deleted */
+    reason: text("reason").notNull(),
+    createdAt: now("created_at"),
+  },
+  (t) => [index("cleanup_tasks_created_idx").on(t.createdAt)],
 );
 
 export type Project = typeof projects.$inferSelect;

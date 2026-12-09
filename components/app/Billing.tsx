@@ -6,6 +6,7 @@ import { PLAN_RANK, PLANS, orderedPlans, trialTerms, yearlySavingsPct, type Plan
 import { IconCheck } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
 import { Seg } from "../ui-client";
+import { DeleteAccount } from "./DeleteAccount";
 
 type Interval = "month" | "year";
 type Currency = "usd" | "inr";
@@ -181,9 +182,10 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         <div>
           <p className="text-sm text-fog">Current plan</p>
           <div className="mt-1 flex items-center gap-3">
-            <p className="text-4xl font-semibold tracking-tight">{me.plan.name}</p>
+            <p className="text-4xl font-semibold tracking-tight">{me.founder ? `Founder access (${me.plan.name})` : me.plan.name}</p>
             {st && <span className={cx("rounded-full px-2.5 py-0.5 text-xs", st.cls)}>{st.label}</span>}
           </div>
+          {me.founder && <p className="mt-2 text-sm text-fog">{me.plan.name}&apos;s limits at no charge while checkout is off.</p>}
           {sub && live && (
             <p className="mt-2 text-sm text-fog">
               {sub.status === "canceling"
@@ -220,13 +222,12 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             </span>
             <span className="text-fog">{me.usage.period === "month" ? `resets ${resets}` : "free videos in total"}</span>
           </div>
-          <Progress dark value={me.usage.limit ? me.usage.used / me.usage.limit : 0} />
+          <Progress value={me.usage.limit ? me.usage.used / me.usage.limit : 0} />
         </div>
       </div>
 
       {me.billing.trial.available && me.plan.id === "free" && (
         <div className="relative mt-6 overflow-hidden rounded-[24px] border border-edge bg-night-2">
-          <div aria-hidden className="beam pointer-events-none absolute -inset-1/2 opacity-60" />
           <div className="relative flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[28px] font-extrabold leading-tight tracking-[-0.035em]">
@@ -294,7 +295,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
                   {busy === p.id && <Spinner />}
                   {live ? `Switch to ${p.name}` : `Upgrade to ${p.name}`}
                 </Button>
-              ) : me.devPlanSwitch ? (
+              ) : me.devPlanSwitch && !me.founder ? (
                 <Button variant={p.id === "creator" ? "volt" : "outline-dark"} className="mt-6" onClick={() => devSwitch(p.id)} disabled={busy !== null}>
                   {busy === p.id && <Spinner />} Switch to {p.name} (dev)
                 </Button>
@@ -308,12 +309,12 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         })}
       </div>
 
-      {!me.billing.enabled && me.devPlanSwitch && (
+      {!me.billing.enabled && me.devPlanSwitch && !me.founder && (
         <p className="mt-6 rounded-2xl border border-dashed border-edge-2 bg-surface px-4 py-3 text-sm text-fog">
           Payments aren&apos;t connected yet, so plans switch instantly here (development only). Add your Whop API key, webhook secret and plan ids to <code className="font-mono">.env</code> to turn on real checkout.
         </p>
       )}
-      {me.devPlanSwitch && me.plan.id !== "free" && !sub && (
+      {me.devPlanSwitch && !me.founder && me.plan.id !== "free" && !sub && (
         <button type="button" onClick={() => devSwitch("free")} className="mt-3 text-xs text-fog underline hover:text-snow">
           Dev: reset to Free
         </button>
@@ -327,6 +328,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         Payments are processed securely by Whop — cards, Apple Pay, Google Pay and more, depending on your country. Cancel anytime in one click; your plan stays active until the end of the period you paid for. Receipts and payment methods live
         in Manage billing.
       </p>
+      <DeleteAccount email={me.user.email} paid={live} />
     </div>
   );
 }

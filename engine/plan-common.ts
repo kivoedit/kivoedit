@@ -1,5 +1,5 @@
-import type { VibePreset } from "./presets";
-import type { Asset, ClipAnalysis, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word, Broll, SoundCue } from "./types";
+import { shotBeatsFor, type VibePreset } from "./presets";
+import type { Asset, ClipAnalysis, EDL, EditOptions, Effect, Graphic, Segment, Shot, Transition, Word, Broll, SoundCue } from "./types";
 import { clamp, overlap, weightedPick } from "./util";
 
 export interface PlanContext {
@@ -30,6 +30,8 @@ export interface DraftPlan {
   broll?: Broll[];
   /** Extra sound cues the planner asked for. */
   sounds?: SoundCue[];
+  /** Key words and emoji moments the AI picked from the transcript (EDL.picks). */
+  picks?: EDL["picks"];
 }
 
 /** Subject position at a time in a clip (from the analysis), for reframing. */
@@ -112,7 +114,8 @@ export function candidates(ctx: PlanContext): Candidate[] {
 export function desiredLength(ctx: PlanContext): number {
   const { preset } = ctx;
   if (ctx.beatInterval) {
-    const beats = preset.shotBeats[Math.floor(ctx.random() * preset.shotBeats.length)] ?? 2;
+    const pattern = shotBeatsFor(preset, ctx.beatInterval);
+    const beats = pattern[Math.floor(ctx.random() * pattern.length)] ?? 2;
     let len = beats * ctx.beatInterval;
     while (len < 0.45) len *= 2;
     return Math.min(len, 6);
@@ -182,7 +185,6 @@ export function shotFromSegment(ctx: PlanContext, seg: Segment, a: number, b: nu
     strength: clamp(LEVEL_STRENGTH[level] + (ctx.random() - 0.5) * 0.2, 0, 1),
     transitionIn,
     keepAudio: keepAudioFor(ctx, seg),
-    ...(seg.shaky ? { stabilize: true } : {}),
   };
 }
 

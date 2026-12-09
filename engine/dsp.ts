@@ -1,11 +1,13 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { gainToDb, panGains, SR } from "./audio-math";
 
 /**
  * A small audio toolkit for the sound engine: noise, filters, oscillators, a stereo room reverb, panning and WAV I/O.
  * Everything runs at 48 kHz in Float32 so the built-in sound library (engine/sfx-synth.ts) and the effects mix
- * (engine/sfx.ts) never need FFmpeg for the per-sample work.
+ * (engine/sfx.ts) never need FFmpeg for the per-sample work. Decibels, panning and the seeded random numbers live in
+ * engine/audio-math.ts, which the editor's preview shares.
  */
-export const SR = 48000;
+export { dbToGain, gainToDb, panGains, rng, SR } from "./audio-math";
 
 export interface Stereo {
   L: Float32Array;
@@ -14,21 +16,6 @@ export interface Stereo {
 
 export const samples = (seconds: number) => Math.max(1, Math.round(seconds * SR));
 export const stereo = (seconds: number): Stereo => ({ L: new Float32Array(samples(seconds)), R: new Float32Array(samples(seconds)) });
-export const dbToGain = (db: number) => Math.pow(10, db / 20);
-export const gainToDb = (g: number) => 20 * Math.log10(Math.max(1e-9, g));
-
-/** Deterministic random numbers in [0, 1): the same seed always designs the same sound. */
-export function rng(seed: number): () => number {
-  let x = (seed * 2654435761) >>> 0 || 1;
-  return () => {
-    x ^= x << 13;
-    x >>>= 0;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    x >>>= 0;
-    return x / 4294967296;
-  };
-}
 export const between = (r: () => number, a: number, b: number) => a + (b - a) * r();
 
 /** Pink noise (Paul Kellet's filter): the natural "air" behind whooshes and cymbals. */
@@ -148,12 +135,6 @@ export const smooth = (x: number) => {
   return c * c * (3 - 2 * c);
 };
 export const soft = (x: number, drive = 1.5) => Math.tanh(drive * x) / Math.tanh(drive);
-
-/** Equal-power pan gains for p in -1 (left) … 1 (right). */
-export function panGains(p: number): [number, number] {
-  const a = ((Math.min(1, Math.max(-1, p)) + 1) * Math.PI) / 4;
-  return [Math.cos(a), Math.sin(a)];
-}
 
 /** Mix a mono signal into a stereo buffer at `at` seconds, with a gain and a fixed or moving pan. */
 export function place(dst: Stereo, src: Float32Array, at: number, gain = 1, pan: number | ((x: number) => number) = 0) {

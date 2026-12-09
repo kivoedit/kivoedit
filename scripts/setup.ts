@@ -1,24 +1,24 @@
 /**
  * Step-by-step key setup: asks for each missing key, tests it live, and saves it to .env only when it works.
  *   npm run setup                 (everything, step by step; keys go to .env)
- *   npm run setup -- --ai         (just one section: --ai, --google, --resend, --r2, --whop — combine as you like)
- *   npm run setup -- --r2 --file .env.production   (save to the server's settings instead)
+ *   npm run setup -- --ai         (just one section: --ai, --google, --resend, --storage, --whop — combine as you like)
+ *   npm run setup -- --storage --file .env.production   (save to the server's settings instead)
  * Press Enter to skip a step. Nothing is sent anywhere except a read-only test call to that key's own provider.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { parseArgs } from "node:util";
-import { checkGemini, checkGoogle, checkGroq, checkResend, checkStorage, checkWhop, runSetupChecks, type CheckResult } from "../lib/setup-checks";
+import { checkGoogle, checkGroq, checkResend, checkStorage, checkWhop, runSetupChecks, type CheckResult } from "../lib/setup-checks";
 
 const { values } = parseArgs({
   options: {
     file: { type: "string", default: ".env" },
-    // Run one section only (several can be combined): the AI keys, Google sign-in, Resend email, R2 storage, Whop.
+    // Run one section only (several can be combined): the AI keys, Google sign-in, Resend email, storage, Whop.
     ai: { type: "boolean", default: false },
     google: { type: "boolean", default: false },
     resend: { type: "boolean", default: false },
-    r2: { type: "boolean", default: false },
+    storage: { type: "boolean", default: false },
     whop: { type: "boolean", default: false },
   },
 });
@@ -94,7 +94,7 @@ async function step(title: string, why: string, key: string, where: string, chec
     const before = process.env[key];
     process.env[key] = v;
     r = await check();
-    // The key is fine but a related setting is out of date (e.g. a retired Gemini model): fix the setting and re-test.
+    // The key is fine but a related setting is out of date (e.g. a retired model): fix the setting and re-test.
     if (r.status === "error" && r.keyOk && r.suggest) {
       for (const [k, val] of Object.entries(r.suggest)) {
         console.log(`   ${k} named something this key can't use, so it's now ${val}.`);
@@ -115,7 +115,7 @@ async function step(title: string, why: string, key: string, where: string, chec
   return false;
 }
 
-const picked = values.ai || values.google || values.resend || values.r2 || values.whop;
+const picked = values.ai || values.google || values.resend || values.storage || values.whop;
 const yes = async (q: string) => (await ask(`\n${q} [y/N] `)).toLowerCase().startsWith("y");
 const appUrl = (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
 
@@ -130,8 +130,13 @@ if (picked) {
 }
 
 if (values.ai || !picked) {
-  await step("Captions — Groq (free to start)", "Speech to text for word-by-word captions and cleaner talking-head cuts. ~$0.04 per hour of audio.", "GROQ_API_KEY", "console.groq.com/keys", checkGroq);
-  await step("AI editing — Google Gemini", "Watches the footage. Turn on billing for this key before real use (free tier: ~20 requests a day).", "GEMINI_API_KEY", "aistudio.google.com/apikey", () => checkGemini({ probe: true }));
+  await step(
+    "AI editing and captions — Groq (free to start)",
+    "Views the clips, plans the edit and writes word-by-word captions. Move the key to the Developer tier before real use (the free tier's per-minute limits are low).",
+    "GROQ_API_KEY",
+    "console.groq.com/keys",
+    checkGroq,
+  );
 }
 
 if (values.google || (!picked && (await yes("Set up “Continue with Google” sign-in now?")))) {
@@ -164,16 +169,18 @@ if (values.resend || (!picked && (await yes("Set up sign-in emails (Resend) now?
   }
 }
 
-if (values.r2 || (!picked && (await yes("Set up video storage (Cloudflare R2) now? Needed on your server, not on this PC.")))) {
-  console.log("\n■ Video storage — Cloudflare R2");
-  console.log("  Cloudflare → R2 → Create bucket (e.g. volt-media); then R2 → Manage API tokens → Create token (Object Read & Write on that bucket).");
-  const account = await ask("  Paste your Cloudflare Account ID (32 characters, on the R2 overview page), Enter to skip: ");
-  if (account) {
+if (values.storage || (!picked && (await yes("Set up video storage (Supabase Storage) now? Needed on your server, not on this PC.")))) {
+  console.log("\n■ Video storage — Supabase Storage (docs/DEPLOY.md, step 4)");
+  console.log("  Supabase → your project → Storage → New bucket (private, e.g. kivoedit-media); then Storage → Settings → S3 Connection: the endpoint, the region and a new access key.");
+  const endpoint = (await ask("  Paste the endpoint (https://<project-ref>.storage.supabase.co/storage/v1/s3), Enter to skip: ")).trim().replace(/\/+$/, "");
+  if (endpoint && !endpoint.startsWith("https://")) console.log("   ✘ The endpoint should start with https:// — nothing saved.");
+  else if (endpoint) {
+    const region = (await ask("  Region (shown with the endpoint, e.g. us-east-1): ")).trim();
     const bucket = await ask("  Bucket name: ");
-    const keyId = await ask("  Access Key ID: ");
-    const secret = await ask("  Secret Access Key: ", true);
-    if (bucket && keyId && secret) {
-      Object.assign(process.env, { S3_ENDPOINT: `https://${account.trim()}.r2.cloudflarestorage.com`, S3_REGION: "auto", S3_BUCKET: bucket, S3_ACCESS_KEY_ID: keyId, S3_SECRET_ACCESS_KEY: secret });
+    const keyId = await ask("  Access key ID: ");
+    const secret = await ask("  Secret access key: ", true);
+    if (region && bucket && keyId && secret) {
+      Object.assign(process.env, { S3_ENDPOINT: endpoint, S3_REGION: region, S3_BUCKET: bucket, S3_ACCESS_KEY_ID: keyId, S3_SECRET_ACCESS_KEY: secret });
       const driver = process.env.STORAGE_DRIVER;
       process.env.STORAGE_DRIVER = "s3"; // test the bucket without switching this PC's storage
       const r = await checkStorage();
@@ -209,8 +216,8 @@ if (values.whop || (!picked && (await yes("Set up payments (Whop) now? It needs 
 }
 
 console.log("\nSummary:");
-const results = await runSetupChecks({ probe: values.ai || !picked });
-const shown = picked ? results.filter((r) => (values.ai && (r.id === "groq" || r.id === "gemini")) || (values.google && r.id === "google") || (values.resend && r.id === "resend") || (values.r2 && r.id === "storage") || (values.whop && r.id === "whop")) : results;
+const results = await runSetupChecks();
+const shown = picked ? results.filter((r) => (values.ai && r.id === "groq") || (values.google && r.id === "google") || (values.resend && r.id === "resend") || (values.storage && r.id === "storage") || (values.whop && r.id === "whop")) : results;
 for (const r of shown) console.log(`  ${r.status === "ok" ? "✔" : r.status === "warn" ? "!" : r.status === "missing" ? "·" : "✘"} ${r.name} — ${r.detail}`);
 console.log(picked ? "\nDone. You can close this window." : "\nRestart the web app and the worker (npm run dev / npm run worker) so they pick up the new keys.");
 if (!closed) rl.close();

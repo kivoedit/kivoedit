@@ -2,8 +2,10 @@
 import { enterToSubmit } from "@/lib/keys";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import type { Aspect, EditOptions } from "@/engine/types";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { DESIGN_INFO } from "@/engine/design";
+import { instantEdit } from "@/engine/instant";
+import { shotDuration, type Aspect, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
 import { api, ApiError, type Me } from "@/lib/client-api";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import type { ProjectDetail } from "@/lib/projects";
@@ -21,7 +23,6 @@ import {
   IconMute,
   IconPause,
   IconPlay,
-  IconPlug,
   IconPlus,
   IconSliders,
   IconSpark,
@@ -35,23 +36,27 @@ import { MicButton } from "../MicButton";
 import { EditPanel } from "./edit/EditPanel";
 import { fmt, TimelineEditor, TRACK } from "./edit/TimelineEditor";
 import { useDraft } from "./edit/useDraft";
+import { PreviewPlayer, type PlayerHandle } from "./preview/PreviewPlayer";
+import { composeEdits } from "@/engine/derive";
+import { deriveSteps, useDraftEdl, usePreviewData } from "./preview/usePreview";
 import { ReviewPrompt } from "./ReviewPrompt";
 
 type Detail = ProjectDetail;
 type Version = Detail["versions"][number];
 type Timeline = Version["timeline"];
 
-const FIXES: Array<{ fix: string; label: string; when?: (o: EditOptions | null) => boolean }> = [
+/** Quick fixes. `edit`: made by hand (instant in the preview, free) instead of by the AI. */
+const FIXES: Array<{ fix: string; label: string; when?: (o: EditOptions | null) => boolean; edit?: ManualEdit }> = [
   { fix: "shorter", label: "Shorter" },
   { fix: "longer", label: "Longer" },
   { fix: "more_animation", label: "More motion" },
   { fix: "less_animation", label: "Calmer" },
-  { fix: "new_music", label: "New music" },
-  { fix: "captions_off", label: "Captions off", when: (o) => o?.captions?.enabled !== false },
-  { fix: "captions_on", label: "Captions on", when: (o) => o?.captions?.enabled === false },
+  { fix: "new_music", label: "New music", edit: { music: { enabled: true, reroll: true }, summary: "New music" } },
+  { fix: "captions_off", label: "Captions off", when: (o) => o?.captions?.enabled !== false, edit: { captions: { enabled: false }, summary: "Captions off" } },
+  { fix: "captions_on", label: "Captions on", when: (o) => o?.captions?.enabled === false, edit: { captions: { enabled: true }, summary: "Captions on" } },
   { fix: "regenerate", label: "New take" },
 ];
-const SUGGESTIONS = ["Add a hook at the start", "Show the numbers I mention", "Make it 20 seconds", "Start with the best shot", "Switch to square", "Remove the motion graphics"];
+const SUGGESTIONS = ["Add a hook at the start", "Make it 20 seconds", "Captions in Spanish", "Start with the best shot", "Bigger captions", "Switch to square", "Remove the motion graphics"];
 
 const STAGES = [
   { key: "ingest", label: "Reading your clips" },
@@ -80,7 +85,8 @@ export function Editor({ initial }: { initial: Detail }) {
   const [selShot, setSelShot] = useState<number | null>(null);
   const [selGfx, setSelGfx] = useState<string | null>(null);
   const voiceBase = useRef<string | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
+  // The player on screen: the last render (<video>) or the live preview, driven the same way.
+  const videoRef = useRef<PlayerHandle | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
   const lastCurrent = useRef(initial.currentVersionId);
   // Player and timeline view state (what you see, not what the edit is).
@@ -152,9 +158,72 @@ export function Editor({ initial }: { initial: Detail }) {
 
   const version = d.versions.find((v) => v.id === selected) ?? d.versions[0] ?? null;
   const vOptions = (version?.options ?? d.options) as EditOptions | null;
+  // A batch of Shorts from one long video: every take is its own Short.
+  const shortsBatch = Boolean((d.options as EditOptions | null)?.shorts);
+  const shortTakes = shortsBatch ? d.versions.filter((v) => v.kind === "generate" || v.kind === "variation").sort((a, b) => a.number - b.number) : [];
   // The timeline editor works on the version on screen; a new render switches it to the new version.
-  const draftApi = useDraft(panel === "edit" && version && !active ? version.id : null);
+  // Editing goes on while a save renders (useDraft keeps changes made meanwhile on top of the new version).
+  const draftApi = useDraft(panel === "edit" && version ? version.id : null);
   const editing = panel === "edit" && Boolean(draftApi.draft);
+  const savingFrom = useRef<string | null>(null);
+  const wasActive = useRef(active);
+  useEffect(() => {
+    // A save that ended without a new version (refused or failed): its changes are unsaved again.
+    if (wasActive.current && !active && draftApi.saving && version?.id === savingFrom.current) draftApi.saveFailed();
+    wasActive.current = active;
+  }, [active, draftApi.saving, draftApi.saveFailed, version?.id]);
+
+  // The live preview: the draft as it will render, or an AI change while it renders, played from the clips.
+  const [noPreview, setNoPreview] = useState<string | null>(null);
+  const [showRender, setShowRender] = useState(false);
+  const preview = usePreviewData(version && !noPreview ? version.id : null);
+  const draftEdit = useMemo(() => (editing && draftApi.unrendered ? (draftApi.toEdit()?.edit ?? null) : null), [editing, draftApi.unrendered, draftApi.toEdit]);
+  // The draft and the preview data must describe the same version (one may still be loading after a save).
+  const sameBase = Boolean(preview.data && draftApi.tl && preview.data.versionId === draftApi.tl.versionId);
+  const draftEdl = useDraftEdl(sameBase ? preview.data : null, draftEdit);
+  // Changes made without the AI from the chat, a quick fix or the format picker ("bigger captions", "new music"), on
+  // the version `from`: the first renders once `sent`, the others wait and then go as one. The preview plays them all
+  // at once, one after another on that version, so you never wait to see a change or to make the next one.
+  const [chain, setChain] = useState<{ from: string; edits: ManualEdit[]; sent: boolean } | null>(null);
+  const lastChained = useRef<ReturnType<typeof deriveSteps>>(null);
+  const chained = useMemo(() => {
+    if (!chain) return (lastChained.current = null);
+    // A new version (the first change rendered) while its preview data loads: the last result stays on screen.
+    if (!preview.data || preview.data.versionId !== chain.from) return lastChained.current;
+    return (lastChained.current = deriveSteps(preview.data, chain.edits) ?? lastChained.current);
+  }, [chain, preview.data]);
+  const plannedEdl = active && d.job?.planned && !draftEdl ? (d.job.planned.edl as EDL) : null;
+  const instantEdl = !draftEdl && chain ? (chained?.edl ?? null) : null;
+  const liveEdl = draftEdl ?? instantEdl ?? plannedEdl;
+  // Looks drawn around the cut-out person (Halo, Studio...) need the server's matte: those play the last render.
+  const previewable = !liveEdl?.design || DESIGN_INFO[liveEdl.design]?.live !== false;
+  const live = Boolean(liveEdl && preview.data && !noPreview && !showRender && previewable);
+  // Under the player, the timeline of what it plays: a change still rendering shows its own shots and text.
+  const shownTimeline = useMemo(
+    () => (version && live && liveEdl && !editing ? liveTimeline(liveEdl, version.timeline, preview.data?.versionId === version.id ? preview.data.edl.shots : undefined) : (version?.timeline ?? null)),
+    [version, live, liveEdl, editing, preview.data],
+  );
+  const timeRef = useRef(time);
+  timeRef.current = time;
+  // The last render's <video>: its picture covers the live preview until the preview's first frame.
+  const lastVideo = useRef<HTMLVideoElement | null>(null);
+  const wasLive = useRef(live);
+  useEffect(() => {
+    if (wasLive.current === live) return;
+    wasLive.current = live;
+    // Switching between the render and the live preview: stay at the same moment, paused. pause() also cancels the
+    // autoplay of a render that lands, so it doesn't start by itself.
+    setPlaying(false);
+    const p = videoRef.current;
+    // The render's own clock where it has one (timeupdate lags a playing video by up to a quarter second).
+    const at = live && lastVideo.current ? lastVideo.current.currentTime : timeRef.current;
+    if (p) {
+      p.currentTime = Math.min(at, p.duration || at);
+      p.pause();
+    }
+    // The preview has taken its cover (a child's effect runs first): let the old <video> go.
+    if (live) lastVideo.current = null;
+  }, [live]);
   useEffect(() => {
     setSelShot(null);
     setSelGfx(null);
@@ -162,6 +231,8 @@ export function Editor({ initial }: { initial: Detail }) {
   const plan = me?.plan;
   const freeLeft = plan ? Math.max(0, plan.revisionsPerVideo - d.revisionsUsed) : null;
   const disabled = active || sending || !version;
+  // A change of ours is rendering: more changes can be made (they wait for it), just not ones the AI makes.
+  const handBusy = (active && !chain?.sent) || sending || !version;
 
   const revise = async (body: Record<string, unknown>) => {
     setError(null);
@@ -178,6 +249,42 @@ export function Editor({ initial }: { initial: Detail }) {
       setSending(false);
     }
   };
+
+  /**
+   * A hand edit from the chat, a quick fix or the format picker: shown in the preview straight away (derived in the
+   * browser, as the server will derive it) and rendered as a free hand edit, after the one rendering now if there is.
+   */
+  const handEdit = (edit: ManualEdit) => {
+    if (!version) return;
+    setChain((c) => (c ? { ...c, edits: [...c.edits, edit] } : { from: version.id, edits: [edit], sent: false }));
+  };
+  const chainRef = useRef(chain);
+  chainRef.current = chain;
+  useEffect(() => {
+    // The change that was rendering is done (a new version) or stopped (the same one): the ones waiting go next.
+    const c = chainRef.current;
+    if (active || !c?.sent) return;
+    const rest = c.edits.slice(1);
+    setChain(rest.length && version ? { from: version.id, edits: rest, sent: false } : null);
+  }, [active, version?.id]);
+  useEffect(() => {
+    // Send what waits, as one change where the edits allow it (each new track is its own render).
+    const c = chain;
+    if (!c || c.sent || active || sending || !version || c.from !== version.id) return;
+    let edit = c.edits[0]!;
+    let n = 1;
+    for (const next of c.edits.slice(1)) {
+      const both = composeEdits(edit, next);
+      if (!both) break;
+      edit = both;
+      n++;
+    }
+    setChain({ from: c.from, edits: [edit, ...c.edits.slice(n)], sent: true });
+    void revise({ edit }).then((ok) => {
+      if (!ok) setChain(null);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- revise is recreated every render; the chain drives this
+  }, [chain, active, sending, version?.id]);
 
   const retry = async () => {
     if (!d.options) return;
@@ -200,7 +307,7 @@ export function Editor({ initial }: { initial: Detail }) {
 
   const aspect = (vOptions?.aspect ?? "9:16") as Aspect;
   const frame = aspect === "16:9" ? "aspect-video w-full max-w-[880px]" : aspect === "1:1" ? "aspect-square h-full max-h-[60vh]" : "aspect-[9/16] h-full max-h-[62vh]";
-  const total = version?.timeline.duration ?? 0;
+  const total = live && liveEdl ? liveEdl.duration : (version?.timeline.duration ?? 0);
   const zoomAt = ZOOMS.indexOf(zoom);
 
   return (
@@ -211,20 +318,20 @@ export function Editor({ initial }: { initial: Detail }) {
           <IconChevronLeft className="size-5" />
         </Link>
         <h1 className="min-w-0 max-w-[44vw] truncate text-[15px] font-semibold tracking-[-0.01em] text-snow sm:max-w-[30vw]">{d.title}</h1>
-        {version && <VersionMenu versions={d.versions} current={version} onPick={setSelected} />}
+        {version && <VersionMenu versions={d.versions} current={version} onPick={setSelected} shorts={shortsBatch} />}
         {active ? (
           <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
             <span className="size-1.5 animate-blink rounded-full bg-snow" /> Editing
           </span>
         ) : editing && draftApi.dirty ? (
           <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
-            <span className="size-1.5 rounded-full bg-snow" /> Unrendered changes
+            <span className="size-1.5 rounded-full bg-snow" /> Unsaved changes
           </span>
         ) : null}
         {version && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {version.quality && !active && <QualityChip quality={version.quality} />}
-            <Seg<Aspect> value={aspect} onChange={(a) => a !== aspect && !disabled && revise({ aspect: a })} options={[{ value: "9:16", label: "9:16" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
+            <Seg<Aspect> value={aspect} onChange={(a) => a !== aspect && !handBusy && handEdit({ aspect: a, summary: `Format ${a}` })} options={[{ value: "9:16", label: "9:16" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
             {plan?.watermark && (
               <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="font-label hidden h-9 items-center rounded-full border border-edge-2 px-3.5 text-[13px] font-semibold text-snow transition hover:bg-volt-soft sm:inline-flex">
                 Remove watermark
@@ -245,41 +352,114 @@ export function Editor({ initial }: { initial: Detail }) {
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_392px]">
         {/* Viewer + timeline */}
         <div className="flex min-h-0 min-w-0 flex-col gap-3 p-3">
+          {shortTakes.length > 1 && (
+            <nav aria-label="Your Shorts" className="no-scrollbar -mb-1 flex gap-2 overflow-x-auto">
+              {shortTakes.map((v, i) => {
+                const on = version?.id === v.id;
+                return (
+                  <button
+                    key={v.id}
+                    type="button"
+                    onClick={() => setSelected(v.id)}
+                    aria-current={on ? "true" : undefined}
+                    className={cx(
+                      "flex shrink-0 items-center gap-2.5 rounded-[14px] border p-1.5 pr-3 text-left transition",
+                      on ? "border-snow bg-white shadow-[0_8px_20px_-12px_rgb(12_12_12/0.35)]" : "border-edge bg-surface hover:border-edge-2",
+                    )}
+                  >
+                    {v.thumbUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={v.thumbUrl} alt="" className="h-11 w-[25px] rounded-md object-cover" />
+                    ) : (
+                      <span className="h-11 w-[25px] rounded-md bg-night-4" />
+                    )}
+                    <span className="min-w-0">
+                      <span className="font-label block text-[12.5px] font-semibold text-snow">Short {i + 1}</span>
+                      <span className="block max-w-[150px] truncate text-[12px] text-fog">{v.title || fmt(v.duration)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
           <div ref={stageRef} className="relative flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[22px] border border-edge bg-surface">
             <div className="relative flex min-h-0 flex-1 items-center justify-center p-4 sm:p-6">
               <ReviewPrompt open={askReview && !active} projectId={d.id} onClose={() => setAskReview(false)} />
               {version ? (
                 <div className={cx("relative overflow-hidden rounded-2xl border-4 border-white bg-night-4 shadow-[0_30px_70px_-30px_rgb(12_12_12/0.35)] ring-1 ring-black/5", frame)}>
-                  <video
-                    ref={videoRef}
-                    key={version.id}
-                    src={version.videoUrl}
-                    poster={version.thumbUrl ?? undefined}
-                    playsInline
-                    autoPlay
-                    muted={muted}
-                    onClick={togglePlay}
-                    onPlay={() => setPlaying(true)}
-                    onPause={() => setPlaying(false)}
-                    onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
-                    className="size-full cursor-pointer object-contain"
-                  />
+                  {live && liveEdl && preview.data ? (
+                    <PreviewPlayer
+                      ref={videoRef}
+                      data={preview.data}
+                      edl={liveEdl}
+                      muted={muted}
+                      onClick={togglePlay}
+                      onPlay={() => setPlaying(true)}
+                      onPause={() => setPlaying(false)}
+                      onTimeUpdate={setTime}
+                      onUnsupported={(why) => {
+                        console.warn(`[preview] off: ${why}`);
+                        setNoPreview(why);
+                      }}
+                      cover={lastVideo}
+                      className="size-full cursor-pointer"
+                    />
+                  ) : (
+                    <video
+                      ref={(el) => {
+                        videoRef.current = el;
+                        if (el) lastVideo.current = el;
+                      }}
+                      key={version.id}
+                      src={version.videoUrl}
+                      poster={version.thumbUrl ?? undefined}
+                      playsInline
+                      autoPlay={!liveEdl}
+                      muted={muted}
+                      onClick={togglePlay}
+                      onPlay={() => setPlaying(true)}
+                      onPause={() => setPlaying(false)}
+                      onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
+                      className="size-full cursor-pointer object-contain"
+                    />
+                  )}
                   {!playing && !active && (
                     <button type="button" onClick={togglePlay} aria-label="Play" className="absolute inset-0 m-auto flex size-16 items-center justify-center rounded-full bg-white/90 text-snow shadow-[0_14px_30px_-12px_rgb(12_12_12/0.35)] backdrop-blur-md transition hover:bg-white active:scale-95">
                       <IconPlay className="ml-0.5 size-7" fill="currentColor" />
                     </button>
                   )}
                   {active ? (
-                    <div role="status" className="absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
-                      <Spinner className="size-3" /> Making your change…
+                    <div role="status" className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
+                      <Spinner className="size-3" /> {live ? "Rendering the final video. This is a live preview." : draftApi.saving ? "Saving your changes…" : "Making your change…"}
                     </div>
                   ) : (
                     editing &&
-                    draftApi.dirty && (
-                      <div className="absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
-                        <span className="size-1.5 rounded-full bg-snow" /> This is the last render. Render to see your changes.
+                    draftApi.unrendered &&
+                    !live && (
+                      <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
+                        <span className="size-1.5 rounded-full bg-snow" /> {!previewable ? "This look shows once it renders. This is the last render." : showRender ? "This is the last render." : "Loading the live preview…"}
                       </div>
                     )
+                  )}
+                  {liveEdl && preview.data && !noPreview && previewable && (
+                    <div className="absolute bottom-3 right-3 flex rounded-full bg-white/90 p-0.5 text-[12px] shadow-[0_8px_20px_-10px_rgb(12_12_12/0.3)] backdrop-blur" role="group" aria-label="What the player shows">
+                      {(
+                        [
+                          [false, "Live preview"],
+                          [true, "Last render"],
+                        ] as const
+                      ).map(([v, label]) => (
+                        <button
+                          key={label}
+                          type="button"
+                          aria-pressed={showRender === v}
+                          onClick={() => setShowRender(v)}
+                          className={cx("font-label h-7 rounded-full px-2.5 font-semibold transition", showRender === v ? "bg-snow text-white" : "text-fog hover:text-snow")}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               ) : active && d.job ? (
@@ -339,7 +519,7 @@ export function Editor({ initial }: { initial: Detail }) {
                 <p className="font-label truncate text-[12.5px] text-fog">
                   {editing && draftApi.draft
                     ? `${draftApi.draft.shots.length} shots · ${draftApi.draft.graphics.length} text · drag to reorder`
-                    : `${version.timeline.shots.length} shots · ${version.timeline.graphics.length} text${version.timeline.music ? " · music" : ""}`}
+                    : `${(shownTimeline ?? version.timeline).shots.length} shots · ${(shownTimeline ?? version.timeline).graphics.length} text${(shownTimeline ?? version.timeline).music ? " · music" : ""}`}
                 </p>
                 <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Timeline zoom">
                   <button type="button" onClick={() => setZoom(ZOOMS[zoomAt - 1]!)} disabled={zoomAt <= 0} aria-label="Zoom out" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
@@ -352,13 +532,13 @@ export function Editor({ initial }: { initial: Detail }) {
                 </div>
               </div>
               <div className="flex gap-2">
-                <TrackLabels music={!editing && Boolean(version.timeline.music)} />
+                <TrackLabels music={!editing && Boolean((shownTimeline ?? version.timeline).music)} />
                 <div ref={scrollerRef} className="scroll-thin min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
                   <div className="p-1" style={{ width: `${zoom * 100}%` }}>
                     {editing ? (
                       <TimelineEditor api={draftApi} selected={selShot} onSelect={setSelShot} selectedGraphic={selGfx} onSelectGraphic={setSelGfx} time={time} onSeek={seek} />
                     ) : (
-                      <TimelineView tl={version.timeline} time={time} onSeek={seek} />
+                      <TimelineView tl={shownTimeline ?? version.timeline} time={time} onSeek={seek} />
                     )}
                   </div>
                 </div>
@@ -392,9 +572,6 @@ export function Editor({ initial }: { initial: Detail }) {
             <p className="font-label hidden min-w-0 truncate text-[12px] text-faint xl:block">
               {panel === "edit" ? "By hand · free" : freeLeft !== null && version ? (freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each") : ""}
             </p>
-            <Link href="/app/connections" className="font-label ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-edge px-3 text-[12.5px] font-medium text-fog transition hover:border-edge-2 hover:text-snow" title="Edit from Claude, Cursor or ChatGPT">
-              <IconPlug className="size-3.5" /> Your AI
-            </Link>
           </div>
 
           {panel === "edit" ? (
@@ -413,9 +590,14 @@ export function Editor({ initial }: { initial: Detail }) {
                   onSelectGraphic={setSelGfx}
                   time={time}
                   busy={active || sending}
+                  liveTime={live}
                   onRender={async () => {
                     const e = draftApi.toEdit();
-                    if (e) await revise({ edit: e.edit });
+                    if (!e || !version) return;
+                    // The draft stays editable while the save renders.
+                    savingFrom.current = version.id;
+                    draftApi.markSaving();
+                    if (!(await revise({ edit: e.edit }))) draftApi.saveFailed();
                   }}
                 />
               </>
@@ -449,6 +631,15 @@ export function Editor({ initial }: { initial: Detail }) {
                     <Progress dark value={d.job.progress ?? 0} />
                   </div>
                 )}
+                {/* Changes made while one renders: already in the preview, rendered next. */}
+                {chain && active && chain.edits.slice(chain.sent ? 1 : 0).map((e, i) => (
+                  <div key={`next-${i}`} className="ml-10 flex justify-end">
+                    <div className="rounded-[18px] rounded-br-md bg-deep/75 px-3.5 py-2.5 text-[14px] leading-relaxed text-white">
+                      ✎ {e.summary ?? "Edit"}
+                      <span className="font-label mt-0.5 block text-[11.5px] text-white/65">In the preview · renders next</span>
+                    </div>
+                  </div>
+                ))}
                 {version && !active && d.messages.length <= 3 && (
                   <div className="pt-2">
                     <p className="font-label mb-2 text-[12px] font-medium text-faint">Try asking</p>
@@ -469,8 +660,8 @@ export function Editor({ initial }: { initial: Detail }) {
                     <button
                       key={f.fix}
                       type="button"
-                      disabled={disabled}
-                      onClick={() => revise({ fix: f.fix })}
+                      disabled={f.edit ? handBusy : disabled}
+                      onClick={() => (f.edit ? handEdit(f.edit) : revise({ fix: f.fix }))}
                       className="font-label h-8 shrink-0 rounded-full border border-edge bg-white px-3 text-[12.5px] font-medium text-fog transition hover:border-edge-2 hover:text-snow disabled:opacity-40"
                     >
                       {f.label}
@@ -491,7 +682,22 @@ export function Editor({ initial }: { initial: Detail }) {
                   onSubmit={async (e) => {
                     e.preventDefault();
                     const text = input.trim();
-                    if (text && (await revise({ instruction: text }))) setInput("");
+                    if (!text) return;
+                    // Plain-words changes a hand edit can make happen at once, free; the rest goes to the AI. Read
+                    // against the edit as it is on screen, changes waiting to render included.
+                    const head = chained ?? (preview.data && preview.data.versionId === version?.id ? preview.data : null);
+                    const quick = head ? instantEdit(text, { options: head.options, edl: head.edl }) : null;
+                    if (quick) {
+                      const summary = quick.done.join(" · ");
+                      handEdit({ ...quick.edit, summary: summary.charAt(0).toUpperCase() + summary.slice(1) });
+                      setInput("");
+                      return;
+                    }
+                    if (active) {
+                      setError({ message: "That one needs the AI. Send it once the change on screen has finished rendering." });
+                      return;
+                    }
+                    if (await revise({ instruction: text })) setInput("");
                   }}
                   className="hairline flex items-end gap-1.5 rounded-[16px] p-1.5 transition focus-within:shadow-[0_0_0_4px_rgb(12_12_12/0.05)]"
                 >
@@ -516,7 +722,7 @@ export function Editor({ initial }: { initial: Detail }) {
                       if (final) voiceBase.current = null;
                     }}
                   />
-                  <button type="submit" disabled={disabled || !input.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-full btn-glow text-white transition active:scale-95 disabled:bg-night-4 disabled:text-faint disabled:shadow-none" aria-label="Send">
+                  <button type="submit" disabled={handBusy || !input.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-full btn-glow text-white transition active:scale-95 disabled:bg-night-4 disabled:text-faint disabled:shadow-none" aria-label="Send">
                     {sending ? <Spinner className="size-3.5" /> : <IconArrowUp className="size-4" />}
                   </button>
                 </form>
@@ -530,17 +736,28 @@ export function Editor({ initial }: { initial: Detail }) {
 }
 
 /** Every render of this video, newest first. Lives in the toolbar so the timeline keeps its room. */
-function VersionMenu({ versions, current, onPick }: { versions: Version[]; current: Version; onPick: (id: string) => void }) {
+/** A batch of Shorts numbers its takes "Short 1…N" (oldest first); later chat edits keep their version number. */
+function shortNumber(versions: Version[], v: Version): number | null {
+  const takes = versions.filter((x) => x.kind === "generate" || x.kind === "variation").sort((a, b) => a.number - b.number);
+  const i = takes.findIndex((x) => x.id === v.id);
+  return i >= 0 ? i + 1 : null;
+}
+
+function VersionMenu({ versions, current, onPick, shorts = false }: { versions: Version[]; current: Version; onPick: (id: string) => void; shorts?: boolean }) {
+  const name = (v: Version) => {
+    const n = shorts ? shortNumber(versions, v) : null;
+    return n ? `Short ${n}` : `v${v.number}`;
+  };
   if (versions.length < 2) {
-    return <span className="font-label inline-flex h-7 items-center rounded-full bg-night-3 px-2.5 text-[12px] font-semibold text-fog">v{current.number}</span>;
+    return <span className="font-label inline-flex h-7 items-center rounded-full bg-night-3 px-2.5 text-[12px] font-semibold text-fog">{name(current)}</span>;
   }
   return (
     <Popover
       side="bottom"
       className="w-[min(300px,calc(100vw-2rem))] p-1.5!"
       trigger={(open) => (
-        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`Version ${current.number} of ${versions.length}. Choose a version`} className="font-label inline-flex h-8 items-center gap-1 rounded-full border border-edge bg-night-3 pl-3 pr-2 text-[12.5px] font-semibold text-snow transition hover:border-edge-2">
-          v{current.number}
+        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${name(current)} of ${versions.length}. Choose a version`} className="font-label inline-flex h-8 items-center gap-1 rounded-full border border-edge bg-night-3 pl-3 pr-2 text-[12.5px] font-semibold text-snow transition hover:border-edge-2">
+          {name(current)}
           <IconChevronDown className={cx("size-3.5 text-fog transition", open && "rotate-180")} />
         </button>
       )}
@@ -567,10 +784,10 @@ function VersionMenu({ versions, current, onPick }: { versions: Version[]; curre
                 )}
                 <span className="min-w-0 flex-1">
                   <span className={cx("font-label block text-[13.5px] font-semibold", v.id === current.id ? "text-snow" : "text-fog")}>
-                    Version {v.number} · {fmt(v.duration)}
+                    {name(v).startsWith("Short") ? name(v) : `Version ${v.number}`} · {fmt(v.duration)}
                   </span>
-                  <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? undefined}>
-                    {v.instruction ?? KIND[v.kind] ?? v.kind}
+                  <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? v.title ?? undefined}>
+                    {v.instruction ?? (shorts && v.title ? v.title : (KIND[v.kind] ?? v.kind))}
                   </span>
                 </span>
               </button>
@@ -601,6 +818,27 @@ function TrackLabels({ music }: { music: boolean }) {
       )}
     </div>
   );
+}
+
+/**
+ * The timeline of an edit the preview plays before its render lands (a chat change, an AI plan), worked out the way the
+ * server sums up a version (lib/projects.ts, timelineOf). A shot keeps its thumbnail only while the version had the same
+ * footage in that place.
+ */
+function liveTimeline(edl: EDL, base: Timeline, was: EDL["shots"] | undefined): Timeline {
+  // The strip's thumbnails stay while the cut is the version's own: shot by shot from the version's data, or by clip
+  // and length while that data is still loading.
+  const sameCut = was
+    ? was.length === edl.shots.length && edl.shots.every((s, i) => s.assetId === was[i]!.assetId && Math.abs(s.in - was[i]!.in) < 0.05)
+    : base.shots.length === edl.shots.length && edl.shots.every((s, i) => s.assetId === base.shots[i]!.clip && Math.abs(shotDuration(s) - base.shots[i]!.d) < 0.05);
+  return {
+    duration: edl.duration,
+    shots: edl.shots.map((s) => ({ d: Math.round(shotDuration(s) * 100) / 100, clip: s.assetId, effect: s.effect, transition: s.transitionIn, speech: s.keepAudio })),
+    graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text || g.value || "" })),
+    music: edl.music?.trackId ?? null,
+    captions: { enabled: edl.captions.enabled, style: edl.captions.style },
+    strip: sameCut ? base.strip : null,
+  };
 }
 
 function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek: (t: number) => void }) {

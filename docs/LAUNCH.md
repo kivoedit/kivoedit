@@ -8,33 +8,34 @@ saves it to `.env` only when it works. In development, **KivoEdit → Setup** (`
 
 ---
 
-## 1. AI keys — makes the editor actually smart (≈10 min, free to start)
+## 1. AI key — makes the editor actually smart (≈10 min, free to start)
 
 | Key | Where | What it turns on |
 |---|---|---|
-| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Word-by-word captions, filler-word removal, exact jump cuts, planning the edit, and quick AI viewing of clips when Gemini can't answer |
-| `GEMINI_API_KEY` | aistudio.google.com → *Get API key* → *Create API key* | Watching the whole video (the best footage understanding), AI shot picks, chat changes |
+| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Viewing every clip, AI shot picks, planning the edit, chat changes, word-by-word captions and their translation, filler-word removal, exact jump cuts |
 
-1. Create both keys (sign in with Google for AI Studio; any email for Groq).
-2. In the KivoEdit folder: `npm run setup` → paste each key when asked.
+1. Create the key (any email works for Groq).
+2. In the KivoEdit folder: `npm run setup` → paste the key when asked.
 3. Restart both processes: stop and re-run `npm run dev` and `npm run worker` (both start Docker Desktop and the
    database first if they aren't running).
 4. Test: make a video from a clip of you talking. You should get captions and a chat reply that knows the content.
 
-Free tiers are fine for testing. Before real users upload footage, turn on billing for the Gemini API key (paid tier
-content isn't used to train Google's models) and add a payment method in Groq. On the free tiers Gemini often doesn't
-answer in time and Groq's vision model takes about 2 clips a minute, so edits with many clips are slow until then.
+The free tier is fine for testing: set `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12` there. Groq's vision model
+takes about 2 clips a minute on it, so edits with many clips are slow. Before real users upload footage, add a payment
+method in Groq to move to its paid Developer tier (pay as you go).
 
-## 2. Music library (before launch, optional)
+## 2. Music library (optional)
 
-KivoEdit ships only a generated test beat, which is never put into real edits. Buy or license tracks you're allowed to use
-inside an app (a business/SaaS licence), put the files in `assets/music/`, and add each to `assets/music/manifest.json`:
+KivoEdit ships 7 royalty-free tracks synthesized in code by `scripts/make-music.ts`, so edits have music from day one.
+To add more, buy or license tracks you're allowed to use inside an app (a business/SaaS licence), put the files in
+`assets/music/`, and add each to `assets/music/manifest.json`:
 
 ```json
 { "id": "drive-128", "file": "drive-128.mp3", "title": "Drive", "moods": ["energetic", "hype"], "bpm": 128, "offset": 0.12, "duration": 142, "license": "Your licence name / receipt id" }
 ```
 
-`offset` is where the first beat lands (seconds); `bpm` must be constant. Set `MUSIC_DIR=assets/music`.
+`offset` is where the first beat lands (seconds); `bpm` must be constant. `assets/music` is the default folder
+(`MUSIC_DIR` changes it).
 
 ## 3. Payments and the paywall — Whop (≈30 min)
 
@@ -76,22 +77,28 @@ console.cloud.google.com → APIs & Services → Credentials → OAuth client (W
 `http://localhost:3100/api/auth/callback/google` (this PC) and `https://kivoedit.com/api/auth/callback/google` (server).
 Then `npm run setup -- --google` — it tests the client ID and secret live before saving them.
 
-## 6. Video storage — Cloudflare R2 (≈15 min)
+## 6. Video storage — Supabase Storage (≈15 min)
 
-1. Cloudflare → R2 → create a bucket (e.g. `volt-media`).
-2. R2 → Manage API tokens → create a token with **Object Read & Write** on that bucket.
-3. Bucket → Settings → **CORS**: allow `PUT` and `GET` from `https://kivoedit.com` with header `Content-Type`
-   (browsers upload straight to R2 with signed links).
-4. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, `S3_REGION=auto`,
-   `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check` → R2 ✔.
+KivoEdit talks to Supabase Storage through its S3 API (not yet tested against a live Supabase project; the launch
+checklist in DEPLOY.md has the upload test).
+
+1. supabase.com → new project near your server → **Storage** → create a **private** bucket, e.g. `kivoedit-media`.
+2. Storage → Settings → **S3 Connection**: turn it on, copy the endpoint and region, and create an access key.
+3. Storage → Settings: raise the **upload file size limit** (KivoEdit accepts clips up to 4 GB; the Free plan stops at
+   50 MB, so real footage needs Pro).
+4. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, `S3_REGION` (the
+   project's region, e.g. `ap-southeast-1`), `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check`
+   opens the bucket and must show ✔.
+
+Step by step, with what each setting means: [DEPLOY.md](DEPLOY.md#step-4--storage-supabase).
 
 ## 7. Deploy (≈45 min)
 
 Full details: [DEPLOY.md](DEPLOY.md). In short:
 
-1. Domain: kivoedit.com. Server: a **VPS** with Docker (4 vCPU / 8 GB or more, e.g. Hostinger KVM 4 or Hetzner
-   CX32, ≈ $10–20/month). Shared "web hosting" or Node.js app hosting can't run KivoEdit: it needs Docker for the
-   database and the FFmpeg video worker.
+1. Domain: kivoedit.com. Server: a **VPS** with Docker, 2 vCPU / 8 GB / ~100 GB disk (e.g. Hostinger KVM 2,
+   ≈ $9–15/month; what it can render is under [Capacity](DEPLOY.md#capacity-one-2-vcpu--8-gb-server)). Shared "web
+   hosting" or Node.js app hosting can't run KivoEdit: it needs Docker for the database and the FFmpeg video worker.
 2. Point kivoedit.com's A record (and `www`) at the server's IP.
 3. Copy `.env.production.example` to `.env.production` and fill it in (everything from steps 1–6; the domain,
    `APP_URL=https://kivoedit.com`, sender and support address are already filled in; add a fresh `BETTER_AUTH_SECRET`).
@@ -103,14 +110,14 @@ Full details: [DEPLOY.md](DEPLOY.md). In short:
 
 - Set `SUPPORT_EMAIL`, `LEGAL_ENTITY`, `LEGAL_ADDRESS` and `LEGAL_JURISDICTION` (they fill in `/terms`, `/privacy`,
   `/refunds` and `/cookies`), then have a lawyer read those four pages for your country.
-- Turn on **Gemini billing** — the Privacy Policy says footage is processed under Google's paid API terms (not used for
-  training), and the free tier allows only ~20 requests per model per day.
+- Move Groq to the paid **Developer tier**: the free tier views only about 2 clips a minute and is for testing. The
+  Privacy Policy names Groq as the AI provider (under its API terms, inputs aren't used for training).
 - Production must have `ALLOW_DEV_PLAN_SWITCH=false` and `ALLOW_PRIVATE_URLS=false` (the server refuses to start otherwise).
 - Turn on database backups (see DEPLOY.md) and keep the raw-clip retention setting.
 - Watch the first users' jobs in the worker logs for a few days.
 
 ## What only you can do
 
-Creating the accounts (Groq, Google AI Studio, Whop, Resend, Cloudflare, Google Cloud), pasting secret keys, payout and
+Creating the accounts (Groq, Whop, Resend, Supabase, Cloudflare for DNS and Turnstile, Google Cloud), pasting secret keys, payout and
 KYC details in Whop, buying the domain and server, DNS changes, licensing music, and the legal pages. Everything else
 is in the code.

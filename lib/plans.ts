@@ -1,3 +1,5 @@
+import type { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
+
 /** Plans are shared by the pricing page, the API (limits) and the worker. Count videos, not credits. */
 export type PlanId = "free" | "agent" | "creator" | "pro";
 
@@ -26,6 +28,14 @@ export interface Plan {
   features: string[];
 }
 
+/**
+ * How many caption styles and caption languages the engine has, for plan copy. Typed as the length of the engine's own
+ * lists, so the build fails the moment a style or language is added or removed without updating these. (Importing the
+ * lists themselves would put engine/types.ts and zod into the pricing page's browser bundle.)
+ */
+export const CAPTION_STYLE_COUNT: (typeof CAPTION_STYLE_IDS)["length"] = 12;
+export const CAPTION_LANGUAGE_COUNT: (typeof CAPTION_LANGUAGES)["length"] = 8;
+
 /** Display order. */
 export const PLAN_ORDER: PlanId[] = ["free", "agent", "creator", "pro"];
 export const PLAN_RANK: Record<PlanId, number> = { free: 0, agent: 1, creator: 2, pro: 3 };
@@ -47,7 +57,7 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 3,
     priority: 0,
     appEditor: true,
-    features: ["2 videos to try", "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", "All 12 caption styles"],
+    features: ["2 videos to try", "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", `All ${CAPTION_STYLE_COUNT} caption styles`],
   },
   agent: {
     id: "agent",
@@ -83,7 +93,7 @@ export const PLANS: Record<PlanId, Plan> = {
     revisionsPerVideo: 5,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", "Captions in any language"],
+    features: ["30 videos every month", "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
   },
   pro: {
     id: "pro",
@@ -124,6 +134,10 @@ export const yearlySavingsPct = () =>
       ),
   );
 export const trialTerms = () => `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel anytime before day ${TRIAL.days} and you won't be charged again.`;
+
+/** Clips a video can start from: the most on any paid plan, and on Free. */
+export const maxClipsPaid = () => Math.max(...Object.values(PLANS).filter((p) => p.usd.monthly > 0).map((p) => p.maxClips));
+export const maxClipsFree = () => PLANS.free.maxClips;
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];
 export const orderedPlans = () => PLAN_ORDER.map((id) => PLANS[id]);

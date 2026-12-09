@@ -4,18 +4,34 @@ import { and, asc, eq, inArray, sql as dsql } from "drizzle-orm";
 import { downloadLink, ImportError, parseVideoLink } from "@/lib/importer";
 import { db } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
+import { abortReason, withJobSignal } from "@/engine/abort";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
-import { RevisionNotUnderstood, runEdit, runManualEdit, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
-import { qcNote } from "@/engine/qc";
-import { shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
+import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, TimelineTooLong, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
+import { qcNote, stripFilter, stripPlan } from "@/engine/qc";
+import { analyzeReference, applyReference } from "@/engine/reference";
+import { EditOptionsSchema, handEditMaxSeconds, newUsage, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
+import { errorMessage, limiter } from "@/engine/util";
+import { alert, reportError } from "@/lib/alert";
 import { newId } from "@/lib/id";
-import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
+import { BACKGROUND_JOBS, BACKGROUND_PRIORITY, enqueueJob, finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
+import { rememberClips } from "./clip-facts";
+import { needsProxies, runProxies } from "./proxies";
+import type { Plan } from "@/lib/plans";
+import { clearProjectScratch, dropKeptClips, freeDiskBytes, rememberProjectClips, sweepWorkerDisk, trimRenderCaches } from "@/lib/retention";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
 import { settleJob, userPlan } from "@/lib/usage";
 
 /** An error whose message is safe and useful to show the user. */
 class UserError extends Error {}
+
+/** How long one job may run before it is stopped (JOB_DEADLINE_MIN, default 60): a stuck FFmpeg, AI call or transfer can't hold the worker forever. */
+export const jobDeadlineMs = () => {
+  const n = Number(process.env.JOB_DEADLINE_MIN);
+  return (process.env.JOB_DEADLINE_MIN && Number.isFinite(n) && n > 0 ? n : 60) * 60_000;
+};
+
+const gb = (bytes: number) => (bytes / 1024 ** 3).toFixed(1);
 
 const DEV = process.env.NODE_ENV !== "production";
 
@@ -35,13 +51,13 @@ export function noticeText(notices: Notice[]): string {
   if (has("no_ai"))
     out.push(
       DEV
-        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: add GEMINI_API_KEY to .env — free key at aistudio.google.com/apikey — and restart the worker.)"
+        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: add GROQ_API_KEY to .env — free key at console.groq.com/keys — and restart the worker.)"
         : "This version was made with KivoEdit's basic editor.",
     );
   else if (has("ai_quota"))
     out.push(
       DEV
-        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: the free Gemini tier allows about 20 requests per model per day — turn on billing for the key in Google AI Studio.)"
+        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: Groq's free tier has low per-minute limits — upgrade the key to the Developer tier at console.groq.com/settings/billing.)"
         : "The AI is very busy right now, so I used KivoEdit's basic editor for this one. Ask for a new take in a few minutes.",
     );
   else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used KivoEdit's basic editor. Ask for a new take to try again.");
@@ -51,29 +67,24 @@ export function noticeText(notices: Notice[]): string {
   return out.join("\n\n");
 }
 
-/** One small frame per shot, side by side, so the timeline shows real thumbnails. */
+/**
+ * One small frame per shot, side by side, so the timeline shows real thumbnails. The quality check usually made it
+ * already (same decode); this is the fallback.
+ */
 async function makeStrip(edl: EDL, video: string, out: string): Promise<{ count: number; w: number; h: number } | null> {
-  const count = edl.shots.length;
-  if (!count || count > 150) return null;
-  const h = 96;
-  const w = Math.max(2, Math.round((h * edl.width) / edl.height / 2) * 2);
-  let t = 0;
-  const frames: number[] = [];
-  for (const s of edl.shots) {
-    const d = shotDuration(s);
-    frames.push(Math.round((t + Math.min(d / 2, 0.6)) * 10));
-    t += d;
-  }
-  const select = [...new Set(frames)].map((n) => `eq(n,${n})`).join("+");
+  const plan = stripPlan(edl);
+  if (!plan) return null;
   try {
-    await ffmpeg(["-i", video, "-an", "-vf", `fps=10,select='${select}',scale=${w}:${h},tile=${new Set(frames).size}x1`, "-frames:v", "1", "-q:v", "5", "-update", "1", out]);
-    return { count: new Set(frames).size === count ? count : 0, w, h };
+    await ffmpeg(["-i", video, "-an", "-vf", `fps=10,${stripFilter(plan)}`, "-frames:v", "1", "-q:v", "5", "-update", "1", out]);
+    return { count: plan.count, w: plan.w, h: plan.h };
   } catch {
     return null;
   }
 }
 
 const workRoot = () => path.join(engineConfig.workDir, "work");
+/** Renders kept between a project's versions (mattes): deleted with the project, swept by age (lib/retention.ts). */
+const renderCacheOf = (projectId: string) => path.join(workRoot(), projectId, "cache");
 
 async function say(projectId: string, text: string, extra: { versionId?: string; jobId?: string } = {}) {
   await db.insert(messages).values({ id: newId("m"), projectId, role: "assistant", text, ...extra });
@@ -93,10 +104,33 @@ function progressWriter(jobId: string, span: [number, number]) {
 }
 
 /**
- * Local file paths for the project's clips, in upload order (the order defines asset ids a1, a2, …).
- * Linked videos are downloaded first (SSRF-safe) and stored like uploads.
+ * Make sure the worker's disk has `bytes` free, sweeping old files once if it hasn't; otherwise the job fails (and is
+ * refunded) before a download can fill the disk.
  */
-async function sourceFiles(job: Job): Promise<{ files: string[]; notes: string[] }> {
+async function ensureDiskRoom(bytes: number, job: Job): Promise<void> {
+  if ((await freeDiskBytes()) >= bytes) return;
+  await sweepWorkerDisk().catch((e) => console.error("[disk] sweep failed:", e instanceof Error ? e.message : e));
+  if ((await freeDiskBytes()) < bytes) {
+    const n = await dropKeptClips(bytes).catch((e) => (console.error("[disk] dropping kept clips failed:", e instanceof Error ? e.message : e), 0));
+    if (n) console.log(`[disk] removed the kept clips of ${n} idle project${n === 1 ? "" : "s"} to make room`);
+  }
+  const free = await freeDiskBytes();
+  if (free >= bytes) return;
+  alert("disk-full", `Job ${job.id} needs ${gb(bytes)} GB on the worker disk but only ${gb(free)} GB is free after cleanup.`);
+  throw new UserError("KivoEdit is very busy right now and couldn't make room for these clips. You weren't charged. Please try again in a few minutes.");
+}
+
+const footageError = (seconds: number, plan: Plan) =>
+  new UserError(
+    `These clips are ${(seconds / 60).toFixed(1)} min long. The ${plan.name} plan allows up to ${plan.maxFootageMinutes} min of footage per video — remove some clips or upgrade.`,
+  );
+
+/**
+ * Local file paths for the project's clips, in upload order (the order defines asset ids a1, a2, …).
+ * Linked videos are downloaded first (SSRF-safe) and stored like uploads. With `plan`, the footage length is checked
+ * against the plan through short-lived links before any upload is downloaded.
+ */
+async function sourceFiles(job: Job, plan: Plan | null): Promise<{ files: string[]; notes: string[] }> {
   const projectId = job.projectId;
   const rows = await db
     .select()
@@ -109,6 +143,7 @@ async function sourceFiles(job: Job): Promise<{ files: string[]; notes: string[]
     const tmp = path.join(workRoot(), projectId, "src", path.basename(a.key));
     let last = 0;
     await updateJob(job.id, { stage: "ingest", message: `Downloading ${a.name}`, progress: 0.01 });
+    await ensureDiskRoom(5 * 1024 ** 3, job);
     try {
       const { size } = await downloadLink(parseVideoLink(a.sourceUrl!), tmp, {
         maxBytes: 4 * 1024 ** 3,
@@ -134,44 +169,66 @@ async function sourceFiles(job: Job): Promise<{ files: string[]; notes: string[]
 
   const usable = rows.filter((r) => r.status === "uploaded");
   if (!usable.length) throw new UserError(notes.length ? `Couldn't get your video:\n${notes.join("\n")}` : "No uploaded clips found for this video.");
-  const files: string[] = [];
+  if (isLocalStorage()) return { files: usable.map((a) => localPath(a.key)), notes };
+
+  const local = (a: (typeof usable)[number]) => path.join(workRoot(), projectId, "src", path.basename(a.key));
+  const missing: typeof usable = [];
   for (const a of usable) {
-    if (isLocalStorage()) {
-      files.push(localPath(a.key));
-      continue;
-    }
-    const file = path.join(workRoot(), projectId, "src", path.basename(a.key));
-    const have = await stat(file).catch(() => null);
-    if (!have || have.size !== a.size) await storage.getToFile(a.key, file);
-    files.push(file);
+    const have = await stat(local(a)).catch(() => null);
+    if (!have || have.size !== a.size) missing.push(a);
   }
-  return { files, notes };
+  if (plan && missing.length) {
+    // ffprobe reads only the headers it needs through a signed link, so an over-limit upload never reaches the disk.
+    // A clip whose length can't be read this way counts as 0 here and is checked again after the download.
+    let seconds = 0;
+    for (const a of usable) {
+      const src = missing.includes(a) ? await storage.presignGet(a.key, { expiresSec: 900 }) : local(a);
+      seconds += (await probe(src, { remote: missing.includes(a) }).catch(() => null))?.duration ?? 0;
+    }
+    if (seconds > plan.maxFootageMinutes * 60 + 5) throw footageError(seconds, plan);
+  }
+  const needed = missing.reduce((sum, a) => sum + a.size, 0);
+  // Room for the download plus the renders that follow it.
+  if (needed) await ensureDiskRoom(needed + 3 * 1024 ** 3, job);
+  // Clips kept from the project's last job are used as they are; the rest download three at a time.
+  if (missing.length) {
+    const t0 = performance.now();
+    const three = limiter(3);
+    await Promise.all(missing.map((a) => three(() => storage.getToFile(a.key, local(a)))));
+    console.log(`[job ${job.id}] downloaded ${missing.length} of ${usable.length} clips (${Math.round(needed / 1024 ** 2)} MB) in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+  }
+  return { files: usable.map(local), notes };
 }
 
-async function enforceFootageLimit(files: string[], userId: string) {
-  const plan = await userPlan(userId);
+async function enforceFootageLimit(files: string[], plan: Plan) {
   let total = 0;
   for (const f of files) total += (await probe(f).catch(() => ({ duration: 0 }))).duration;
-  if (total > plan.maxFootageMinutes * 60 + 5) {
-    throw new UserError(
-      `These clips are ${(total / 60).toFixed(1)} min long. The ${plan.name} plan allows up to ${plan.maxFootageMinutes} min of footage per video — remove some clips or upgrade.`,
-    );
-  }
+  if (total > plan.maxFootageMinutes * 60 + 5) throw footageError(total, plan);
 }
 
 async function saveVersion(job: Job, result: EditJobResult, kind: string, parentId: string | null, instruction: string | null) {
   const versionId = newId("v");
   const base = `u/${job.userId}/p/${job.projectId}/v/${versionId}`;
-  const thumb = path.join(path.dirname(result.output), `${versionId}.jpg`);
-  await ffmpeg(["-ss", String(Math.min(1, result.edl.duration / 3)), "-i", result.output, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", "-update", "1", thumb]);
+  let thumb = result.stills?.thumb;
+  if (!thumb) {
+    thumb = path.join(path.dirname(result.output), `${versionId}.jpg`);
+    await ffmpeg(["-ss", String(Math.min(1, result.edl.duration / 3)), "-i", result.output, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", "-update", "1", thumb]);
+  }
   await storage.putFile(`${base}.mp4`, result.output, "video/mp4");
   await storage.putFile(`${base}.jpg`, thumb, "image/jpeg");
-  const stripFile = path.join(path.dirname(result.output), `${versionId}.strip.jpg`);
-  const strip = await makeStrip(result.edl, result.output, stripFile);
-  if (strip?.count) {
-    await storage.putFile(`${base}.strip.jpg`, stripFile, "image/jpeg");
-    result.edl.strip = { key: `${base}.strip.jpg`, ...strip };
+  let strip = result.stills?.strip ?? null;
+  if (!strip) {
+    const file = path.join(path.dirname(result.output), `${versionId}.strip.jpg`);
+    const made = await makeStrip(result.edl, result.output, file);
+    strip = made && { ...made, file };
   }
+  if (strip?.count) {
+    await storage.putFile(`${base}.strip.jpg`, strip.file, "image/jpeg");
+    result.edl.strip = { key: `${base}.strip.jpg`, count: strip.count, w: strip.w, h: strip.h };
+  }
+
+  // What the editor's live preview needs from this job: each clip's facts and words, and the B-roll footage it plays.
+  await rememberClips(job, result).catch((e) => console.error(`[job ${job.id}] couldn't record clip facts: ${e instanceof Error ? e.message : e}`));
 
   const [{ n } = { n: 0 }] = await db
     .select({ n: dsql<number>`coalesce(max(${versions.number}), 0)::int` })
@@ -193,6 +250,10 @@ async function saveVersion(job: Job, result: EditJobResult, kind: string, parent
     costUsd: result.costUsd,
   });
   await rm(result.jobDir, { recursive: true, force: true }).catch(() => undefined);
+  // So deleting the project later also deletes its clips' cached analyses, and the B-roll it uses stays cached.
+  await rememberProjectClips(job.projectId, result.clipHashes, (result.edl.broll ?? []).map((b) => b.file).filter((f): f is string => Boolean(f))).catch((e) =>
+    console.error(`[job ${job.id}] couldn't record clip hashes: ${e instanceof Error ? e.message : e}`),
+  );
   return { versionId, thumbKey: `${base}.jpg` };
 }
 
@@ -204,19 +265,60 @@ function logResult(job: Job, r: EditJobResult) {
   for (const w of r.warnings) console.log(`[job ${job.id}]   note: ${w}`);
 }
 
+/**
+ * "Edit like this video": fetch the user's reference, study how it is edited and apply that style to the options.
+ * A reference that can't be read never fails the edit: it goes ahead in KivoEdit's own style and the chat says so.
+ */
+async function studyReference(job: Job, ref: NonNullable<GeneratePayload["reference"]>, options: EditOptions): Promise<{ options: EditOptions; note: string; costUsd: number }> {
+  await updateJob(job.id, { stage: "analyze", message: "Studying your reference video", progress: 0.01 }).catch(() => undefined);
+  const dir = path.join(workRoot(), job.projectId, "reference");
+  await mkdir(dir, { recursive: true });
+  try {
+    let file: string;
+    if (ref.key) {
+      file = isLocalStorage() ? localPath(ref.key) : path.join(dir, path.basename(ref.key));
+      if (!isLocalStorage()) await storage.getToFile(ref.key, file);
+    } else {
+      file = path.join(dir, "reference.mp4");
+      await downloadLink(parseVideoLink(ref.url!), file, { maxBytes: 1024 ** 3 });
+    }
+    const usage = newUsage();
+    const { style, warnings } = await analyzeReference(file, { dir: path.join(dir, "study"), usage });
+    for (const w of warnings) console.log(`[job ${job.id}]   reference: ${w}`);
+    const styled = EditOptionsSchema.parse(applyReference(options, style, ref.name, ref.locks));
+    console.log(`[job ${job.id}] reference read by ${style.source}: ${styled.reference?.summary}`);
+    return { options: styled, note: `Edited like your reference video: ${styled.reference?.summary}.`, costUsd: estimateCost(usage) };
+  } catch (e) {
+    console.error(`[job ${job.id}] reference failed: ${errorMessage(e)}`);
+    const why = e instanceof ImportError ? ` (${e.message})` : "";
+    return { options, note: `I couldn't read your reference video${why}, so this edit uses KivoEdit's own style. Try another file or link for the next one.`, costUsd: 0 };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 async function runGenerate(job: Job) {
   const payload = job.payload as GeneratePayload;
-  const { files, notes } = await sourceFiles(job);
-  await enforceFootageLimit(files, job.userId);
+  const plan = await userPlan(job.userId);
+  const { files, notes } = await sourceFiles(job, plan);
+  await enforceFootageLimit(files, plan);
+  // The reference's style becomes the options every take starts from.
+  const studied = payload.reference ? await studyReference(job, payload.reference, payload.options) : null;
+  const startOptions = studied?.options ?? payload.options;
   const created: string[] = [];
   let firstThumb: string | null = null;
   let shortNote: string | null = null;
   let qcLine: string | null = null;
 
   let failedTakes = 0;
+  let firstOptions: EditOptions | null = null;
   const notices = new Set<Notice>();
+  const shorts = startOptions.shorts;
+  // Shorts from one long video: each one avoids the footage the earlier ones used.
+  const used: EditOptions["exclude"] = [];
   for (let i = 0; i < payload.variations; i++) {
-    const options: EditOptions = { ...payload.options, seed: payload.options.seed + i * 101 };
+    const base: EditOptions = { ...startOptions, seed: startOptions.seed + i * 101 };
+    const options: EditOptions = shorts ? { ...base, exclude: [...base.exclude, ...used] } : base;
     const span: [number, number] = [i / payload.variations, (i + 1) / payload.variations];
     let result: EditJobResult;
     try {
@@ -224,6 +326,7 @@ async function runGenerate(job: Job) {
         files,
         options,
         jobDir: path.join(workRoot(), job.projectId, "jobs", `${job.id}-${i}`),
+        renderCache: renderCacheOf(job.projectId),
         onProgress: progressWriter(job.id, span),
       });
     } catch (e) {
@@ -234,11 +337,17 @@ async function runGenerate(job: Job) {
       break;
     }
     logResult(job, result);
+    if (shorts) for (const s of result.edl.shots) used.push({ assetId: s.assetId, start: s.in, end: s.out });
     for (const n of result.notices) notices.add(n);
     if (result.edl.duration < result.options.length - 1 && !result.edl.talking) {
       shortNote = `There was only enough usable footage for ${Math.round(result.edl.duration)}s (you asked for ${result.options.length}s) — add more clips for a longer video.`;
     }
-    if (i === 0) qcLine = qcNote(result.edl.qc);
+    if (i === 0) {
+      qcLine = qcNote(result.edl.qc);
+      // Studying the reference is part of the first take's cost.
+      if (studied) result.costUsd += studied.costUsd;
+      firstOptions = result.options;
+    }
     const { versionId, thumbKey } = await saveVersion(job, result, i === 0 ? "generate" : "variation", null, null);
     created.push(versionId);
     firstThumb ??= thumbKey;
@@ -247,13 +356,22 @@ async function runGenerate(job: Job) {
   if (failedTakes) await settleJob(job.userId, job.projectId, job.id, created.length, "takes failed");
   await db
     .update(projects)
-    .set({ status: "ready", currentVersionId: created[0], thumbKey: firstThumb, error: null, updatedAt: new Date() })
+    .set({ status: "ready", currentVersionId: created[0], thumbKey: firstThumb, error: null, updatedAt: new Date(), ...(firstOptions ? { options: firstOptions } : {}) })
     .where(eq(projects.id, job.projectId));
+  // Preview copies for the editor, in the background: anything anyone asks for next runs first.
+  if (await needsProxies(job.projectId)) {
+    await enqueueJob({ projectId: job.projectId, userId: job.userId, type: "proxy", payload: { reason: "first-edit" }, priority: BACKGROUND_PRIORITY }).catch((e) =>
+      console.error(`[job ${job.id}] couldn't queue preview copies: ${e instanceof Error ? e.message : e}`),
+    );
+  }
   await say(
     job.projectId,
-    (created.length > 1
+    (shorts && created.length > 1
+      ? `Your ${created.length} Shorts are ready, each a different moment of your video. Switch between them above the player, then ask me for changes to the one on screen.`
+      : created.length > 1
       ? `Your ${created.length} versions are ready. Pick one, then ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
+      (studied ? `\n\n${studied.note}` : "") +
       (shortNote ? `\n\n${shortNote}` : "") +
       (qcLine ? `\n\n${qcLine}` : "") +
       (failedTakes ? `\n\n${failedTakes} take${failedTakes > 1 ? "s" : ""} didn't finish — you weren't charged for ${failedTakes > 1 ? "them" : "it"}.` : "") +
@@ -279,11 +397,14 @@ function asHandEdit(payload: RevisePayload): { edit: ManualEdit; reply: string }
   return null;
 }
 
+/** The editor plays a change as planned while it renders (lib/projects.ts: projectDetail, job.planned). */
+const sharePlanned = (jobId: string) => (edl: EDL, options: EditOptions) => db.update(jobs).set({ preview: { edl, options } }).where(eq(jobs.id, jobId)).then(() => undefined);
+
 async function runRevise(job: Job) {
   const payload = job.payload as RevisePayload;
   const [base] = await db.select().from(versions).where(eq(versions.id, payload.baseVersionId));
   if (!base) throw new UserError("The version you were editing no longer exists.");
-  const { files } = await sourceFiles(job);
+  const { files } = await sourceFiles(job, null);
   // Output follows the plan the user has now (upgraded → 1080p, no watermark on the next change).
   const plan = await userPlan(job.userId);
   const baseOptions: EditOptions = { ...(base.options as EditOptions), resolution: plan.resolution, watermark: plan.watermark };
@@ -298,14 +419,20 @@ async function runRevise(job: Job) {
           options: baseOptions,
           edit: hand.edit,
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
+          renderCache: renderCacheOf(job.projectId),
           onProgress: progressWriter(job.id, [0, 1]),
+          // Same cap as startRevision (lib/actions.ts), checked again on the clamped result before anything renders.
+          maxSeconds: handEditMaxSeconds(base.duration),
+          onPlanned: sharePlanned(job.id),
         })
       : await runEdit({
           files,
           options: baseOptions,
           revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
+          renderCache: renderCacheOf(job.projectId),
           onProgress: progressWriter(job.id, [0, 1]),
+          onPlanned: sharePlanned(job.id),
         });
     if (hand?.reply) result.reply = hand.reply;
   } catch (e) {
@@ -342,21 +469,66 @@ async function runRevise(job: Job) {
   await say(job.projectId, (result.reply ?? "Done.") + short + (qcLine ? `\n\n${qcLine}` : "") + notes, { versionId, jobId: job.id });
 }
 
+/** The job ran past its deadline (or the worker is shutting down) and was stopped. */
+class JobStopped extends Error {}
+
 export async function processJob(job: Job) {
   const started = Date.now();
   console.log(`[job ${job.id}] ${job.type} for project ${job.projectId} (attempt ${job.attempts})`);
+  if (job.type === "proxy") return processBackground(job, started);
   await db.update(projects).set({ status: "processing", updatedAt: new Date() }).where(eq(projects.id, job.projectId));
   await mkdir(workRoot(), { recursive: true });
+  // Everything the job starts (FFmpeg, AI calls, downloads, uploads) stops at the deadline (engine/abort.ts).
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new JobStopped(`ran past its ${Math.round(jobDeadlineMs() / 60_000)} min deadline`)), jobDeadlineMs());
   try {
-    if (job.type === "generate") await runGenerate(job);
-    else if (job.type === "revise") await runRevise(job);
-    else throw new Error(`Unknown job type ${job.type}`);
+    await withJobSignal(deadline.signal, async () => {
+      if (job.type === "generate") await runGenerate(job);
+      else if (job.type === "revise") await runRevise(job);
+      else throw new Error(`Unknown job type ${job.type}`);
+    });
     await finishJob(job.id, "done");
     console.log(`[job ${job.id}] done in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   } catch (e) {
-    const internal = e instanceof Error ? e.message : String(e);
+    const stopped = deadline.signal.aborted;
+    const internal = (stopped ? `stopped: ${abortReason(deadline.signal)}; ` : "") + (e instanceof Error ? e.message : String(e));
     console.error(`[job ${job.id}] failed: ${internal}`);
-    await failAndRefund(job, e instanceof UserError ? e.message : "Something went wrong while editing. You weren't charged — please try again.", internal);
+    const userFacing = e instanceof UserError || e instanceof TimelineTooLong;
+    // A failure the user can fix themselves is not an incident; anything else is worth a look.
+    if (!userFacing) reportError(stopped ? "job-deadline" : "job-failed", e, `job ${job.id} (${job.type}, attempt ${job.attempts})${stopped ? `, ${abortReason(deadline.signal)}` : ""}`);
+    await failAndRefund(
+      job,
+      userFacing
+        ? (e as Error).message
+        : stopped
+          ? "This edit took too long and was stopped. You weren't charged — please try again."
+          : "Something went wrong while editing. You weren't charged — please try again.",
+      internal,
+    );
+  } finally {
+    clearTimeout(timer);
+    // The job's scratch files go; the downloaded clips stay a while for the next change (lib/retention.ts).
+    await clearProjectScratch(job.projectId).catch((e) => console.error(`[job ${job.id}] cleanup failed: ${e instanceof Error ? e.message : e}`));
+    await trimRenderCaches().catch((e) => console.error(`[job ${job.id}] render cache trim failed: ${e instanceof Error ? e.message : e}`));
+  }
+}
+
+/**
+ * Background work (lib/jobs.ts: BACKGROUND_JOBS): no project status, no chat message, nothing charged or refunded. A
+ * failure is logged; the editor plays the uploads themselves where it can.
+ */
+async function processBackground(job: Job, started: number) {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new JobStopped(`ran past its ${Math.round(jobDeadlineMs() / 60_000)} min deadline`)), jobDeadlineMs());
+  try {
+    const r = await withJobSignal(deadline.signal, () => runProxies(job));
+    await finishJob(job.id, "done");
+    console.log(`[job ${job.id}] ${r.made} preview cop${r.made === 1 ? "y" : "ies"}${r.skipped ? `, ${r.skipped} skipped` : ""} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  } catch (e) {
+    console.error(`[job ${job.id}] preview copies failed: ${e instanceof Error ? e.message : e}`);
+    await finishJob(job.id, "failed", e instanceof Error ? e.message : String(e));
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -379,6 +551,7 @@ export async function handleRecovered(ids: Array<{ id: string; status: string }>
       continue;
     }
     const [job] = await db.select().from(jobs).where(eq(jobs.id, r.id));
-    if (job) await failAndRefund(job, "The editor stopped responding. You weren't charged — please try again.");
+    // Background work fails quietly: nobody was waiting for it.
+    if (job && !BACKGROUND_JOBS.includes(job.type)) await failAndRefund(job, "The editor stopped responding. You weren't charged — please try again.");
   }
 }

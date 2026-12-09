@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { orderedPlans, yearlySavingsPct, type Plan } from "@/lib/plans";
+import { CAPTION_LANGUAGE_COUNT, CAPTION_STYLE_COUNT, orderedPlans, yearlySavingsPct, type Plan } from "@/lib/plans";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 
@@ -15,7 +15,8 @@ function perks(p: Plan): string[] {
     `Up to ${p.maxFootageMinutes} min of footage per video`,
     `${p.revisionsPerVideo} free changes per video`,
     p.watermark ? `${p.resolution} export with watermark` : `${p.resolution} export, no watermark`,
-    "All 12 caption styles, music & motion graphics",
+    `Every template, all ${CAPTION_STYLE_COUNT} caption styles, music & effects`,
+    `Shorts from long videos, captions in ${CAPTION_LANGUAGE_COUNT} languages`,
     ...(p.maxVariations > 1 ? [`${p.maxVariations} versions of a video at once`] : []),
     ...(p.priority >= 3 ? ["Priority rendering"] : []),
   ];
@@ -23,8 +24,8 @@ function perks(p: Plan): string[] {
 
 type Tone = "featured" | "pro" | "plain";
 /**
- * dropmax.io's pricing cards: white, rounded, the call to action at the top, then a tinted box with the headline
- * allowance, then the checklist. The recommended plan has the blue button and sits a little higher; the rest stay quiet.
+ * Pricing cards: white, rounded, the call to action at the top, then a tinted box with the headline allowance, then
+ * the checklist. The recommended plan has the blue button and sits a little higher; the rest stay quiet.
  */
 const TONES: Record<Tone, { card: string; tag: string; box: string; check: string; cta: string }> = {
   featured: { card: "border-snow shadow-lift md:-translate-y-3", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-primary" },

@@ -1,11 +1,10 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import type { EmojiPop, Graphic, TimelineWord } from "./types";
 
 /**
  * Emoji pops: a 3D emoji springs up above the captions on a word that has one ("money" 💰, "brain" 🧠, "fast" 🚀),
  * the way Submagic, OpusClip and Captions do it. The images are Microsoft's Fluent Emoji 3D (MIT licence), fetched
- * once by scripts/emoji-fetch.ts into assets/emoji (192 px PNG with transparency).
+ * once by scripts/emoji-fetch.ts into assets/emoji (192 px PNG with transparency). Pure (the planner runs in the browser
+ * preview too); the files themselves are found through engine/emoji-files.ts.
  */
 export interface EmojiDef {
   /** File name in assets/emoji (without .png). */
@@ -120,14 +119,10 @@ const clean = (w: string) =>
   w
     .toLowerCase()
     .replace(/[’]/g, "'")
-    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}']+$/gu, "");
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}']+$/gu, "");
 
 /** Words too common to carry an emoji on their own even though they match ("no", "not", "like", "right"…). */
 const WEAK = new Set(["no", "not", "yes", "like", "right", "good", "time", "what", "how", "look", "see", "say", "said", "first", "top", "new", "work", "working", "play", "well", "down", "late", "show", "level", "story", "talk", "start", "small", "easy", "simple", "best", "ok", "okay", "really", "actually", "wait", "data", "card", "second", "seconds", "today", "share", "drink"]);
-
-export const emojiDir = () => path.resolve(/*turbopackIgnore: true*/ process.env.EMOJI_DIR || "assets/emoji");
-export const emojiFile = (id: string) => path.join(emojiDir(), `${id}.png`);
-export const emojiAvailable = () => existsSync(emojiFile("fire"));
 
 /** The emoji a word brings up, if any. `strong` = only words that clearly name the thing. */
 export function emojiFor(word: string, strong = false): EmojiDef | null {
@@ -139,9 +134,15 @@ export function emojiFor(word: string, strong = false): EmojiDef | null {
 
 /**
  * Pick the emoji moments for an edit: at most one per spoken phrase, a few seconds apart, never over a graphic that
- * already sits in the middle of the frame (numbers, lists, giant words) or the opening hook.
+ * already sits in the middle of the frame (numbers, lists, giant words) or the opening hook. `picked`: the AI planner's
+ * emoji for each anchored word ("clip@second", EDL.picks), used instead of the English word lists.
  */
-export function planEmojis(words: TimelineWord[], graphics: Graphic[], duration: number, o: { spacing?: number; keywords?: Set<string> } = {}): EmojiPop[] {
+export function planEmojis(
+  words: TimelineWord[],
+  graphics: Graphic[],
+  duration: number,
+  o: { spacing?: number; keywords?: Set<string>; picked?: ReadonlyMap<string, string> } = {},
+): EmojiPop[] {
   const spacing = o.spacing ?? 3.2;
   const busy = graphics.filter((g) => g.type === "number" || g.type === "list" || g.type === "emphasis" || g.type === "hook");
   const free = (a: number, b: number) => !busy.some((g) => g.start < b + 0.2 && g.end > a - 0.2);
@@ -151,8 +152,9 @@ export function planEmojis(words: TimelineWord[], graphics: Graphic[], duration:
   for (let i = 0; i < words.length; i++) {
     const w = words[i]!;
     if (w.start < 1.4 || w.start > duration - 0.9 || w.start - last < spacing) continue;
-    const key = `${w.assetId}@${w.src}`;
-    const def = emojiFor(w.text, !o.keywords?.has(key));
+    const key = `${w.assetId}@${Math.round(w.src * 1000) / 1000}`;
+    // The AI planner's picks (any language) when it made them; else the word lists.
+    const def = o.picked ? (EMOJIS.find((e) => e.id === o.picked!.get(key)) ?? null) : emojiFor(w.text, !o.keywords?.has(key));
     if (!def || def.id === lastId) continue;
     // Stay up until the phrase pauses (or ~1.6 s), never past the next emoji's earliest spot.
     let end = w.end + 0.6;

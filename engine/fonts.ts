@@ -1,17 +1,14 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
-import { config } from "./config";
-
 /**
- * Fonts for captions and motion graphics.
+ * Fonts for captions and motion graphics. Pure (no file access), so the browser preview builds the same subtitle file
+ * as the export.
  *
- * Bundled: open-license Google Fonts (OFL / Apache) in public/fonts. libass loads them through `fontsdir`, and the
- * website loads the same files with @font-face, so the preview and the export use the exact same font on every
- * machine (Windows dev and the Linux server).
+ * Bundled: open-license Google Fonts (OFL / Apache) in public/fonts. libass loads them through `fontsdir` on the
+ * worker, and the editor's preview loads the same files, so both draw with the exact same font on every machine.
+ * `npm run skills:check` fails if a file listed here is missing or its line height no longer matches LINE_HEIGHTS.
  *
- * Fallback by role when a bundled font is missing: Windows uses Arial Black / Segoe UI / Georgia, Linux uses fonts
- * installed in the Docker image (fonts-montserrat, fonts-noto-core — Noto also covers Devanagari for Hindi).
- * Override with FONT_DISPLAY / FONT_SANS / FONT_SERIF.
+ * Fallback by role when a style names no bundled font: Windows uses Arial Black / Segoe UI / Georgia, Linux (the
+ * server, and the preview) uses fonts installed in the Docker image (fonts-montserrat, fonts-noto-core; Noto also
+ * covers Devanagari for Hindi). Override with FONT_DISPLAY / FONT_SANS / FONT_SERIF.
  */
 export type FontRole = "display" | "sans" | "serif";
 
@@ -34,19 +31,37 @@ export const BUNDLED_FONTS: Record<string, string> = {
   "Noto Sans Devanagari": "NotoSansDevanagari-Variable.ttf",
 };
 
+/**
+ * Each bundled font's full line height (hhea ascent − descent) over its em, read from the files (fontLineHeight in
+ * scripts/skills-check.ts measures them again).
+ */
+export const LINE_HEIGHTS: Record<string, number> = {
+  "Poppins Black": 1.4,
+  "Poppins ExtraBold": 1.4,
+  "Poppins SemiBold": 1.4,
+  Anton: 1.50537109375,
+  "Bebas Neue": 1.2,
+  Bangers: 1.064,
+  "Luckiest Guy": 1,
+  "Permanent Marker": 1.4267578125,
+  "Titan One": 1.145,
+  "Archivo Black": 1.088,
+  Inter: 1.2099609375,
+  "Noto Sans Devanagari": 1.304,
+};
+
+/** process.env and process.platform where they exist (the worker); the browser reads as Linux, like the server. */
+const env = (k: string): string | undefined => (typeof process !== "undefined" ? process.env?.[k] : undefined);
+const onWindows = () => typeof process !== "undefined" && process.platform === "win32";
+
 export function fontName(role: FontRole): string {
-  const override = process.env[`FONT_${role.toUpperCase()}`];
+  const override = env(`FONT_${role.toUpperCase()}`);
   if (override) return override;
-  return (process.platform === "win32" ? WINDOWS : LINUX)[role];
+  return (onWindows() ? WINDOWS : LINUX)[role];
 }
 
-let files: Set<string> | null = null;
 export function hasBundledFont(family: string | undefined): boolean {
-  if (!family) return false;
-  const file = BUNDLED_FONTS[family];
-  if (!file) return false;
-  files ??= new Set(existsSync(config.fontsDir) ? readdirSync(config.fontsDir) : []);
-  return files.has(file);
+  return Boolean(family && BUNDLED_FONTS[family]);
 }
 
 /** The bundled family when available, otherwise the platform font for the role. */
@@ -54,32 +69,11 @@ export function styleFont(family: string | undefined, role: FontRole): string {
   return hasBundledFont(family) ? family! : fontName(role);
 }
 
-const lineHeights = new Map<string, number>();
-
 /**
  * libass sizes text by the font's full line height (ascent + descent), CSS by its em box. Multiplying an ASS font
  * size by this makes the export match the browser preview: Poppins (1.4) otherwise renders about 30% smaller.
- * Read from the bundled file's hhea table; 1.2 when the font isn't bundled (typical for system fonts).
+ * 1.2 when the font isn't bundled (typical for system fonts).
  */
 export function assSizeFactor(family: string | undefined): number {
-  if (!family || !hasBundledFont(family)) return 1.2;
-  const cached = lineHeights.get(family);
-  if (cached) return cached;
-  let factor = 1.2;
-  try {
-    const b = readFileSync(path.join(config.fontsDir, BUNDLED_FONTS[family]!));
-    const tables = new Map<string, number>();
-    for (let i = 0, n = b.readUInt16BE(4); i < n; i++) tables.set(b.toString("ascii", 12 + i * 16, 16 + i * 16), b.readUInt32BE(20 + i * 16));
-    const head = tables.get("head");
-    const hhea = tables.get("hhea");
-    if (head !== undefined && hhea !== undefined) {
-      const upm = b.readUInt16BE(head + 18);
-      const ratio = (b.readInt16BE(hhea + 4) - b.readInt16BE(hhea + 6)) / upm;
-      if (ratio > 0.8 && ratio < 2.2) factor = ratio;
-    }
-  } catch {
-    /* unreadable file: keep the default */
-  }
-  lineHeights.set(family, factor);
-  return factor;
+  return (family && LINE_HEIGHTS[family]) || 1.2;
 }

@@ -1,18 +1,73 @@
 "use client";
-import { useState } from "react";
+import Script from "next/script";
+import { useEffect, useRef, useState } from "react";
 import { IconArrowRight, IconCheck, IconMail } from "@/components/icons";
 import { Button, Spinner } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
-export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled: boolean }) {
+type TurnstileApi = { render: (el: HTMLElement, opts: Record<string, unknown>) => string; remove: (id: string) => void };
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+/** Cloudflare Turnstile without a dependency: rendered once its script is ready, removed on unmount, fresh on every `round`. */
+function Turnstile({ siteKey, round, onToken }: { siteKey: string; round: number; onToken: (token: string | null) => void }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const ts = window.turnstile;
+    if (!ready || !ts || !el.current) return;
+    const id = ts.render(el.current, {
+      sitekey: siteKey,
+      action: "sign_in",
+      appearance: "interaction-only",
+      callback: (t: string) => onToken(t),
+      "expired-callback": () => onToken(null),
+      "error-callback": () => onToken(null),
+    });
+    return () => {
+      ts.remove(id);
+      onToken(null);
+    };
+  }, [ready, siteKey, round, onToken]);
+  return (
+    <>
+      <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" strategy="afterInteractive" onReady={() => setReady(true)} />
+      <div ref={el} className="flex justify-center empty:hidden" />
+    </>
+  );
+}
+
+export function LoginForm({
+  next,
+  googleEnabled,
+  turnstileSiteKey = null,
+  initialError = null,
+}: {
+  next: string;
+  googleEnabled: boolean;
+  turnstileSiteKey?: string | null;
+  /** Why the last sign-in failed, when Better Auth sent the browser back here (signInError in page.tsx). */
+  initialError?: string | null;
+}) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "google">("idle");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+  // Where a failed sign-in lands (an expired link, an address that isn't invited): back here, with ?error=CODE.
+  const errorCallbackURL = `/login?next=${encodeURIComponent(next)}`;
+  // Turnstile: the token for the next request (each works once), and a counter that asks for a fresh one.
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaRound, setCaptchaRound] = useState(0);
+  const waitingForCheck = Boolean(turnstileSiteKey) && !captcha;
+  // Development without email set up: the server hands the sign-in link back so it can be opened right here.
+  const [devLink, setDevLink] = useState<string | null>(null);
 
   const google = async () => {
     setError(null);
     setState("google");
-    const { error } = await authClient.signIn.social({ provider: "google", callbackURL: next });
+    const { error } = await authClient.signIn.social({ provider: "google", callbackURL: next, errorCallbackURL });
     if (error) {
       setError(error.message ?? "Google sign-in failed.");
       setState("idle");
@@ -23,11 +78,23 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
     e.preventDefault();
     setError(null);
     setState("sending");
-    const { error } = await authClient.signIn.magicLink({ email: email.trim(), callbackURL: next });
+    const { error } = await authClient.signIn.magicLink({
+      email: email.trim(),
+      callbackURL: next,
+      errorCallbackURL,
+      ...(captcha ? { fetchOptions: { headers: { "x-turnstile-token": captcha } } } : {}),
+    });
+    if (turnstileSiteKey) setCaptchaRound((n) => n + 1);
     if (error) {
       setError(error.message ?? "Couldn't send the link. Check the email address.");
       setState("idle");
-    } else setState("sent");
+      return;
+    }
+    setState("sent");
+    if (process.env.NODE_ENV !== "production") {
+      const r = await fetch(`/api/dev/sign-in-link?email=${encodeURIComponent(email.trim())}`).catch(() => null);
+      if (r?.ok) setDevLink(((await r.json()) as { url?: string }).url ?? null);
+    }
   };
 
   if (state === "sent") {
@@ -40,7 +107,19 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
         <p className="mt-1 text-sm text-fog">
           We sent a sign-in link to <span className="text-snow">{email}</span>. It expires in 10 minutes.
         </p>
-        <button type="button" className="mt-4 min-h-11 text-sm font-medium text-snow underline underline-offset-4" onClick={() => setState("idle")}>
+        {devLink && (
+          <a href={devLink} className="btn btn-primary mt-5 inline-flex h-12 w-full items-center justify-center text-[15px] font-semibold">
+            Open the sign-in link (development) <IconArrowRight className="size-4" />
+          </a>
+        )}
+        <button
+          type="button"
+          className="mt-4 min-h-11 text-sm font-medium text-snow underline underline-offset-4"
+          onClick={() => {
+            setDevLink(null);
+            setState("idle");
+          }}
+        >
           Use a different email
         </button>
       </div>
@@ -79,11 +158,12 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
           placeholder="you@example.com"
           className="h-14 w-full rounded-[14px] border border-edge-2 bg-white px-4 text-[16px] text-snow outline-none transition placeholder:text-faint focus:border-snow/50 focus:ring-4 focus:ring-black/[0.06]"
         />
-        <Button type="submit" size="lg" className="h-14 w-full text-[16px] font-semibold" disabled={state !== "idle"}>
+        {turnstileSiteKey && <Turnstile siteKey={turnstileSiteKey} round={captchaRound} onToken={setCaptcha} />}
+        <Button type="submit" size="lg" className="h-14 w-full text-[16px] font-semibold" disabled={state !== "idle" || waitingForCheck}>
           {state === "sending" ? <Spinner /> : null}
           Continue with email <IconArrowRight className="size-4" />
         </Button>
-        <p className="text-center text-[12px] text-faint">We'll email you a sign-in link. No password to remember.</p>
+        <p className="text-center text-[12px] text-faint">{waitingForCheck && state === "idle" ? "Checking your browser, one moment…" : "We'll email you a sign-in link. No password to remember."}</p>
       </form>
       {error && (
         <p id="login-error" role="alert" className="rounded-[14px] border-l-4 border-danger bg-danger/[0.06] px-3.5 py-2.5 text-sm text-snow">
@@ -91,7 +171,7 @@ export function LoginForm({ next, googleEnabled }: { next: string; googleEnabled
         </p>
       )}
       <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-fog">
-        {["No editing skills needed", "Ready in minutes", "Cancel anytime"].map((t) => (
+        {["No editing skills needed", "Ready in about 2 minutes", "Cancel anytime"].map((t) => (
           <li key={t} className="inline-flex items-center gap-1">
             <IconCheck className="size-3.5 text-snow" /> {t}
           </li>

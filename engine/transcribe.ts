@@ -1,4 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
+import { withJob } from "./abort";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 import type { Asset, Usage, Word } from "./types";
@@ -13,11 +14,15 @@ interface GroqResponse {
 
 /** Word-level transcript via Groq Whisper (large-v3-turbo). Audio is sent as 16 kHz mono FLAC. */
 export async function transcribe(asset: Asset, audioPath: string, usage: Usage): Promise<Word[]> {
-  await ffmpeg(["-i", asset.path, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "flac", audioPath]);
+  // FLAC is lossless but big (~0.7 MB a minute); past 15 minutes the audio goes up as 32 kb/s Opus (~0.25 MB a
+  // minute), which Whisper reads just as well, so an hour still fits one request.
+  const long = asset.duration > 900;
+  if (long) audioPath = audioPath.replace(/\.[a-z0-9]+$/i, ".ogg");
+  await ffmpeg(["-y", "-i", asset.path, "-vn", "-ac", "1", "-ar", "16000", ...(long ? ["-c:a", "libopus", "-b:a", "32k"] : ["-c:a", "flac"]), audioPath]);
   if ((await stat(audioPath)).size > MAX_UPLOAD_BYTES) throw new Error(`${asset.name}: audio too long to transcribe in one request`);
 
   const form = new FormData();
-  form.append("file", new Blob([await readFile(audioPath)], { type: "audio/flac" }), `${asset.id}.flac`);
+  form.append("file", new Blob([await readFile(audioPath)], { type: long ? "audio/ogg" : "audio/flac" }), `${asset.id}.${long ? "ogg" : "flac"}`);
   form.append("model", "whisper-large-v3-turbo");
   form.append("response_format", "verbose_json");
   form.append("timestamp_granularities[]", "word");
@@ -27,7 +32,7 @@ export async function transcribe(asset: Asset, audioPath: string, usage: Usage):
     method: "POST",
     headers: { Authorization: `Bearer ${config.groqKey}` },
     body: form,
-    signal: AbortSignal.timeout(120_000),
+    signal: withJob(AbortSignal.timeout(120_000)),
   });
   if (!res.ok) throw new Error(`Groq transcription failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
   const json = (await res.json()) as GroqResponse;

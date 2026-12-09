@@ -5,26 +5,39 @@
  *   npm run skills:check            offline: no API keys used, nothing sent anywhere
  *   npm run skills:check -- --live  also transcribes one generated clip (needs GROQ_API_KEY)
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { mkdir, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
+import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
 import { config, loadEnv } from "../engine/config";
-import { ffmpeg } from "../engine/ffmpeg";
-import { graphicsEvents } from "../engine/graphics";
+import { ffmpeg, probe } from "../engine/ffmpeg";
+import { graphicsEvents, sanitizeGraphics } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
-import { parseInstruction } from "../engine/plan-revise";
+import { applyPatch, parseInstruction, quickTweaks } from "../engine/plan-revise";
+import { composeEdits, cutOnBeats } from "../engine/derive";
+import { instantEdit } from "../engine/instant";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
-import { designBeats, designData, designPage, designScenes, designSfx, keyWord, layerPlan, type Design } from "../engine/design";
-import { renderHtmlLayers } from "../engine/html-layer";
-import { matteAvailable, personMatte } from "../engine/segment";
+import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
+import { joltFilter, lookDrawings } from "../engine/look";
+import { FORMATS } from "../lib/formats";
+import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
+import { captionLanguageRequest, translateInternals } from "../engine/translate";
+import { usableSentences } from "../engine/plan-speech";
+import { closeLayerBrowser, groupByHeight, renderLayers, type LayerJob } from "../engine/remotion-render";
+import { changingFrames, graphicSpecs } from "../remotion/graphics/spec";
+import { fillHoles, frameSelect, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
+import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
+import { introTitleY, introWindow, placeIntro } from "../engine/intro";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
 import { makeProxy } from "../engine/ingest";
-import { VIBE_PRESETS } from "../engine/presets";
+import { presetFor, shotBeatsFor, VIBE_PRESETS } from "../engine/presets";
+import { applyReference, describeStyle, measureReference, styleFrom, type ReferenceMeasure, type ReferenceView } from "../engine/reference";
 import { doctor, SKILL_CATEGORIES, SKILLS } from "../engine/skills";
 import { transcribe } from "../engine/transcribe";
 import { soundLibrary, pickSound } from "../engine/sfx-library";
@@ -32,23 +45,29 @@ import { SOUND_CATEGORIES } from "../engine/sfx-catalog";
 import { writeSfxTrack } from "../engine/sfx";
 import { designSound } from "../engine/sound-design";
 import { planKeywords, planZooms } from "../engine/enhance";
-import { emojiAvailable, planEmojis } from "../engine/emoji";
-import { aiSound } from "../engine/sfx-ai";
+import { planEmojis } from "../engine/emoji";
+import { emojiAvailable } from "../engine/emoji-files";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl } from "../engine/render";
+import { shotFraming, trackAt, velocityPts } from "../engine/motion";
+import { ffExpr } from "../engine/ffexpr";
+import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
+import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
-import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, ShotSchema, shotDuration, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { followShots } from "../engine/timeline";
+import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
+// --only a,b: run just those tests (while working on them); the skills summary is left out.
+const onlyAt = process.argv.indexOf("--only");
+const only = onlyAt >= 0 ? new Set((process.argv[onlyAt + 1] ?? "").split(",").filter(Boolean)) : null;
 const groqKey = process.env.GROQ_API_KEY ?? "";
 // Offline by design: the end-to-end edit must not spend anyone's AI quota.
-process.env.GEMINI_API_KEY = "";
 process.env.GROQ_API_KEY = "";
 // Paid and stock services stay out of the offline run too (AI sounds, studio sound, B-roll searches).
-const elevenKey = process.env.ELEVENLABS_API_KEY ?? "";
-for (const k of ["ELEVENLABS_API_KEY", "PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
+for (const k of ["PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
 process.env.VOICE_ISOLATION = "off";
 
 const dir = path.join(config.workDir, "skills-check");
@@ -59,6 +78,7 @@ const assert = (ok: unknown, message: string) => {
 };
 
 async function test(id: string, fn: () => Promise<string | void> | string | void) {
+  if (only && !only.has(id)) return;
   const t0 = performance.now();
   try {
     const detail = (await fn()) ?? "";
@@ -69,13 +89,13 @@ async function test(id: string, fn: () => Promise<string | void> | string | void
   }
 }
 
-/** A five-second clip from FFmpeg's own generators, encoded like a real export. */
-async function clip(name: string, video: string, audio: string, audioFilter?: string): Promise<string> {
+/** A clip from FFmpeg's own generators (five seconds unless said), encoded like a real export (or full range, as phones and stock sites deliver). */
+async function clip(name: string, video: string, audio: string, audioFilter?: string, seconds = 5, pixFmt: "yuv420p" | "yuvj420p" = "yuv420p"): Promise<string> {
   const file = path.join(dir, `${name}.mp4`);
   await ffmpeg([
-    ...["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", audio, "-t", "5"],
+    ...["-f", "lavfi", "-i", video, "-f", "lavfi", "-i", audio, "-t", String(seconds)],
     ...(audioFilter ? ["-af", audioFilter] : []),
-    ...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", file],
+    ...["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", pixFmt, "-r", "30", "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", file],
   ]);
   return file;
 }
@@ -92,7 +112,8 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "sfx.ai"]);
+  // Every test this file runs (the source is the list, so a new test needs no second entry here).
+  const known = new Set([...readFileSync(path.join(process.cwd(), "scripts", "skills-check.ts"), "utf8").matchAll(/await test\("([a-z0-9.-]+)"/g)].map((m) => m[1]!));
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -190,6 +211,318 @@ await test("e2e.edit", async () => {
   return `${r.edl.shots.length} shots, ${r.edl.duration.toFixed(1)} s, ${r.edl.music ? "library music" : "no music"}, ${qc.measured.lufs?.toFixed(1)} LUFS, QC ${qc.status}${warns.length ? ` (${warns.join(", ")})` : ""}`;
 });
 
+await test("fx.velocity", async () => {
+  // A velocity shot of 2 s on screen uses VELOCITY_GAIN x 2 s of footage; the ramp expression must map exactly that.
+  const shot = ShotSchema.parse({ assetId: "a", in: 0, out: 2 * VELOCITY_GAIN, velocity: true });
+  assert(Math.abs(shotDuration(shot) - 2) < 1e-9, `a velocity shot lasts ${shotDuration(shot)} s, not 2 s`);
+  const out = path.join(dir, "velocity.mp4");
+  // -t before -i: it limits the footage read in, the way a shot's render reads only its own stretch of the clip.
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-t", (2 * VELOCITY_GAIN).toFixed(3), "-i", "testsrc2=size=320x240:rate=60", "-vf", `${velocityPts(2)},fps=30`, "-an", out]);
+  const p = await probe(out);
+  assert(Math.abs(p.duration - 2) < 0.12, `the ramp made ${p.duration.toFixed(2)} s from ${(2 * VELOCITY_GAIN).toFixed(2)} s of footage, not 2 s`);
+  return `${(2 * VELOCITY_GAIN).toFixed(2)} s of footage → ${p.duration.toFixed(2)} s on screen (fast, then slow motion)`;
+});
+await test("fx.render", async () => {
+  // An edit with every template effect on: velocity ramps, beat shakes and flashes, cinema bars, a template grade. One
+  // source is full range (yuvj420p, as phones and stock sites deliver): the export must still be standard range.
+  const beep = "sine=frequency=220:beep_factor=4:sample_rate=48000";
+  const sources = [await clip("fx-a", "testsrc2=size=1280x720:rate=60", beep), await clip("fx-b", "mandelbrot=size=1280x720:rate=60", beep, undefined, 5, "yuvj420p")];
+  const r = await runEdit({
+    files: sources,
+    jobDir: path.join(dir, "job-fx"),
+    options: { vibe: "hype", length: 8, animation: "max", captions: { enabled: false, style: "bold" }, music: "auto", musicMood: "car", resolution: "720p", fx: { velocity: true, flash: true, shake: true, letterbox: true, grade: "teal" } },
+  });
+  assert(existsSync(r.output), "no output file");
+  const ramped = r.edl.shots.filter((s) => s.velocity).length;
+  assert(ramped >= 1, "no shot got a velocity ramp");
+  assert(r.edl.fx?.shake && r.edl.fx.flash && r.edl.fx.letterbox, "the beat effects and bars didn't reach the edit");
+  assert(r.edl.music?.trackId === "em-drift", `the car feel should pick the drift track, got ${r.edl.music?.trackId}`);
+  assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
+  const [pix, range] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt,color_range", "-of", "csv=p=0", r.output], { encoding: "utf8" }).trim().split(",");
+  assert(pix === "yuv420p" && range !== "pc", `the export should be standard-range yuv420p from a full-range source, got ${pix} (${range})`);
+  return `${r.edl.shots.length} shots (${ramped} ramped), ${r.edl.duration.toFixed(1)} s, drift track, shakes, flashes, bars, teal grade, ${pix} ${range} from a full-range source; QC ${r.edl.qc?.status}`;
+});
+
+/* ------------------------------ Cut-out effects: Character intro, Beat outline, Clone trail ------------------------------ */
+await test("intro.place", () => {
+  // 130 bpm from 0: the freeze lands on the first beat from 0.4 s and holds whole beats, with footage left to play on.
+  const bi = 60 / 130;
+  const beats = Array.from({ length: 12 }, (_, k) => Math.round(k * bi * 1000) / 1000);
+  const p = placeIntro(3.2, beats);
+  assert(p, "no intro placed on a 3.2 s opening shot with music");
+  assert(p!.at >= 0.4 && beats.some((b) => Math.abs(b - p!.at) < 0.002), `the freeze should land on a beat from 0.4 s, got ${p!.at}`);
+  const k = p!.hold / bi;
+  assert(Math.round(k) >= 2 && Math.abs(k - Math.round(k)) < 0.01, `the hold should be whole beats, got ${p!.hold} s (${k.toFixed(2)} beats)`);
+  assert(p!.at + p!.hold <= 3.2 - 0.39, "the hold leaves no footage to play on");
+  const quiet = placeIntro(3.2);
+  assert(quiet?.at === 0.5 && quiet.hold === 1.6, `without music: at 0.5 s for 1.6 s, got ${JSON.stringify(quiet)}`);
+  assert(placeIntro(1.2) === null, "a 1.2 s shot has no room for an intro");
+  const shots = [ShotSchema.parse({ assetId: "a", in: 0, out: 3.2, intro: p }), ShotSchema.parse({ assetId: "a", in: 4, out: 6 })];
+  const w = introWindow({ shots });
+  assert(w && Math.abs(w.start - p!.at) < 1e-6 && Math.abs(w.end - p!.at - p!.hold) < 1e-6, "the intro's window should be its hold on the timeline");
+  // The title: above a subject low in the frame, below one high up, never over its middle.
+  const low = introTitleY({ x0: 0.2, y0: 0.45, x1: 0.8, y1: 1 }, 0.2);
+  const high = introTitleY({ x0: 0.2, y0: 0, x1: 0.8, y1: 0.55 }, 0.2);
+  assert(low + 0.1 <= 0.45, `the title should sit above a low subject, got its centre at ${low.toFixed(2)}`);
+  assert(high - 0.1 >= 0.55, `the title should sit below a high subject, got its centre at ${high.toFixed(2)}`);
+  return `freeze at ${p!.at} s for ${Math.round(k)} beats; title above or below the subject`;
+});
+await test("fx.intro", async () => {
+  // A Character intro on generated footage: nobody to cut out, so the freeze holds without a cut-out, and the edit
+  // still renders, lands the freeze on a beat with a hit, and passes QC. The clips are long enough for the opening
+  // shot to grow into footage no other shot uses (with too little footage the edit simply plays without an intro).
+  const beep = "sine=frequency=220:beep_factor=4:sample_rate=48000";
+  const sources = [await clip("intro-a", "testsrc2=size=1280x720:rate=30", beep, undefined, 12), await clip("intro-b", "mandelbrot=size=1280x720:rate=30", beep, undefined, 12)];
+  const r = await runEdit({
+    files: sources,
+    jobDir: path.join(dir, "job-intro"),
+    options: { vibe: "hype", length: 8, animation: "max", captions: { enabled: false, style: "bold" }, music: "auto", musicMood: "car", resolution: "720p", fx: { intro: true, flash: true } },
+  });
+  const intro = r.edl.shots[0]?.intro;
+  assert(intro, "the opening shot got no intro");
+  assert(r.edl.beats?.some((b) => Math.abs(b - intro!.at) < 0.01), `the freeze (${intro!.at} s) isn't on a beat`);
+  assert(r.edl.sfxLog?.some((e) => e.kind === "impact" && Math.abs(e.t - intro!.at) < 0.05), "no hit as it freezes");
+  assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
+  return `freeze at ${intro!.at} s for ${intro!.hold} s on the beat, with a hit; QC ${r.edl.qc?.status}`;
+});
+await test("cutout.shape", () => {
+  // A disc with a small hole and a big gap in it: what the shot judge measures, and what filling keeps open.
+  const w = 224;
+  const h = 384;
+  const a = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const inDisc = Math.hypot(x - 112, y - 200) < 90;
+      const hole = Math.hypot(x - 112, y - 150) < 6;
+      const gap = Math.hypot(x - 112, y - 240) < 30;
+      a[y * w + x] = inDisc && !hole && !gap ? 255 : 0;
+    }
+  }
+  const s = shapeOf(a, w, h);
+  assert(Math.abs(s.height - 180 / h) < 0.02, `height ${s.height.toFixed(3)}, expected ${(180 / h).toFixed(3)}`);
+  assert(s.holes > 0.1 && s.ragged > 3 && s.ragged < 9, `unexpected shape: holes ${s.holes.toFixed(2)}, ragged ${s.ragged.toFixed(1)}`);
+  const filled = fillHoles(a, w, h);
+  assert(filled[150 * w + 112] === 255, "the small hole should be filled in");
+  assert(filled[240 * w + 112] === 0, "the big gap should stay open");
+  const f = shapeOf(filled, w, h);
+  assert(f.holes < s.holes && f.holes > 0.1, `holes went from ${s.holes.toFixed(3)} to ${f.holes.toFixed(3)}`);
+  return `area ${s.area.toFixed(3)}, holes ${s.holes.toFixed(3)} → ${f.holes.toFixed(3)} filled, ragged ${s.ragged.toFixed(1)}`;
+});
+await test("cutout.steady", () => {
+  // A person (a disc) over 30 matte frames: a two-frame bite, a hand there for one frame, a steady move, a cut to
+  // another shot and a frame left empty on purpose. The repair must put back the bite and touch nothing else.
+  const w = 64;
+  const h = 64;
+  const disc = (cx: number, cy: number, r: number, out?: (x: number, y: number) => boolean) => {
+    const a = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.hypot(x - cx, y - cy) < r && !out?.(x, y)) a[y * w + x] = 255;
+    return a;
+  };
+  const frames: Uint8Array[] = [];
+  for (let i = 0; i < 30; i++) {
+    if (i === 4 || i === 5) frames.push(disc(32, 32, 16, (x, y) => x < 28 && y < 28));
+    else if (i === 7) {
+      const a = disc(32, 32, 16);
+      for (let y = 6; y < 14; y++) for (let x = 52; x < 60; x++) a[y * w + x] = 255;
+      frames.push(a);
+    } else if (i < 10) frames.push(disc(32, 32, 16));
+    else if (i < 20) frames.push(disc(32 + (i - 10) * 2, 32, 16));
+    else if (i === 25) frames.push(new Uint8Array(w * h));
+    else frames.push(disc(12, 32, 10));
+  }
+  const grey = new Uint8Array(w * h * 3).fill(128);
+  const st = new SteadyMatte(w * h, 3);
+  const out: Uint8Array[] = [];
+  frames.forEach((a, i) => out.push(...st.push(a, i === 25 ? null : grey, i === 20)));
+  out.push(...st.flush());
+  assert(out.length === 30, `${out.length} frames came out of 30`);
+  const at = (i: number, x: number, y: number) => out[i]![y * w + x]!;
+  assert(at(4, 24, 24) === 255 && at(5, 24, 24) === 255 && frames[4]![24 * w + 24] === 0, "the bite in frames 4 and 5 wasn't put back");
+  assert(at(7, 56, 10) === 255, "the hand that was there for one frame was taken out");
+  for (let i = 10; i < 20; i++) assert(out[i]!.every((v, p) => v === frames[i]![p]), `frame ${i} of the steady move was changed`);
+  assert([20, 21, 22].every((i) => at(i, 32, 32) === 0), "the person from the shot before the cut was put into the next shot");
+  assert(out[25]!.every((v) => v === 0), "the frame left empty on purpose was filled");
+  return `a 2-frame bite put back (${st.mended} frames mended); a one-frame hand, a steady move, a cut and an empty frame left as they were`;
+});
+await test("cutfx.plan", () => {
+  // 140 bpm, an intro holding 0.429-2.143 s, then six 2 s shots.
+  const bi = 60 / 140;
+  const beats = Array.from({ length: 40 }, (_, k) => Math.round(k * bi * 1000) / 1000);
+  const shots = [ShotSchema.parse({ assetId: "a", in: 0, out: 3.2, intro: { at: 0.429, hold: 1.714 } }), ...[1, 2, 3, 4, 5, 6].map((i) => ShotSchema.parse({ assetId: "a", in: i * 3, out: i * 3 + 2 }))];
+  const plan = { shots, duration: 15.2, beats };
+  const flashes = outlineBeats(plan);
+  assert(flashes.length > 20 && !flashes.some((b) => b > 0.33 && b < 2.09), "the outline must not flash during the intro's hold");
+  const grid = evenGrid(beats);
+  assert(grid && Math.abs(grid.bi - bi) < 0.001, "library beats should read as an even grid");
+  assert(evenGrid([0, 0.5, 1.2, 1.6, 2.4]) === null, "uneven cuts aren't a grid");
+  const trail = cloneWindows(plan);
+  assert(trail.length >= 1 && Math.abs(trail[0]![0] - 2.143) < 0.01, `the trail should start on the drop (the end of the hold), got ${trail[0]?.[0]}`);
+  const bounds = [0, 3.2, 5.2, 7.2, 9.2, 11.2, 13.2, 15.2];
+  assert(trail.every(([a, b]) => bounds.some((s, i) => i + 1 < bounds.length && a >= s - 1e-6 && b <= bounds[i + 1]! + 1e-6)), "a trail window crosses a cut");
+  // Judging: a clean person passes; legs alone and a ragged, holed half-person fail.
+  const pieces = shotPieces(plan);
+  assert(pieces.length === 8 && Math.abs(pieces[1]![0] - 2.143) < 0.002, `the intro's hold should split the first shot: ${JSON.stringify(pieces)}`);
+  const frames = pieces.flatMap(([a, b], i) =>
+    [a + 0.05, (a + b) / 2, b - 0.05].map((t) => ({ t, ...(i === 2 ? { area: 0.12, height: 0.48, holes: 0.05, ragged: 6.5 } : i === 3 ? { area: 0.29, height: 0.88, holes: 0.27, ragged: 8.2 } : { area: 0.45, height: 0.95, holes: 0.08, ragged: 5 }) })),
+  );
+  const v = judgeShots(frames, pieces);
+  assert(v.clean === pieces.length - 2, `expected ${pieces.length - 2} clean pieces, got ${v.clean}`);
+  assert(!v.ranges.some(([a, b]) => a < pieces[2]![1] && b > pieces[2]![0]), "legs alone should not be outlined");
+  return `${flashes.length} flashes (none in the hold), trail ${trail.length}x from the drop, ${v.clean}/${pieces.length} pieces clean`;
+});
+await test("cutfx.render", async () => {
+  // A white disc gliding right on black and its matte, through the real graph: the outline flashes on the beat and
+  // is off outside the clean range; the trail shows behind the disc only inside its window.
+  const W = 540;
+  const H = 960;
+  const D = 3;
+  const video = path.join(dir, "cutfx-disc.mp4");
+  const matte = path.join(dir, "cutfx-disc.mkv");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:r=30:d=${D},format=yuv420p,geq=lum='255*lte(hypot(X-(100+150*T)\,Y-480)\,80)':cb=128:cr=128`, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", video]);
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black:s=224x384:r=15:d=${D},format=gray,geq=lum='255*lte(hypot(X*${(W / 224).toFixed(4)}-(100+150*T)\,Y*${(H / 384).toFixed(4)}-480)\,80)'`, "-c:v", "ffv1", matte]);
+  const fx: PreparedCutFx = { matte, ranges: [[0, 2.2]], outline: [0.5, 1.5], grid: null, clones: [[1, 2]], clean: 1, judged: 1, timings: {}, matteReused: 0 };
+  const cf = cutFxGraph({ video: "[0:v]", matte: "[1:v]", width: W, height: H, fps: 30, duration: D, neon: "#3CF2FF", fx });
+  const out = path.join(dir, "cutfx-out.mp4");
+  await ffmpeg(["-v", "error", "-y", "-i", video, "-i", matte, "-filter_complex", [...cf.graph, `${cf.out}format=yuv420p[v]`].join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", out]);
+  const frameAt = async (t: number) => {
+    const f = path.join(dir, `cutfx-${t}.rgb`);
+    await ffmpeg(["-v", "error", "-y", "-ss", t.toFixed(3), "-i", out, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", f]);
+    return readFileSync(f);
+  };
+  // The share of a thin band just outside the disc (where the ring sits) that shows the neon's colour.
+  const ring = (px: Buffer, t: number) => {
+    const cx = 100 + 150 * t;
+    let tinted = 0;
+    let all = 0;
+    for (let y = 390; y < 570; y++) {
+      for (let x = Math.max(0, Math.floor(cx - 90)); x < Math.min(W, cx + 90); x++) {
+        const r = Math.hypot(x - cx, y - 480);
+        if (r < 80 || r > 86) continue;
+        all++;
+        const i = (y * W + x) * 3;
+        if (px[i + 1]! - px[i]! > 40 && px[i + 2]! - px[i]! > 40) tinted++;
+      }
+    }
+    return tinted / Math.max(1, all);
+  };
+  const lum = (px: Buffer, x: number, y: number) => (px[(y * W + x) * 3]! + px[(y * W + x) * 3 + 1]! + px[(y * W + x) * 3 + 2]!) / 3;
+  const [before, onBeat, between, inWindow, outside] = await Promise.all([0.3, 0.55, 0.8, 1.7, 2.6].map(frameAt));
+  const [rb, ro, rx] = [ring(before!, 0.3), ring(onBeat!, 0.55), ring(outside!, 2.6)];
+  assert(ro > 0.3, `the outline should flash on the beat (${(ro * 100).toFixed(0)}% of the ring)`);
+  assert(rb < 0.03, `the outline should be faint before the beat (${(rb * 100).toFixed(0)}% of the ring)`);
+  assert(rx === 0, `no outline outside the clean range (${(rx * 100).toFixed(0)}% of the ring)`);
+  // 22 px behind the disc's trailing edge: the copies cover it inside the window, nothing does outside it.
+  const trailIn = lum(inWindow!, 355 - 80 - 22, 480);
+  const trailOut = lum(between!, 220 - 80 - 22, 480);
+  assert(trailIn > 40, `no trail behind the disc inside the window (brightness ${trailIn.toFixed(0)})`);
+  assert(trailOut < 20, `a trail outside the window (brightness ${trailOut.toFixed(0)})`);
+  return `outline on ${(ro * 100).toFixed(0)}% of the ring on the beat, ${(rb * 100).toFixed(0)}% before, none outside; trail ${trailIn.toFixed(0)} in its window, ${trailOut.toFixed(0)} outside`;
+});
+
+/* ------------------------------ Edit like this video: reading a reference's style ------------------------------ */
+/** A reference video from FFmpeg's generators: the shots joined end to end, then one filter over the whole video. */
+async function referenceVideo(name: string, shots: string[], whole = ""): Promise<string> {
+  const file = path.join(dir, `${name}.mp4`);
+  const graph = `${shots.map((s, i) => `${s},setsar=1,format=yuv420p[s${i}]`).join(";")};${shots.map((_, i) => `[s${i}]`).join("")}concat=n=${shots.length}:v=1:a=0${whole ? `,${whole}` : ""}[v]`;
+  await ffmpeg(["-v", "error", "-y", "-filter_complex", graph, "-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-r", "30", file]);
+  return file;
+}
+await test("reference.measure", async () => {
+  // Six 0.8 s shots with a white flash on three of the cuts, in black and white, with cinema bars top and bottom.
+  const S = "s=360x560:r=30";
+  const flash = `color=white:${S}:d=0.1`;
+  const shots = [`testsrc2=${S}:d=0.8`, flash, `mandelbrot=${S},trim=duration=0.8`, `smptehdbars=${S}:d=0.8`, flash, `cellauto=${S},trim=duration=0.8`, `testsrc=${S}:d=0.8`, flash, `life=${S}:mold=10,trim=duration=0.8`];
+  const m = await measureReference(await referenceVideo("ref-cuts", shots, "hue=s=0,pad=360:640:0:40:black"), path.join(dir, "ref-cuts"));
+  const expected = [0.8, 1.7, 2.5, 3.4, 4.2];
+  assert(m.cuts.length === expected.length && m.cuts.every((c, i) => Math.abs(c - expected[i]!) <= 0.1), `cuts at ${m.cuts.join(", ")} s, expected ${expected.join(", ")}`);
+  assert(m.flashes.length === 3, `${m.flashes.length} white flashes, expected 3`);
+  assert(m.letterbox, "the cinema bars were missed");
+  assert(m.colour.saturation < 4, `black and white read as saturation ${m.colour.saturation}`);
+  assert(m.pace > 0.7 && m.pace < 1, `a shot every ${m.pace} s, expected about 0.8`);
+  const s = styleFrom(m, null, "measured");
+  assert(s.fx.flash && s.fx.letterbox && s.fx.grade === "mono" && !s.fx.velocity && !s.fx.shake, `the style's effects came out as ${JSON.stringify(s.fx)}`);
+  assert(s.aspect === "9:16" && s.vibe === "hype" && !s.talking && s.musicMood === "energetic", `the style came out ${s.aspect}, ${s.vibe}, talking ${s.talking}, music ${s.musicMood}`);
+  return `${m.cuts.length} cuts, ${m.flashes.length} flashes, cinema bars, black and white → “${describeStyle(s)}”`;
+});
+await test("reference.motion", async () => {
+  // KivoEdit's own effects must read back: velocity ramps (velocityPts) and the beat shake (engine/motion.ts's exact
+  // jolt at 120 bpm). The same footage without them must read as neither: steady movement isn't a ramp or a shake.
+  const S = "s=360x640:r=60";
+  const moving = [`smptehdbars=${S},scroll=horizontal=0.004`, `testsrc=${S},scroll=horizontal=0.004`, `smptehdbars=${S},negate,scroll=horizontal=-0.004`, `testsrc=${S},vflip,scroll=horizontal=-0.004`, `smptehdbars=${S},hflip,scroll=vertical=0.004`, `testsrc=${S},negate,scroll=vertical=0.004`];
+  const ramped = await measureReference(await referenceVideo("ref-ramps", moving.map((s) => `${s},trim=duration=${VELOCITY_GAIN.toFixed(3)},setpts=PTS-STARTPTS,${velocityPts(1)},fps=30`)), path.join(dir, "ref-ramps"));
+  const steady = await measureReference(await referenceVideo("ref-steady", moving.map((s) => `${s},trim=duration=1,setpts=PTS-STARTPTS,fps=30`)), path.join(dir, "ref-steady"));
+  const T = "s=392x692:r=30";
+  const still = [`smptehdbars=${T}:d=2`, `testsrc=${T}:d=2`, `smptehdbars=${T}:d=2,negate`];
+  const decay = "exp(-14*mod(t\\,0.5))";
+  const shaken = await measureReference(await referenceVideo("ref-shake", still, `crop=360:640:x='16+12*sin(t*71)*${decay}':y='26+19*cos(t*59)*${decay}'`), path.join(dir, "ref-shake"));
+  const calm = await measureReference(await referenceVideo("ref-still", still, "crop=360:640:16:26"), path.join(dir, "ref-still"));
+  const fx = (m: ReferenceMeasure) => styleFrom(m, null, "measured").fx;
+  assert(ramped.ramps >= 0.5 && fx(ramped).velocity, `KivoEdit's velocity ramps read as a ramp share of ${ramped.ramps}`);
+  assert(steady.ramps < 0.34 && !fx(steady).velocity, `steady movement read as speed ramps (${steady.ramps})`);
+  assert(shaken.jolts >= 18 && fx(shaken).shake, `KivoEdit's beat shake read as ${shaken.jolts} jolts a minute`);
+  assert(calm.jolts < 6 && steady.jolts < 6 && !fx(calm).shake && !fx(steady).shake, `still or steady footage read as shaking (${calm.jolts} and ${steady.jolts} a minute)`);
+  return `ramps ${ramped.ramps} (steady ${steady.ramps}), shakes ${shaken.jolts}/min (still ${calm.jolts})`;
+});
+await test("reference.style", () => {
+  const base = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", autoLength: true, captionsAuto: true });
+  const measure: ReferenceMeasure = {
+    duration: 12.4,
+    width: 1920,
+    height: 1080,
+    sampled: 12.4,
+    cuts: [0.9, 1.8, 2.7, 3.6, 4.5, 5.4, 6.3, 7.2, 8.1, 9],
+    flashes: [1.8, 5.4, 9],
+    pace: 0.9,
+    jolts: 55,
+    ramps: 0.4,
+    letterbox: false,
+    colour: { brightness: 90, saturation: 20, warmth: 2, magenta: 1, contrast: 160, shadows: 0, highlights: 3 },
+    speechLike: false,
+    sound: true,
+  };
+  // A montage cut to music: the measured effects come across, the frames add the look and the text.
+  const montage: ReferenceView = { summary: "", kind: "montage", vibe: "hype", captions: false, title: true, textOverlays: "many", emojis: false, look: "punch" };
+  const s = styleFrom(measure, montage, "vision");
+  assert(s.fx.velocity && s.fx.flash && s.fx.shake && s.fx.grade === "punch" && !s.fx.letterbox, `effects ${JSON.stringify(s.fx)}`);
+  assert(s.musicMood === "energetic" && s.captions === null && s.graphics === "rich" && s.aspect === "16:9", `music ${s.musicMood}, captions ${JSON.stringify(s.captions)}, graphics ${s.graphics}, ${s.aspect}`);
+  const o = EditOptionsSchema.parse(applyReference(base, s, "car-edit.mp4"));
+  assert(o.pace === 0.9 && o.length === 12 && !o.autoLength && o.aspect === "16:9" && o.animation === "max" && o.fx?.velocity && o.graphics === "rich", `applied: pace ${o.pace}, ${o.length} s, ${o.aspect}, ${o.animation}, graphics ${o.graphics}`);
+  assert(o.reference?.name === "car-edit.mp4" && o.reference.vibe === "hype" && o.brief?.startsWith("Edit it like the user's reference video:"), "the reference's name, style or brief is missing");
+  // What the user chose themselves stays.
+  const locked = applyReference(base, s, "car-edit.mp4", { length: true, aspect: true, captions: true, animation: true, graphics: true });
+  assert(locked.length === 30 && locked.aspect === "9:16" && locked.animation === "medium" && locked.graphics === "subtle", `locked settings changed: ${locked.length} s, ${locked.aspect}, ${locked.animation}, ${locked.graphics}`);
+  // Shorts stay 20-60 s, and "keep my cut" keeps the user's timing.
+  assert(applyReference({ ...base, shorts: true }, s, "x").length === 20, "a Short was made shorter than 20 s");
+  const kept = applyReference({ ...base, keepCut: true }, s, "x");
+  assert(kept.pace === undefined && kept.length === 30 && kept.animation === "medium", "“keep my cut” lost the user's timing");
+  // A talking head (the frames show one and the transcript agrees): no ramps or shakes on a face, captions as it shows them.
+  const talk = styleFrom({ ...measure, pace: 2.4, wordsPerMinute: 150 }, { ...montage, kind: "talking", vibe: "talking", captions: true, captionStyle: "bold", captionPosition: "top" }, "vision");
+  assert(talk.talking && !talk.fx.velocity && !talk.fx.shake && talk.captions?.style === "bold" && talk.captions.position === "top", `talking head read as ${JSON.stringify(talk)}`);
+  const captioned = applyReference(base, talk, "podcast.mp4");
+  assert(captioned.captions.position === "top" && !captioned.captionsAuto, "the talking head's captions didn't carry over");
+  // Frames that look like a talking head, with no speech in the sound, are a voiceover-free montage.
+  assert(!styleFrom({ ...measure, pace: 2.4 }, { ...montage, kind: "talking" }, "vision").talking, "a silent clip read as a talking head");
+  // Measured only: talking over fast cuts is a narrated montage, not a talking head.
+  assert(!styleFrom({ ...measure, speechLike: true }, null, "measured").talking, "a narrated montage read as a talking head");
+  assert(styleFrom({ ...measure, speechLike: true, pace: 2.6, wordsPerMinute: 150 }, null, "measured").talking, "a slow-cut video full of speech didn't read as talking");
+  return `“${describeStyle(s)}”; locks, Shorts, keep-my-cut and talking heads respected`;
+});
+await test("reference.pace", () => {
+  const p = presetFor({ vibe: "hype", fx: NO_FX, pace: 2 });
+  assert(p.shotSeconds[0] === 1.5 && p.shotSeconds[1] === 2.7, `a 2 s pace gave shots of ${p.shotSeconds.join("-")} s`);
+  const beats = shotBeatsFor(p, 0.5);
+  assert(beats.join() === "4,3,4,5", `a 2 s pace at 120 bpm gave ${beats.join()} beats`);
+  const fast = shotBeatsFor(presetFor({ vibe: "hype", fx: { ...NO_FX, velocity: true }, pace: 0.3 }), 0.5);
+  assert(fast.every((b) => b >= 2), `velocity shots must last two beats or more, got ${fast.join()}`);
+  assert(shotBeatsFor(VIBE_PRESETS.hype, 0.5) === VIBE_PRESETS.hype.shotBeats, "without a reference the style's own rhythm must stay");
+  // A new style asked for in the chat drops the reference's rhythm and transitions; other changes keep them.
+  const o = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", pace: 0.9, transitions: ["cut", "flash"] });
+  const calmer = applyPatch(o, { vibe: "aesthetic" });
+  assert(calmer.pace === undefined && calmer.transitions === undefined, "a new style kept the reference's pace");
+  assert(applyPatch(o, { length: 20 }).pace === 0.9, "a length change dropped the reference's pace");
+  return `2 s pace → ${p.shotSeconds.join("-")} s shots, ${beats.join("/")} beats at 120 bpm; velocity ≥ 2 beats; a new style resets it`;
+});
+
 /* ------------------------------ Pure functions: captions, graphics, music, chat edits ------------------------------ */
 await test("captions.ass", () => {
   assert(edl, "needs the end-to-end edit");
@@ -198,12 +531,52 @@ await test("captions.ass", () => {
   const words: TimelineWord[] = said.map((text, i) => ({ text, start: i * step, end: i * step + step * 0.9, assetId: edl!.shots[0]!.assetId, src: i * step }));
   for (const style of CAPTION_STYLE_IDS) {
     for (const position of ["bottom", "middle", "top"] as const) {
-      const ass = buildAss({ ...edl!, graphics: [], texts: [], captions: { enabled: true, style, position } }, words);
+      const ass = buildAss({ ...edl!, graphics: [], captions: { enabled: true, style, position } }, words);
       const lines = ass.split("\n").filter((l) => l.startsWith("Dialogue:")).length;
       assert(lines >= 3, `${style}/${position}: only ${lines} caption events`);
     }
   }
   return `${CAPTION_STYLE_IDS.length} styles × 3 positions render`;
+});
+// engine/fonts.ts carries each bundled font's line height (it has no file access, so the browser preview can use it).
+await test("captions.fonts", () => {
+  const lineHeight = (file: string) => {
+    const b = readFileSync(file);
+    const tables = new Map<string, number>();
+    for (let i = 0, n = b.readUInt16BE(4); i < n; i++) tables.set(b.toString("ascii", 12 + i * 16, 16 + i * 16), b.readUInt32BE(20 + i * 16));
+    const head = tables.get("head")!;
+    const hhea = tables.get("hhea")!;
+    return (b.readInt16BE(hhea + 4) - b.readInt16BE(hhea + 6)) / b.readUInt16BE(head + 18);
+  };
+  for (const [family, file] of Object.entries(BUNDLED_FONTS)) {
+    const f = path.join(config.fontsDir, file);
+    assert(existsSync(f), `${family}: ${file} is missing from ${config.fontsDir}`);
+    const measured = lineHeight(f);
+    assert(Math.abs(measured - (LINE_HEIGHTS[family] ?? 0)) < 0.001, `${family}: line height ${measured}, engine/fonts.ts says ${LINE_HEIGHTS[family]}`);
+  }
+  return `${Object.keys(BUNDLED_FONTS).length} fonts bundled, line heights match`;
+});
+await test("graphics.cap", () => {
+  // A 72 s talking video with a point every 3 s: the cap grows with the length and is spread over the whole video,
+  // and a designed look (a beat on every key phrase) keeps every one.
+  const D = 72;
+  const many: Graphic[] = [
+    { type: "hook", start: 0, end: 2, text: "The big idea" },
+    ...Array.from({ length: 22 }, (_, k): Graphic => ({ type: "callout", start: 3 + k * 3, end: 4.6 + k * 3, text: `Point ${k + 1}` })),
+    { type: "cta", start: 70, end: 72, text: "Follow for more" },
+  ];
+  const rich = sanitizeGraphics(many, D, "rich", true);
+  assert(rich.length === 8, `rich kept ${rich.length} of ${many.length}, expected 8 (one every 9 s)`);
+  assert(rich.some((g) => g.type === "hook") && rich.some((g) => g.type === "cta"), "the hook or the call to action was dropped");
+  const late = rich.filter((g) => g.type === "callout" && g.start > D / 2).length;
+  assert(late >= 2, `${late} points in the second half: the cap kept the first ones instead of spreading them`);
+  const subtle = sanitizeGraphics(many, D, "subtle", true);
+  assert(subtle.length === 4, `subtle kept ${subtle.length}, expected 4`);
+  const short = sanitizeGraphics(many.filter((g) => g.end <= 15), 15, "rich", true);
+  assert(short.length === 5, `a 15 s video kept ${short.length} of 5`);
+  const look = sanitizeGraphics(many, D, "rich", true, true);
+  assert(look.length === many.length, `a designed look kept ${look.length} of ${many.length}`);
+  return `72 s: rich ${rich.length} (${late} in the second half), subtle ${subtle.length}, a designed look all ${look.length}`;
 });
 await test("graphics.ass", () => {
   assert(edl, "needs the end-to-end edit");
@@ -214,6 +587,47 @@ await test("graphics.ass", () => {
     assert(events.length >= GRAPHIC_TYPES.length, `${hookStyle}: ${events.length} events for ${GRAPHIC_TYPES.length} graphics`);
   }
   return `${GRAPHIC_TYPES.length} graphic types × 5 title styles render`;
+});
+await test("graphics.remotion", async () => {
+  assert(edl, "needs the end-to-end edit");
+  // Where and when: every type and title style gets a spec with its rows inside the frame and its moving moments
+  // inside its time; a held graphic is captured once.
+  const half = { ...edl!, width: 540, height: 960, talking: true, fx: undefined, shots: edl!.shots.map((s) => ({ ...s, intro: undefined })) } as EDL;
+  const all: Graphic[] = [
+    { type: "callout", start: 0.5, end: 2.5, text: "Day 1 in Tokyo" },
+    { type: "number", start: 3, end: 5, text: "steps a day", value: "10,000" },
+    { type: "list", start: 5.5, end: 8.5, text: "Morning routine", items: ["Water first", "Ten minutes of light", "A short walk"] },
+    { type: "emphasis", start: 9, end: 10.2, text: "Wait" },
+    { type: "cta", start: 10.5, end: 13, text: "Follow for part 2" },
+    { type: "progress", start: 0, end: 13, text: "" },
+  ];
+  const hooks = (["box", "poster", "cinema", "marker", "comic"] as const).map((hookStyle) => graphicSpecs({ ...half, hookStyle }, [{ type: "hook", start: 0, end: 1.6, text: "3 things I wish I knew before" }])[0]!);
+  const specs = [...hooks, ...graphicSpecs(half, all)];
+  assert(specs.length === 10, `expected 10 graphics drawn by Remotion (the progress bar stays in libass), got ${specs.length}`);
+  for (const sp of specs) {
+    const len = sp.end - sp.start;
+    assert(sp.band.y >= 0 && sp.band.h > 0 && sp.band.y + sp.band.h <= 960, `${sp.kind}: rows ${sp.band.y}+${sp.band.h} are outside the frame`);
+    assert(sp.motion.every(([a, b]) => a >= 0 && b <= len + 1e-6 && b > a), `${sp.kind}: a moving stretch is outside its time`);
+    const frames = Math.round(len * 30);
+    const changing = changingFrames(sp.motion, 30, frames);
+    assert(changing[0] === 0 && (sp.kind === "cinema" || changing.length < frames), `${sp.kind}: ${changing.length} of ${frames} frames would be captured`);
+  }
+  // The intro title lands where the Character intro's subject leaves room.
+  const intro = graphicSpecs({ ...half, shots: [{ ...half.shots[0]!, intro: { at: 0.5, hold: 1.4 } }, ...half.shots.slice(1)] } as EDL, [{ type: "hook", start: 0.6, end: 1.9, text: "Meet the new beast" }], { x0: 0.3, y0: 0.45, x1: 0.7, y1: 1 } as never);
+  assert(intro[0]?.kind === "intro" && intro[0].y < 960 * 0.45, `the intro title should sit above the subject: ${intro[0]?.kind} at ${intro[0]?.y}`);
+  // Batching: tall and short drawings aren't forced into one tall batch when separate page loads are cheaper.
+  const groups = groupByHeight([{ h: 1920, n: 10 }, { h: 300, n: 400 }, { h: 320, n: 400 }], 1080);
+  assert(groups.length === 2 && groups.some((g) => g.length === 2), `expected the two short drawings batched together: ${JSON.stringify(groups)}`);
+  // Drawn: every graphic at half size, in one pass.
+  const jobs: LayerJob[] = specs.map((spec, i) => ({ content: { comp: "graphic", spec }, width: 540, height: 960, fps: 10, duration: spec.end - spec.start, band: true, out: path.join(dir, `gfx-${i}-${spec.kind}.mov`) }));
+  const stats = await renderLayers(jobs);
+  jobs.forEach((j, i) => {
+    assert(existsSync(j.out) && statSync(j.out).size > 2000, `Remotion didn't draw the ${specs[i]!.kind} graphic`);
+    assert(stats[i]!.captured > 0 && stats[i]!.captured <= stats[i]!.frames, `${specs[i]!.kind}: nothing captured`);
+  });
+  const captured = stats.reduce((t, x) => t + x.captured, 0);
+  const frames = stats.reduce((t, x) => t + x.frames, 0);
+  return `${specs.length} graphics (5 title styles, callout, number, list, emphasis, call to action) drawn in ${((stats[0]?.ms ?? 0) / 1000).toFixed(1)}s, ${captured} of ${frames} frames captured`;
 });
 await test("music.beats", async () => {
   const tracks = await loadTracks(config.musicDir);
@@ -233,7 +647,21 @@ await test("revise.parse", () => {
   assert(shorter?.patch.length && shorter.patch.length < 30, "“make it shorter” should shorten the edit");
   const square = parseInstruction("make it square", options);
   assert(square?.patch.aspect === "1:1", "“make it square” should switch to 1:1");
-  return "plain-word requests are understood without AI";
+  const big = parseInstruction("Bigger captions", options);
+  assert(big?.patch.captions?.size === 1.25, `“Bigger captions” should grow them, got ${big?.patch.captions?.size}`);
+  const top = parseInstruction("Captions at the top", options);
+  assert(top?.patch.captions?.position === "top", "“Captions at the top” should move them up");
+  const quiet = parseInstruction("no emojis and no sound effects", options);
+  assert(quiet?.patch.emojis === false && quiet?.patch.sfx === false, "“no emojis and no sound effects” should switch both off");
+  const es = parseInstruction("captions in Spanish", options);
+  assert(es?.patch.captions?.language === "es", "“captions in Spanish” should translate them");
+  assert(parseInstruction("add a clone trail", options)?.patch.fx?.clones === true, "“add a clone trail” should switch the trail on");
+  assert(parseInstruction("remove the beat outline", options)?.patch.fx?.outline === false, "“remove the beat outline” should switch it off");
+  assert(parseInstruction("add a character intro", options)?.patch.fx?.intro === true, "“add a character intro” should switch it on");
+  // Requests about something else that share a word stay with the AI editor.
+  assert(!parseInstruction("captions with an outline", options)?.patch.fx, "“captions with an outline” is about the captions, not the beat outline");
+  assert(!parseInstruction("add an intro", options)?.patch.fx, "“add an intro” may mean a title card, not a character intro");
+  return "plain-word requests are understood without AI (length, format, caption size, place and language, switches, cut-out effects)";
 });
 await test("flow.stutter", () => {
   // The stutter planners produce: three clips, each sliced into back-to-back 0.4 s pieces.
@@ -286,6 +714,63 @@ await test("cutout.matte", async () => {
   assert(m.width === 224 && m.height === 384, `unexpected matte size ${m.width}x${m.height}`);
   return `MODNet ran on ${Math.round(m.fps)} frames a second at ${m.width}x${m.height}`;
 });
+await test("cutout.memo", async () => {
+  // A trim moves every later shot by an odd number of frames. The next version still finds the untouched shot's
+  // pictures in the memo (frames are taken at the same places in each shot), and its matte is a fresh run's.
+  if (!matteAvailable()) throw new Error("assets/models/modnet.onnx is missing");
+  const W = 540;
+  const H = 960;
+  const shot = async (name: string, src: string, frames: number) => {
+    const f = path.join(dir, `memo-${name}.mp4`);
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `${src}=size=${W}x${H}:rate=30`, "-frames:v", String(frames), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17", "-g", "30", "-pix_fmt", "yuv420p", f]);
+    return f;
+  };
+  const join = async (name: string, parts: string[]) => {
+    const list = path.join(dir, `memo-${name}.txt`);
+    writeFileSync(list, parts.map((p) => `file '${p.replace(/\\/g, "/")}'`).join("\n"));
+    const f = path.join(dir, `memo-${name}.mp4`);
+    await ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", list, "-c", "copy", f]);
+    return f;
+  };
+  const [one, oneTrimmed, two] = await Promise.all([shot("one", "testsrc2", 30), shot("one-trim", "testsrc2", 27), shot("two", "testsrc", 30)]);
+  const a = await join("a", [one, two]);
+  const b = await join("b", [oneTrimmed, two]);
+  const size = { ...matteSize(W, H), clean: false };
+  const run = async (video: string, seconds: number, cut: number, from: string[], tag: string) => {
+    const tmp = await mkdtemp(path.join(dir, `memo-${tag}-`));
+    const memo = await MatteMemo.open(from, { ...size, tmp });
+    try {
+      const m = await personMatte(video, path.join(dir, `memo-${tag}.mkv`), { width: W, height: H, duration: seconds, fps: 15, srcFps: 30, cuts: [cut], memo });
+      await memo.save(path.join(tmp, "saved"), m.pictures ?? []);
+      return { m, hits: memo.hits, saved: path.join(tmp, "saved") };
+    } finally {
+      memo.close();
+    }
+  };
+  const va = await run(a, 2, 1, [], "a");
+  const vb = await run(b, 1.9, 0.9, [va.saved], "b");
+  const fresh = await run(b, 1.9, 0.9, [], "fresh");
+  const gray = async (f: string) => {
+    await ffmpeg(["-v", "error", "-y", "-i", f, "-f", "rawvideo", "-pix_fmt", "gray", `${f}.gray`]);
+    return readFileSync(`${f}.gray`);
+  };
+  const [xb, xf] = await Promise.all([gray(vb.m.file), gray(fresh.m.file)]);
+  assert(xb.length > 0 && xb.length === xf.length, `matte sizes differ: ${xb.length} and ${xf.length} bytes`);
+  let off = 0;
+  for (let i = 0; i < xb.length; i++) if (Math.abs(xb[i]! - xf[i]!) > 1) off++;
+  const frames = vb.m.pictures?.length ?? 0;
+  // Shot two starts on frame 27 of version B: matte frames 14 on are its pictures.
+  const later = frames - 14;
+  assert(fresh.hits === 0, "a fresh memo found pictures");
+  assert(vb.hits >= later, `only ${vb.hits} of ${frames} frames found in the memo after the trim (the untouched shot alone has ${later})`);
+  assert(off <= xb.length * 0.001, `the matte made from the memo differs from a fresh run in ${off} pixels`);
+  // A whole 8-second chunk picks 120 frames: FFmpeg must take the selection and give back exactly those frames.
+  const picks = Array.from({ length: 120 }, (_, k) => 2 * k + (k % 3 === 0 ? 1 : 0));
+  const tiny = path.join(dir, "memo-select.gray");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=32x32:rate=30:duration=8", "-vf", `${frameSelect(picks)},format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", tiny]);
+  assert(readFileSync(tiny).length === 120 * 32 * 32, `the 120-frame selection gave ${readFileSync(tiny).length / 1024} frames`);
+  return `after a 3-frame trim, ${vb.hits} of ${frames} frames came from the memo (the untouched shot: all ${later}), and the matte matches a fresh run`;
+});
 await test("looks.layers", () => {
   // A 20-second talk: the planner's beats plus the gaps filled from the transcript, then what each look makes of them.
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -298,7 +783,7 @@ await test("looks.layers", () => {
     words: words.map((w) => ({ ...w, assetId: "a1", src: w.start })),
     graphics: [
       { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
-      { type: "callout", start: 3, end: 5, text: "Morning light", icon: "sun" },
+      { type: "callout", start: 3, end: 5, text: "Morning light" },
       { type: "emphasis", start: 6, end: 6.8, text: "power" },
       { type: "number", start: 8, end: 9.5, text: "minutes a day", value: "10" },
       { type: "callout", start: 11, end: 13, text: "2 · Sleep early" },
@@ -311,35 +796,169 @@ await test("looks.layers", () => {
   const filled = fillBeats([{ type: "hook", start: 0, end: 2.4, text: "x" }], words, 20, 2.6).filter((g) => g.type === "callout");
   assert(filled.length >= 4, `only ${filled.length} beats filled a 17-second gap`);
   assert(filled.every((g) => words.some((w) => Math.abs(w.start - 0.06 - g.start) < 0.02)), "a filled beat doesn't land on a spoken word");
-  const look = (d: Design) => {
-    const beats = designBeats(base, d);
-    const scenes = designScenes(beats, words, base.duration, d);
-    return { beats, scenes, layers: layerPlan(d, beats, scenes, 30, base.duration), sfx: designSfx(d, beats, scenes) };
-  };
-  const depth = look("depth");
-  assert(depth.beats.length >= 5 && depth.beats.every((b) => b.kind === "big" && b.z === "behind"), "depth should be giant words behind the person");
-  assert(depth.layers.map((l) => l.part).join(",") === "behind", `depth layers: ${depth.layers.map((l) => l.name).join(",")}`);
-  const halo = look("halo");
-  assert(halo.layers.filter((l) => l.kind === "loop").length === halo.scenes.length && halo.scenes.length >= 2, "halo should draw its ring once per section");
-  assert(["title", "chip", "number", "list", "big"].every((k) => halo.beats.some((b) => b.kind === k)), `halo beats: ${halo.beats.map((b) => b.kind).join(",")}`);
-  const studio = look("studio");
-  assert(studio.beats.some((b) => b.kind === "heading" && b.text === "Sleep early"), "a numbered point should become a studio heading");
-  assert(studio.layers.filter((l) => l.part === "bg").length === studio.scenes.length, "studio should have one set per section");
-  const collage = look("collage");
-  assert(collage.sfx.some((e) => e.kind === "stamp") && collage.sfx.some((e) => e.kind === "paper"), "collage should stamp numbers and rustle paper");
-  const ribbon = look("ribbon");
-  assert(new Set(ribbon.layers.filter((l) => l.kind === "loop").map((l) => l.art)).size === ribbon.scenes.length, "each ribbon section carries its own words");
-  return `${halo.beats.length} beats in 20 s, ${halo.scenes.length} sections; depth ${depth.beats.length} giant words; ${halo.sfx.length} sounds`;
+  const beats = designBeats(base);
+  assert(beats.length >= 5 && beats.every((b) => b.kind === "big" && b.z === "behind"), `depth should be giant words behind the person: ${beats.map((b) => b.text).join(", ")}`);
+  assert(beats.some((b) => b.text === "10") && beats.some((b) => b.text === "POWER"), `depth should show the number and the emphasis word: ${beats.map((b) => b.text).join(", ")}`);
+  assert(beats.every((b, i) => i === 0 || b.start >= beats[i - 1]!.end), "two giant words overlap");
+  const scenes = designScenes(words, base.duration);
+  assert(scenes.length >= 2 && scenes.every((s) => s.end - s.start <= 9.6), `the fill should change at least every ~9 s: ${scenes.map((s) => s.start.toFixed(1)).join(", ")}`);
+  const ranges = matteRanges(beats);
+  assert(beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
+  const sfx = designSfx(beats, scenes);
+  assert(beats.every((b) => sfx.some((e) => e.kind === "impact" && Math.abs(e.t - b.start) < 0.01)), "every giant word should land with a hit");
+  return `${beats.length} giant words in 20 s, ${scenes.length} fills, cut-out on ${ranges.reduce((t, [a, e]) => t + e - a, 0).toFixed(1)} s, ${sfx.length} sounds`;
 });
-await test("looks.chrome", async () => {
-  // Draws a studio set, an explainer page and a moment of halo beats in Chrome: proves Puppeteer finds a browser and
-  // the fonts and CSS load.
-  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light", icon: "sun" }] as Graphic[] };
-  const job = (d: Design, part: "bg" | "front", name: string, still: boolean) => ({ html: designPage(), data: designData(tiny, d, null, part), width: 540, height: 960, fps: 10, duration: 1, out: path.join(dir, name), dir, still });
-  const jobs = [job("studio", "bg", "studio-still.png", true), job("explainer", "bg", "paper-still.png", true), job("halo", "front", "halo-front.mov", false)];
-  const stats = await renderHtmlLayers(jobs, 2);
-  for (const j of jobs) assert(existsSync(j.out) && statSync(j.out).size > 3000, `Chrome didn't draw ${path.basename(j.out)}`);
-  return `Chrome drew 2 sets and ${stats[2]!.captured} frames of beats`;
+await test("looks.remotion", async () => {
+  // Draws a moment of Depth word through Remotion: proves the bundle builds, Chrome is found, and the page, its fonts
+  // and its CSS load inside the composition.
+  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
+  const out = path.join(dir, "depth-behind.mov");
+  const [stats] = await renderLayers([{ content: { comp: "design", look: "depth", data: designData(tiny, "depth", null) }, width: 540, height: 960, fps: 10, duration: 1.5, out, band: true }]);
+  assert(existsSync(out) && statSync(out).size > 3000, "Remotion didn't draw the giant word");
+  assert(stats!.captured > 0 && stats!.captured < stats!.frames, `expected the held frames to be reused: ${stats!.captured} of ${stats!.frames} captured`);
+  const [codec, w, h] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out], { encoding: "utf8" }).trim().split(",");
+  assert(codec === "png" && Number(h) < 960, `expected a PNG layer of only the rows it uses, got ${codec} ${w}x${h}`);
+  return `drew ${stats!.captured} of ${stats!.frames} frames of a giant word (${w}x${h}, rows from y ${stats!.y})`;
+});
+
+/*
+ * One test per designed look (Depth word is looks.layers and looks.chrome): what it makes of a 20-second talk with
+ * captions, for a medium shot and for a tight close-up (pure); its format card and the chat phrase that asks for it;
+ * then its first beat and its background or loop drawn in Chrome at half size, as prepareLook draws them.
+ */
+const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
+  slam: ["big"],
+  gold: ["big"],
+  halo: ["title", "chip", "number", "list"],
+  studio: ["heading", "card", "number", "list"],
+  explainer: ["heading", "card", "number", "list"],
+  ribbon: ["title", "chip", "number", "list"],
+  collage: ["heading", "card", "number", "list"],
+};
+function lookTalk(width: number, height: number): EDL {
+  const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
+  const words = said.map((text, i) => ({ text, start: 0.3 + i * 0.47, end: 0.3 + i * 0.47 + 0.4, assetId: "a1", src: 0.3 + i * 0.47 }));
+  return {
+    ...(edl as EDL),
+    width,
+    height,
+    fps: 30,
+    duration: 20,
+    words,
+    captions: { ...(edl as EDL | null)?.captions, enabled: true, style: "bold", position: "bottom" },
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
+      { type: "callout", start: 3, end: 5, text: "Morning light" },
+      { type: "emphasis", start: 6, end: 6.8, text: "power" },
+      { type: "number", start: 8, end: 9.5, text: "minutes a day", value: "10" },
+      { type: "callout", start: 11, end: 13, text: "2 · Sleep early" },
+      { type: "list", start: 14, end: 18, text: "Do this", items: ["Light", "Water", "Walk"] },
+    ] as Graphic[],
+  } as EDL;
+}
+const MEDIUM_SHOT = { x: 0.5, y: 0.3, w: 0.26, top: 0.21 };
+const CLOSE_UP = { x: 0.52, y: 0.18, w: 0.52, top: 0.094 };
+async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
+  const info = DESIGN_INFO[look];
+  const talk = lookTalk(1080, 1920);
+  const plan = designData(talk, look, MEDIUM_SHOT);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(LOOK_KINDS[look].every((k) => kinds.has(k)), `${look} should make ${LOOK_KINDS[look].join(", ")}; it made ${[...kinds].join(", ")}`);
+  for (const b of plan.beats) assert(b.start >= 0 && b.end > b.start && b.end <= talk.duration + 1e-6, `"${b.text}" runs ${b.start}-${b.end}`);
+  const overlapping = (bs: Beat[]) => bs.some((b, i) => i > 0 && b.start < bs[i - 1]!.end - 1e-6);
+  assert(!overlapping(plan.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap");
+  assert(plan.scenes.length >= 2 && plan.scenes.every((sc, i) => i === 0 || sc.variant !== plan.scenes[i - 1]!.variant), `the colours should change each section: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${sc.variant}`).join(", ")}`);
+  assert(plan.captions && plan.captions.top >= 0.5, "the page should know where the captions are, to keep beats clear of them");
+  const sfx = designSfx(plan.beats, plan.scenes, look);
+  const heard = (t: number) => sfx.some((e) => e.t >= t - 0.05 && e.t <= t + 0.75);
+  assert(plan.beats.every((b) => heard(b.kind === "list" ? (b.items?.[0]?.at ?? b.start) : b.start)), `a beat lands without a sound: ${plan.beats.filter((b) => !heard(b.start)).map((b) => b.text).join(", ")}`);
+  if (info.word) {
+    assert(info.matte === "moments" && plan.beats.every((b) => b.kind === "big" && b.z === "behind"), "a word look puts giant words behind the person, cut out only then");
+    const ranges = matteRanges(plan.beats);
+    assert(plan.beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
+  } else assert(info.matte === "always", "a scene look needs the person cut out the whole time");
+  const jolts = joltTimes(look, plan.beats);
+  if (look === "slam") {
+    assert(jolts.length === plan.beats.length, `every slammed word should jolt the camera (${jolts.length} of ${plan.beats.length})`);
+    assert(plan.beats.every((b) => sfx.some((e) => e.kind === "impact" && e.intensity === "hard" && Math.abs(e.t - (b.start + SLAM_LAND - 0.04)) < 0.01)), "every slammed word should land with a hard hit");
+    // FFmpeg evaluates the jolt for every frame, including long before a landing (where exp() would overflow).
+    await ffmpeg(["-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=270x480:r=30:d=1.2", "-vf", joltFilter(270, 480, [0.1, 0.7, 20]), "-f", "null", "-"]);
+  } else assert(!jolts.length, `only Slam word jolts the camera`);
+  if (look === "gold") assert(plan.beats.every((b) => sfx.some((e) => e.kind === "shine" && Math.abs(e.t - b.start) < 0.01)), "every gold word should shine");
+  // A tight close-up leaves no room above the head: headings move in front, onto the chest.
+  const tight = designData(talk, look, CLOSE_UP);
+  assert(!overlapping(tight.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap on a close-up");
+  if (!info.word) {
+    assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
+    // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
+    // section's loop is drawn around where the head is then.
+    const lean = Array.from({ length: 41 }, (_, i) => ({ t: i / 2, head: i < 24 ? MEDIUM_SHOT : CLOSE_UP }));
+    const leaned = designData(talk, look, MEDIUM_SHOT, lean);
+    const late = leaned.beats.filter((b) => b.start >= 12.4);
+    assert(late.length > 0 && late.every((b) => b.z === "front" && b.head && b.head.top! <= CLOSE_UP.top + 1e-9), `beats up after leaning in should come in front, around the closer head: ${late.map((b) => `${b.kind}/${b.z}@${b.start.toFixed(1)} top ${b.head?.top}`).join(", ")}`);
+    assert(!overlapping(leaned.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap after leaning in");
+    const lastScene = leaned.scenes[leaned.scenes.length - 1]!;
+    assert(lastScene.start < 12 || lastScene.head?.w === CLOSE_UP.w, "a section after leaning in should draw its loop around the closer head");
+  }
+  // Its card and the words that ask for it in the chat.
+  const card = FORMATS.find((f) => f.design === look);
+  assert(card && card.captions === info.caption && card.clip === `look-${look}` && card.category && card.vibe === "talking" && card.musicMood, `the ${look} card is missing or doesn't match the look`);
+  const ask = `make it the ${info.label} look`;
+  assert(lookRequest(ask) === look, `"${ask}" wasn't understood`);
+  const base = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", graphics: "subtle" });
+  const tweak = quickTweaks(ask, base).patch;
+  assert(tweak.design === look && tweak.captions?.style === info.caption, `the chat should switch to ${look} with ${info.caption} captions`);
+  // Drawn by Remotion at half size: the first beat, and the set or one second of the loop.
+  const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
+  const { drawings } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
+  const beat = drawings.find((d) => d.name.startsWith("look-beat-"))!;
+  const scene = drawings.find((d) => !d.name.startsWith("look-beat-"));
+  assert(beat && (info.word || scene), "nothing to draw");
+  const picked: LayerJob[] = [beat, ...(scene ? [scene] : [])].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`) }));
+  const stats = await renderLayers(picked);
+  picked.forEach((j, i) => {
+    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Remotion didn't draw the ${path.basename(j.out)}`);
+    assert(stats[i]!.captured > 0 && stats[i]!.y >= 0 && stats[i]!.y < 960, `${path.basename(j.out)}: nothing captured`);
+  });
+  const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");
+  return `${kindsLine}; ${plan.scenes.length} sections, ${sfx.length} sounds${jolts.length ? `, ${jolts.length} jolts` : ""}; drew ${stats.reduce((t, x) => t + x.captured, 0)} frames`;
+}
+await test("looks.slam", () => lookCheck("slam"));
+await test("looks.gold", () => lookCheck("gold"));
+await test("looks.halo", () => lookCheck("halo"));
+await test("looks.studio", () => lookCheck("studio"));
+await test("looks.explainer", () => lookCheck("explainer"));
+await test("looks.ribbon", () => lookCheck("ribbon"));
+await test("looks.collage", () => lookCheck("collage"));
+
+await test("captions.translate", () => {
+  // The words of a request, the sentence split and the timing: offline (the translation itself is an AI call).
+  assert(captionLanguageRequest("put the captions in Spanish please") === "es", "Spanish request not understood");
+  assert(captionLanguageRequest("translate the subtitles to hindi") === "hi", "Hindi request not understood");
+  assert(captionLanguageRequest("captions back to the original language") === "original", "original-language request not understood");
+  assert(captionLanguageRequest("make it 30 seconds") === null, "a length request was read as a language");
+  const said = "Every day I wake up at six. Before I touch my phone, I drink water.".split(" ").map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.35 }));
+  const parts = translateInternals.phrases(said);
+  assert(parts.length === 2, `expected 2 sentences, got ${parts.length}`);
+  const laid = translateInternals.spread(parts[0]!, "Todos los días me levanto a las seis.");
+  assert(laid.length === 8 && Math.abs(laid[0]!.start - parts[0]![0]!.start) < 1e-6 && laid[laid.length - 1]!.end <= parts[0]![parts[0]!.length - 1]!.end + 1e-6, "the translated words don't fill the sentence's time");
+  assert(laid.every((w, i) => i === 0 || w.start >= laid[i - 1]!.end - 1e-6), "translated words overlap");
+  return `${parts.length} sentences; "${laid.map((w) => w.text).join(" ")}" laid over ${(parts[0]![parts[0]!.length - 1]!.end - parts[0]![0]!.start).toFixed(1)} s`;
+});
+await test("shorts.exclude", () => {
+  // A second Short never gets sentences the first one used.
+  const said = "This is the first story about money. It ends here. Now a second story about focus. It also ends. Finally a third about sleep. Goodnight.".split(" ");
+  const words = said.map((text, i) => ({ text, start: i * 0.45, end: i * 0.45 + 0.38 }));
+  const base = { ...(edl as EDL) };
+  const ctx = (exclude: Array<{ assetId: string; start: number; end: number }>) =>
+    ({ assets: [{ id: "a1" }], analyses: [{ assetId: "a1", words }], options: { exclude } }) as unknown as Parameters<typeof usableSentences>[0];
+  const all = usableSentences(ctx([]));
+  assert(all.length >= 5, `expected the talk to split into sentences, got ${all.length}`);
+  const first = all.slice(0, 2);
+  const rest = usableSentences(ctx(first.map((s) => ({ assetId: "a1", start: s.start, end: s.end }))));
+  assert(rest.length === all.length - 2 && rest.every((s) => !first.some((f) => f.id === s.id)), "the second Short could reuse the first one's sentences");
+  void base;
+  return `${all.length} sentences; after the first Short, ${rest.length} left for the next`;
 });
 
 /* ------------------------------ Sound design, finishing touches ------------------------------ */
@@ -471,14 +1090,179 @@ await test("enhance.render", async () => {
   assert(log.some((x) => x.why?.startsWith("zoom")) && log.some((x) => x.why?.startsWith("B-roll")) && log.some((x) => x.why?.startsWith("emoji")), "the zoom, emoji or cutaway has no sound");
   return `zoom, emoji, key word and B-roll rendered; ${log.length} effects; QC ${qc.status}`;
 });
-await test("sfx.ai", async () => {
-  if (!live) return "skip: run with --live to make one AI sound effect (needs ELEVENLABS_API_KEY, ~200 credits)";
-  if (!elevenKey) return "skip: ELEVENLABS_API_KEY is not set";
-  process.env.ELEVENLABS_API_KEY = elevenKey;
-  const r = await aiSound("single glass bottle clinking on a wooden table", "click", 1.5);
-  process.env.ELEVENLABS_API_KEY = "";
-  assert(r && existsSync(r.sound.file), "no sound came back");
-  return `${r!.generated ? "made" : "from cache"}: ${r!.sound.duration.toFixed(2)} s, ${r!.sound.lufs.toFixed(1)} LUFS`;
+await test("edit.follow", () => {
+  // Shots trimmed, moved or deleted by hand: each graphic stays on its footage (a callout keeps its words).
+  const shot = (asset: string, inT: number, len: number): Shot => ShotSchema.parse({ assetId: asset, in: inT, out: inT + len, speed: 1, transitionIn: "cut" });
+  const g = (type: Graphic["type"], start: number, end: number, text = "") => ({ type, start, end, text }) as Graphic;
+  const before = [shot("a1", 0, 4), shot("a1", 10, 3), shot("a2", 0, 5)]; // on screen 0-4, 4-7, 7-12
+  const graphics = [g("progress", 0, 12), g("hook", 0, 2, "hook"), g("callout", 4.5, 6, "two"), g("callout", 6.94, 8.44, "lead"), g("callout", 8, 9.5, "three"), g("cta", 10, 12, "end")];
+  const at = (gs: Graphic[], text: string) => gs.find((x) => x.text === text);
+  const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.002;
+  // Shot 1 loses 0.4 s at its end: everything after it moves 0.4 s earlier with its footage.
+  const trim = followShots(graphics, before, [shot("a1", 0, 3.6), before[1]!, before[2]!]);
+  assert(near(at(trim, "two")?.start, 4.1) && near(at(trim, "three")?.start, 7.6), `after a 0.4 s trim the callouts should start at 4.1 and 7.6 s, not ${at(trim, "two")?.start} and ${at(trim, "three")?.start}`);
+  assert(at(trim, "hook")?.start === 0 && near(at(trim, "end")?.end, 11.6) && near(trim.find((x) => x.type === "progress")?.end, 11.6), "the hook should stay at the opening and the end card and progress bar end with the video");
+  // The footage under a callout's lead-in is trimmed away: it keeps its lead-in to the next shot.
+  const tail = followShots(graphics, before, [before[0]!, shot("a1", 10, 2.6), before[2]!]);
+  assert(near(at(tail, "lead")?.start, 6.54), `a callout 0.06 s before a cut should stay 0.06 s before it, at 6.54 s, not ${at(tail, "lead")?.start}`);
+  // Shot 3 moved to the front: its callout goes with it, and the rest move along.
+  const moved = followShots(graphics, before, [before[2]!, before[0]!, before[1]!]);
+  assert(near(at(moved, "three")?.start, 1) && near(at(moved, "two")?.start, 9.5), `after a move the callouts should start at 1 and 9.5 s, not ${at(moved, "three")?.start} and ${at(moved, "two")?.start}`);
+  // Shot 2 deleted: its callout goes with it.
+  const cut = followShots(graphics, before, [before[0]!, before[2]!]);
+  assert(!at(cut, "two") && near(at(cut, "three")?.start, 5), "a callout on a deleted shot should go, and the next one move up");
+  // An effect changed on a shot: nothing moves.
+  assert(followShots(graphics, before, before.map((s) => ({ ...s, effect: "zoom_in" as const }))) === graphics, "a change that keeps every shot's timing should leave the text alone");
+  return "a trim, a move and a delete keep each callout on its footage (lead-ins kept); the hook, end card and progress bar stay put; text on deleted footage goes";
+});
+
+await test("edit.instant", () => {
+  const options = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto" });
+  const graphics = [{ type: "hook", start: 0, end: 2 }, { type: "callout", start: 3, end: 4 }] as Graphic[];
+  const ctx = { options, edl: { music: { trackId: "t", file: "", start: 0, volume: 0.8, duck: false, bpm: 120 }, graphics, originalAudioVolume: 1 } };
+  const said = (text: string) => instantEdit(text, ctx);
+  assert(said("make the captions bigger please")?.edit.captions?.size === 1.25, "“make the captions bigger please” should grow the captions at once");
+  assert(said("put the captions in the middle")?.edit.captions?.position === "middle", "“put the captions in the middle” should move them");
+  assert(said("change the song")?.edit.music?.reroll === true, "“change the song” should ask for a new track");
+  assert(said("turn the music down")?.edit.music?.volume === 0.56, "“turn the music down” should lower it");
+  assert(said("make it landscape")?.edit.aspect === "16:9", "“make it landscape” should switch the format");
+  const hook = said("remove the hook")?.edit.graphics;
+  assert(hook?.length === 1 && hook[0]!.type === "callout", "“remove the hook” should drop only the hook");
+  const both = said("bigger captions and no music");
+  assert(both?.edit.captions?.size === 1.25 && both.edit.music?.enabled === false, "two simple requests in one sentence should both apply");
+  // Several changes to the captions share one "captions", in any order.
+  const caps = (text: string) => JSON.stringify(said(text)?.edit.captions ?? null);
+  const want = (text: string, expected: Record<string, unknown>) => assert(caps(text) === JSON.stringify({ enabled: true, ...expected }), `“${text}” should give ${JSON.stringify(expected)}, got ${caps(text)}`);
+  want("bigger captions at the top", { size: 1.25, position: "top" });
+  want("karaoke captions at the bottom", { style: "karaoke", position: "bottom" });
+  want("make the captions bold and smaller", { style: "bold", size: 0.8 });
+  want("move the subtitles to the middle of the screen", { position: "middle" });
+  want("captions at the bottom, neon style", { position: "bottom", style: "neon" });
+  want("cinematic captions on top", { style: "cinema", position: "top" });
+  // Anything not fully understood goes to the AI whole.
+  for (const text of ["captions in Spanish", "make it 20 seconds", "bigger captions and make it punchier", "add lofi music", "remove the second shot", "make the hook bigger and captions at the top", "clean up the captions"]) assert(!said(text), `“${text}” needs the AI`);
+
+  // Changes made while another renders go as one edit; two new tracks can't be one.
+  const one = composeEdits({ captions: { size: 1.25 }, summary: "Bigger captions" }, { music: { enabled: false }, summary: "No music" });
+  assert(one?.captions?.size === 1.25 && one.music?.enabled === false && one.summary === "Bigger captions · No music", "two edits should compose into one");
+  assert(composeEdits({ music: { reroll: true } }, { music: { reroll: true } }) === null, "two new tracks are two renders");
+
+  // New music on a beat cut: every cut moves onto the new track's beats and two-beat shots stay two-beat shots.
+  const shot = (inT: number, len: number): Shot => ShotSchema.parse({ assetId: "a1", in: inT, out: inT + len, speed: 1, transitionIn: "cut" });
+  const old = [shot(0, 1), shot(5, 1), shot(10, 1), shot(15, 0.5), shot(20, 2)]; // cuts every two beats at 120 BPM
+  const oldBeats = Array.from({ length: 12 }, (_, k) => k * 0.5);
+  const newBeats = Array.from({ length: 14 }, (_, k) => 0.1 + k * (60 / 130));
+  const moved = cutOnBeats(old, oldBeats, newBeats, () => 60);
+  assert(moved, "a cut on the beat should move to the new beats");
+  let t = 0;
+  const cuts = moved!.shots.slice(0, -1).map((s) => (t += shotDuration(s)));
+  const off = Math.max(...cuts.map((c) => Math.min(...newBeats.map((b) => Math.abs(b - c)))));
+  assert(off < 0.002, `every cut should land on a new beat (worst ${Math.round(off * 1000)} ms off)`);
+  const beatsPer = moved!.shots.slice(1, -1).map((s) => Math.round(shotDuration(s) / (60 / 130)));
+  assert(beatsPer.join() === "2,2,1", `the rhythm should stay (got ${beatsPer.join()} beats)`);
+  assert(cutOnBeats([shot(0, 0.77), shot(5, 1.13), shot(10, 0.91), shot(20, 2)], oldBeats, newBeats, () => 60) === null, "a cut off the beat stays as it is");
+  return "simple requests apply at once without AI, queued changes compose, new music keeps the cut on its beats";
+});
+await test("storage.links", async () => {
+  // The editor asks for the project every few seconds: a read link has to come out the same each time, or the player
+  // loads its video again from the start (and plays it by itself).
+  const at = 1_000_000;
+  const a = steadyExpiry(6 * 3600, at);
+  const b = steadyExpiry(6 * 3600, at + 3000);
+  assert(a.exp === b.exp && a.from === b.from, "links made 50 minutes apart in one stretch should be the same");
+  for (const now of [at, at + 10_000, at + 21_599]) {
+    const left = steadyExpiry(6 * 3600, now).exp - now;
+    assert(left >= 6 * 3600 && left <= 12 * 3600, `a 6-hour link should last 6 to 12 hours (${Math.round(left / 360) / 10} h)`);
+  }
+  const saved = process.env.STORAGE_SIGNING_SECRET;
+  process.env.STORAGE_SIGNING_SECRET ||= "skills-check";
+  try {
+    const key = "u/a/p/b/src/clip.mp4";
+    const one = await previewUrl(key);
+    await new Promise((r) => setTimeout(r, 1100));
+    const two = await previewUrl(key);
+    assert(one === two, `two links to one file a second apart should be the same link:\n${one}\n${two}`);
+    const q = new URL(one, "http://localhost").searchParams;
+    assert(verifyLocalSignature("get", key, q.get("exp"), q.get("sig")), "the steady link should still verify");
+  } finally {
+    if (saved === undefined) delete process.env.STORAGE_SIGNING_SECRET;
+    else process.env.STORAGE_SIGNING_SECRET = saved;
+  }
+  return "read links stay the same through each stretch (a 6-hour link lasts 6 to 12 hours), so polling never reloads the player";
+});
+await test("reframe.follow", () => {
+  // The camera operator: still while the person sways, a calm move when they really go somewhere.
+  const sway = Array.from({ length: 12 }, (_, k) => [k / 2, 0.5 + (k % 2 ? 0.02 : -0.02)] as [number, number | null]);
+  const still = cameraPath(sway, 0.04, 0.3)!;
+  assert(Math.max(...still.map((p) => p[1])) - Math.min(...still.map((p) => p[1])) < 0.01, "a swaying speaker should keep the camera still");
+  const walk = Array.from({ length: 16 }, (_, k) => [k / 2, k < 4 ? 0.3 : k < 10 ? 0.3 + (k - 4) * 0.06 : 0.66] as [number, number | null]);
+  const moved = cameraPath(walk, 0.04, 0.3)!;
+  assert(Math.abs(moved[moved.length - 1]![1] - 0.66) < 0.05, `the camera should end on the speaker after they move (at ${moved[moved.length - 1]![1]})`);
+  const speeds = moved.slice(1).map((p, i) => Math.abs(p[1] - moved[i]![1]) / 0.5);
+  assert(Math.max(...speeds) <= 0.3 + 1e-3, "the camera should never pan faster than its limit");
+  const blip = Array.from({ length: 9 }, (_, k) => [k / 2, k === 4 ? 0.9 : 0.4] as [number, number | null]);
+  assert(Math.max(...cameraPath(blip)!.map((p) => p[1])) < 0.45, "one stray frame (a wave, someone walking past) should not move the camera");
+  assert(cameraPath([[0, null], [0.5, null]]) === null, "nobody seen should give no path");
+
+  // The person in a matte: the centre of their head and shoulders, and whether someone as big stands next to them.
+  const w = 64;
+  const h = 36;
+  const matte = (boxes: Array<[number, number, number, number]>) => {
+    const a = new Uint8Array(w * h);
+    for (const [x0, y0, x1, y1] of boxes) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) a[y * w + x] = 255;
+    return a;
+  };
+  const one = subjectCentre(matte([[40, 6, 50, 36]]), w, h)!;
+  assert(Math.abs(one[0] - 44.5 / 64) < 0.02 && one[2] === 0, `one person should be found at their centre (got ${one})`);
+  const two = subjectCentre(matte([[8, 6, 18, 36], [40, 6, 51, 36]]), w, h)!;
+  assert(two[0] > 0.6 && two[2] > 0.8, `two people as big: follow the bigger, flag the group (got ${two})`);
+
+  // The crop follows the track the same way in the export (FFmpeg's crop) and the preview (the same expression).
+  const track: Array<[number, number]> = [[9.5, 0.3], [10, 0.3], [10.5, 0.36], [11, 0.48], [11.5, 0.55], [12, 0.56], [12.5, 0.56]];
+  const shot = { cx: 0.5, cy: 0.5, in: 10, out: 12, speed: 1, track };
+  const wide = { width: 1920, height: 1080 };
+  const f = shotFraming(shot, wide, 1080, 1920);
+  assert(f.move?.axis === "x" && f.crop.w === 608, "a wide clip in a tall frame should move its crop across");
+  const edge = (t: number) => Math.min(Math.max(trackAt(track, 10 + t) * 1920 - 304, 0), 1920 - 608);
+  for (const t of [0, 0.37, 0.8, 1.25, 1.9]) assert(Math.abs(ffExpr(f.move!.expr)({ t }) - edge(t)) < 1, `the crop expression should follow the track at ${t} s`);
+  assert(f.crop.x === Math.round(edge(0)), "the crop should start where the track starts");
+  const slow = shotFraming({ ...shot, speed: 0.5 }, wide, 1080, 1920);
+  assert(Math.abs(ffExpr(slow.move!.expr)({ t: 2 }) - edge(1)) < 1, "a slowed shot should follow the footage it shows (its own clock)");
+  assert(!shotFraming({ ...shot, track: [[9.5, 0.4], [12.5, 0.4]] }, wide, 1080, 1920).move, "a person who stays put should give a still crop");
+  assert(!shotFraming({ ...shot, fit: "blur" }, wide, 1080, 1920).move, "blur fill shows the whole picture: nothing to follow");
+  assert(cropAxis({ width: 1080, height: 1920 }, 1080, 1920) === null && cropAxis(wide, 1080, 1920) === "x" && cropAxis({ width: 1080, height: 1920 }, 1920, 1080) === "y", "the crop axis should match the shapes");
+  assert(tracked({ in: 10, out: 12, track }) && !tracked({ in: 10, out: 14, track }), "a track covers its shot, not footage past it");
+  const piece = shotPath(track, { in: 10, out: 12 })!;
+  assert(piece[0]![0] <= 10 && piece[piece.length - 1]![0] >= 12, "a shot's path should cover its footage");
+  return "the crop follows the speaker like a camera operator, the same in the export and the preview";
+});
+await test("captions.languages", () => {
+  // A Hindi talk: the planner's picks colour words and pop emojis whatever the language; without them the rules still
+  // find key words (by length, since the English lists don't know Hindi).
+  const said = "सबसे बड़ी पैसे की गलती जो लोग करते हैं वो है बचत को महीने के अंत तक टालना पहले बीस प्रतिशत बचत में डालें".split(" ");
+  const words = said.map((text, i) => ({ text, start: 0.4 + i * 0.4, end: 0.74 + i * 0.4, assetId: "a1", src: 0.4 + i * 0.4 }));
+  const at = (i: number) => `a1@${Math.round(words[i]!.src * 1000) / 1000}`;
+  const picked = [at(2), at(13), at(20)];
+  const keys = planKeywords(words, [], 10, picked);
+  assert(keys.join() === picked.join(), `the planner's key words should be used as they are (got ${keys.join()})`);
+  const ruled = planKeywords(words, [], 10);
+  assert(ruled.length >= 2 && !ruled.some((k) => [3, 5, 8, 10, 12, 14].some((i) => k === at(i))), `a Hindi talk without picks should still get key words, never little words (got ${ruled.length})`);
+  const emojis = planEmojis(words, [], 10, { picked: new Map([[at(11), "money-bag"], [at(20), "chart-up"]]) });
+  assert(emojis.map((e) => e.emoji).join() === "money-bag,chart-up", `the planner's emojis should pop on their words (got ${emojis.map((e) => e.emoji).join()})`);
+  // Fillers: hesitations in any script are cut, and the ones the planner heard; real words stay.
+  assert(fillerToken("Umm,") === "umm" && fillerToken("अं…") === "अं" && fillerToken("बचा") === "बचा", "filler tokens keep the letters and vowel signs of any script");
+  const ctx = { assets: [{ id: "a1", duration: 10 }], analyses: [], options: { animation: "medium", exclude: [] } } as never;
+  const talk = (list: string[]) => list.map((text, i) => ({ text, start: i * 0.5, end: i * 0.5 + 0.4 }));
+  const kept = (list: string[], fillers?: Set<string>) => {
+    const shots: Shot[] = [];
+    jumpCut(ctx, "a1", talk(list), shots, Infinity, undefined, fillers);
+    return list.filter((_, i) => shots.some((s) => s.in <= i * 0.5 + 0.2 && s.out >= i * 0.5 + 0.2));
+  };
+  assert(kept(["so", "umm", "this", "उम्म", "works", "euh", "great"]).join(" ") === "so this works great", "hesitations in English, Hindi and French should be cut");
+  assert(kept(["ye", "aaa", "sahi", "hai"]).length === 4, "a word stays unless it's a known hesitation or the planner heard it as one");
+  assert(kept(["ye", "aaa", "sahi", "hai"], new Set(["aaa"])).join(" ") === "ye sahi hai", "the planner's fillers should be cut");
+  assert(kept(["er", "kommt", "morgen"]).length === 3, "German 'er' (he) is a word, not a hesitation");
+  return "key words, emojis and fillers work in any language (the planner's picks), with the English rules as the fallback";
 });
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";
@@ -499,6 +1283,8 @@ const width = Math.max(...results.map((r) => r.id.length));
 console.log("\nKivoEdit skills check\n");
 for (const r of results) console.log(`  ${ICON[r.outcome]} ${r.id.padEnd(width)}  ${r.detail}`);
 const failed = new Set(results.filter((r) => r.outcome === "fail").map((r) => r.id));
+await closeLayerBrowser();
+if (only) process.exit(failed.size ? 1 : 0);
 const skipped = new Set(results.filter((r) => r.outcome === "skip").map((r) => r.id));
 const liveSkills = SKILLS.filter((s) => s.status === "live");
 const broken = liveSkills.filter((s) => s.tests.some((t) => failed.has(t)));

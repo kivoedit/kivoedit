@@ -12,3 +12,10 @@ out/
 
 # Downloaded by `npm run sfx:kit` (the Docker build runs it); not kept in git.
 assets/sfx/wyzowl/
+
+# Internal test renders (computer voice over stock footage): never published
+public/showcase/inaction-*
+
+# Only the person model is committed; any other file in assets/models stays on this machine
+assets/models/*
+!assets/models/modnet.onnx

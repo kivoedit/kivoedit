@@ -171,8 +171,6 @@ export function Shell({ user, children, setup = [] }: { user: ShellUser; childre
         <SetupBanner gaps={setup} />
         {!editor && <TopBar path={path} user={user} />}
         <main id="main" tabIndex={-1} className="relative isolate min-w-0 flex-1 outline-none">
-          {/* Ref 02's light from the top on the inner pages (home draws its own, the editor has none). */}
-          {!editor && path !== "/app" && <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-[460px] opacity-60" />}
           {children}
         </main>
       </div>
@@ -261,7 +259,7 @@ function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; on
               {user.remaining} / {user.limit} left
             </span>
           </div>
-          <Progress dark value={used} className="mt-2.5" />
+          <Progress value={used} className="mt-2.5" />
           <p className="mt-2 text-[11.5px] text-faint">{user.period === "month" ? "Videos this month" : "Free videos"}</p>
         </Link>
         <Link href="/app/billing" title={usageLabel} aria-label={usageLabel} className="anim-tile hidden size-10 items-center justify-center rounded-full transition hover:bg-surface lg:flex" style={rise(320)}>

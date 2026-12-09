@@ -1,7 +1,9 @@
-import { fontName, styleFont } from "./fonts";
+import { assSizeFactor, fontName, styleFont } from "./fonts";
 import { canvasFor, dialogue, escapeText, inlineColor, styleLine, wrap, type Canvas } from "./ass";
+import type { SubjectBox } from "./cutout";
+import { introTitleY, introWindow } from "./intro";
 import type { EDL, Graphic, GraphicsLevel, Word } from "./types";
-import { clamp } from "./util";
+import { clamp } from "./num";
 
 /**
  * Motion graphics, rendered as animated ASS over the video (sharp at any resolution, no extra render pass):
@@ -21,6 +23,8 @@ const WHITE = "#FFFFFF";
 
 // Not counting the progress bar. "subtle" leaves room for a hook plus three point labels (a typical 3-tips video).
 const LIMITS: Record<Exclude<GraphicsLevel, "off">, number> = { subtle: 4, rich: 7 };
+/** On longer videos, at most one graphic every this many seconds (never fewer than LIMITS). */
+const SPACING: Record<Exclude<GraphicsLevel, "off">, number> = { subtle: 18, rich: 9 };
 const MIN_DUR: Record<Graphic["type"], number> = { hook: 1.4, callout: 1.4, number: 1.3, list: 2, emphasis: 0.7, cta: 1.5, progress: 1 };
 const CENTER = new Set<Graphic["type"]>(["number", "emphasis", "list"]);
 
@@ -59,13 +63,15 @@ export function rulesGraphics(duration: number, words: Word[], level: GraphicsLe
   return out;
 }
 
-/** Clamp, de-overlap and cap graphics so the screen never gets cluttered. */
-/** `talking`: labels, numbers, lists and emphasis share the top band on talking videos, so they never overlap there. */
-/** `dense`: a designed look, which puts a beat on every key phrase (they arrive already one at a time). */
+/**
+ * Clamp, de-overlap and cap graphics so the screen never gets cluttered. `talking`: labels, numbers, lists and emphasis
+ * share the top band on talking videos, so they never overlap there. `dense`: a designed look, which puts a beat on
+ * every key phrase (they arrive already one at a time).
+ */
 export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel, talking = false, dense = false): Graphic[] {
   if (level === "off") return [];
   const minDur = (t: Graphic["type"]) => (dense && t !== "hook" && t !== "cta" && t !== "progress" ? Math.min(MIN_DUR[t], 0.9) : MIN_DUR[t]);
-  const limit = dense ? Math.max(LIMITS[level], Math.ceil(duration / 2) + 3) : LIMITS[level];
+  const limit = dense ? Math.max(LIMITS[level], Math.ceil(duration / 2) + 3) : Math.max(LIMITS[level], Math.round(duration / SPACING[level]));
   const sorted = graphics
     .map((g) => ({
       ...g,
@@ -81,7 +87,6 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
     .sort((a, b) => a.start - b.start);
 
   const out: Graphic[] = [];
-  let count = 0;
   // The hook owns the opening: nothing else pops up while it's on screen. A place label waits for it to finish;
   // numbers and emphasis words are tied to the moment they're said, so they're dropped instead.
   const hookEnd = sorted.find((g) => g.type === "hook" && g.start < 1)?.end ?? 0;
@@ -96,15 +101,26 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
       if (g.type !== "callout" || hookEnd + 0.15 + len > duration) continue;
       g = { ...g, start: hookEnd + 0.15, end: hookEnd + 0.15 + len };
     }
-    if (count >= limit) continue;
     // Never two centre graphics, two hooks or two callouts on screen at once (on talking videos, nothing in the top band).
     const band = (type: Graphic["type"]) => CENTER.has(type) || (talking && type === "callout");
     const clash = out.some((x) => x.start < g.end && g.start < x.end && (x.type === g.type || (band(x.type) && band(g.type))));
     if (clash) continue;
     out.push(g);
-    count++;
   }
-  return out;
+  // Over the cap: the hook and the call to action stay, and the rest are thinned evenly over the video (keeping the
+  // first ones put every graphic of a long video in its first twenty seconds).
+  const counted = out.filter((g) => g.type !== "progress");
+  if (counted.length <= limit) return out;
+  const keep = new Set(counted.filter((g) => g.type === "hook" || g.type === "cta"));
+  const rest = counted.filter((g) => !keep.has(g));
+  const n = Math.max(0, limit - keep.size);
+  for (let k = 0; k < n; k++) {
+    const target = ((k + 0.5) / n) * duration;
+    let best: Graphic | null = null;
+    for (const g of rest) if (!keep.has(g) && (!best || Math.abs(g.start - target) < Math.abs(best.start - target))) best = g;
+    if (best) keep.add(best);
+  }
+  return out.filter((g) => g.type === "progress" || keep.has(g));
 }
 
 /* ---------------- rendering ---------------- */
@@ -129,7 +145,7 @@ export function splitHook(text: string): { kicker: string; title: string } {
   return { kicker: words.slice(0, k).join(" ").toLowerCase(), title: words.slice(k).join(" ") };
 }
 
-function parseValue(v: string) {
+export function parseValue(v: string) {
   const m = v.match(/^([^\d]*)([\d][\d,]*\.?\d*)(.*)$/);
   if (!m) return null;
   const raw = m[2]!;
@@ -137,7 +153,7 @@ function parseValue(v: string) {
   return { prefix: m[1]!, n: Number(raw.replace(/,/g, "")), suffix: m[3]!, decimals, commas: raw.includes(",") };
 }
 
-function formatNumber(n: number, p: NonNullable<ReturnType<typeof parseValue>>) {
+export function formatNumber(n: number, p: NonNullable<ReturnType<typeof parseValue>>) {
   const fixed = n.toFixed(p.decimals);
   const out = p.commas ? Number(fixed).toLocaleString("en-US", { minimumFractionDigits: p.decimals, maximumFractionDigits: p.decimals }) : fixed;
   return `${p.prefix}${out}${p.suffix}`;
@@ -168,15 +184,68 @@ export function graphicsStyles(cv: Canvas, accent: string): string[] {
     styleLine({ name: "GHookCinema", font: styleFont("Bebas Neue", "display"), size: 150 * t, color: WHITE, outlineColor: "#000000", outline: 0, shadow: 3 * t, spacing: 9 * t, alignment: 8, bold: false }),
     styleLine({ name: "GHookMarker", font: styleFont("Permanent Marker", "display"), size: 108 * t, color: WHITE, outlineColor: "#000000", outline: 4 * t, shadow: 5 * t, alignment: 8, bold: false }),
     styleLine({ name: "GHookComic", font: styleFont("Bangers", "display"), size: 140 * t, color: accent, outlineColor: "#000000", outline: 8 * t, shadow: 7 * t, spacing: 2 * t, alignment: 8, bold: false }),
+    // Character intro title: a huge condensed name over the frozen frame, and a small tracked line above it.
+    styleLine({ name: "GIntro", font: styleFont("Anton", "display"), size: 200 * t * assSizeFactor(styleFont("Anton", "display")), color: WHITE, outlineColor: "#000000", outlineAlpha: 0x50, outline: 4 * t, shadow: 8 * t, backColor: "#000000", backAlpha: 0x40, spacing: 2 * t, alignment: 5, bold: false }),
+    styleLine({ name: "GIntroKicker", font: styleFont("Poppins ExtraBold", "display"), size: 60 * t * assSizeFactor(styleFont("Poppins ExtraBold", "display")), color: WHITE, outlineColor: "#000000", outlineAlpha: 0x50, outline: 3 * t, shadow: 4 * t, spacing: 8 * t, alignment: 5, bold: false }),
   ];
 }
 
-/** Dialogue events for every graphic. Layers 4+ sit above the captions. */
-export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
+/**
+ * The Character intro's title (engine/intro.ts): the hook's words slam in over the frozen frame, line by line, with a
+ * jolt, a small kicker line above and a bar in the edit's accent wiping out under them. It goes where the subject
+ * leaves room.
+ */
+function introTitle(edl: EDL, g: Graphic, cv: Canvas, box: SubjectBox | null): string[] {
+  const { w, h, text: t } = cv;
+  const { kicker, title } = splitHook(g.text);
+  const narrow = cv.portrait ? 0 : 8;
+  let fs = 200;
+  let lines = wrap(title.toUpperCase(), 10 + narrow);
+  if (lines.length > 2) {
+    fs = 156;
+    lines = wrap(title.toUpperCase(), 13 + narrow);
+  }
+  if (lines.length > 3) {
+    fs = 124;
+    lines = wrap(title.toUpperCase(), 16 + narrow);
+  }
+  const lineH = Math.round(fs * 0.94 * t);
+  const kickerH = kicker ? Math.round(84 * t) : 0;
+  const barGap = Math.round(30 * t);
+  const barH = Math.max(6, Math.round(12 * t));
+  const blockH = kickerH + lines.length * lineH + barGap + barH;
+  const top = Math.round(introTitleY(box, blockH / h) * h - blockH / 2);
+  const x = Math.round(w / 2);
+  const ev: string[] = [];
+  // Sizes are the letters' em: libass folds the font's line height into its own size.
+  const size = fs === 200 ? "" : `\\fs${Math.round(fs * t * assSizeFactor(styleFont("Anton", "display")))}`;
+  if (kicker) ev.push(dialogue(6, g.start, g.end, "GIntroKicker", `{\\an5\\pos(${x},${top + Math.round(kickerH / 2)})\\alpha&HFF&\\t(150,280,\\alpha&H00&)\\fad(0,140)}${kicker.toUpperCase()}`));
+  lines.forEach((line, i) => {
+    const y = top + kickerH + i * lineH + Math.round(lineH / 2);
+    ev.push(
+      dialogue(
+        6,
+        g.start + i * 0.07,
+        g.end,
+        "GIntro",
+        `{\\an5\\pos(${x},${y})${size}\\fax-0.08\\fscx250\\fscy250\\alpha&HFF&\\t(0,90,\\alpha&H00&\\fscx94\\fscy94)\\t(90,170,\\fscx100\\fscy100)\\t(170,215,\\frz2)\\t(215,260,\\frz-1.5)\\t(260,300,\\frz0)\\fad(0,140)}${line}`,
+      ),
+    );
+  });
+  const barW = Math.round(w * (cv.portrait ? 0.34 : 0.2));
+  const barY = top + kickerH + lines.length * lineH + barGap + Math.round(barH / 2);
+  const bar = edl.fx?.neon ?? edl.accent;
+  ev.push(dialogue(6, g.start, g.end, "GBar", `{\\an5\\pos(${x},${barY})\\c${inlineColor(bar)}\\fscx0\\t(150,330,\\fscx100)\\fad(0,140)\\p1}m 0 0 l ${barW} 0 ${barW} ${barH} 0 ${barH}{\\p0}`));
+  return ev;
+}
+
+/** Dialogue events for every graphic. Layers 4+ sit above the captions. `introBox` = where a Character intro's subject is. */
+export function graphicsEvents(edl: EDL, graphics: Graphic[], extras: { introBox?: SubjectBox | null } = {}): string[] {
   const cv = canvasFor(edl);
   const { w, h, text: t } = cv;
   const ev: string[] = [];
   const accent = edl.accent;
+  const intro = introWindow(edl);
   // Big centre graphics (numbers, emphasis words) sit mid-frame on montages; on talking videos that's the speaker's
   // face, so they move to the top band (or the lower band when the captions are up there).
   const captionsUp = edl.captions.enabled && edl.captions.position === "top";
@@ -186,6 +255,11 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[]): string[] {
     const dur = g.end - g.start;
     switch (g.type) {
       case "hook": {
+        // The hook that lands on a Character intro's freeze is its title.
+        if (intro && g.start >= intro.start - 0.2 && g.start < intro.end) {
+          ev.push(...introTitle(edl, g, cv, extras.introBox ?? null));
+          break;
+        }
         const lines = wrap(g.text.toUpperCase(), cv.portrait ? 16 : 26);
         // Captions moved to the top take the hook's usual place, so the hook sits below them.
         const captionsOnTop = edl.captions.enabled && edl.captions.position === "top";

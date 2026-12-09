@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { abortReason, jobSignal } from "./abort";
 import { config } from "./config";
 
 export class CommandError extends Error {
@@ -15,12 +16,25 @@ export class CommandError extends Error {
 export interface RunOptions {
   cwd?: string;
   timeoutMs?: number;
+  /** Stops the command (SIGKILL). Defaults to the running job's signal (engine/abort.ts), so a job past its deadline leaves no process behind. */
+  signal?: AbortSignal;
 }
 
 /** Run a command without a shell (no quoting/escaping problems on Windows or Linux). */
 export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): Promise<{ stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
+    const signal = opts.signal ?? jobSignal();
+    if (signal?.aborted) {
+      reject(new CommandError(`${cmd} not started: ${abortReason(signal)}`, "", null));
+      return;
+    }
     const child = spawn(cmd, args, { cwd: opts.cwd, windowsHide: true });
+    let stopped: string | null = null;
+    const onAbort = () => {
+      stopped = abortReason(signal!);
+      child.kill("SIGKILL");
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
@@ -32,14 +46,24 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
       stderr += d;
       if (stderr.length > 4_000_000) stderr = stderr.slice(-2_000_000);
     });
-    const timer = opts.timeoutMs ? setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs) : null;
-    child.on("error", (e) => {
+    const timer = opts.timeoutMs
+      ? setTimeout(() => {
+          stopped = `timed out after ${Math.round(opts.timeoutMs! / 1000)} s`;
+          child.kill("SIGKILL");
+        }, opts.timeoutMs)
+      : null;
+    const done = () => {
       if (timer) clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    child.on("error", (e) => {
+      done();
       reject(new CommandError(`${cmd} failed to start: ${e.message}`, "", null));
     });
     child.on("close", (code) => {
-      if (timer) clearTimeout(timer);
-      if (code === 0) resolve({ stdout, stderr });
+      done();
+      if (code === 0 && !stopped) resolve({ stdout, stderr });
+      else if (stopped) reject(new CommandError(`${cmd} stopped: ${stopped}`, stderr, code));
       else reject(new CommandError(`${cmd} exited with code ${code}:\n${stderr.slice(-2000)}`, stderr, code));
     });
   });
@@ -50,7 +74,7 @@ export function ffmpeg(args: string[], opts: RunOptions = {}) {
 }
 
 /** Quote an FFmpeg filter expression: wrap in single quotes and escape commas (tested on FFmpeg 9). */
-export const expr = (e: string) => `'${e.replace(/,/g, "\\,")}'`;
+export { quote as expr } from "./ffexpr";
 
 export interface ProbeResult {
   duration: number;
@@ -86,10 +110,16 @@ function parseRate(rate?: string): number {
 
 const SAFE_CONTAINERS = new Set(["mov", "mp4", "m4a", "3gp", "3g2", "mj2", "matroska", "webm", "avi", "mpegts", "flv"]);
 
-export async function probe(file: string): Promise<ProbeResult> {
+/**
+ * Read a video's streams and length. `remote` reads a link (a short-lived signed storage URL) instead of a local file,
+ * so a clip can be checked before it is downloaded: only real video containers are opened, and no other protocol or
+ * URL is followed (a playlist disguised as a video can't make the server fetch anything else).
+ */
+export async function probe(file: string, opts: { remote?: boolean } = {}): Promise<ProbeResult> {
+  const remote = opts.remote ? ["-protocol_whitelist", file.startsWith("http:") ? "http,tcp" : "https,tls,tcp", "-format_whitelist", [...SAFE_CONTAINERS].join(",")] : [];
   const { stdout } = await runCommand(
     config.ffprobe,
-    ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file],
+    ["-v", "error", ...remote, "-print_format", "json", "-show_format", "-show_streams", file],
     { timeoutMs: 60_000 },
   );
   const data = JSON.parse(stdout) as { streams?: FfprobeStream[]; format?: { duration?: string; format_name?: string } };
@@ -117,8 +147,21 @@ export async function probe(file: string): Promise<ProbeResult> {
   };
 }
 
-/** Filter chain that converts HDR (HLG/PQ) to SDR bt709. Empty string for SDR input. */
+/**
+ * Every file the engine writes is standard (limited) range. Phones and stock sites often deliver full range (yuvj420p),
+ * and format=yuv420p alone keeps a frame's range, so a full-range source came out as full-range H.264, which some
+ * players and app uploads read with the wrong levels. scale converts it (a no-op on limited-range frames).
+ */
+export const LIMITED_RANGE = "scale=out_range=tv,format=yuv420p";
+
+/**
+ * Filter chain that converts HDR (HLG/PQ) to SDR bt709; empty for SDR input. It works in 32-bit float per pixel, so put
+ * it after the frame rate drop, the crop and the downscale: on a 4K clip that is a quarter of the pixels or fewer.
+ */
 export function hdrToSdr(hdr: boolean): string {
   if (!hdr) return "";
-  return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
+  return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 }
+
+/** Joins filters into one chain, skipping empty ones. */
+export const chain = (...filters: Array<string | false | null | undefined>) => filters.filter(Boolean).join(",");

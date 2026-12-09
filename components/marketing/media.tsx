@@ -4,10 +4,10 @@ import { useMotionPaused } from "@/lib/motion";
 import { cx } from "../ui";
 
 /**
- * Videos load only when they scroll into view, play only while visible, and stop with "Pause animations"
- * (which starts on for reduced-motion and Save-Data visitors), so pages stay light.
+ * Videos load only when they scroll into view, play only while visible, and stay still while motion is paused (it
+ * starts paused for reduced-motion and Save-Data visitors), so pages stay light.
  */
-export { SHOWCASE, clipFor, clipById, type ShowcaseClip } from "./showcase-data";
+export { clipById } from "./showcase-data";
 import type { ShowcaseClip } from "./showcase-data";
 
 export function ShowcaseVideo({ clip, className, style }: { clip: Pick<ShowcaseClip, "src" | "poster">; className?: string; style?: CSSProperties }) {

@@ -1,19 +1,25 @@
 import path from "node:path";
-import { and, count, eq, inArray, sql as dsql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, ne, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withUserLock } from "@/db";
-import { assets, messages, projects, versions } from "@/db/schema";
+import { assets, jobs, messages, projects, versions } from "@/db/schema";
 import { applyPatch, parseInstruction } from "@/engine/plan-revise";
+import type { ReferenceLocks } from "@/engine/reference";
 import { VIBE_PRESETS } from "@/engine/presets";
 import {
   ANIMATION_LEVELS,
   ASPECTS,
   CAPTION_STYLE_IDS,
+  CAPTION_LANGUAGES,
   DESIGNS,
+  FxSchema,
+  NO_FX,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
+  handEditMaxSeconds,
   ManualEditSchema,
   MUSIC_MODES,
+  timelineSeconds,
   VIBES,
   type EditOptions,
   type ManualEdit,
@@ -23,7 +29,7 @@ import { newId } from "./id";
 import { ImportError, parseVideoLink, platformImportEnabled } from "./importer";
 import { enqueueJob, type Fix } from "./jobs";
 import { activeJob, getOwnedProject } from "./projects";
-import { rawRetentionDays, sourcesPurged } from "./retention";
+import { enqueueCleanup, rawRetentionDays, sourcesPurged } from "./retention";
 import { storage } from "./storage";
 import { charge, quota, userPlan } from "./usage";
 
@@ -53,6 +59,22 @@ export async function createProject(userId: string, title?: string) {
       title: title?.trim().slice(0, 100) || "Untitled video",
     });
   return id;
+}
+
+/**
+ * Delete a project: its rows at once (versions, chat, jobs and clips cascade), its files in storage right after, and
+ * the worker's copies (downloaded clips, cached analyses and transcripts) through a cleanup task queued in the same
+ * transaction, which also retries the storage delete until it succeeds.
+ */
+export async function deleteProject(userId: string, projectId: string): Promise<void> {
+  const prefix = `u/${userId}/p/${projectId}/`;
+  await withUserLock(userId, async (tx) => {
+    await getOwnedProject(projectId, userId, tx);
+    if (await activeJob(projectId, tx)) throw new HttpError(409, "Wait for the current edit to finish before deleting.");
+    await tx.delete(projects).where(eq(projects.id, projectId));
+    await enqueueCleanup({ projectIds: [projectId], storagePrefixes: [prefix], reason: "project_deleted" }, tx);
+  });
+  await storage.deletePrefix(prefix).catch((e) => console.error(`[delete] project ${projectId}: storage delete failed, the worker retries it: ${e instanceof Error ? e.message : e}`));
 }
 
 async function assertEditable(projectId: string, userId: string) {
@@ -179,6 +201,58 @@ export async function addLinks(
   return out;
 }
 
+/** Largest reference video ("Edit like this video"): only its first 90 seconds are studied. */
+const MAX_REFERENCE_BYTES = 1024 ** 3;
+const REFERENCE_FILE = /^ref-[A-Za-z0-9_-]{6,40}\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/;
+
+/**
+ * A signed upload URL for the reference video ("Edit like this video"). It is stored next to the clips (so it is
+ * removed with them) but is never one of them: only its style is used. Pass the returned key to generate.
+ */
+export async function addReferenceUpload(userId: string, projectId: string, f: z.infer<typeof FileSpec>) {
+  const project = await assertEditable(projectId, userId);
+  const ext = path.extname(f.name).toLowerCase();
+  if (!VIDEO_EXT.has(ext) && !f.type.startsWith("video/")) throw new HttpError(400, `${f.name} is not a video file.`);
+  if (f.size > MAX_REFERENCE_BYTES) throw new HttpError(400, "The reference video is larger than 1 GB. A short clip of the style you like is enough.");
+  const key = `u/${userId}/p/${project.id}/src/ref-${newId("r").slice(2)}${VIDEO_EXT.has(ext) ? ext : ".mp4"}`;
+  const mime = f.type || "video/mp4";
+  return { key, name: f.name, uploadUrl: await storage.presignPut(key, mime, f.size, 3 * 3600), contentType: mime };
+}
+
+/** Check a reference from the client: an upload of this project that arrived, or a link we can download. */
+async function checkReference(userId: string, projectId: string, ref: NonNullable<z.infer<typeof GenerateInput>["reference"]>): Promise<{ key?: string; url?: string; name: string }> {
+  if ("key" in ref) {
+    const prefix = `u/${userId}/p/${projectId}/src/`;
+    if (!ref.key.startsWith(prefix) || !REFERENCE_FILE.test(ref.key.slice(prefix.length))) throw new HttpError(400, "That reference video doesn't belong to this project.");
+    const size = await storage.size(ref.key);
+    if (!size) throw new HttpError(400, "The reference video didn't finish uploading. Please try again.");
+    return { key: ref.key, name: ref.name?.trim() || "your reference video" };
+  }
+  let link;
+  try {
+    link = parseVideoLink(ref.url);
+  } catch (e) {
+    throw new HttpError(400, e instanceof ImportError ? e.message : "That reference link isn't valid.");
+  }
+  if (link.kind === "platform" && !platformImportEnabled()) {
+    throw new HttpError(400, `Links from ${link.host} aren't supported yet. Save the video and upload the file as your reference, or use a Google Drive, Dropbox or direct video link.`, "platform");
+  }
+  return { url: link.url, name: ref.name?.trim() || link.name };
+}
+
+/** The settings the user chose themselves (or asked for in words): a reference video leaves these alone. */
+function referenceLocks(input: z.infer<typeof GenerateInput>, o: EditOptions): ReferenceLocks {
+  return {
+    vibe: !o.autoVibe,
+    length: !o.autoLength,
+    aspect: input.aspect !== "auto" || o.aspect !== "9:16",
+    captions: !o.captionsAuto || !o.captions.enabled,
+    music: o.music !== "auto",
+    graphics: o.graphics !== "subtle",
+    animation: o.animation !== "medium",
+  };
+}
+
 /** Confirm uploads arrived. With no ids, checks every pending uploaded file of the project. */
 export async function completeUploads(
   userId: string,
@@ -224,8 +298,8 @@ export const GenerateInput = z.object({
   brief: z.string().trim().max(500).optional(),
   /** The picked format's name, used as the project title when the user typed nothing. */
   format: z.string().trim().max(40).optional(),
-  /** A designed look around the person (Depth word, Halo, Studio). */
-  design: z.enum(["none", ...DESIGNS]).default("none"),
+  /** A designed look around the person (Depth word). Retired looks become none. */
+  design: z.enum(["none", ...DESIGNS]).default("none").catch("none"),
   vibe: z.enum([...VIBES, "auto"]).default("auto"),
   length: z
     .union([z.number().int().min(5).max(180), z.literal("auto")])
@@ -243,9 +317,23 @@ export const GenerateInput = z.object({
   emojis: z.boolean().default(true),
   zooms: z.boolean().default(true),
   variations: z.number().int().min(1).max(10).default(1),
-  /** edit = cut raw clips into a new video; enhance = keep the user's finished cut, add captions, zooms, graphics. */
-  mode: z.enum(["edit", "enhance"]).default("edit"),
+  /** edit = cut raw clips into a new video; enhance = keep the user's finished cut, add captions, zooms, graphics;
+   *  shorts = cut several Shorts (each a different moment) out of one long video, one per `variations`. */
+  mode: z.enum(["edit", "enhance", "shorts"]).default("edit"),
+  /** Captions translated into this language (unset = the language spoken). */
+  captionLanguage: z.enum(CAPTION_LANGUAGES).optional(),
+  /** The picked template's editing effects (velocity ramps, flashes, shakes, cinema bars, grade). */
+  fx: FxSchema.partial().optional(),
+  /** The picked template's music feel ("phonk"). */
+  musicMood: z.string().trim().max(24).optional(),
+  /** "Edit like this video": a reference whose editing style the edit copies (its key from addReferenceUpload, or a link). */
+  reference: z
+    .union([z.object({ key: z.string().max(400), name: z.string().max(255).optional() }), z.object({ url: z.string().url().max(2000), name: z.string().max(255).optional() })])
+    .optional(),
 });
+
+/** Shorts per batch: each is one video from the plan's allowance. */
+export const MAX_SHORTS = 5;
 export type GenerateInput = z.input<typeof GenerateInput>;
 
 /** Turn UI choices + the free-text prompt into engine options. Explicit choices win; the prompt fills in "auto" and toggles. */
@@ -253,10 +341,11 @@ function resolveOptions(
   input: z.infer<typeof GenerateInput>,
   plan: Awaited<ReturnType<typeof quota>>["plan"],
 ): EditOptions {
-  const vibe = input.vibe === "auto" ? "hype" : input.vibe;
+  const vibe = input.vibe === "auto" ? (input.mode === "shorts" ? "talking" : "hype") : input.vibe;
   let options = EditOptionsSchema.parse({
     vibe,
-    autoVibe: input.vibe === "auto",
+    // Shorts are cut from speech, so they keep the talking style rather than guessing one from the picture.
+    autoVibe: input.vibe === "auto" && input.mode !== "shorts",
     length: input.length === "auto" ? 30 : input.length,
     autoLength: input.length === "auto",
     animation: input.animation,
@@ -267,6 +356,9 @@ function resolveOptions(
     // Enhancing a finished video keeps its own audio unless music was asked for explicitly.
     music: input.mode === "enhance" && input.music === "auto" ? "original" : input.music,
     keepCut: input.mode === "enhance",
+    shorts: input.mode === "shorts",
+    fx: { ...NO_FX, ...input.fx },
+    musicMood: input.musicMood || undefined,
     captionsAuto: !input.captions,
     graphics: input.graphics,
     sfx: input.mode === "enhance" ? false : input.sfx,
@@ -282,6 +374,9 @@ function resolveOptions(
     seed: Math.floor(Math.random() * 1_000_000),
     musicSeed: 1,
   });
+  if (input.captionLanguage) options.captions = { ...options.captions, language: input.captionLanguage };
+  // A Short is 30-60 seconds: "auto" picks 45.
+  if (input.mode === "shorts" && input.length === "auto") options = { ...options, length: 45, autoLength: false };
   if (input.prompt) {
     const parsed = parseInstruction(input.prompt, options);
     if (parsed) {
@@ -307,6 +402,7 @@ function resolveOptions(
 function summary(o: EditOptions, variations: number) {
   return [
     o.keepCut ? "Enhance (keeps your cut)" : null,
+    o.shorts ? `${variations} Shorts from one video` : null,
     o.autoVibe ? "Auto style" : VIBE_PRESETS[o.vibe].label,
     o.keepCut ? null : o.autoLength ? "auto length" : `${o.length}s`,
     o.aspect,
@@ -343,10 +439,13 @@ export async function startGeneration(
   const input = GenerateInput.parse(raw);
   await assertChannel(userId, via);
   const project = await getOwnedProject(projectId, userId);
+  if (input.reference && input.mode === "enhance") throw new HttpError(400, "Edit like a video restyles raw clips, so it can't be combined with Add captions, which keeps your cut. Use AI edit or Long video → Shorts.");
+  // A storage request (HEAD on the upload), so it runs before the lock: nothing slow may hold a locked connection.
+  const checkedReference = input.reference ? await checkReference(userId, projectId, input.reference) : undefined;
   return withUserLock(userId, async (tx) => {
     if (await activeJob(projectId, tx))
       throw new HttpError(409, "This video is already being edited.");
-    const [ready] = await db
+    const [ready] = await tx
       .select({ n: count() })
       .from(assets)
       .where(
@@ -359,7 +458,10 @@ export async function startGeneration(
       throw new HttpError(400, "Add at least one clip or link first.");
 
     const q = await quota(userId, tx);
-    if (input.variations > q.plan.maxVariations) {
+    if (input.mode === "shorts" && input.variations > MAX_SHORTS) {
+      throw new HttpError(400, `Up to ${MAX_SHORTS} Shorts at a time.`, "limit");
+    }
+    if (input.mode !== "shorts" && input.variations > q.plan.maxVariations) {
       throw new HttpError(
         403,
         `Your plan makes up to ${q.plan.maxVariations} variation${q.plan.maxVariations > 1 ? "s" : ""} at once.`,
@@ -377,6 +479,7 @@ export async function startGeneration(
     }
 
     const options = resolveOptions(input, q.plan);
+    const reference = checkedReference ? { ...checkedReference, locks: referenceLocks(input, options) } : undefined;
     const jobId = await enqueueJob(
       {
         projectId,
@@ -386,13 +489,14 @@ export async function startGeneration(
           options,
           variations: input.variations,
           charged: input.variations,
+          ...(reference ? { reference } : {}),
         },
         priority: q.plan.priority,
       },
       tx,
     );
     await charge(userId, projectId, jobId, input.variations, "generate", tx);
-    const s = summary(options, input.variations);
+    const s = summary(options, input.variations) + (reference ? ` · edited like ${reference.name}` : "");
     await tx
       .insert(messages)
       .values({
@@ -471,6 +575,15 @@ export function describeEdit(edit: ManualEdit): string {
   return parts.join(" · ") || "Edit";
 }
 
+/**
+ * Timeline (hand) edits a Free account may render per 24 hours: FREE_HAND_EDITS_PER_DAY when it is a positive number,
+ * otherwise null, no limit (the default: hand edits use no AI). Each one is still a full render, hence the option.
+ */
+export const freeHandEditsPerDay = (): number | null => {
+  const n = Math.floor(Number(process.env.FREE_HAND_EDITS_PER_DAY));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
 /** Change an edit from the chat, a quick-fix button or the format picker. Each video includes free revisions by plan. */
 export async function startRevision(
   userId: string,
@@ -481,7 +594,7 @@ export async function startRevision(
   const body = ReviseInput.parse(raw);
   await assertChannel(userId, via);
   return withUserLock(userId, async (tx) => {
-    const project = await getOwnedProject(projectId, userId);
+    const project = await getOwnedProject(projectId, userId, tx);
     if (await activeJob(projectId, tx))
       throw new HttpError(409, "KivoEdit is still working on the last change.");
     const baseId = body.versionId ?? project.currentVersionId;
@@ -490,15 +603,15 @@ export async function startRevision(
         400,
         "Make the first edit before asking for changes.",
       );
-    if (await sourcesPurged(projectId)) {
+    if (await sourcesPurged(projectId, tx)) {
       throw new HttpError(
         410,
         `This video's original clips were deleted after ${rawRetentionDays()} days without edits, to protect your privacy. Download it, or start a new video to edit again.`,
         "expired",
       );
     }
-    const [base] = await db
-      .select({ id: versions.id })
+    const [base] = await tx
+      .select({ id: versions.id, duration: versions.duration })
       .from(versions)
       .where(and(eq(versions.id, baseId), eq(versions.projectId, projectId)));
     if (!base) throw new HttpError(404, "Version not found.");
@@ -506,6 +619,29 @@ export async function startRevision(
     const q = await quota(userId, tx);
     // Hand edits in the timeline cost nothing (no AI); AI changes and quick fixes use the plan's free changes.
     const manual = Boolean(body.edit) && !body.instruction && !body.fix && !body.aspect;
+    if (manual && body.edit!.shots) {
+      // Every plan: a hand edit can't make the video longer than 180 s (the worker checks the result again).
+      const cap = handEditMaxSeconds(base.duration);
+      const seconds = timelineSeconds(body.edit!.shots);
+      if (seconds > cap + 0.5) {
+        throw new HttpError(400, `The timeline is ${Math.round(seconds)} s long. Videos can be up to ${cap} s: trim or remove some shots.`, "too_long");
+      }
+    }
+    const allowance = manual && q.plan.id === "free" ? freeHandEditsPerDay() : null;
+    if (allowance !== null) {
+      // A cap on Free hand edits, when FREE_HAND_EDITS_PER_DAY sets one (paid plans: never).
+      const [row] = await tx
+        .select({ n: count() })
+        .from(jobs)
+        .where(and(eq(jobs.userId, userId), eq(jobs.type, "revise"), gte(jobs.createdAt, new Date(Date.now() - 86_400_000)), ne(jobs.status, "failed"), dsql`${jobs.payload} ? 'edit'`));
+      if ((row?.n ?? 0) >= allowance) {
+        throw new HttpError(
+          429,
+          `The Free plan includes ${allowance} timeline edits a day, and you've used them. They come back over the next 24 hours, or upgrade for unlimited edits.`,
+          "limit",
+        );
+      }
+    }
     const free = manual || project.revisionsUsed < q.plan.revisionsPerVideo;
     if (!free && q.remaining < 1) {
       throw new HttpError(
@@ -534,7 +670,8 @@ export async function startRevision(
           charged,
           userMessageId,
         },
-        priority: q.plan.priority + 1,
+        // Changes jump ahead of first edits on paid plans; every Free job waits at the lowest priority.
+        priority: q.plan.id === "free" ? 0 : q.plan.priority + 1,
       },
       tx,
     );

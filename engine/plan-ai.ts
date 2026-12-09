@@ -1,9 +1,8 @@
 import { z } from "zod";
-import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { hookFromNote } from "./plan-rules";
-import { allowedEffects, allowedTransitions } from "./presets";
+import { allowedEffects, allowedTransitions, shotBeatsFor } from "./presets";
 import { GRAPHIC_TYPES, GraphicSchema, shotDuration, type Graphic, type Segment, type Shot, type Usage } from "./types";
 import { clamp } from "./util";
 
@@ -181,7 +180,7 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     order: preset.order === "story" ? "Keep the story in recorded order (clip a1 before a2, earlier before later), except the hook." : "Order for maximum impact.",
     shotLength:
       ctx.beatInterval !== null
-        ? `Music at ${Math.round(60 / ctx.beatInterval)} BPM (one beat = ${ctx.beatInterval.toFixed(3)}s). Shot lengths should be ${preset.shotBeats.join("/")} beats.`
+        ? `Music at ${Math.round(60 / ctx.beatInterval)} BPM (one beat = ${ctx.beatInterval.toFixed(3)}s). Shot lengths should be ${shotBeatsFor(preset, ctx.beatInterval).join("/")} beats${preset.pace ? ` (the user's reference video cuts every ${preset.pace.toFixed(1)}s)` : ""}.`
         : `No music grid. Shot lengths ${preset.shotSeconds[0]}-${preset.shotSeconds[1]}s.`,
     animationLevel: level,
     motionGraphics: options.graphics,
@@ -214,14 +213,13 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     JSON.stringify(brief),
   ].join("\n");
 
-  const { res, provider } = await generate({
-    model: config.plannerModel,
+  const { res } = await generate({
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(effects, transitions, offerFit), temperature: 0.7, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
   });
-  addUsage(usage, provider, res);
+  addUsage(usage, res);
   if (!res.text) throw new Error("Planner returned an empty response");
   const plan = AiPlanSchema.parse(JSON.parse(res.text));
 
@@ -251,7 +249,6 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
       transitionIn: (transitions as string[]).includes(s.transitionIn) ? (s.transitionIn as Shot["transitionIn"]) : "cut",
       keepAudio: keepAudioFor(ctx, seg),
       ...(s.fit === "blur" && offShape(asset, options.aspect) ? { fit: "blur" as const } : {}),
-      ...(seg.shaky ? { stabilize: true } : {}),
     });
     const d = shotDuration(shots[shots.length - 1]!);
     if (!spans.has(s.moment)) spans.set(s.moment, { start: at, end: at + d });
@@ -273,8 +270,9 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
  */
 function keepPace(ctx: PlanContext, shots: Shot[], effects: readonly string[]): Shot[] {
   const { preset } = ctx;
-  const longest = ctx.beatInterval ? Math.max(...preset.shotBeats) * ctx.beatInterval : preset.shotSeconds[1];
-  const piece = ctx.beatInterval ? Math.max(0.5, (preset.shotBeats[0] ?? 2) * ctx.beatInterval) : (preset.shotSeconds[0] + preset.shotSeconds[1]) / 2;
+  const beats = ctx.beatInterval ? shotBeatsFor(preset, ctx.beatInterval) : preset.shotBeats;
+  const longest = ctx.beatInterval ? Math.max(...beats) * ctx.beatInterval : preset.shotSeconds[1];
+  const piece = ctx.beatInterval ? Math.max(0.5, (beats[0] ?? 2) * ctx.beatInterval) : (preset.shotSeconds[0] + preset.shotSeconds[1]) / 2;
   const looks = (["punch_in", "zoom_in", "none"] as Shot["effect"][]).filter((e) => e === "none" || effects.includes(e));
   const out: Shot[] = [];
   for (const s of shots) {

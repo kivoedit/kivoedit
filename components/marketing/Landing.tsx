@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { liveSkills } from "@/engine/skills/registry";
-import { ASPECTS, CAPTION_STYLE_IDS, VIBES } from "@/engine/types";
-import { FORMATS } from "@/lib/formats";
+import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
+import { FORMATS, TEMPLATES } from "@/lib/formats";
 import { PLANS } from "@/lib/plans";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
@@ -24,18 +24,18 @@ export const shortLabel = (clip: string) => (formatFor(clip)?.label ?? clip).spl
 
 /* ---------------- type ---------------- */
 
-/** Emphasis, as on the dropmax.io reference: bold with a soft grey underline. */
+/** Emphasis: the phrase in bold with a soft grey underline. */
 export function Accent({ children }: { children: ReactNode }) {
   return <span className="accent">{children}</span>;
 }
 
 /** A small grey label above a section title. */
-export function Eyebrow({ children, className }: { children: ReactNode; badge?: string; className?: string; dark?: boolean }) {
+export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
   return <p className={cx("text-[14px] font-semibold text-faint", className)}>{children}</p>;
 }
 
 /** Section titles: Inter semibold, tight, ink. */
-export function H2({ children, className, id }: { children: ReactNode; className?: string; id?: string; dark?: boolean }) {
+export function H2({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   return (
     <h2 id={id} className={cx("text-[clamp(32px,3.6vw,46px)] font-semibold leading-[1.1] tracking-[-0.035em] text-snow", className)}>
       {children}
@@ -43,7 +43,7 @@ export function H2({ children, className, id }: { children: ReactNode; className
   );
 }
 
-export function Head({ eyebrow, title, sub, className, id }: { eyebrow?: string; title: ReactNode; sub?: ReactNode; className?: string; dark?: boolean; id?: string }) {
+export function Head({ eyebrow, title, sub, className, id }: { eyebrow?: string; title: ReactNode; sub?: ReactNode; className?: string; id?: string }) {
   return (
     <div data-reveal className={cx("mx-auto mb-12 max-w-2xl text-center sm:mb-14", className)}>
       {eyebrow && <Eyebrow className="mb-3">{eyebrow}</Eyebrow>}
@@ -53,7 +53,7 @@ export function Head({ eyebrow, title, sub, className, id }: { eyebrow?: string;
   );
 }
 
-/** Inner-page hero on the dropmax.io panel: label, a big title, the subtitle. */
+/** Inner-page hero on the grey panel: label, a big title, the subtitle. */
 export function PageHero({ eyebrow, title, sub, children, left }: { eyebrow: string; title: ReactNode; sub?: ReactNode; children?: ReactNode; left?: boolean }) {
   return (
     <div className={cx("relative", left ? "text-left" : "text-center")}>
@@ -77,9 +77,6 @@ export function PageHero({ eyebrow, title, sub, children, left }: { eyebrow: str
   );
 }
 
-/** Kept for older pages; draws nothing (no decorative light in this build). */
-export const TopLight = () => null;
-
 /* ---------------- Stats: big numbers, quiet labels ---------------- */
 
 export interface Stat {
@@ -90,7 +87,7 @@ export interface Stat {
 }
 
 /** A clean row of facts, counted up once they come into view. */
-export function StatRow({ items, className, onLoad }: { items: Stat[]; className?: string; onLoad?: boolean; dark?: boolean }) {
+export function StatRow({ items, className, onLoad }: { items: Stat[]; className?: string; onLoad?: boolean }) {
   return (
     <ul className={cx("mx-auto grid w-full max-w-[980px] grid-cols-2 gap-y-8 md:grid-cols-4 md:divide-x md:divide-edge", className)}>
       {items.map((s, i) => (
@@ -142,9 +139,9 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
     { value: liveSkills().length, label: "Editing skills built in" },
+    { value: TEMPLATES.length, label: "Templates, face or faceless" },
     { value: CAPTION_STYLE_IDS.length, label: "Caption styles" },
-    { value: VIBES.length, label: "Editing styles" },
-    { value: ASPECTS.length, label: "Formats: 9:16, 1:1, 16:9" },
+    { value: CAPTION_LANGUAGES.length, label: "Caption languages" },
   ];
   return (
     <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
@@ -158,11 +155,11 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
               The <span className="hero-pill">#1 AI Editing</span> Platform
             </span>
             <span className="anim-line mx-auto mt-4 max-w-[24ch] text-[clamp(23px,2.7vw,34px)] font-medium leading-[1.2] tracking-[-0.03em] text-fog" style={delay(260)}>
-              Turns raw video into fully edited videos in <span className="accent">2 minutes.</span>
+              Turns raw video into fully edited videos in about <span className="accent">2 minutes.</span>
             </span>
           </h1>
           <p className="anim mt-6 max-w-[32rem] text-[clamp(16px,1.4vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
-            Drop your clips. KivoEdit cuts, captions, adds music and motion graphics, then changes anything you ask in plain words.
+            Talking videos or faceless edits like cars, gym and travel. Pick a template or just say what you want: KivoEdit cuts, captions, adds music and effects, then changes anything you ask in plain words.
           </p>
           <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
             <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>

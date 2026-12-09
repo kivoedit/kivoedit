@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { withJob } from "./abort";
 import { config } from "./config";
-import { expr, ffmpeg, probe } from "./ffmpeg";
+import { ffmpeg, LIMITED_RANGE, probe } from "./ffmpeg";
+import { zoomCrop } from "./motion";
 import type { Broll, Graphic, TimelineWord } from "./types";
 
 /**
@@ -130,7 +132,7 @@ async function cachedJson<T>(key: string, maxAgeMs: number, fetcher: () => Promi
 
 async function download(url: string, file: string): Promise<void> {
   if (existsSync(file)) return;
-  const r = await fetch(url, { signal: AbortSignal.timeout(90_000) });
+  const r = await fetch(url, { signal: withJob(AbortSignal.timeout(90_000)) });
   if (!r.ok) throw new Error(`download ${r.status}`);
   const len = Number(r.headers.get("content-length") ?? 0);
   if (len > 120 * 1024 * 1024) throw new Error("clip too large");
@@ -171,7 +173,7 @@ async function fromPexels(query: string, seconds: number, avoid: Set<string>): P
     u.searchParams.set("orientation", "portrait");
     u.searchParams.set("size", "medium");
     u.searchParams.set("per_page", "15");
-    const r = await fetch(u, { headers: { Authorization: config.pexelsKey }, signal: AbortSignal.timeout(20_000) });
+    const r = await fetch(u, { headers: { Authorization: config.pexelsKey }, signal: withJob(AbortSignal.timeout(20_000)) });
     if (!r.ok) throw new Error(`Pexels ${r.status}: ${(await r.text()).slice(0, 120)}`);
     return (await r.json()) as { videos?: PexelsVideo[] };
   });
@@ -204,7 +206,7 @@ async function fromPixabay(query: string, seconds: number, avoid: Set<string>): 
     u.searchParams.set("q", query.slice(0, 100));
     u.searchParams.set("per_page", "20");
     u.searchParams.set("safesearch", "true");
-    const r = await fetch(u, { signal: AbortSignal.timeout(20_000) });
+    const r = await fetch(u, { signal: withJob(AbortSignal.timeout(20_000)) });
     if (!r.ok) throw new Error(`Pixabay ${r.status}: ${(await r.text()).slice(0, 120)}`);
     return (await r.json()) as { hits?: PixabayHit[] };
   });
@@ -268,7 +270,7 @@ export async function renderBroll(b: Broll, W: number, H: number, fps: number, o
   const Z = `(1.12-0.12*min(1,t/0.22))*(1+0.05*t/${n3(D)})`;
   const vf =
     `scale=${cw}:${ch}:force_original_aspect_ratio=increase:flags=bicubic,crop=${cw}:${ch},fps=${fps},setsar=1,` +
-    `scale=w=${expr(`trunc(${cw}*${Z}/2)*2`)}:h=${expr(`trunc(${ch}*${Z}/2)*2`)}:eval=frame,crop=${cw}:${ch},` +
-    `eq=saturation=1.08:contrast=1.03,format=yuv420p`;
+    `${zoomCrop(cw, ch, Z)},` +
+    `eq=saturation=1.08:contrast=1.03,${LIMITED_RANGE}`;
   await ffmpeg(["-v", "error", "-y", "-ss", n3(offset), "-t", n3(D + 0.2), "-i", b.file, "-vf", vf, "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-t", n3(D), out]);
 }

@@ -2,6 +2,7 @@ import { open } from "node:fs/promises";
 import { config } from "./config";
 import { ffmpeg, runCommand } from "./ffmpeg";
 import { platformsFor } from "./platforms";
+import { shotDuration, type EDL } from "./types";
 import { round3 } from "./util";
 
 /**
@@ -47,6 +48,69 @@ export interface QcExpect {
   duration: number;
   /** Loudness the render aims for (LUFS). */
   lufs?: number;
+}
+
+/** Where the timeline strip samples each shot (frame numbers at 10 fps) and the size of one tile. */
+export interface StripPlan {
+  frames: number[];
+  w: number;
+  h: number;
+  /** Shots the strip shows one frame each for; 0 when two short shots land on the same frame. */
+  count: number;
+}
+
+/** Stills made in the same decode as the checks: the version's cover and the timeline strip. */
+export interface QcStills {
+  /** Cover frame, 360 px wide, `at` seconds in. */
+  thumb?: { at: number; out: string };
+  strip?: StripPlan & { out: string };
+}
+
+/** One frame per shot, 96 px tall, from the middle of short shots and 0.6 s into long ones; null past 150 shots. */
+export function stripPlan(edl: Pick<EDL, "shots" | "width" | "height">): StripPlan | null {
+  const n = edl.shots.length;
+  if (!n || n > 150) return null;
+  const h = 96;
+  const w = Math.max(2, Math.round((h * edl.width) / edl.height / 2) * 2);
+  let t = 0;
+  const picks: number[] = [];
+  for (const s of edl.shots) {
+    const d = shotDuration(s);
+    picks.push(Math.round((t + Math.min(d / 2, 0.6)) * 10));
+    t += d;
+  }
+  const frames = [...new Set(picks)];
+  return { frames, w, h, count: frames.length === n ? n : 0 };
+}
+
+/** The filter that turns a 10 fps stream into the strip. */
+export const stripFilter = (p: StripPlan) => `select='${p.frames.map((n) => `eq(n,${n})`).join("+")}',scale=${p.w}:${p.h},tile=${p.frames.length}x1`;
+
+/**
+ * The measuring part of a filter graph: black and frozen frames on a small 10 fps copy of `video`, loudness, peaks and
+ * silence on `audio`, and the stills (which need the returned output options). Either can be null. The final render
+ * pass taps its own picture with it (`sink`: the branches end inside the graph), so the picture is checked as it is
+ * encoded and never decoded again; inspectRender then reads that pass's log. Without `sink` they end in [qc_v] and
+ * [qc_a] for a null output.
+ */
+export function qcGraph(video: string | null, audio: string | null, stills?: QcStills, sink = false): { graph: string[]; outputs: string[] } {
+  const graph: string[] = [];
+  const outputs: string[] = [];
+  if (video) {
+    const branches = ["qc_q", ...(stills?.strip ? ["qc_s"] : []), ...(stills?.thumb ? ["qc_t"] : [])];
+    graph.push(`${video}fps=10${branches.length > 1 ? `,split=${branches.length}` : ""}${branches.map((b) => `[${b}]`).join("")}`);
+    graph.push(`[qc_q]scale=320:-2,blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=-50dB:d=1.5${sink ? ",nullsink" : "[qc_v]"}`);
+    if (stills?.strip) {
+      graph.push(`[qc_s]${stripFilter(stills.strip)}[qc_strip]`);
+      outputs.push("-map", "[qc_strip]", "-frames:v", "1", "-q:v", "5", "-update", "1", stills.strip.out);
+    }
+    if (stills?.thumb) {
+      graph.push(`[qc_t]select='eq(n,${Math.round(stills.thumb.at * 10)})',scale=360:-2[qc_thumb]`);
+      outputs.push("-map", "[qc_thumb]", "-frames:v", "1", "-q:v", "4", "-update", "1", stills.thumb.out);
+    }
+  }
+  if (audio) graph.push(`${audio}ebur128=peak=true:framelog=verbose,silencedetect=noise=-50dB:d=1${sink ? ",anullsink" : "[qc_a]"}`);
+  return { graph, outputs };
 }
 
 interface Span {
@@ -117,7 +181,12 @@ async function hasFastStart(file: string): Promise<boolean | null> {
   }
 }
 
-export async function inspectRender(file: string, expect: QcExpect): Promise<QcReport> {
+/**
+ * `log`: the stderr of the final render pass, which ran qcGraph over the picture as it encoded it (and made the stills),
+ * so the video is not decoded again. Without it, one decode of the file measures everything and makes `stills`. The
+ * streams, size and length are always read from the file.
+ */
+export async function inspectRender(file: string, expect: QcExpect, opts: { stills?: QcStills; log?: string } = {}): Promise<QcReport> {
   const { stdout } = await runCommand(config.ffprobe, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", file], { timeoutMs: 60_000 });
   const data = JSON.parse(stdout) as { streams?: Stream[]; format?: { duration?: string } };
   const v = (data.streams ?? []).find((s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1);
@@ -126,10 +195,18 @@ export async function inspectRender(file: string, expect: QcExpect): Promise<QcR
   const duration = Number(data.format?.duration ?? 0) || 0;
   const fps = rate(v.avg_frame_rate) || rate(v.r_frame_rate);
 
-  // One decode for everything. The picture is checked small and at 10 fps: black and frozen frames don't need more.
-  const graph = ["[0:v]fps=10,scale=320:-2,blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=-50dB:d=1.5[v]"];
-  if (a) graph.push("[0:a]ebur128=peak=true:framelog=verbose,silencedetect=noise=-50dB:d=1[a]");
-  const { stderr } = await ffmpeg(["-loglevel", "info", "-i", file, "-filter_complex", graph.join(";"), "-map", "[v]", ...(a ? ["-map", "[a]"] : []), "-f", "null", "-"], { timeoutMs: 5 * 60_000 });
+  // The picture is checked small and at 10 fps (black and frozen frames don't need more), and the cover and the
+  // timeline strip come from the same 10 fps stream. The sound is always measured on the file, after the AAC encoder,
+  // so the peak check hears what people will; decoding only the audio takes a moment.
+  const pass = async (picture: boolean, stills?: QcStills) => {
+    const q = qcGraph(picture ? "[0:v]" : null, a ? "[0:a]" : null, picture ? stills : undefined);
+    if (!q.graph.length) return "";
+    const measured = [...(picture ? ["-map", "[qc_v]"] : []), ...(a ? ["-map", "[qc_a]"] : []), "-f", "null", "-"];
+    return (await ffmpeg(["-loglevel", "info", "-i", file, "-filter_complex", q.graph.join(";"), ...measured, ...q.outputs], { timeoutMs: 5 * 60_000 })).stderr;
+  };
+  // The stills are a convenience (the worker makes its own when they are missing); the checks are not.
+  const stderr =
+    opts.log !== undefined ? opts.log + (await pass(false)) : await pass(true, opts.stills).catch((e) => (opts.stills ? pass(true) : Promise.reject(e)));
 
   const black = spans(stderr, /black_start:([\d.]+)/, /black_end:([\d.]+)/, duration);
   const frozen = spans(stderr, /freeze_start: ([\d.]+)/, /freeze_end: ([\d.]+)/, duration);

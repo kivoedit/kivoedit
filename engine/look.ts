@@ -1,42 +1,186 @@
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DESIGN_INFO, SCENE_FADE, designBeats, designData, designPage, designScenes, designSfx, layerPlan, matteRanges, type LayerSpec } from "./design";
+import { BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
+import { designPage } from "./design-page";
 import { ffmpeg } from "./ffmpeg";
-import { renderHtmlLayers, type HtmlLayerJob } from "./html-layer";
-import { matteAvailable, personMatte, type Matte } from "./segment";
+import { zoomCrop } from "./motion";
+import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
+import { renderLayers, type LayerJob } from "./remotion-render";
+import { cleanMatte, matteAvailable, MatteFrames, MatteMemo, matteSize, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
+import { cutTimes, shotJoinList } from "./timeline";
 import type { EDL, Graphic } from "./types";
 
 /**
- * Everything a designed look needs before the final render pass: the person's matte, the graphics layers and the
- * look's sound effects. renderEdl calls this once the shots are rendered; if anything here fails, the edit renders
- * without the look.
+ * Everything a designed look needs before the final render pass: the person's matte (the whole video, or only while a
+ * word is behind them), and the look's drawings: each beat on its own, each section's background and loop. renderEdl
+ * calls this once the shots are rendered; if anything here fails, the edit renders without the look.
+ *
+ * Drawings and mattes are kept in the project's render cache, named by what they're drawn from: a new version that
+ * only changes text redraws just the beats that changed, and one that changes music or sounds redraws nothing.
  */
-export interface LookLayer extends LayerSpec {
+
+/** The model's input for looks that cut the person out for the whole video: a finer edge than the default 224. */
+const ALWAYS_SIDE = 256;
+
+export interface LookLayer {
+  /** set = a section's background (opaque), loop = a cycle repeated behind the person, beat = one beat's drawing. */
+  kind: "set" | "loop" | "beat";
+  z: "bg" | "behind" | "front";
+  /** The drawing (in the render folder or the project's cache). */
   file: string;
+  /** Where its rows start in the frame (drawings capture only the rows they use). */
+  y: number;
+  /** When it shows (seconds on the edit's timeline). */
+  start: number;
+  end: number;
+  /** Fade in at the start (sections crossfade). */
+  fadeIn?: number;
+  /** Fade out at the end. */
+  fadeOut?: number;
 }
 
 export interface PreparedLook {
+  look: Design;
   matte: string;
   layers: LookLayer[];
   /** Graphics the look drew itself (left out of the caption layer). */
   handled: Set<Graphic["type"]>;
-  /** A sound for every beat the look draws. */
   sfx: SfxEvent[];
   person: { shadow?: boolean; outline?: boolean };
   bgGrade?: string;
+  /** Matte mode: "always" looks get a firmer edge (their person sits on a new background). */
+  always: boolean;
+  /** Slam word: when the camera jolts (seconds). */
+  jolts: number[];
   timings: Record<string, number>;
-  /** Frames Chrome actually captured (the rest were reused). */
+  /** Frames actually captured (the rest repeated the frame before or came from the cache). */
   captured: number;
+  /** Drawings made this time, and drawings taken from the cache. */
+  drawn: number;
+  reused: number;
+  /** Cut-out frames whose picture an earlier version had already been through the model (MatteMemo). */
+  matteReused: number;
 }
 
-export async function prepareLook(edl: EDL, segFiles: string[], dir: string): Promise<PreparedLook> {
+const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const quantHead = (h: HeadBox): HeadBox => ({ x: r3(h.x), y: r3(h.y), w: r3(h.w), ...(h.top !== undefined && h.top !== null ? { top: r3(h.top) } : {}) });
+
+/**
+ * The head in one probe frame (as segment.ts measures it for Matte.head): the top of the person, and the rows about one
+ * head-height below it. Specks and stray blobs are cleared first, so a bright spot on the wall isn't taken for a head.
+ */
+export function headIn(raw: Uint8Array, w: number, h: number): HeadBox | null {
+  const { alpha, largest } = cleanMatte(raw, w, h);
+  if (largest < 0.015) return null;
+  let top = -1;
+  for (let y = 0; y < h && top < 0; y++) {
+    let n = 0;
+    for (let x = 0; x < w; x++) if (alpha[y * w + x]! > 128) n++;
+    if (n >= Math.max(2, w * 0.02)) top = y;
+  }
+  if (top < 0) return null;
+  const band = Math.max(4, Math.round(h * 0.16));
+  let sumX = 0;
+  let n = 0;
+  let minX = w;
+  let maxX = 0;
+  for (let y = top; y < Math.min(h, top + band); y++) {
+    for (let x = 0; x < w; x++) {
+      if (alpha[y * w + x]! <= 128) continue;
+      sumX += x;
+      n++;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+    }
+  }
+  if (!n) return null;
+  return { x: sumX / n / w, y: (top + band * 0.55) / h, w: Math.min(0.6, (maxX - minX + 1) / w), top: top / h };
+}
+
+/** One beat on its own, its times moved to start at 0 (a beat that only moved reuses its drawing). */
+function beatData(d: DesignData, b: Beat): { data: DesignData; len: number } {
+  const s = b.start;
+  const len = Math.min(d.duration - s + BEAT_TAIL, b.end - s + BEAT_TAIL);
+  const beat: Beat = { ...b, id: b.id, start: 0, end: r3(b.end - s), ...(b.items ? { items: b.items.map((it) => ({ text: it.text, at: r3(it.at - s) })) } : {}) };
+  const icons: Record<string, string> = {};
+  for (const k of ["check", "arrow", ...(b.icon ? [b.icon] : [])]) if (d.icons[k]) icons[k] = d.icons[k]!;
+  return { data: { ...d, part: "beats", duration: r3(Math.max(0.2, len)), head: b.head ?? d.head, beats: [beat], scenes: [], icons }, len: Math.max(0.2, len) };
+}
+
+export interface LookDrawing {
+  /** Its cache name: a hash of everything it's drawn from. */
+  name: string;
+  job: Omit<LayerJob, "out">;
+  ext: "mov" | "png";
+}
+
+/** Frames a second for the head probe: about 16 over the video, at most 2 a second and at least one every 2 s. */
+const probeFps = (duration: number) => (duration <= 12 ? 2 : duration <= 24 ? 1 : 0.5);
+
+/**
+ * A section's head for its loop, on a coarse grid (about 30 px across, 40 px down): a ring a third of the frame wide
+ * doesn't show a shift that small, and sections of the same colour whose speaker barely moved (a locked-off camera, no
+ * punch-ins) then share one loop instead of each drawing its own.
+ */
+function loopHead(h: HeadBox): HeadBox {
+  const snap = (v: number, step: number) => Math.round(v / step) * step;
+  return { ...h, x: snap(h.x, 0.028), y: snap(h.y, 0.02), w: snap(h.w, 0.04), ...(h.top != null ? { top: snap(h.top, 0.02) } : {}) };
+}
+
+/**
+ * Every drawing a look needs for this plan (pure): each beat on its own (its times starting at 0), each colour's set,
+ * each section's loop, named by what they're drawn from so a new version finds the ones that didn't change.
+ */
+export function lookDrawings(plan: DesignData, look: Design, size: { width: number; height: number; fps: number }) {
+  const info = DESIGN_INFO[look];
+  // Named by the page itself too (and by the renderer): a change to how the look is drawn draws everything again.
+  const v = keyOf({ page: designPage((file) => file, look), renderer: "remotion-1" });
+  const content = (data: DesignData) => ({ comp: "design" as const, look, data });
+  const { width: W, height: H, fps } = size;
+  const drawings: LookDrawing[] = [];
+  const add = (d: LookDrawing) => {
+    if (!drawings.some((x) => x.name === d.name)) drawings.push(d);
+  };
+  const beats = plan.beats.map((b) => {
+    const { data, len } = beatData(plan, b);
+    const name = `look-beat-${keyOf({ v, data, fps })}`;
+    add({ name, ext: "mov", job: { content: content(data), width: W, height: H, fps, duration: data.duration, band: true } });
+    return { beat: b, name, len };
+  });
+  const setName = (variant: number) => `look-set-${keyOf({ v, look, variant, W, H, head: plan.head })}`;
+  if (info.set) {
+    for (const variant of [...new Set(plan.scenes.map((s) => s.variant))]) {
+      const data: DesignData = { ...plan, part: "set", variant, duration: 1, beats: [], scenes: [], captions: null, icons: {} };
+      add({ name: setName(variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
+    }
+  }
+  const loops: string[] = [];
+  if (info.loop) {
+    const { fps: lfps, seconds } = info.loop;
+    plan.scenes.forEach((s, i) => {
+      const loopText = look === "ribbon" ? ribbonText(plan.beats, s, i) : undefined;
+      const data: DesignData = { ...plan, part: "loop", variant: s.variant, duration: seconds, head: loopHead(s.head ?? plan.head), beats: [], scenes: [], captions: null, icons: {}, loopSeconds: seconds, ...(loopText ? { loopText } : {}) };
+      const name = `look-loop-${keyOf({ v, data, lfps })}`;
+      loops.push(name);
+      add({ name, ext: "mov", job: { content: content(data), width: W, height: H, fps: lfps, duration: seconds, band: true } });
+    });
+  }
+  return { drawings, beats, setName, loops };
+}
+
+/**
+ * `cache`: where mattes and drawings are kept between versions, and the key of the cut they were made from
+ * (renderEdl: a hash of every shot's render inputs).
+ */
+export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }): Promise<PreparedLook> {
   const look = edl.design;
   if (!look) throw new Error("no look on this edit");
+  // Edits saved before a look was retired keep their name; they render with the classic graphics.
+  if (!isDesign(look)) throw new Error(`the ${String(look)} look is no longer available`);
   if (!matteAvailable()) throw new Error("the cut-out model isn't installed (assets/models/modnet.onnx)");
   const info = DESIGN_INFO[look];
+  const always = info.matte === "always";
   const timings: Record<string, number> = {};
   const t = async <T>(name: string, fn: () => Promise<T>) => {
     const t0 = performance.now();
@@ -49,93 +193,174 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string): Pr
 
   // 1. The edit without captions or graphics, as one file (the shots share codec settings, so they join without a re-encode).
   const list = path.join(dir, "look-list.txt");
-  await writeFile(list, segFiles.map((f) => `file '${path.basename(f)}'`).join("\n"), "utf8");
+  await writeFile(list, shotJoinList(segFiles, edl.shots, edl.fps, (f) => path.relative(dir, f).replace(/\\/g, "/")), "utf8");
   const clean = path.join(dir, "look-clean.mp4");
   await t("join", () => ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.basename(list), "-c", "copy", "-an", path.basename(clean)], { cwd: dir }));
 
-  // 2. The person cut out, only where the look needs it.
-  const beats = designBeats(edl, look);
-  const scenes = designScenes(beats, edl.words ?? [], edl.duration, look);
-  const ranges = matteRanges(designData(edl, look, null, "behind"));
-  // Moments get 15 matte frames a second; a whole-video cut-out 12 (8 past 40 s): talking heads move slowly.
-  const fps = ranges ? 15 : edl.duration > 40 ? 8 : 12;
-  // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const key = createHash("sha1")
-    .update(JSON.stringify({ v: 1, shots: edl.shots, w: edl.width, h: edl.height, d: edl.duration, beats: edl.beats, pulse: edl.beatPulse, fps, ranges }))
-    .digest("hex")
-    .slice(0, 12);
-  const matteFile = path.join(dir, `look-matte-${key}.mkv`);
-  const metaFile = matteFile.replace(/\.mkv$/, ".json");
-  const cached = existsSync(matteFile) && existsSync(metaFile) ? (JSON.parse(await readFile(metaFile, "utf8")) as Matte) : null;
-  // A quick look at a few frames finds the head (and whether anyone is there), so the graphics can be drawn while the
-  // full cut-out runs.
-  const probe = cached ?? (await t("probe", () => personMatte(clean, path.join(dir, "look-probe.mkv"), { width: edl.width, height: edl.height, duration: edl.duration, fps: Math.min(2, Math.max(0.25, 10 / edl.duration)) })));
+  const plan0 = designData(edl, look, null);
+  if (!plan0.beats.length && !info.set && !info.loop) throw new Error("no key phrases to put behind the person");
+  const size = { width: edl.width, height: edl.height, duration: edl.duration };
+  const cuts = cutTimes(edl.shots, edl.fps);
+
+  // The model's answers are kept by picture between versions (MatteMemo): after a trim or a reorder, only the shots
+  // that changed go through the model again, and the head is found in the same frames, so the drawings are reused too.
+  const memoTmp = await mkdtemp(path.join(dir, "memo-"));
+  const openMemo = async (name: string, side: number | undefined, clean: boolean) => {
+    const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
+    return MatteMemo.open(hit ? [hit[0]!.slice(0, -".json".length)] : [], { ...matteSize(edl.width, edl.height, side), clean, tmp: memoTmp });
+  };
+  const keepMemo = async (memo: MatteMemo, name: string, pictures: Array<string | null> | undefined) => {
+    const base = path.join(memoTmp, name);
+    if (!pictures || !memo.added || !(await memo.save(base, pictures))) return;
+    await fileIntoCache(cache.dir, `${name}.mkv`, `${base}.mkv`);
+    await fileIntoCache(cache.dir, `${name}.json`, `${base}.json`);
+  };
+
+  // 2. Where the head is over time (and whether anyone is there): a quick look at a frame or two a second, kept per cut
+  //    so every version places its graphics the same way (and so reuses their drawings). Each beat is laid out around
+  //    the head while it's up, so someone who leans in doesn't cover the words behind them.
+  const probeName = `look-probe-${keyOf({ v: 2, cut: cache.cut })}`;
+  const probeHit = await fromCache(cache.dir, [`${probeName}.json`]);
+  let probe = probeHit ? await readCachedJson<{ head: HeadBox | null; coverage: number; heads?: HeadSample[] }>(probeHit[0]!) : null;
+  if (!probe) {
+    const frames: MatteFrames = new Map();
+    const memo = await openMemo("look-memo-probe", undefined, false);
+    let p: Matte;
+    try {
+      p = await t("probe", () => personMatte(clean, path.join(dir, "look-probe.mkv"), { ...size, fps: probeFps(edl.duration), keep: frames, memo, srcFps: edl.fps, cuts }));
+      await keepMemo(memo, "look-memo-probe", p.pictures);
+    } finally {
+      memo.close();
+    }
+    const heads = [...frames]
+      .sort((a, b) => a[0] - b[0])
+      .flatMap(([ms, f]) => {
+        const head = f.on ? headIn(f.alpha, p.width, p.height) : null;
+        return head ? [{ t: ms / 1000, head: quantHead(head) }] : [];
+      });
+    probe = { head: heads.length ? quantHead(medianHead(heads)) : p.head ? quantHead(p.head) : null, coverage: p.coverage, heads };
+    await jsonIntoCache(cache.dir, `${probeName}.json`, probe);
+  }
   if (probe.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
+
+  // 3. The cut-out: the whole video (a new background goes behind the person), or only while a word is behind them.
+  //    The same cut gives the same matte, so a new version that only changes text, music or graphics reuses it.
+  const plan = designData(edl, look, probe.head, probe.heads ?? []);
+  const fps = 15;
+  const ranges = always ? undefined : matteRanges(plan.beats);
+  const matteOpts = always ? { side: ALWAYS_SIDE, clean: true, fill: true } : {};
+  const matteName = `look-matte-${keyOf({ v: 6, cut: cache.cut, fps, ranges: ranges ?? "all", ...matteOpts })}`;
+  const memoName = always ? "look-memo-scene" : "look-memo-word";
+  let matteReused = 0;
+  const hit = await fromCache(cache.dir, [`${matteName}.json`, `${matteName}.mkv`]);
+  const saved = hit ? await readCachedJson<Matte>(hit[0]!) : null;
+  const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
   const matteP: Promise<Matte> = cached
     ? Promise.resolve(cached)
     : t("matte", async () => {
-        const m = await personMatte(clean, matteFile, { width: edl.width, height: edl.height, duration: edl.duration, fps, ranges: ranges ?? undefined });
-        await writeFile(metaFile, JSON.stringify(m), "utf8");
-        return m;
+        const memo = await openMemo(memoName, matteOpts.side, Boolean(matteOpts.clean));
+        try {
+          const { pictures, ...m } = await personMatte(clean, path.join(dir, "look-matte.mkv"), { ...size, fps, ...(ranges ? { ranges } : {}), ...matteOpts, steady: true, cuts, memo, srcFps: edl.fps });
+          await keepMemo(memo, memoName, pictures);
+          matteReused = memo.hits;
+          const file = await fileIntoCache(cache.dir, `${matteName}.mkv`, m.file);
+          await jsonIntoCache(cache.dir, `${matteName}.json`, { ...m, file });
+          return { ...m, file };
+        } finally {
+          memo.close();
+        }
       });
   matteP.catch(() => undefined);
 
-  // 3. The graphics, drawn by Chrome on a transparent background, each only as much as it changes. Sections that
-  //    share a colour set share one drawing.
-  const plan = layerPlan(look, beats, scenes, edl.fps, edl.duration);
-  const page = designPage();
-  const arts = new Map<string, LayerSpec>();
-  for (const spec of plan) if (!arts.has(spec.art)) arts.set(spec.art, spec);
-  const specs = [...arts.values()];
-  const jobs: HtmlLayerJob[] = specs.map((spec) => ({
-    html: page,
-    data: designData(edl, look, probe.head, spec.part, spec.scene ?? 0),
-    width: edl.width,
-    height: edl.height,
-    fps: spec.fps,
-    duration: spec.seconds,
-    out: path.join(dir, `look-${spec.art}.${spec.kind === "still" ? "png" : "mov"}`),
-    dir,
-    still: spec.kind === "still",
-    band: spec.kind !== "still",
-  }));
-  const [matte, stats] = await Promise.all([matteP, t("draw", () => renderHtmlLayers(jobs))]);
+  // 4. The drawings, by Remotion on a transparent background while the cut-out runs. Any already in the cache are reused.
+  const { drawings, beats: beatAt, setName, loops: loopNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
+  const scenes = plan.scenes;
+
+  const found = new Map<string, { file: string; y: number }>();
+  await Promise.all(
+    drawings.map(async (d) => {
+      const got = await fromCache(cache.dir, [`${d.name}.json`, `${d.name}.${d.ext}`]);
+      const meta = got ? await readCachedJson<{ y: number }>(got[0]!) : null;
+      if (got && meta) found.set(d.name, { file: got[1]!, y: meta.y });
+    }),
+  );
+  const missing = drawings.filter((d) => !found.has(d.name));
+  const jobs: LayerJob[] = missing.map((d) => ({ ...d.job, out: path.join(dir, `${d.name}.${d.ext}`) }));
+  const [matte, stats] = await Promise.all([matteP, jobs.length ? t("draw", () => renderLayers(jobs)) : Promise.resolve([])]);
+  await rm(memoTmp, { recursive: true, force: true }).catch(() => undefined);
+  await Promise.all(
+    missing.map(async (d, i) => {
+      const y = stats[i]?.y ?? 0;
+      const file = await fileIntoCache(cache.dir, `${d.name}.${d.ext}`, jobs[i]!.out);
+      await jsonIntoCache(cache.dir, `${d.name}.json`, { y });
+      found.set(d.name, { file, y });
+    }),
+  );
   if (matte.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
-  const fileOf = new Map(specs.map((spec, i) => [spec.art, { file: jobs[i]!.out, y: stats[i]!.y }]));
-  const layers = plan.map((spec) => ({ ...spec, ...fileOf.get(spec.art)! }));
+
+  // 5. Where each drawing goes on the timeline.
+  const D = edl.duration;
+  const F = SCENE_FADE;
+  const layers: LookLayer[] = [];
+  const span = (i: number) => ({ start: i === 0 ? 0 : Math.max(0, scenes[i]!.start - F / 2), end: i === scenes.length - 1 ? D : Math.min(D, scenes[i]!.end + F / 2) });
+  if (info.set) {
+    scenes.forEach((s, i) => {
+      const d = found.get(setName(s.variant))!;
+      const w = span(i);
+      layers.push({ kind: "set", z: "bg", file: d.file, y: 0, start: w.start, end: w.end, ...(i ? { fadeIn: F } : {}) });
+    });
+  }
+  if (info.loop) {
+    scenes.forEach((s, i) => {
+      const d = found.get(loopNames[i]!)!;
+      const w = span(i);
+      layers.push({ kind: "loop", z: "behind", file: d.file, y: d.y, start: w.start, end: w.end, fadeIn: i ? F : 0.5, ...(w.end < D - 0.01 ? { fadeOut: F } : {}) });
+    });
+  }
+  for (const { beat, name, len } of beatAt) {
+    const d = found.get(name)!;
+    layers.push({ kind: "beat", z: beat.z, file: d.file, y: d.y, start: beat.start, end: Math.min(D, beat.start + len) });
+  }
   return {
+    look,
     matte: matte.file,
     layers,
     handled: new Set(info.handles),
-    sfx: designSfx(look, beats, scenes),
+    sfx: designSfx(plan.beats, scenes, look),
     person: info.person ?? {},
     bgGrade: info.bgGrade,
+    always,
+    jolts: joltTimes(look, plan.beats),
     timings,
     captured: stats.reduce((s, x) => s + x.captured, 0),
+    drawn: missing.length,
+    reused: drawings.length - missing.length,
+    matteReused,
   };
 }
 
-/** FFmpeg input options for a look layer: loops repeat, stills are one image (looped in the graph), timed play once. */
-export function layerInputArgs(l: LookLayer): string[] {
-  if (l.kind === "loop") return ["-stream_loop", "-1", "-i", path.basename(l.file)];
-  return ["-i", path.basename(l.file)];
+/** FFmpeg input options for a look layer (paths relative to the render folder): sets are one image, loops repeat. */
+export function layerInputArgs(l: LookLayer, dir: string): string[] {
+  const file = path.relative(dir, l.file);
+  if (l.kind === "loop") return ["-stream_loop", "-1", "-i", file];
+  return ["-i", file];
 }
 
 const n3 = (v: number) => v.toFixed(3);
 
 /**
- * The filter-graph part that stacks a look, bottom to top: the background (the edit, or the sections' sets crossfading
- * into each other, with film grain), the person's shadow and sticker outline, the graphics behind the person, the
- * person (feathered matte), then the graphics in front. Section layers only run inside their section (plus the
- * crossfade), so nothing is decoded while it's off screen. Input labels are passed in; returns the result's label.
+ * The filter-graph part that stacks a look, bottom to top: the background (the edit, graded down for looks that glow,
+ * or the sections' sets crossfading into each other with film grain), the person's shadow and sticker outline, the
+ * loops and beats behind the person, the person (feathered matte), then the beats in front. Every layer runs only
+ * while it shows. Input labels are passed in; returns the result's label.
  */
 export function lookGraph(o: {
   video: string;
   matte: string;
   layers: Array<LookLayer & { label: string }>;
   person?: { shadow?: boolean; outline?: boolean };
-  /** Filters for the footage behind the person (looks without their own set). */
   bgGrade?: string;
+  always?: boolean;
   width: number;
   height: number;
   fps: number;
@@ -143,56 +368,54 @@ export function lookGraph(o: {
 }): { graph: string[]; out: string } {
   const g: string[] = [];
   const { width: W, height: H, fps, duration: D } = o;
-  const F = SCENE_FADE;
   const u = Math.min(W, H) / 1080;
   const sets = o.layers.filter((l) => l.z === "bg");
   const behind = o.layers.filter((l) => l.z === "behind");
   const front = o.layers.filter((l) => l.z === "front");
   const person = o.person ?? {};
-  const span = (l: LookLayer, i: number, count: number) => {
-    const [a, b] = l.window ?? [0, D];
-    const start = i === 0 ? 0 : Math.max(0, a - F / 2);
-    const end = i === count - 1 ? D : Math.min(D, b + F / 2);
-    return { start, end, len: Math.max(0.05, end - start) };
-  };
 
-  // The person, and the matte (split for the shadow and outline, which are cut from it at its own small size).
+  // The person, and the background: the edit itself (graded down for looks that glow), unless sets replace it.
   if (sets.length) g.push(`${o.video}format=yuva420p[lk_fg]`);
   else if (o.bgGrade) g.push(`${o.video}split=2[lk_bg0][lk_fg0]`, `[lk_bg0]${o.bgGrade}[lk_bg]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   else g.push(`${o.video}split=2[lk_bg][lk_fg0]`, `[lk_fg0]format=yuva420p[lk_fg]`);
-  // With an outline, the shadow is cast by the outlined shape (cut from the same grown matte).
+  // The matte, split for the shadow and the outline (cut from it at its own small size, which is cheap).
   const ownShadow = Boolean(person.shadow && !person.outline);
   const extra = (ownShadow ? 1 : 0) + (person.outline ? 1 : 0);
   g.push(`${o.matte}format=gray${extra ? `,split=${extra + 1}[lk_m0]${ownShadow ? "[lk_m1]" : ""}${person.outline ? "[lk_m2]" : ""}` : "[lk_m0]"}`);
-  // Scaled up, held to the video's frame rate, feathered, and tightened a little so no rim of the old background shows.
-  g.push(`[lk_m0]gblur=sigma=0.6,lut=y='clip((val-28)*1.14,0,255)',scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_m]`);
+  // Feathered, scaled up, then tightened so no rim of the old background shows (firmer for a person on a new
+  // background). Tightened after scaling: the curve follows the smooth upscaled edge instead of the matte's pixels.
+  const tighten = o.always ? "lut=y='clip((val-46)*1.3,0,255)'" : "lut=y='clip((val-28)*1.14,0,255)'";
+  g.push(`[lk_m0]gblur=sigma=${o.always ? 0.7 : 0.6},scale=${W}:${H}:flags=bicubic,${tighten},fps=${fps}[lk_m]`);
   g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
 
   let base = "[lk_bg]";
   if (sets.length) {
-    // The first set runs the whole edit; each later one fades in over the one before as its section starts.
-    sets.forEach((l, i) => {
-      const s = span(l, i, sets.length);
-      const len = i === 0 ? D : s.len;
-      g.push(
-        `${l.label}loop=loop=-1:size=1:start=0,setpts=N/${fps}/TB,scale=${W}:${H},trim=duration=${n3(len)},format=rgba` +
-          `${i ? `,fade=t=in:st=0:d=${F}:alpha=1` : ""},setpts=PTS-STARTPTS+${n3(i ? s.start : 0)}/TB[lk_s${i}]`,
-      );
-    });
+    // One input per drawn set: decoded once, held, and cut into each section that uses it.
+    const byFile = new Map<string, Array<LookLayer & { label: string; i: number }>>();
+    sets.forEach((l, i) => byFile.set(l.file, [...(byFile.get(l.file) ?? []), { ...l, i }]));
+    for (const group of byFile.values()) {
+      const n = group.length;
+      const outs = group.map((l) => `[lk_sr${l.i}]`).join("");
+      g.push(`${group[0]!.label}scale=${W}:${H},format=rgba,loop=loop=-1:size=1:start=0,setpts=N/${fps}/TB${n > 1 ? `,split=${n}${outs}` : outs}`);
+      for (const l of group) {
+        const end = l.i === 0 ? D : l.end;
+        g.push(`[lk_sr${l.i}]trim=start=${n3(l.i === 0 ? 0 : l.start)}:end=${n3(end)}${l.fadeIn ? `,fade=t=in:st=${n3(l.start)}:d=${n3(l.fadeIn)}:alpha=1` : ""}[lk_s${l.i}]`);
+      }
+    }
     let cur = "[lk_s0]";
     for (let i = 1; i < sets.length; i++) {
       g.push(`${cur}[lk_s${i}]overlay=0:0:format=auto:eof_action=pass[lk_sx${i}]`);
       cur = `[lk_sx${i}]`;
     }
-    // One still per section: moving film grain keeps it alive.
-    g.push(`${cur}format=yuv420p,noise=alls=9:allf=t+u[lk_set]`);
+    // A still per section: moving film grain keeps it alive.
+    g.push(`${cur}format=yuv420p,noise=alls=8:allf=t+u[lk_set]`);
     base = "[lk_set]";
   }
 
   // Around the person: a sticker outline (the matte grown a few pixels) and a soft shadow down and to the right.
   if (person.outline) {
     g.push(`[lk_m2]dilation,dilation,dilation,gblur=sigma=0.7,lut=y='if(gt(val,96),255,0)',split=2[lk_om0][lk_om1]`);
-    g.push(`[lk_om0]scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_om]`);
+    g.push(`[lk_om0]gblur=sigma=0.5,scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_om]`);
     if (person.shadow) g.push(`[lk_om1]gblur=sigma=4,scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_shm]`);
     else g.push(`[lk_om1]nullsink`);
   } else if (person.shadow) {
@@ -200,8 +423,8 @@ export function lookGraph(o: {
   }
   if (person.shadow) {
     g.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n3(D)},format=rgba[lk_blk]`);
-    g.push(`[lk_blk][lk_shm]alphamerge,colorchannelmixer=aa=${person.outline ? 0.4 : 0.3}[lk_sh]`);
-    g.push(`${base}[lk_sh]overlay=${Math.round((person.outline ? 12 : 16) * u)}:${Math.round((person.outline ? 16 : 24) * u)}:format=auto:eof_action=pass[lk_bsh]`);
+    g.push(`[lk_blk][lk_shm]alphamerge,colorchannelmixer=aa=${person.outline ? 0.4 : 0.32}[lk_sh]`);
+    g.push(`${base}[lk_sh]overlay=${Math.round((person.outline ? 12 : 18) * u)}:${Math.round((person.outline ? 16 : 26) * u)}:format=auto:eof_action=pass[lk_bsh]`);
     base = "[lk_bsh]";
   }
   if (person.outline) {
@@ -211,28 +434,41 @@ export function lookGraph(o: {
     base = "[lk_bol]";
   }
 
-  // Graphics behind the person: section loops inside their section, timed layers for the whole edit.
-  const loops = behind.filter((l) => l.kind === "loop");
-  behind.forEach((l, i) => {
-    let chain: string;
+  // A drawing placed on the timeline: loops cut to their section and faded at its edges, beats moved to their start.
+  const place = (l: LookLayer & { label: string }, tag: string) => {
     if (l.kind === "loop") {
-      const k = loops.indexOf(l);
-      const s = span(l, k, loops.length);
-      const fin = k > 0 ? `,fade=t=in:st=0:d=${F}:alpha=1` : l.fadeIn ? `,fade=t=in:st=0:d=${l.fadeIn}:alpha=1` : "";
-      const fout = s.end < D - 0.01 ? `,fade=t=out:st=${n3(Math.max(0, s.len - F))}:d=${F}:alpha=1` : "";
-      chain = `${l.label}fps=${fps},trim=duration=${n3(s.len)},setpts=PTS-STARTPTS,format=rgba${fin}${fout},setpts=PTS+${n3(s.start)}/TB`;
-    } else {
-      chain = `${l.label}fps=${fps},trim=duration=${n3(D)},setpts=PTS-STARTPTS,format=rgba`;
+      const len = Math.max(0.05, l.end - l.start);
+      const fin = l.fadeIn ? `,fade=t=in:st=0:d=${n3(l.fadeIn)}:alpha=1` : "";
+      const fout = l.fadeOut ? `,fade=t=out:st=${n3(Math.max(0, len - l.fadeOut))}:d=${n3(l.fadeOut)}:alpha=1` : "";
+      return `${l.label}trim=duration=${n3(len)},setpts=PTS-STARTPTS,format=rgba${fin}${fout},setpts=PTS+${n3(l.start)}/TB[${tag}]`;
     }
-    g.push(`${chain}[lk_b${i}]`, `${base}[lk_b${i}]overlay=0:${l.y ?? 0}:format=auto:eof_action=pass[lk_bb${i}]`);
+    return `${l.label}trim=duration=${n3(Math.max(0.05, l.end - l.start))},setpts=PTS-STARTPTS+${n3(l.start)}/TB,format=rgba[${tag}]`;
+  };
+  behind.forEach((l, i) => {
+    g.push(place(l, `lk_b${i}`), `${base}[lk_b${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_bb${i}]`);
     base = `[lk_bb${i}]`;
   });
-
   g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass[lk_comp]`);
   let out = "[lk_comp]";
   front.forEach((l, i) => {
-    g.push(`${l.label}fps=${fps},trim=duration=${n3(D)},setpts=PTS-STARTPTS,format=rgba[lk_f${i}]`, `${out}[lk_f${i}]overlay=0:${l.y ?? 0}:format=auto:eof_action=pass[lk_ff${i}]`);
+    g.push(place(l, `lk_f${i}`), `${out}[lk_f${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_ff${i}]`);
     out = `[lk_ff${i}]`;
   });
   return { graph: g, out };
+}
+
+/**
+ * Slam word's camera jolt: a quick push-in that settles at each landing, as a zoom expression of `t` (1 = no zoom;
+ * engine/motion.ts zoomCrop turns it into the filter).
+ */
+export function joltZoom(times: number[]): string {
+  if (!times.length) return "1";
+  // max(…, 0) keeps every exponent finite: exp() of a large positive number is inf, and 0 x inf would be NaN.
+  const bumps = times.map((tj) => `between(t,${n3(tj)},${n3(tj + 0.5)})*(1-exp(-50*max(t-${n3(tj)},0)))*exp(-9*max(t-${n3(tj)},0))`);
+  return `1+0.06*(${bumps.join("+")})`;
+}
+
+/** The jolt as a filter on the finished W x H picture. */
+export function joltFilter(W: number, H: number, times: number[]): string {
+  return zoomCrop(W, H, joltZoom(times));
 }

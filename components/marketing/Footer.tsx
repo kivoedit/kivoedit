@@ -3,8 +3,8 @@ import { Logo } from "../art";
 import { legal } from "./Legal";
 
 const COLS: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["/#reviews", "Reviews"], ["/#videos", "Videos"], ["/#how", "How it works"], ["/pricing", "Pricing"], ["/styles", "Styles"]]],
-  ["Company", [["/faq", "FAQ"], ["mailto:SUPPORT", "Contact"], ["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/refunds", "Refund policy"], ["/cookies", "Cookies"]]],
+  ["Product", [["/#reviews", "Reviews"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/pricing", "Pricing"], ["/templates", "Templates"]]],
+  ["Company", [["/faq", "FAQ"], ["mailto:SUPPORT", "Contact"], ["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/refunds", "Refund policy"], ["/cookies", "Cookies"], ["/licenses", "Open-source notices"]]],
   ["Works with", [["/app/connections", "ChatGPT"], ["/app/connections", "Claude"], ["/app/connections", "Cursor"], ["/app/connections", "Any MCP app"]]],
 ];
 
@@ -12,10 +12,10 @@ const COLS: Array<[string, Array<[string, string]>]> = [
 const real = (v: string) => (v && !v.startsWith("[") && !v.endsWith("example.com") ? v : null);
 
 /**
- * The footer every product site has, in clippfy.pro's layout: the logo and a line about KivoEdit, three link columns,
- * the copyright row, and the brand name set huge and faint underneath.
+ * The site footer: the logo and a line about KivoEdit, three link columns, the copyright row, and the brand name set
+ * huge and faint underneath.
  */
-export function Footer({ embedded: _embedded }: { embedded?: boolean } = {}) {
+export function Footer() {
   const l = legal();
   const line = [real(l.entity), real(l.address), real(l.email)].filter(Boolean).join(" · ");
   return (

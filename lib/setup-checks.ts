@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
+import { config } from "../engine/config";
 
 /**
  * Live setup checks: every integration KivoEdit needs, tested with a free, read-only call using the keys in the
@@ -21,7 +22,7 @@ export interface CheckResult {
   envs: string[];
   /** The key itself was accepted; only a related setting (e.g. the model name) needs changing. */
   keyOk?: boolean;
-  /** Setting changes that would fix it (never secrets), e.g. { GEMINI_MODEL: "…" }. */
+  /** Setting changes that would fix it (never secrets), e.g. { GROQ_PLANNER_MODEL: "…" }. */
   suggest?: Record<string, string>;
 }
 
@@ -38,102 +39,26 @@ async function get(url: string, headers: Record<string, string>): Promise<{ stat
 }
 
 export async function checkGroq(): Promise<CheckResult> {
-  const base = { id: "groq", name: "Groq — captions (speech to text)", need: "launch" as const, envs: ["GROQ_API_KEY"], href: "https://console.groq.com/keys" };
+  const base = { id: "groq", name: "Groq — AI editing, clip viewing and captions", need: "launch" as const, envs: ["GROQ_API_KEY", "GROQ_PLANNER_MODEL", "VISION_MODEL"], href: "https://console.groq.com/keys" };
   const key = env("GROQ_API_KEY");
-  if (!key) return { ...base, status: "missing", detail: "No key — videos get no captions.", fix: "Create a key at console.groq.com/keys and paste it as GROQ_API_KEY." };
-  const r = await get("https://api.groq.com/openai/v1/models", { Authorization: `Bearer ${key}` });
-  if (r.status === 200) {
-    const ok = r.body.includes("whisper-large-v3-turbo");
-    return { ...base, status: ok ? "ok" : "warn", detail: ok ? "Key works. Whisper Large v3 Turbo is available." : "Key works, but whisper-large-v3-turbo isn't listed for this account." };
-  }
-  if (r.status === 401 || r.status === 403) return { ...base, status: "error", detail: "Groq rejected this key.", fix: "Create a new key at console.groq.com/keys and paste it again (no quotes or spaces)." };
-  return { ...base, status: "error", detail: r.status ? `Groq answered ${r.status}.` : `Couldn't reach Groq (${r.body.slice(0, 80)}).` };
-}
-
-/** Newest stable Flash model this key can use: the fix when GEMINI_MODEL names a retired or unknown model. */
-async function bestFlashModel(key: string): Promise<string | null> {
-  const r = await get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { "x-goog-api-key": key });
-  if (r.status !== 200) return null;
-  let ids: string[];
-  try {
-    const models = (JSON.parse(r.body).models ?? []) as Array<{ name?: string; supportedGenerationMethods?: string[] }>;
-    ids = models.filter((m) => m.supportedGenerationMethods?.includes("generateContent")).map((m) => (m.name ?? "").replace(/^models\//, ""));
-  } catch {
-    return null;
-  }
-  const version = (id: string) => Number(/^gemini-(\d+(?:\.\d+)?)-flash$/.exec(id)?.[1] ?? 0);
-  const stable = ids.filter((id) => version(id) > 0).sort((a, b) => version(b) - version(a));
-  return stable[0] ?? (ids.includes("gemini-flash-latest") ? "gemini-flash-latest" : null);
-}
-
-const PROBE_MS = 30_000;
-
-/** Times one tiny generation. Catches models that exist but are queued for minutes (the newest ones, on the free tier). */
-async function probeGemini(key: string, model: string): Promise<{ status: number; seconds: number; message: string }> {
-  const t0 = Date.now();
-  try {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: "POST",
-      headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
-      body: JSON.stringify({ contents: [{ parts: [{ text: "Reply with: ok" }] }], generationConfig: /^gemini-(3|4)/.test(model) ? { thinkingConfig: { thinkingLevel: "low" } } : {} }),
-      signal: AbortSignal.timeout(PROBE_MS),
-    });
-    const body = await r.text();
-    let message = "";
-    try {
-      message = String(JSON.parse(body).error?.message ?? "");
-    } catch {
-      /* not JSON */
-    }
-    return { status: r.status, seconds: (Date.now() - t0) / 1000, message };
-  } catch {
-    return { status: 0, seconds: (Date.now() - t0) / 1000, message: "timeout" };
-  }
-}
-
-export async function checkGemini({ probe = false }: { probe?: boolean } = {}): Promise<CheckResult> {
-  const model = env("GEMINI_MODEL") || "gemini-3.8-flash";
-  const base = { id: "gemini", name: "Google Gemini — AI editing", need: "launch" as const, envs: ["GEMINI_API_KEY", "GEMINI_MODEL"], href: "https://aistudio.google.com/apikey" };
-  const key = env("GEMINI_API_KEY");
   if (!key)
     return {
       ...base,
       status: "missing",
-      detail: env("GROQ_API_KEY")
-        ? "No key — Groq still plans the edits and views clips from still frames, but the AI can't watch the video itself."
-        : "No key — edits use KivoEdit's basic rules (no AI shot picks, hooks or graphics).",
-      fix: "Create a key at aistudio.google.com/apikey and paste it as GEMINI_API_KEY.",
+      detail: "No key — edits use KivoEdit's basic rules (no AI viewing, shot picks, hooks or graphics) and get no captions.",
+      fix: "Create a key at console.groq.com/keys and paste it as GROQ_API_KEY.",
     };
-  const r = await get(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}`, { "x-goog-api-key": key });
-  if (r.status === 200 && probe) {
-    const p = await probeGemini(key, model);
-    // Suggest an older model only when it's a different one (the engine falls back to these on its own anyway).
-    const alt = (env("GEMINI_FALLBACK_MODEL") || "gemini-3.5-flash,gemini-3.5-flash-lite")
-      .split(",")
-      .map((m) => m.trim())
-      .find((m) => m && m !== model);
-    const slowFix = `Google queues its newest models on the free tier. Turn on billing for this key${alt ? `, or set GEMINI_MODEL=${alt} (older, usually quicker on the free tier)` : ""}.`;
-    if (p.status === 0) return { ...base, status: "warn", keyOk: true, detail: `Key works, but ${model} didn't answer a tiny request within ${PROBE_MS / 1000}s.`, fix: slowFix };
-    if (p.status === 429) return { ...base, status: "warn", keyOk: true, detail: `Key works, but ${model} is over its quota for this key.`, fix: "Turn on billing for this key in AI Studio, or wait for the quota to reset." };
-    if (p.status !== 200) return { ...base, status: "error", keyOk: true, detail: `Key works, but ${model} answered ${p.status}${p.message ? `: ${p.message.slice(0, 100)}` : ""}.` };
-    if (p.seconds > 15) return { ...base, status: "warn", keyOk: true, detail: `Key works, but ${model} took ${p.seconds.toFixed(0)}s to answer a tiny request.`, fix: slowFix };
-    return { ...base, status: "ok", detail: `Key works. ${model} answered in ${p.seconds.toFixed(1)}s.` };
+  const r = await get("https://api.groq.com/openai/v1/models", { Authorization: `Bearer ${key}` });
+  if (r.status === 200) {
+    // The three models an edit uses: the planner, the vision model that views the clips, and Whisper for captions.
+    const wanted = [config.groqPlannerModel, ...(config.visionModel === "off" ? [] : [config.visionModel]), "whisper-large-v3-turbo"];
+    const missing = wanted.filter((id) => !r.body.includes(`"${id}"`));
+    if (missing.length)
+      return { ...base, status: "warn", keyOk: true, detail: `Key works, but this account doesn't list ${missing.join(", ")}.`, fix: "Set GROQ_PLANNER_MODEL or VISION_MODEL to a model listed at console.groq.com/docs/models." };
+    return { ...base, status: "ok", detail: `Key works. ${wanted.join(", ")} are available.` };
   }
-  if (r.status === 200) return { ...base, status: "ok", detail: `Key works. Model ${model} is available.` };
-  if (r.status === 404) {
-    // Google answers 400 for a bad key before it looks up the model, so a 404 means the key is fine.
-    const better = await bestFlashModel(key);
-    return {
-      ...base,
-      status: "error",
-      keyOk: true,
-      ...(better && better !== model ? { suggest: { GEMINI_MODEL: better } } : {}),
-      detail: `Key works, but model "${model}" isn't available to it.`,
-      fix: better ? `Set GEMINI_MODEL=${better} (the newest Flash model this key can use).` : "Run `npm run models` and set GEMINI_MODEL to a Flash model from the list (default gemini-3.8-flash).",
-    };
-  }
-  if (r.status === 400 || r.status === 401 || r.status === 403) return { ...base, status: "error", detail: "Google rejected this key.", fix: "Create a new key at aistudio.google.com/apikey (Gemini API) and paste it again." };
-  return { ...base, status: "error", detail: r.status ? `Google answered ${r.status}.` : `Couldn't reach Google (${r.body.slice(0, 80)}).` };
+  if (r.status === 401 || r.status === 403) return { ...base, status: "error", detail: "Groq rejected this key.", fix: "Create a new key at console.groq.com/keys and paste it again (no quotes or spaces)." };
+  return { ...base, status: "error", detail: r.status ? `Groq answered ${r.status}.` : `Couldn't reach Groq (${r.body.slice(0, 80)}).` };
 }
 
 const WHOP_PLANS = [...["AGENT", "CREATOR", "PRO"].flatMap((p) => ["MONTHLY", "YEARLY"].map((i) => `WHOP_PLAN_${p}_${i}`)), "WHOP_PLAN_TRIAL"];
@@ -184,18 +109,21 @@ export async function checkResend(): Promise<CheckResult> {
   return { ...base, status: d.status === "verified" ? "ok" : "warn", detail: d.status === "verified" ? `Key works; ${from} is verified.` : `Key works; ${from} is ${d.status} (add the DNS records Resend shows).` };
 }
 
+const S3_SETTINGS = ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"];
+
 export async function checkStorage(): Promise<CheckResult> {
-  const base = { id: "storage", name: "Cloudflare R2 — video storage", need: "launch" as const, envs: ["STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"], href: "https://dash.cloudflare.com/?to=/:account/r2" };
-  if (env("STORAGE_DRIVER") !== "s3") return { ...base, status: process.env.NODE_ENV === "production" ? "error" : "warn", detail: "Using local disk (.volt/storage) — fine for development, not for a server.", fix: "Create an R2 bucket and API token, then set STORAGE_DRIVER=s3 and the S3_* values." };
-  const missing = ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"].filter((k) => !env(k));
+  const base = { id: "storage", name: "Supabase Storage — video storage", need: "launch" as const, envs: ["STORAGE_DRIVER", ...S3_SETTINGS], href: "https://supabase.com/dashboard/projects" };
+  if (env("STORAGE_DRIVER") !== "s3")
+    return { ...base, status: process.env.NODE_ENV === "production" ? "error" : "warn", detail: "Using local disk (.volt/storage) — fine for development, not for a server.", fix: "Create a private bucket and an S3 access key in Supabase (Storage → S3 Connection), then set STORAGE_DRIVER=s3 and the S3_* values (docs/DEPLOY.md, step 4)." };
+  const missing = S3_SETTINGS.filter((k) => !env(k));
   if (missing.length) return { ...base, status: "error", detail: `Missing ${missing.join(", ")}.` };
   try {
-    const { S3Client, HeadBucketCommand } = await import("@aws-sdk/client-s3");
-    const s3 = new S3Client({ region: env("S3_REGION") || "auto", endpoint: env("S3_ENDPOINT"), credentials: { accessKeyId: env("S3_ACCESS_KEY_ID"), secretAccessKey: env("S3_SECRET_ACCESS_KEY") } });
-    await s3.send(new HeadBucketCommand({ Bucket: env("S3_BUCKET") }), { abortSignal: AbortSignal.timeout(T) });
+    // The app's own client (path-style, the region, no upload checksums), so this tests what uploads will use.
+    const [{ HeadBucketCommand }, { makeS3Client }] = await Promise.all([import("@aws-sdk/client-s3"), import("./storage")]);
+    await makeS3Client().send(new HeadBucketCommand({ Bucket: env("S3_BUCKET") }), { abortSignal: AbortSignal.timeout(T) });
     return { ...base, status: "ok", detail: `Bucket ${env("S3_BUCKET")} is reachable.` };
   } catch (e) {
-    return { ...base, status: "error", detail: `Can't open bucket ${env("S3_BUCKET")}: ${(e instanceof Error ? e.name : "error").slice(0, 60)}.`, fix: "Check the endpoint (https://<account>.r2.cloudflarestorage.com), bucket name and token permissions (Object Read & Write)." };
+    return { ...base, status: "error", detail: `Can't open bucket ${env("S3_BUCKET")}: ${(e instanceof Error ? e.name : "error").slice(0, 60)}.`, fix: "Check the endpoint (https://<project-ref>.storage.supabase.co/storage/v1/s3), the region shown with it, the bucket name and the access key." };
   }
 }
 
@@ -291,40 +219,19 @@ export async function checkPixabay(): Promise<CheckResult> {
   return { ...base, status: "error", detail: r.status ? `Pixabay answered ${r.status}.` : `Couldn't reach Pixabay (${r.body.slice(0, 80)}).` };
 }
 
-/** ElevenLabs: AI sound effects, the pro sound library and studio sound. The free plan can't be used commercially. */
-export async function checkElevenLabs(): Promise<CheckResult> {
-  const base = { id: "elevenlabs", name: "ElevenLabs — AI sound effects & studio sound", need: "optional" as const, envs: ["ELEVENLABS_API_KEY"], href: "https://elevenlabs.io/app/settings/api-keys" };
-  const key = env("ELEVENLABS_API_KEY");
-  if (!key) return { ...base, status: "missing", detail: "Not set — edits use the built-in sound library (SFX Kit), with no AI-made sounds.", fix: "Subscribe to Starter ($6/mo) or higher (the free plan is non-commercial), then create a key with Sound Effects (and Voice Isolator) access." };
-  const r = await get("https://api.elevenlabs.io/v1/user/subscription", { "xi-api-key": key });
-  if (r.status === 200) {
-    let tier = "";
-    try {
-      tier = String((JSON.parse(r.body) as { tier?: string }).tier ?? "");
-    } catch {
-      /* not JSON */
-    }
-    if (tier === "free") return { ...base, status: "warn", keyOk: true, detail: "Key works, but this is the free plan: its sounds can't be used in customers' videos.", fix: "Upgrade to Starter ($6/mo) or higher for a commercial licence." };
-    return { ...base, status: "ok", detail: `Key works${tier ? ` (${tier} plan)` : ""}. AI sound effects are on (SFX_AI_MAX per edit, cached).` };
-  }
-  if (r.status === 401) return { ...base, status: "warn", detail: "ElevenLabs refused the account check: the key is wrong, or it lacks the User read permission.", fix: "Create a key at elevenlabs.io/app/settings/api-keys with Sound Effects, Voice Isolator and User (read) access." };
-  return { ...base, status: "error", detail: r.status ? `ElevenLabs answered ${r.status}.` : `Couldn't reach ElevenLabs (${r.body.slice(0, 80)}).` };
-}
-
 /** The sound library on disk: SFX Kit (CC0) downloaded, and the emoji images. */
 export function checkSounds(): CheckResult {
   const base = { id: "sounds", name: "Sound effects & emoji library", need: "launch" as const, envs: [] as string[] };
   const kit = path.resolve(process.env.SFX_KIT_DIR || "assets/sfx/wyzowl", "sounds.json");
   const emoji = path.resolve(process.env.EMOJI_DIR || "assets/emoji", "fire.png");
   const pro = path.resolve(process.env.SFX_PRO_DIR || "assets/sfx/pro", "manifest.json");
-  const parts = [existsSync(pro) ? "ElevenLabs pro library" : null, existsSync(kit) ? "SFX Kit (CC0)" : null].filter(Boolean);
+  const parts = [existsSync(pro) ? "Our sound pack" : null, existsSync(kit) ? "SFX Kit (CC0)" : null].filter(Boolean);
   if (!existsSync(kit)) return { ...base, status: "warn", detail: "SFX Kit not downloaded: edits use the simpler built-in sounds.", fix: "Run `npm run sfx:kit` (downloads ~40 MB of CC0 sounds, checksummed)." };
   if (!existsSync(emoji)) return { ...base, status: "warn", detail: `${parts.join(" + ")} ready, but the emoji images are missing.`, fix: "Run `npm run emoji:fetch`." };
   return { ...base, status: "ok", detail: `${parts.join(" + ")} and 3D emojis ready.` };
 }
 
-/** `probe` also times a tiny Gemini request (a few seconds; the CLI uses it, the dev Setup page skips it). */
-export async function runSetupChecks({ probe = false }: { probe?: boolean } = {}): Promise<CheckResult[]> {
-  const results = await Promise.all([checkDatabase(), checkFfmpeg(), checkGroq(), checkGemini({ probe }), checkWhop(), checkResend(), checkStorage(), checkGoogle(), checkPexels(), checkPixabay(), checkElevenLabs()]);
+export async function runSetupChecks(): Promise<CheckResult[]> {
+  const results = await Promise.all([checkDatabase(), checkFfmpeg(), checkGroq(), checkWhop(), checkResend(), checkStorage(), checkGoogle(), checkPexels(), checkPixabay()]);
   return [...results, checkMusic(), checkSounds()];
 }

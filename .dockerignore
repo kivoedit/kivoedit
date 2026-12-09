@@ -11,3 +11,6 @@ out
 tsconfig.tsbuildinfo
 docs
 .claude
+# Only the person model goes into the image
+assets/models/*
+!assets/models/modnet.onnx

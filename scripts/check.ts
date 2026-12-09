@@ -9,7 +9,7 @@ import { runSetupChecks, type CheckStatus } from "../lib/setup-checks";
 loadEnv();
 const ICON: Record<CheckStatus, string> = { ok: "✔", warn: "!", missing: "·", error: "✘" };
 
-const results = await runSetupChecks({ probe: true });
+const results = await runSetupChecks();
 const width = Math.max(...results.map((r) => r.name.length));
 console.log("\nVolt setup check\n");
 for (const need of ["launch", "optional"] as const) {

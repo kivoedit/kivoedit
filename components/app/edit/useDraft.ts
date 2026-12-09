@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CaptionPosition, CaptionStyleId, Effect, GraphicType, ManualEdit, Transition } from "@/engine/types";
+import { footageRate, shotDuration, type CaptionPosition, type CaptionStyleId, type Effect, type GraphicType, type ManualEdit, type Transition } from "@/engine/types";
+import { followShots } from "@/engine/timeline";
 import { api } from "@/lib/client-api";
 import type { EditableTimeline } from "@/lib/projects";
 
 /**
- * The timeline editor's working copy of one version. Every change is local until "Render changes", which sends
- * only what changed as a hand edit (rendered exactly as arranged, no AI, free).
+ * The timeline editor's working copy of one version. Every change is local (the live preview plays it at once) until
+ * "Save", which sends only what changed as a hand edit (rendered exactly as arranged, no AI, free). Editing goes on
+ * while a save renders: when the new version arrives, a draft changed since the save keeps those changes on top of it.
  */
 export type TL = EditableTimeline;
 export type DraftShot = TL["shots"][number] & { key: string; thumb: number | null };
@@ -30,7 +32,8 @@ export interface Draft {
 let seq = 0;
 const newKey = () => `k${Date.now().toString(36)}${(++seq).toString(36)}`;
 export const wordKey = (assetId: string, src: number) => `${assetId}@${Math.round(src * 100)}`;
-export const shotLen = (s: { in: number; out: number; speed: number }) => (s.out - s.in) / (s.speed || 1);
+/** A shot's time on screen (speed ramps included). */
+export const shotLen = (s: { in: number; out: number; speed: number; velocity?: boolean }) => shotDuration(s);
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 function fromTimeline(tl: TL): Draft {
@@ -44,6 +47,12 @@ function fromTimeline(tl: TL): Draft {
     sfx: tl.sfx,
     finish: { broll: tl.finish.broll, emojis: tl.finish.emojis, zooms: tl.finish.zooms },
   };
+}
+
+/** A draft carried onto a new version: each shot shows the new version's thumbnail for the same footage. */
+function withThumbs(d: Draft, tl: TL): Draft {
+  const at = (s: DraftShot) => tl.shots.findIndex((x) => x.assetId === s.assetId && x.in === s.in && x.out === s.out);
+  return { ...d, shots: d.shots.map((s) => ({ ...s, thumb: tl.strip && at(s) >= 0 && at(s) < tl.strip.count ? at(s) : null })) };
 }
 
 /** Comparable form of a draft (no UI keys). */
@@ -66,6 +75,9 @@ export function useDraft(versionId: string | null) {
   const [loading, setLoading] = useState(false);
   const base = useRef<{ draft: Draft; shape: string } | null>(null);
   const log = useRef<string[]>([]);
+  /** The draft as it was sent by "Save", while that save renders (null otherwise). */
+  const [saving, setSaving] = useState<string | null>(null);
+  const savingRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     if (!versionId) return;
@@ -73,11 +85,15 @@ export function useDraft(versionId: string | null) {
     setError(null);
     try {
       const t = await api<TL>(`/api/versions/${versionId}/timeline`);
-      const d = fromTimeline(t);
-      base.current = { draft: d, shape: shape(d) };
-      log.current = [];
+      const fresh = fromTimeline(t);
+      const sent = savingRef.current;
+      base.current = { draft: fresh, shape: shape(fresh) };
       setTl(t);
-      setDraft(d);
+      // The version a save made: adopt it, unless the draft changed after the save (those changes stay, on top of it).
+      setDraft((cur) => (sent !== null && cur && shape(cur) !== sent ? withThumbs(cur, t) : fresh));
+      if (sent === null) log.current = [];
+      savingRef.current = null;
+      setSaving(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the timeline.");
     } finally {
@@ -89,25 +105,34 @@ export function useDraft(versionId: string | null) {
     void load();
   }, [load]);
 
-  const dirty = useMemo(() => Boolean(draft && base.current && shape(draft) !== base.current.shape), [draft]);
+  // While a save renders, "changed" means changed since that save. `unrendered`: the draft isn't the version's render
+  // (the live preview plays it), saved or not.
+  const unrendered = useMemo(() => Boolean(draft && base.current && shape(draft) !== base.current.shape), [draft]);
+  const dirty = useMemo(() => Boolean(draft && base.current && shape(draft) !== (saving ?? base.current.shape)), [draft, saving]);
   const duration = useMemo(() => (draft ? r3(draft.shots.reduce((s, x) => s + shotLen(x), 0)) : 0), [draft]);
   const sourceDuration = useCallback((assetId: string) => tl?.sources.find((s) => s.id === assetId)?.duration || 0, [tl]);
 
   const change = useCallback((label: string, fn: (d: Draft) => Draft) => {
-    setDraft((d) => (d ? fn(d) : d));
+    setDraft((d) => {
+      if (!d) return d;
+      const next = fn(d);
+      // Shots trimmed, moved, split or deleted: text stays on its footage, as the export will place it.
+      return next.shots !== d.shots && next.graphics === d.graphics ? { ...next, graphics: followShots(d.graphics, d.shots, next.shots) } : next;
+    });
     if (label && log.current[log.current.length - 1] !== label) log.current.push(label);
   }, []);
 
-  /** Keep a shot inside its clip and at least 0.2 s long. */
+  /** Keep a shot inside its clip and at least 0.2 s long on screen. */
   const clampShot = useCallback(
     (s: DraftShot): DraftShot => {
       const max = sourceDuration(s.assetId) || Number.POSITIVE_INFINITY;
       const speed = Math.min(2, Math.max(0.5, s.speed || 1));
+      const min = 0.2 * footageRate({ speed, velocity: s.velocity });
       let a = Math.max(0, Math.min(s.in, max));
       let b = Math.max(0, Math.min(s.out, max));
-      if (b - a < 0.2 * speed) {
-        if (a + 0.2 * speed <= max) b = a + 0.2 * speed;
-        else a = Math.max(0, b - 0.2 * speed);
+      if (b - a < min) {
+        if (a + min <= max) b = a + min;
+        else a = Math.max(0, b - min);
       }
       return { ...s, in: r3(a), out: r3(b), speed };
     },
@@ -130,7 +155,8 @@ export function useDraft(versionId: string | null) {
       duplicateShot: (i: number) =>
         change(`Duplicated shot ${i + 1}`, (d) => {
           const shots = [...d.shots];
-          shots.splice(i + 1, 0, { ...d.shots[i]!, key: newKey(), transitionIn: "cut" });
+          // The Character intro belongs to the opening shot only.
+          shots.splice(i + 1, 0, { ...d.shots[i]!, key: newKey(), transitionIn: "cut", intro: undefined });
           return { ...d, shots };
         }),
       /** Split a shot at a time inside it (seconds from the shot's start on the timeline). */
@@ -139,9 +165,10 @@ export function useDraft(versionId: string | null) {
           const s = d.shots[i]!;
           const len = shotLen(s);
           if (at < 0.2 || at > len - 0.2) return d;
-          const cut = r3(s.in + at * s.speed);
+          // Each half keeps the shot's speed (and ramp), so the first half is exactly `at` seconds on screen.
+          const cut = r3(s.in + at * footageRate(s));
           const shots = [...d.shots];
-          shots.splice(i, 1, { ...s, out: cut }, { ...s, key: newKey(), in: cut, transitionIn: "cut" });
+          shots.splice(i, 1, { ...s, out: cut }, { ...s, key: newKey(), in: cut, transitionIn: "cut", intro: undefined });
           return { ...d, shots };
         }),
       addShot: (assetId: string, start: number, len: number, after: number) =>
@@ -223,7 +250,21 @@ export function useDraft(versionId: string | null) {
     return { edit: { ...edit, summary: summary.slice(0, 200) }, summary };
   }, [draft]);
 
-  return { tl, draft, loading, error, dirty, duration, sourceDuration, actions, toEdit, reload: load };
+  /** "Save" sent the draft: it stays editable while the save renders. */
+  const markSaving = useCallback(() => {
+    if (!draft) return;
+    const sent = shape(draft);
+    savingRef.current = sent;
+    setSaving(sent);
+    log.current = [];
+  }, [draft]);
+  /** The save didn't happen (refused, or the render failed): the changes are unsaved again. */
+  const saveFailed = useCallback(() => {
+    savingRef.current = null;
+    setSaving(null);
+  }, []);
+
+  return { tl, draft, loading, error, dirty, unrendered, saving: saving !== null, duration, sourceDuration, actions, toEdit, markSaving, saveFailed, reload: load };
 }
 
 export type DraftApi = ReturnType<typeof useDraft>;

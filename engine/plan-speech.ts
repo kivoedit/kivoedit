@@ -1,17 +1,15 @@
 import { z } from "zod";
-import { config } from "./config";
 import { addUsage, generate, ThinkingLevel } from "./ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { looseText } from "./plan-ai";
-import { hookFromNote, jumpCut } from "./plan-rules";
-import { ICON_NAMES, isIcon } from "./icons";
+import { fillerToken, hookFromNote, jumpCut } from "./plan-rules";
 import { brollAvailable } from "./broll";
-import { aiSfxAvailable } from "./sfx-ai";
-import { GRAPHIC_TYPES, shotDuration, type Broll, type EDL, type Graphic, type Shot, type SoundCue, type Usage, type Word } from "./types";
-import { clamp } from "./util";
+import { EMOJIS } from "./emoji";
+import { GRAPHIC_TYPES, shotDuration, type Broll, type EDL, type Graphic, type Shot, type Usage, type Word } from "./types";
+import { clamp, overlap } from "./util";
 
 /**
- * The AI editor for talking videos (talking head, podcast, enhance). Gemini reads the transcript as numbered
+ * The AI editor for talking videos (talking head, podcast, enhance). The planner reads the transcript as numbered
  * sentences and decides the story: which sentences to keep, an optional teaser opener, the hook title, and motion
  * graphics anchored to the sentence (or word) they belong to. The word-exact jump cuts are then made inside the
  * chosen sentences, and every graphic is placed where its words land in the final cut.
@@ -28,6 +26,11 @@ export interface Sentence {
 
 const MAX_SENTENCE = 12;
 const endsSentence = (w: Word) => /[.!?]["')\]]?$/.test(w.text);
+
+/** Sentences the planner may use: never footage the user removed, nor what an earlier Short of the same batch used. */
+export function usableSentences(ctx: PlanContext): Sentence[] {
+  return buildSentences(ctx).filter((s) => !ctx.options.exclude.some((x) => x.assetId === s.assetId && overlap(x.start, x.end, s.start, s.end) > 0.4 * (s.end - s.start)));
+}
 
 /** Transcript words grouped into sentences (end punctuation or a pause over 0.7 s); long ones split at their best pause. */
 export function buildSentences(ctx: PlanContext): Sentence[] {
@@ -74,7 +77,7 @@ export function buildSentences(ctx: PlanContext): Sentence[] {
 
 const SPEECH_GRAPHICS = GRAPHIC_TYPES.filter((t) => t !== "hook" && t !== "progress");
 
-function responseSchema(fixedCut: boolean, dense: boolean, extras: { broll: boolean; sounds: boolean } = { broll: false, sounds: false }) {
+function responseSchema(fixedCut: boolean, dense: boolean, extras: { broll: boolean } = { broll: false }) {
   return {
     type: "object",
     properties: {
@@ -96,24 +99,30 @@ function responseSchema(fixedCut: boolean, dense: boolean, extras: { broll: bool
             },
           }
         : {}),
-      ...(extras.sounds
-        ? {
-            sounds: {
-              type: "array",
-              description: "Specific sound effects for moments that call for one.",
-              items: {
-                type: "object",
-                properties: {
-                  sentence: { type: "string" },
-                  word: { type: "string", description: "The spoken word it lands on." },
-                  prompt: { type: "string", description: "Short English description of the sound for a text-to-sound generator." },
-                },
-                required: ["sentence", "word", "prompt"],
-              },
-            },
-          }
-        : {}),
       title: { type: "string", description: "Short internal title for this edit (max 6 words)." },
+      keywords: {
+        type: "array",
+        description: "Words to colour in the captions: in each kept sentence that has one, the ONE spoken word that carries its point.",
+        items: {
+          type: "object",
+          properties: { sentence: { type: "string", description: "Id of the sentence." }, word: { type: "string", description: "The word exactly as it appears in that sentence." } },
+          required: ["sentence", "word"],
+        },
+      },
+      emojis: {
+        type: "array",
+        description: "Emoji pops above the captions, on a spoken word that names what the emoji shows.",
+        items: {
+          type: "object",
+          properties: {
+            sentence: { type: "string", description: "Id of the sentence." },
+            word: { type: "string", description: "The word exactly as it appears in that sentence." },
+            emoji: { type: "string", description: "One of the emoji names listed in the instructions." },
+          },
+          required: ["sentence", "word", "emoji"],
+        },
+      },
+      fillers: { type: "array", items: { type: "string" }, description: "Hesitation sounds in this transcript that mean nothing wherever they occur (e.g. um, uh, euh, ähm), exactly as written. Empty if none." },
       ...(fixedCut
         ? {}
         : {
@@ -135,7 +144,6 @@ function responseSchema(fixedCut: boolean, dense: boolean, extras: { broll: bool
             text: { type: "string", description: "callout / emphasis / cta text, the number's 1-3 word label, or the list title. Max 7 words." },
             value: { type: "string", description: "number only: e.g. $4,289, 10K, 73%." },
             items: { type: "array", items: { type: "string" }, description: "list only: 2-5 items, max 5 words each." },
-            ...(dense ? { icon: { type: "string", enum: ICON_NAMES, description: "callout / number / cta: the icon that fits the phrase." } } : {}),
           },
           required: ["type", "sentence", "text"],
         },
@@ -160,7 +168,6 @@ const ResponseSchema = z.object({
         text: looseText(90).transform((t) => t ?? ""),
         value: looseText(24),
         items: z.preprocess((v) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 5) : undefined), z.array(z.string()).optional()),
-        icon: looseText(24),
       }),
     )
     .catch([])
@@ -169,10 +176,15 @@ const ResponseSchema = z.object({
     .array(z.object({ sentence: z.coerce.string(), word: looseText(40), query: looseText(80), seconds: z.coerce.number().optional().catch(undefined) }))
     .catch([])
     .default([]),
-  sounds: z
-    .array(z.object({ sentence: z.coerce.string(), word: looseText(40), prompt: looseText(200) }))
+  keywords: z
+    .array(z.object({ sentence: z.coerce.string(), word: looseText(40) }))
     .catch([])
     .default([]),
+  emojis: z
+    .array(z.object({ sentence: z.coerce.string(), word: looseText(40), emoji: z.coerce.string() }))
+    .catch([])
+    .default([]),
+  fillers: z.array(z.coerce.string()).catch([]).default([]),
 });
 
 /** Where a moment of a source clip plays in the final cut (null when that moment was cut out). */
@@ -207,17 +219,16 @@ function sentencesIn(previous: EDL, sentences: Sentence[]): string[] {
  */
 export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShots: Shot[] | null = null, revise?: { previous: EDL; instruction: string }): Promise<DraftPlan> {
   const { options, preset } = ctx;
-  const sentences = buildSentences(ctx);
-  if (!sentences.length) throw new Error("No transcript to plan from");
+  const sentences = fixedShots ? buildSentences(ctx) : usableSentences(ctx);
+  if (!sentences.length) throw new Error(ctx.options.exclude.length ? "Every moment of this video is already used" : "No transcript to plan from");
   const speechTotal = sentences.reduce((s, x) => s + (x.end - x.start), 0);
   const target = options.length;
   const fixedCut = Boolean(fixedShots);
-  // A designed look (Depth word, Halo, Studio…) wants a beat on every key phrase, not a few graphics per video.
+  // Depth word wants a giant word on every key phrase, not a few graphics per video.
   const dense = options.design !== "none" && options.graphics !== "off";
   const beatCount = Math.max(4, Math.round(Math.min(target, speechTotal) / (options.graphics === "rich" ? 2.6 : 3.4)));
-  // B-roll and AI sound cues are only asked for when they can be delivered (a stock source / an ElevenLabs key).
+  // B-roll is only asked for when it can be delivered (a stock source).
   const wantBroll = options.broll && options.design === "none" && brollAvailable();
-  const wantSounds = options.sfx && aiSfxAvailable();
   const brollCount = Math.max(1, Math.min(6, Math.round(Math.min(target, speechTotal) / (options.graphics === "rich" ? 9 : 12))));
   const revision = revise
     ? [
@@ -232,7 +243,9 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const rules = fixedCut
     ? ["The cut is fixed: the whole video plays in order. Only write the hook title and choose motion graphics."]
     : [
-        `Choose the sentences to keep so the edit has about ${target} seconds of speech (each sentence's length is given; pauses and filler words are removed afterwards).`,
+        options.shorts
+          ? `Choose the sentences of ONE moment, up to ${target} seconds of speech (each sentence's length is given; pauses and filler words are removed afterwards). Shorter is fine when the moment is complete; never pad it with other parts of the video.`
+          : `Choose the sentences to keep so the edit has about ${target} seconds of speech (each sentence's length is given; pauses and filler words are removed afterwards).`,
         speechTotal <= target * 1.15
           ? "There is about as much speech as the target: keep nearly everything, dropping only false starts, repeated takes and filler-only sentences."
           : "There is more speech than fits: keep the most engaging, self-contained stretch.",
@@ -241,6 +254,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
         "2. Keep sentences in the order they were said. Never drop a sentence the next kept one depends on (one starting with 'so', 'that's why', 'and then', 'this').",
         "3. Drop false starts, repeated takes of the same line (keep the last complete one), off-topic tangents and filler-only sentences.",
         "4. End on a complete thought: a punchline, takeaway or call to action, never mid-story.",
+        ...(options.shorts ? ["Shorts: this is ONE Short taken from a longer video. Keep a single self-contained moment (a story, a tip, a joke or an insight) that makes sense with no context, opening on its strongest line. Don't stitch together distant parts of the video."] : []),
         "5. If the user note asks for something specific, follow it. styleBrief describes the format the user picked: follow its pacing, order and look, but never copy its words into on-screen text (the hook and labels must come from the footage).",
       ];
   const prompt = [
@@ -248,8 +262,8 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     ...rules,
     ...(dense
       ? [
-          `Motion graphics: this edit uses a designed motion-graphics look, so it needs a beat on every key phrase: about one graphic every ${options.graphics === "rich" ? "2-3" : "3-4"} seconds of kept speech (about ${beatCount} in total, spread evenly from start to end). Anchor each to the sentence it belongs to and set word to the spoken word it lands on:`,
-          "- callout: the key phrase of that moment in 1-4 words, taken from what is said (the claim, thing, name or result the sentence is about), with the icon that fits it. When the speaker counts points ('first', 'number one', 'tip 2'), the callout for that point starts with its number and ' · ' followed by a 2-4 word summary.",
+          `Motion graphics: this edit shows a giant word behind the speaker for every key phrase, so it needs a beat on every key phrase: about one graphic every ${options.graphics === "rich" ? "2-3" : "3-4"} seconds of kept speech (about ${beatCount} in total, spread evenly from start to end). Anchor each to the sentence it belongs to and set word to the spoken word it lands on:`,
+          "- callout: the key phrase of that moment in 1-4 words, taken from what is said (the claim, thing, name or result the sentence is about). When the speaker counts points ('first', 'number one', 'tip 2'), the callout for that point starts with its number and ' · ' followed by a 2-4 word summary.",
           "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
           "- list: only when several short items are named in one breath (title + items). When the speaker explains points one at a time, use the numbered callouts instead, never both.",
           "- emphasis: ONE word for a punchline or the strongest moments, about two or three per minute.",
@@ -262,13 +276,15 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
           "- emphasis: ONE word from or about what is said, at a peak or funny moment. Use sparingly.",
         ]),
     "- cta: only for 'rich', on the last kept sentence: a short ask that fits the video (follow, save, try it). Write every text for THIS video; never reuse wording from these instructions.",
+    "Captions (in the language spoken, whatever it is):",
+    "- keywords: in each kept sentence that has one, the ONE word a pro editor would colour: a number, a name, a result or the strongest word of the point. Skip sentences with nothing worth it; never a filler or a little word (and, the, is, hai, ki, que, de).",
+    `- emojis: about one every 4-6 seconds of kept speech, on a word that names what the emoji shows (money, time, a feeling, an idea, an action): never two in a row with the same emoji, not in the first 2 seconds. emoji is one of: ${EMOJIS.map((e) => e.id).join(", ")}.`,
+    "- fillers: hesitation sounds the transcript contains that mean nothing anywhere they occur (um, uh, euh, ähm and the like in the language spoken). Never real words.",
+    "Copy every word exactly as it appears in its sentence.",
     ...(wantBroll
       ? [
           `B-roll: pick up to ${brollCount} moments (about one every 10-14 seconds of kept speech, spread out) where the speaker names something concrete a camera could film: a place, an object, an activity or a scene. For each: the sentence, the word it starts on, a 2-5 word English stock-footage search describing the shot (what you would see, e.g. an activity or a scene, never an abstract idea), and 1.5-3 seconds. Not in the first 3 seconds or on the last sentence, never for people's names or logos.`,
         ]
-      : []),
-    ...(wantSounds
-      ? ["Sounds: up to 3 moments where a specific sound effect would land (a door slamming, a crowd gasping, glass breaking): the sentence, the word, and a short English description of the sound. Only when it clearly matches what is said; whooshes, pops and hits are added automatically, so never ask for those."]
       : []),
     "Never invent facts, names or numbers that aren't in the transcript.",
     ...revision,
@@ -282,17 +298,24 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     }),
   ].join("\n");
 
-  const { res, provider } = await generate({
-    model: config.plannerModel,
+  const { res } = await generate({
     contents: prompt,
-    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut, dense, { broll: wantBroll, sounds: wantSounds }), temperature: 0.5, seed: options.seed },
+    config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut, dense, { broll: wantBroll }), temperature: 0.5, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
   });
-  addUsage(usage, provider, res);
+  addUsage(usage, res);
   if (!res.text) throw new Error("The speech planner returned an empty response");
   const plan = ResponseSchema.parse(JSON.parse(res.text));
-  if (process.env.DEBUG_PLAN) console.log("[plan-speech]", JSON.stringify({ broll: plan.broll, sounds: plan.sounds, wantBroll, wantSounds }));
+  // The hesitations the AI heard, as single short words the transcript really has (never a phrase or a long word).
+  const spoken = new Set(sentences.flatMap((s) => s.words.map((w) => fillerToken(w.text))));
+  const heard = new Set(
+    plan.fillers
+      .map(fillerToken)
+      .filter((f) => f && f.length <= 8 && spoken.has(f))
+      .slice(0, 8),
+  );
+  if (process.env.DEBUG_PLAN) console.log("[plan-speech]", JSON.stringify({ broll: plan.broll, wantBroll }));
 
   // 1. The story: chosen sentences in the order they were said, with the optional teaser moved to the front.
   const byId = new Map(sentences.map((s) => [s.id, s]));
@@ -307,7 +330,9 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     const useOpener = opener && opener.end - opener.start <= 7 && keep[0] !== opener;
     chosen = useOpener ? [opener, ...keep.filter((s) => s !== opener)] : keep;
     const kept = chosen.reduce((s, x) => s + (x.end - x.start), 0);
-    if (kept < Math.min(target, speechTotal) * 0.4) throw new Error(`The speech planner kept too little (${kept.toFixed(0)}s of ${target}s)`);
+    // A Short is one complete moment, so it may be well under its length; anything else must be close to its target.
+    const least = options.shorts ? Math.min(8, speechTotal * 0.5) : Math.min(target, speechTotal) * 0.4;
+    if (kept < least) throw new Error(`The speech planner kept too little (${kept.toFixed(0)}s of ${target}s)`);
   }
 
   // 2. Word-exact jump cuts inside each chosen sentence (padding never reaches into a neighbouring word).
@@ -320,7 +345,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
       const j = all.indexOf(s.words[s.words.length - 1]!);
       const before = i > 0 ? all[i - 1]!.end + 0.01 : 0;
       const after = j >= 0 && j < all.length - 1 ? all[j + 1]!.start - 0.01 : Infinity;
-      jumpCut(ctx, s.assetId, s.words, shots, Infinity, [before, after]);
+      jumpCut(ctx, s.assetId, s.words, shots, Infinity, [before, after], heard);
     }
   }
   if (!shots.length) throw new Error("The speech plan produced no shots");
@@ -335,11 +360,11 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     const want = word
       .toLowerCase()
       .split(/\s+/)
-      .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ""))
+      .map((w) => w.replace(/[^\p{L}\p{M}\p{N}]/gu, ""))
       .find((w) => w.length >= 2);
     if (!want) return null;
     for (const w of s.words) {
-      const d = w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      const d = w.text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
       if (d === want || (want.length >= 4 && d.startsWith(want.slice(0, Math.max(4, want.length - 2))))) {
         const t = outputTime(shots, s.assetId, w.start);
         if (t !== null) return t;
@@ -374,15 +399,15 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     if (start === null) continue;
     const sentenceEnd = outputTime(shots, s.assetId, s.end) ?? start + 2.5;
     const length = { number: 2, callout: dense ? 2 : 2.2, emphasis: dense ? 1.2 : 1, list: clamp(sentenceEnd - start, 2.5, 5) }[type as "number" | "callout" | "emphasis" | "list"] ?? 2;
-    graphics.push({ type, start, end: Math.min(duration, start + length), text: g.text, value: g.value, items: g.items, ...(isIcon(g.icon) ? { icon: g.icon } : {}) });
+    graphics.push({ type, start, end: Math.min(duration, start + length), text: g.text, value: g.value, items: g.items });
   }
 
-  // 4. B-roll and sound cues, anchored to the word they start on (so they follow it through later edits).
+  // 4. B-roll, anchored to the word it starts on (so it follows it through later edits).
   const wordIn = (s: Sentence, word: string | undefined): Word | undefined => {
-    const want = (word ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    const want = (word ?? "").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
     if (!want) return undefined;
     return s.words.find((w) => {
-      const d = w.text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      const d = w.text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
       return d === want || (want.length >= 4 && d.startsWith(want.slice(0, Math.max(4, want.length - 2))));
     });
   };
@@ -397,14 +422,20 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     const start = Math.max(0, t - 0.12);
     broll.push({ start: r3(start), end: r3(Math.min(duration - 0.5, start + clamp(b.seconds ?? 2.2, 1.4, 3))), query: b.query.trim().slice(0, 80), layout: "full", anchor: `${s.assetId}@${r3(w.start)}` });
   }
-  const sounds: SoundCue[] = [];
-  for (const c of wantSounds ? plan.sounds.slice(0, 3) : []) {
-    const s = byId.get(c.sentence);
-    if (!s || !chosen.includes(s) || !c.prompt?.trim()) continue;
-    const w = wordIn(s, c.word) ?? s.words[0]!;
-    const t = outputTime(shots, s.assetId, w.start);
-    if (t !== null) sounds.push({ t: r3(t), prompt: c.prompt.trim().slice(0, 200), word: c.word?.slice(0, 60) });
-  }
-
-  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true, broll, sounds };
+  // 5. Key words and emoji moments, anchored to their spoken words like the B-roll (the finishing layer places them).
+  const anchorIn = (sentence: string, word: string | undefined): string | null => {
+    const s = byId.get(sentence);
+    if (!s || !chosen.includes(s)) return null;
+    const w = wordIn(s, word);
+    return w && outputTime(shots, s.assetId, w.start) !== null ? `${s.assetId}@${r3(w.start)}` : null;
+  };
+  const known = new Set(EMOJIS.map((e) => e.id));
+  const picks: NonNullable<DraftPlan["picks"]> = {
+    keywords: [...new Set(plan.keywords.map((k) => anchorIn(k.sentence, k.word)).filter((k): k is string => Boolean(k)))],
+    emojis: plan.emojis.flatMap((e) => {
+      const at = known.has(e.emoji) ? anchorIn(e.sentence, e.word) : null;
+      return at ? [{ at, emoji: e.emoji }] : [];
+    }),
+  };
+  return { shots, texts: [], graphics, title: plan.title || `${preset.label} edit`, jumpCut: true, broll, picks };
 }

@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { analyzeGemini } from "./analyze-gemini";
 import { analyzeHeuristic } from "./analyze-heuristic";
 import { analyzeVision } from "./analyze-vision";
 import { timelineWords } from "./captions";
@@ -9,38 +8,34 @@ import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
 import { AiUnavailable } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
-import { beatGrid, chooseMusicStart, loadTracks, pickTrack } from "./music";
+import { chooseTrack, loadTracks, pickForEdit, type ChosenMusic } from "./music";
 import { planWithAi } from "./plan-ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { planRules } from "./plan-rules";
 import { planSpeechWithAi } from "./plan-speech";
-import { applyPatch, parseInstruction, patchForFix, planRevision, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
+import { applyPatch, parseInstruction, patchForFix, planRevision, quickTweaks, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
 import { enhanceEdl } from "./enhance";
-import { isolatedVoice, voiceIsolationOn } from "./voice-isolate";
-import { VIBE_PRESETS, type VibePreset } from "./presets";
-import { inspectRender } from "./qc";
+import { presetFor, VIBE_PRESETS, type VibePreset } from "./presets";
+import { inspectRender, stripPlan, type QcStills } from "./qc";
 import { renderEdl } from "./render";
-import { sanitizeGraphics } from "./graphics";
-import { outputSize } from "./finalize";
+import { deriveCut, deriveEdl, heardSources, musicWanted } from "./derive";
+import { emojiAvailable } from "./emoji-files";
+import { followSpeakers, tracked } from "./track";
 import { transcribe } from "./transcribe";
 import {
   EditOptionsSchema,
   newUsage,
-  shotDuration,
-  VIBES,
   type Asset,
-  type CaptionEdit,
   type ClipAnalysis,
   type EDL,
   type EditOptions,
   type EditOptionsInput,
   type ManualEdit,
   type MusicChoice,
-  type Shot,
   type Usage,
   type Word,
 } from "./types";
-import { clamp, errorMessage, limiter, overlap, round3, seededRandom } from "./util";
+import { errorMessage, limiter, overlap, round3, seededRandom } from "./util";
 import { detectVoice, type VoiceResult } from "./voice";
 
 /**
@@ -51,19 +46,12 @@ export type Notice = "no_asr" | "asr_failed" | "no_ai" | "ai_failed" | "ai_quota
 
 export { RevisionNotUnderstood, type Fix, type OptionsPatch };
 
-const mergePatch = (a: OptionsPatch, b: OptionsPatch): OptionsPatch => ({ ...a, ...b, captions: { ...a.captions, ...b.captions } });
+const mergePatch = (a: OptionsPatch, b: OptionsPatch): OptionsPatch => ({ ...a, ...b, captions: { ...a.captions, ...b.captions }, fx: { ...a.fx, ...b.fx } });
 
-/** Pick the track deterministically from (musicSeed, vibe), so revisions keep the same song unless asked. */
-async function chooseMusic(options: EditOptions, preset: VibePreset): Promise<{ music: MusicChoice; beats: number[]; beatInterval: number } | null> {
+/** Pick the track deterministically from (musicSeed, vibe), so revisions keep the same song unless asked (engine/music-pick.ts). */
+async function chooseMusic(options: EditOptions, preset: VibePreset): Promise<ChosenMusic | null> {
   if (options.music !== "auto") return null;
-  const track = pickTrack(await loadTracks(config.musicDir), preset.musicMoods, seededRandom(options.musicSeed * 104729 + VIBES.indexOf(options.vibe)));
-  if (!track) return null;
-  const start = chooseMusicStart(track, options.length);
-  return {
-    music: { trackId: track.id, file: track.path, start, volume: preset.musicVolume, duck: preset.keepSpeech, bpm: track.bpm },
-    beats: beatGrid(track, start, options.length),
-    beatInterval: 60 / track.bpm,
-  };
+  return chooseTrack(await loadTracks(config.musicDir), options, preset);
 }
 
 export type Stage = "ingest" | "analyze" | "transcribe" | "plan" | "render" | "done";
@@ -94,7 +82,11 @@ export interface EditJobInput {
   /** Output file. Defaults to <jobDir>/final.mp4 */
   output?: string;
   jobDir?: string;
+  /** The project's render cache folder, kept between versions (engine/render-cache.ts). Unset: nothing is reused. */
+  renderCache?: string;
   onProgress?: (p: Progress) => void;
+  /** The edit is planned and about to render: the editor plays it live meanwhile. Errors are ignored. */
+  onPlanned?: (edl: EDL, options: EditOptions) => Promise<void> | void;
 }
 
 export interface EditJobResult {
@@ -111,6 +103,15 @@ export interface EditJobResult {
   options: EditOptions;
   /** Short message for the chat (revisions only). */
   reply: string | null;
+  /** Content hashes of the source clips (the keys of their cached analyses and transcripts). */
+  clipHashes: string[];
+  /** The cover and the timeline strip, made in the quality check's decode; missing when that failed. */
+  stills?: Stills;
+}
+
+export interface Stills {
+  thumb?: string;
+  strip?: { file: string; count: number; w: number; h: number };
 }
 
 interface CachedAnalysis {
@@ -152,23 +153,44 @@ function toCache(a: ClipAnalysis): CachedAnalysis {
 export function estimateCost(usage: Usage): number {
   const p = config.prices;
   return (
-    (usage.geminiInputTokens / 1e6) * p.geminiInput +
-    (usage.geminiOutputTokens / 1e6) * p.geminiOutput +
     ((usage.groqInputTokens ?? 0) / 1e6) * p.groqInput +
     ((usage.groqOutputTokens ?? 0) / 1e6) * p.groqOutput +
     (usage.whisperSeconds / 3600) * p.whisperPerHour
   );
 }
 
-/** Looks over the finished file. A problem is reported with the version, never fatal: the video still reaches the user. */
-async function qualityCheck(edl: EDL, output: string, warnings: string[]): Promise<void> {
+/**
+ * The version's cover and timeline strip, beside the output. Old ones are removed first: they are made by the final
+ * render pass (or, if that could not, by the quality check), and a stale file must not pass for a new one.
+ */
+async function stillsFor(edl: EDL, output: string): Promise<QcStills> {
+  const base = output.replace(/\.mp4$/i, "");
+  const plan = stripPlan(edl);
+  const want: QcStills = { thumb: { at: Math.min(1, edl.duration / 3), out: `${base}.cover.jpg` }, ...(plan ? { strip: { ...plan, out: `${base}.strip.jpg` } } : {}) };
+  await Promise.all([want.thumb?.out, want.strip?.out].filter((f): f is string => Boolean(f)).map((f) => rm(f, { force: true })));
+  return want;
+}
+
+/**
+ * Looks over the finished file. A problem is reported with the version, never fatal: the video still reaches the user.
+ * `log`: the final pass measured the picture already (RenderResult.qcLog), so only the sound is decoded here.
+ */
+async function qualityCheck(edl: EDL, output: string, warnings: string[], want: QcStills, log?: string): Promise<Stills> {
+  const plan = want.strip;
   try {
-    edl.qc = await inspectRender(output, { width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    edl.qc = await inspectRender(output, { width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration }, { stills: want, log });
     for (const c of edl.qc.checks) if (c.status !== "pass") warnings.push(`Quality check, ${c.label.toLowerCase()}: ${c.detail}`);
   } catch (e) {
     warnings.push(`Quality check could not run: ${errorMessage(e).slice(0, 200)}`);
   }
+  const made = async (f?: string) => (f && (await stat(f).catch(() => null))?.size ? f : undefined);
+  const thumb = await made(want.thumb?.out);
+  const strip = plan && (await made(plan.out)) ? { file: plan.out, count: plan.count, w: plan.w, h: plan.h } : undefined;
+  return { thumb, strip };
 }
+
+/** The file if it's there (the analysis proxy only exists for clips analysed in this job). */
+const existsOr = (file: string) => (existsSync(file) ? file : null);
 
 /**
  * The whole product in one function: raw clips + options -> finished vertical video.
@@ -178,7 +200,7 @@ async function qualityCheck(edl: EDL, output: string, warnings: string[]): Promi
 export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   loadEnv();
   let options = EditOptionsSchema.parse(input.options);
-  let preset = VIBE_PRESETS[options.vibe];
+  let preset = presetFor(options);
   const jobDir = path.resolve(input.jobDir ?? path.join(config.workDir, "jobs", new Date().toISOString().replace(/[:.]/g, "-")));
   const cacheDir = path.join(config.workDir, "cache");
   await mkdir(path.join(jobDir, "proxy"), { recursive: true });
@@ -197,11 +219,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       timingsMs[name] = Math.round(performance.now() - t0);
     }
   };
-  const useGemini = Boolean(config.geminiKey);
-  // Quick AI viewing from frames (Groq vision): when Gemini is slow, out of quota or not set up.
+  // AI viewing from contact sheets of frames (Groq vision); FFmpeg's measurements underneath, and alone without it.
   const useVision = Boolean(config.groqKey) && config.visionModel !== "off";
-  // Planning reads text, so either provider can do it (ai.ts picks the order and falls back).
-  const usePlanner = Boolean(config.geminiKey || config.groqKey);
+  // Planning reads text (the moment list, the transcript, the request): gpt-oss on Groq.
+  const usePlanner = Boolean(config.groqKey);
   const run = limiter(config.concurrency);
 
   // 1. Ingest
@@ -209,7 +230,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   const { assets, warnings: ingestWarnings } = await timed("ingest", () => ingestFiles(input.files, config.concurrency));
   warnings.push(...ingestWarnings);
 
-  // 2. Understand each clip (cached by content hash)
+  // 2. Understand each clip (cached by content hash). Listen first (from the audio, no API, cached): it decides
+  //    which viewer each clip gets.
+  report("analyze", "Listening to your clips", 0.05);
+  const voice = await timed("voice", () => detectVoiceAll(assets, cacheDir, run));
   report("analyze", "Watching your clips", 0.08);
   let analyzed = 0;
   let quotaHit = false;
@@ -217,43 +241,32 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     Promise.all(
       assets.map((asset) =>
         run(async () => {
-          // v2: medium-detail viewing + hook scores. Older cache files are simply re-watched once.
-          // Best first: Gemini watching the video, then the vision model reading frames, then FFmpeg measurements.
-          const geminiCache = path.join(cacheDir, `analysis-gemini-v2-${asset.sha256}.json`);
-          const visionCache = path.join(cacheDir, `analysis-vision-v1-${asset.sha256}.json`);
+          // Vision v2 reads twice as many frames; older vision files are simply read again once.
+          const visionCache = path.join(cacheDir, `analysis-vision-v2-${asset.sha256}.json`);
           const heuristicCache = path.join(cacheDir, `analysis-heuristic-${asset.sha256}.json`);
           const cachedIn = async (file: string) => {
             const c = await readJson<CachedAnalysis>(file);
             return c ? fromCache(asset, c) : null;
           };
-          let result: ClipAnalysis | null = await cachedIn(geminiCache);
-          if (!result && !useGemini) result = useVision ? await cachedIn(visionCache) : await cachedIn(heuristicCache);
+          let result: ClipAnalysis | null = await cachedIn(useVision ? visionCache : heuristicCache);
           if (!result) {
             const proxy = path.join(jobDir, "proxy", `${asset.id}.mp4`);
             await makeProxy(asset, proxy);
-            if (useGemini) {
+            // FFmpeg's measurements (motion, scene cuts, exposure, colour, sound) first: the vision model builds on
+            // them, and they stand in for it when it can't answer.
+            const measured = await analyzeHeuristic(asset, proxy);
+            if (useVision) {
               try {
-                result = await analyzeGemini(asset, proxy, usage, useVision);
-                await writeFile(geminiCache, JSON.stringify(toCache(result)));
+                result = await analyzeVision(asset, proxy, usage, measured);
+                await writeFile(visionCache, JSON.stringify(toCache(result)));
               } catch (e) {
-                if (e instanceof AiUnavailable && e.quota) quotaHit = true;
-                warnings.push(`Gemini couldn't watch ${asset.name}${useVision ? ", used quick AI viewing instead" : ", used basic analysis instead"}: ${errorMessage(e).slice(0, 200)}`);
-              }
-            }
-            if (!result && useVision) {
-              result = await cachedIn(visionCache);
-              if (!result) {
-                try {
-                  result = await analyzeVision(asset, proxy, usage);
-                  await writeFile(visionCache, JSON.stringify(toCache(result)));
-                } catch (e) {
-                  warnings.push(`Quick AI viewing failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
-                }
+                if (/rate.?limit|429|quota/i.test(errorMessage(e))) quotaHit = true;
+                warnings.push(`AI viewing failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
               }
             }
             if (!result) {
-              result = await analyzeHeuristic(asset, proxy);
-              if (!useGemini && !useVision) await writeFile(heuristicCache, JSON.stringify(toCache(result)));
+              result = measured;
+              if (!useVision) await writeFile(heuristicCache, JSON.stringify(toCache(result)));
             }
           }
           report("analyze", `Watched ${++analyzed}/${assets.length} clips`, 0.08 + 0.37 * (analyzed / assets.length));
@@ -263,20 +276,15 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     ),
   );
   const notices = new Set<Notice>();
-  if (!useGemini && !useVision) {
-    warnings.push("No GEMINI_API_KEY or GROQ_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
+  if (!useVision && !usePlanner) {
+    warnings.push("No GROQ_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
     notices.add("no_ai");
   } else if (analyses.some((a) => a.source === "heuristic")) notices.add(quotaHit ? "ai_quota" : "ai_failed");
 
-  // 3. Speech, from the audio first (no API, cached): decides which clips to transcribe when the footage analysis
-  //    is basic, and keeps talking footage whole (cut at pauses) when there's no transcript.
+  // 3. Speech: the audio check above decides which clips to transcribe, and keeps talking footage whole (cut at
+  //    pauses) when there's no transcript.
   report("transcribe", "Listening for speech", 0.46);
-  const voice = await timed("voice", () => detectVoiceAll(assets, cacheDir, run));
-  const speechAssets = assets.filter((a) => {
-    if (!a.hasAudio) return false;
-    const an = analyses.find((x) => x.assetId === a.id)!;
-    return voice.get(a.id)?.speechLike || (an.source === "gemini" && an.hasSpeech);
-  });
+  const speechAssets = assets.filter((a) => a.hasAudio && voice.get(a.id)?.speechLike);
   const { transcribed: transcribedIds, failed } = await timed("transcribe", () => transcribeAll(speechAssets, analyses, cacheDir, jobDir, usage, warnings, run));
 
   // Speech flags from the analyzer are guesses; the transcript is the truth, and the audio is the next best thing.
@@ -295,13 +303,13 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       a.hasSpeech = true;
       for (const s of a.segments) s.hasSpeech = v.phrases.some((p) => overlap(p.start, p.end, s.start, s.end) >= 0.4 * (s.end - s.start));
       notices.add("speech_from_audio");
-    } else if (a.source !== "gemini") {
+    } else {
       // Frames and FFmpeg can't hear: without speech in the audio, nobody talks.
       a.hasSpeech = false;
       for (const s of a.segments) s.hasSpeech = false;
     }
   }
-  const spokeWithoutWords = analyses.some((a) => !transcribedIds.has(a.assetId) && (a.phrases?.length || (a.source === "gemini" && a.hasSpeech)));
+  const spokeWithoutWords = analyses.some((a) => !transcribedIds.has(a.assetId) && a.phrases?.length);
   if (options.captions.enabled && spokeWithoutWords) {
     if (!config.groqKey) {
       warnings.push("No GROQ_API_KEY: captions were skipped.");
@@ -317,9 +325,10 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     const spokenWords = analyses.reduce((s, a) => s + (a.words.length || (a.phrases?.length ?? 0) * 4), 0);
     const ratio = total ? speech / total : 0;
     if (options.autoVibe) {
-      const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : "hype";
+      // Footage nobody talks in takes the reference video's style when there is one.
+      const vibe = ratio > 0.6 && assets.length <= 3 && spokenWords > 20 ? "talking" : ratio > 0.3 && spokenWords > 10 ? "vlog" : (options.reference?.vibe ?? "hype");
       options = { ...options, vibe, autoVibe: false, ...(options.captionsAuto ? { captions: { ...options.captions, style: VIBE_PRESETS[vibe].defaultCaption } } : {}) };
-      preset = VIBE_PRESETS[vibe];
+      preset = presetFor(options);
     }
     if (options.autoLength) {
       const usable = analyses.reduce((s, a) => s + a.segments.filter((x) => x.quality >= 0.25).reduce((q, x) => q + (x.end - x.start), 0), 0);
@@ -351,6 +360,9 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       reply = f.reply;
     }
     if (r.instruction) {
+      // Caption language, size and place and the finishing switches are set straight from the words ("captions in
+      // Spanish", "bigger captions", "no emojis"), whichever editor answers the rest.
+      patch = mergePatch(patch, quickTweaks(r.instruction, options).patch);
       let aiError: string | null = null;
       if (usePlanner) {
         try {
@@ -388,26 +400,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     // A new style brings its own captions unless the user chose a caption style.
     if (patch.captions?.style) options = { ...options, captionsAuto: false };
     else if (patch.vibe && captionsWereAuto) options = { ...options, captions: { ...options.captions, style: VIBE_PRESETS[options.vibe].defaultCaption } };
-    preset = VIBE_PRESETS[options.vibe];
-  }
-
-  // 4b. Studio sound (opt-in): the voice isolator cleans each talking clip once (cached by file hash).
-  if (voiceIsolationOn() && preset.keepSpeech) {
-    report("transcribe", "Cleaning up the voice", 0.5);
-    await timed("isolate", () =>
-      Promise.all(
-        speechAssets.map((a) =>
-          run(async () => {
-            try {
-              const f = await isolatedVoice(a, cacheDir, jobDir);
-              if (f) a.cleanAudio = f;
-            } catch (e) {
-              warnings.push(`Studio sound failed for ${a.name}, kept the original sound: ${errorMessage(e).slice(0, 160)}`);
-            }
-          }),
-        ),
-      ),
-    );
+    preset = presetFor(options);
   }
 
   // 5. Music
@@ -470,7 +463,17 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   edl.sources = sourcesOf(assets);
   // The finishing layer: key words in colour, zooms on them, emojis, and B-roll when something visual is named.
   report("plan", "Adding zooms, emojis and B-roll", 0.53);
-  const enhanced = await timed("enhance", () => enhanceEdl(edl, options, warnings));
+  // Meanwhile, crops that follow the speaker in clips wider than the frame (the model on the CPU while B-roll is
+  // searched for online).
+  const [enhanced] = await Promise.all([
+    timed("enhance", () => enhanceEdl(edl, options, warnings)),
+    timed("track", () =>
+      followSpeakers(edl, assets, { cacheDir, tmpDir: jobDir, proxy: (a) => existsOr(path.join(jobDir, "proxy", `${a.id}.mp4`)) }).catch((e) => {
+        warnings.push(`Couldn't follow the speaker: ${errorMessage(e).slice(0, 200)}`);
+        return null;
+      }),
+    ),
+  ]);
   if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
   // Talking edits are as long as what's said (pauses and fillers removed), so a shorter result is expected there.
   if (edl.duration < options.length - 1 && !edl.talking) {
@@ -479,21 +482,30 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
   await writeFile(path.join(jobDir, "analysis.json"), JSON.stringify(analyses, null, 2));
 
-  // 7. Render
+  // 7. Render (the editor plays the planned edit live meanwhile)
+  await Promise.resolve(input.onPlanned?.(edl, options)).catch((e) => console.warn(`[plan] couldn't share the planned edit: ${errorMessage(e)}`));
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.55);
-  await timed("render", () =>
-    renderEdl(edl, assets, edl.words ?? [], jobDir, output, (done, total) =>
-      report("render", `Rendering ${done}/${total}`, 0.55 + 0.43 * (done / total)),
+  const want = await stillsFor(edl, output);
+  const rendered = await timed("render", () =>
+    renderEdl(
+      edl,
+      assets,
+      edl.words ?? [],
+      jobDir,
+      output,
+      (done, total) => report("render", `Rendering ${done}/${total}`, 0.55 + 0.43 * (done / total)),
+      { cache: input.renderCache, qc: { stills: want } },
     ),
   );
+  for (const [k, v] of Object.entries(rendered.timings)) timingsMs[`render.${k}`] = v;
   report("render", "Checking the video", 0.99);
-  await timed("qc", () => qualityCheck(edl, output, warnings));
+  const stills = await timed("qc", () => qualityCheck(edl, output, warnings, want, rendered.qcLog));
   // Saved again with what the render added (the effects it placed, the quality report).
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
 
   const costUsd = estimateCost(usage);
-  const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply };
+  const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply, clipHashes: assets.map((a) => a.sha256), stills };
   await writeFile(
     path.join(jobDir, "report.json"),
     JSON.stringify({ output, options, timingsMs, usage, costUsd, warnings, planner: edl.planner, shots: edl.shots.length }, null, 2),
@@ -507,7 +519,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
 type Run = <T>(fn: () => Promise<T>) => Promise<T>;
 
 export const sourcesOf = (assets: Asset[]): NonNullable<EDL["sources"]> =>
-  assets.map((a) => ({ id: a.id, name: a.name, duration: round3(a.duration), width: a.width, height: a.height, hasAudio: a.hasAudio }));
+  assets.map((a) => ({ id: a.id, name: a.name, duration: round3(a.duration), width: a.width, height: a.height, hasAudio: a.hasAudio, fps: round3(a.fps) }));
 
 /** Speech found from the audio of every clip that has sound (cached by file hash). */
 async function detectVoiceAll(assets: Asset[], cacheDir: string, run: Run): Promise<Map<string, VoiceResult>> {
@@ -571,13 +583,6 @@ async function transcribeAll(
 }
 
 /** Later corrections of the same word replace earlier ones. */
-function mergeCaptionEdits(base: CaptionEdit[], next: CaptionEdit[]): CaptionEdit[] {
-  const key = (e: CaptionEdit) => `${e.assetId}@${Math.round(e.start * 100)}`;
-  const map = new Map(base.map((e) => [key(e), e]));
-  for (const e of next) map.set(key(e), { ...e, text: e.text.trim().slice(0, 60) });
-  return [...map.values()].slice(-3000);
-}
-
 /* ---------------- hand edits (timeline editor / agent timeline ops) ---------------- */
 
 export interface ManualEditInput {
@@ -588,7 +593,24 @@ export interface ManualEditInput {
   edit: ManualEdit;
   output?: string;
   jobDir?: string;
+  /** The project's render cache folder (see EditJobInput). */
+  renderCache?: string;
   onProgress?: (p: Progress) => void;
+  /** Longest timeline that may be rendered, in seconds (checked after clamping, before anything is rendered). */
+  maxSeconds?: number;
+  /** The new edit is derived and about to render (see EditJobInput.onPlanned). */
+  onPlanned?: EditJobInput["onPlanned"];
+}
+
+/** A hand edit whose timeline is longer than the cap (lib/actions.ts refuses these before they are queued, too). */
+export class TimelineTooLong extends Error {
+  constructor(
+    public readonly seconds: number,
+    public readonly maxSeconds: number,
+  ) {
+    super(`The timeline is ${Math.round(seconds)} s long. Videos can be up to ${maxSeconds} s: trim or remove some shots.`);
+    this.name = "TimelineTooLong";
+  }
 }
 
 /**
@@ -616,61 +638,25 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   let t0 = performance.now();
   const { assets } = await ingestFiles(input.files, config.concurrency);
   timingsMs.ingest = Math.round(performance.now() - t0);
-  const byId = new Map(assets.map((a) => [a.id, a]));
-  // Voices the isolator already cleaned stay clean in hand edits (no new isolator calls here).
-  if (voiceIsolationOn()) for (const a of assets) if (existsSync(path.join(cacheDir, `voice-iso-${a.sha256}.wav`))) a.cleanAudio = path.join(cacheDir, `voice-iso-${a.sha256}.wav`);
 
-  if (edit.captions) options = { ...options, captions: { ...options.captions, ...edit.captions }, captionsAuto: edit.captions.style ? false : options.captionsAuto };
-  if (edit.captionEdits?.length) options = { ...options, captionEdits: mergeCaptionEdits(options.captionEdits, edit.captionEdits) };
-  if (edit.aspect) options = { ...options, aspect: edit.aspect };
-  if (edit.sfx !== undefined) options = { ...options, sfx: edit.sfx };
-  if (edit.finish) options = { ...options, ...edit.finish };
-
-  // Music first, because turning it off brings back the sound of every clip.
-  let music = prev.music;
-  let originalAudioVolume = prev.originalAudioVolume;
-  if (edit.music?.enabled === false && music) {
-    music = null;
-    originalAudioVolume = 1;
-    options = { ...options, music: "original" };
-  } else if (edit.music?.reroll || (edit.music?.enabled && !music)) {
-    if (edit.music.reroll) options = { ...options, musicSeed: options.musicSeed + 1 };
-    const total = (edit.shots ?? prev.shots).reduce((s, x) => s + shotDuration(x), 0);
-    const m = await chooseMusic({ ...options, music: "auto", length: clamp(Math.round(total), 5, 180) }, VIBE_PRESETS[options.vibe]);
-    if (m) {
-      music = { ...m.music, volume: music?.volume ?? m.music.volume };
-      options = { ...options, music: "auto" };
-      originalAudioVolume = VIBE_PRESETS[options.vibe].originalAudioVolume;
-    } else {
-      notices.add("no_music_library");
-      warnings.push("Music library is empty: no track to add.");
-    }
+  // The new cut: options, music and shots exactly as arranged, clamped to the clips (engine/derive.ts, which the editor's
+  // preview runs too). A new track ("new music", or music turned back on) is picked here: its beat grid comes with it.
+  const sources = assets.map((a) => ({ id: a.id, duration: a.duration, hasAudio: a.hasAudio }));
+  const picked = musicWanted(prev, edit) ? pickForEdit(await loadTracks(config.musicDir), prev, options, edit) : undefined;
+  const cut = deriveCut(prev, options, edit, sources, picked);
+  options = cut.options;
+  if (cut.musicMissing) {
+    notices.add("no_music_library");
+    warnings.push("Music library is empty: no track to add.");
   }
-  if (music && edit.music?.volume !== undefined) music = { ...music, volume: edit.music.volume };
-  if (edit.originalAudioVolume !== undefined) originalAudioVolume = edit.originalAudioVolume;
-
-  // Shots exactly as arranged, clamped to the source clips.
-  const shots: Shot[] = [];
-  for (const raw of edit.shots ?? prev.shots) {
-    const asset = byId.get(raw.assetId);
-    if (!asset) continue;
-    const s: Shot = { ...raw, speed: clamp(raw.speed || 1, 0.5, 2) };
-    s.in = round3(clamp(Math.min(raw.in, raw.out), 0, asset.duration));
-    s.out = round3(clamp(Math.max(raw.in, raw.out), 0, asset.duration));
-    if (shotDuration(s) < 0.2) continue;
-    // No music any more: every clip plays its own sound (unless this edit set sound per shot).
-    if (!music && !edit.shots) s.keepAudio = true;
-    if (!asset.hasAudio) s.keepAudio = false;
-    shots.push(s);
-  }
-  if (!shots.length) throw new Error("The timeline has no clips left. Add at least one clip.");
-  shots[0]!.transitionIn = "cut";
-  const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
+  const duration = cut.duration;
+  if (input.maxSeconds && duration > input.maxSeconds + 0.5) throw new TimelineTooLong(duration, input.maxSeconds);
 
   // Transcripts for the clips whose sound is heard (cache first; transcribed once if captions are on).
   report("transcribe", "Loading captions", 0.12);
   const analyses: Array<Pick<ClipAnalysis, "assetId" | "words">> = assets.map((a) => ({ assetId: a.id, words: [] }));
-  const heard = assets.filter((a) => a.hasAudio && shots.some((s) => s.assetId === a.id && s.keepAudio));
+  const heardIds = new Set(heardSources(cut, sources).map((a) => a.id));
+  const heard = assets.filter((a) => heardIds.has(a.id));
   t0 = performance.now();
   const voice = options.captions.enabled ? await detectVoiceAll(heard, cacheDir, run) : new Map<string, VoiceResult>();
   const needWords = heard.filter((a) => existsSync(path.join(cacheDir, `words-${a.sha256}.json`)) || (options.captions.enabled && voice.get(a.id)?.speechLike));
@@ -680,42 +666,32 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     notices.add(config.groqKey ? "asr_failed" : "no_asr");
   }
 
-  const size = outputSize(options.aspect, options.resolution);
-  // Text that now runs past the end (the video got shorter) slides back to end with the video instead of vanishing.
-  const fitted = (edit.graphics ?? prev.graphics ?? []).map((g) => {
-    const len = Math.max(0.5, g.end - g.start);
-    return g.end > duration && g.type !== "progress" ? { ...g, start: Math.max(0, duration - len), end: duration } : g;
-  });
-  const graphics = sanitizeGraphics(fitted, duration, "rich", prev.talking ?? false);
-  const edl: EDL = {
-    ...prev,
-    ...size,
-    duration,
-    shots,
-    texts: [],
-    graphics,
-    sfx: options.sfx,
-    music,
-    originalAudioVolume,
-    captions: options.captions,
-    watermark: options.watermark,
-    sources: sourcesOf(assets),
-    strip: undefined,
-    manual: true,
-  };
-  edl.words = timelineWords(edl, analyses, options.captionEdits);
-  // Zooms, emojis and key words follow the new cut; B-roll keeps its footage and follows its words (no new searches).
-  if (edl.talking) {
-    const enhanced = await enhanceEdl(edl, options, warnings, { fetch: edit.finish?.broll === true });
+  const edl = deriveEdl(prev, cut, edit, { sources: sourcesOf(assets), analyses, emojis: emojiAvailable() });
+  // Shots the speaker-following hasn't looked at yet (footage the edit added, or every shot after a format change).
+  t0 = performance.now();
+  await followSpeakers(edl, assets, { cacheDir, tmpDir: jobDir, redo: (s) => !tracked(s) }).catch((e) => warnings.push(`Couldn't follow the speaker: ${errorMessage(e).slice(0, 200)}`));
+  timingsMs.track = Math.round(performance.now() - t0);
+  // B-roll turned on: search for footage again (the derive step only re-times footage the edit already had).
+  if (edl.talking && edit.finish?.broll === true) {
+    edl.broll = prev.broll;
+    const enhanced = await enhanceEdl(edl, options, warnings, { fetch: true });
     if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
   }
+  await Promise.resolve(input.onPlanned?.(edl, options)).catch((e) => console.warn(`[edit] couldn't share the new edit: ${errorMessage(e)}`));
 
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.2);
   t0 = performance.now();
-  await renderEdl(edl, assets, edl.words, jobDir, output, (done, total) => report("render", `Rendering ${done}/${total}`, 0.2 + 0.79 * (done / total)));
+  const want = await stillsFor(edl, output);
+  const rendered = await renderEdl(edl, assets, edl.words ?? [], jobDir, output, (done, total) => report("render", `Rendering ${done}/${total}`, 0.2 + 0.79 * (done / total)), {
+    cache: input.renderCache,
+    qc: { stills: want },
+  });
   timingsMs.render = Math.round(performance.now() - t0);
-  await qualityCheck(edl, output, warnings);
+  for (const [k, v] of Object.entries(rendered.timings)) timingsMs[`render.${k}`] = v;
+  t0 = performance.now();
+  const stills = await qualityCheck(edl, output, warnings, want, rendered.qcLog);
+  timingsMs.qc = Math.round(performance.now() - t0);
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
   report("done", "Done", 1);
   return {
@@ -730,5 +706,7 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     notices: [...notices],
     options,
     reply: edit.summary ? `Done: ${edit.summary}` : "Applied your changes.",
+    clipHashes: assets.map((a) => a.sha256),
+    stills,
   };
 }

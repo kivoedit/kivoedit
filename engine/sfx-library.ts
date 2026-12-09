@@ -3,38 +3,25 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config";
 import { analyse, audibleStart, finish, loudness150, readWav, rng, writeWav, type Stereo } from "./dsp";
-import { CATEGORY, INTENSITY_DB, isCategory, SOUND_CATEGORIES, type Intensity, type SoundCategory } from "./sfx-catalog";
+import { CATEGORY, isCategory, SOUND_CATEGORIES, type Intensity, type SoundCategory } from "./sfx-catalog";
+import type { SoundFile } from "./sfx-plan";
 import { DESIGNS } from "./sfx-synth";
 
 /**
  * The sound library the effects mix draws from. Three sources fill the same categories, best first:
  *
- *  pro      assets/sfx/pro: sounds generated once with ElevenLabs (scripts/sfx-library.ts), if the user made them
+ *  pro      assets/sfx/pro: a sound pack KivoEdit owns (commissioned with the copyright transferred, or made in-house),
+ *           listed in its manifest.json
  *  kit      assets/sfx/wyzowl: SFX Kit by Wyzowl, 320 sounds, CC0 (scripts/sfx-kit.ts downloads it, checksummed),
  *           each with its sync point, loudness and how far it comes down under speech
- *  builtin  sounds designed in code (engine/sfx-synth.ts), generated once into the work dir: the floor that always works
+ *  builtin  sounds designed in code (engine/sfx-synth.ts), generated once into the work dir for the categories the
+ *           others don't cover: the floor that always works
  *
  * Every sound carries where its hit is (sync) and how loud it is (lufs, the kit's scale), so the mixer can place and
- * level a sound from any source the same way.
+ * level a sound from any source the same way. Picking and levelling live in engine/sfx-plan.ts (pure), which the
+ * editor's preview shares.
  */
-export interface SoundFile {
-  id: string;
-  category: SoundCategory;
-  file: string;
-  duration: number;
-  /** Seconds into the file that meet the moment (the hit, the end of a build, the start of a sequence). */
-  sync: number;
-  /** Loudest 150 ms, K-weighted (LUFS). */
-  lufs: number;
-  /** dB to come down where the sound's body overlaps speech. */
-  underVoice: number;
-  intensity: Intensity;
-  source: "pro" | "kit" | "builtin" | "ai";
-  /** Playback-rate range that still sounds right (tuned sounds are [1, 1]). */
-  rate: [number, number];
-  /** For build-ups: the length of moment it fits (its sync point for risers, its length for runs). */
-  fits: number;
-}
+export { levelGain, ORDERED, pickSound, type PickOptions, type SoundFile } from "./sfx-plan";
 
 /* ---------------- SFX Kit mapping (kit id → our category and intensity) ---------------- */
 
@@ -99,9 +86,6 @@ const INT: Record<string, Intensity> = { s: "soft", m: "medium", h: "hard" };
 /** Every kit sound the editor uses (scripts/sfx-kit.ts downloads these). */
 export const kitIds = () => [...new Set(Object.values(KIT_MAP).flatMap((v) => (v ?? "").split(/\s+/).filter(Boolean).map((e) => e.split(":")[0]!)))];
 
-/** Categories whose sounds are played in order (list steps rise in pitch), not picked at random. */
-export const ORDERED = new Set<SoundCategory>(["step"]);
-
 interface KitRecord {
   id: string;
   file: string;
@@ -149,7 +133,7 @@ async function loadKit(): Promise<SoundFile[]> {
   return out;
 }
 
-/** A sound made by scripts/sfx-library.ts (ElevenLabs), described in assets/sfx/pro/manifest.json. */
+/** A sound in our own pack, described in assets/sfx/pro/manifest.json (sync and lufs measured like the kit's). */
 interface ProRecord {
   id: string;
   category: string;
@@ -193,29 +177,49 @@ export function measure(st: Stereo, category: SoundCategory): { sync: number; lu
   return { sync: Math.round(sync * 1000) / 1000, lufs: Math.round(loudness150(st) * 10) / 10, duration: Math.round(a.duration * 1000) / 1000 };
 }
 
-async function loadBuiltin(): Promise<SoundFile[]> {
-  const dir = path.join(config.workDir, `sfx-builtin-v${BUILTIN_VERSION}`);
-  const manifest = path.join(dir, "manifest.json");
-  if (existsSync(manifest)) {
-    const list = JSON.parse(await readFile(manifest, "utf8")) as SoundFile[];
-    if (list.every((s) => existsSync(s.file))) return list;
-  }
-  await mkdir(dir, { recursive: true });
-  const list: SoundFile[] = [];
+/** The seed each built-in sound has always been made with (one per variant, in catalogue order), so a sound is the
+ * same whichever categories are generated. */
+function builtinSeed(category: SoundCategory, variant: number): number {
   let seed = 1;
-  for (const cat of SOUND_CATEGORIES) {
+  for (const c of SOUND_CATEGORIES) {
+    if (c === category) return seed + variant;
+    seed += DESIGNS[c]?.variants ?? 0;
+  }
+  return seed + variant;
+}
+
+/**
+ * Built-in sounds for the given categories, generated once per machine and kept in the work dir. Only categories no
+ * other source covers are asked for: with the kit installed that's the handful it lacks (scratch, slide-up,
+ * heartbeat, drumroll, crash); without it, everything.
+ */
+async function loadBuiltin(categories: SoundCategory[]): Promise<SoundFile[]> {
+  const dir = path.join(config.workDir, `sfx-builtin-v${BUILTIN_VERSION}`);
+  await mkdir(dir, { recursive: true });
+  const out: SoundFile[] = [];
+  for (const cat of categories) {
     const d = DESIGNS[cat];
     if (!d) continue;
+    const manifest = path.join(dir, `${cat}.json`);
+    if (existsSync(manifest)) {
+      const list = JSON.parse(await readFile(manifest, "utf8")) as SoundFile[];
+      if (list.length && list.every((s) => existsSync(s.file))) {
+        out.push(...list);
+        continue;
+      }
+    }
+    const list: SoundFile[] = [];
     for (let v = 0; v < d.variants; v++) {
-      const st = finish(d.make(rng(seed++ * 7919), v));
+      const st = finish(d.make(rng(builtinSeed(cat, v) * 7919), v));
       const m = measure(st, cat);
       const file = path.join(dir, `${cat}-${v + 1}.wav`);
       await writeWav(file, st);
       list.push({ id: `builtin:${cat}-${v + 1}`, category: cat, file, ...m, underVoice: -3, intensity: "medium", source: "builtin", rate: [0.94, 1.06], fits: CATEGORY[cat].align === "peak" ? m.sync : m.duration });
     }
+    await writeFile(manifest, JSON.stringify(list, null, 1));
+    out.push(...list);
   }
-  await writeFile(manifest, JSON.stringify(list, null, 1));
-  return list;
+  return out;
 }
 
 /* ---------------- the library ---------------- */
@@ -232,7 +236,9 @@ let loading: Promise<SoundLibrary> | null = null;
 /** Loaded once per process. The best source that has a category serves it; the others are not mixed in. */
 export function soundLibrary(): Promise<SoundLibrary> {
   loading ??= (async () => {
-    const [pro, kit, builtin] = await Promise.all([loadPro().catch(() => []), loadKit().catch(() => []), loadBuiltin()]);
+    const [pro, kit] = await Promise.all([loadPro().catch(() => []), loadKit().catch(() => [])]);
+    const covered = new Set([...pro, ...kit].map((s) => s.category));
+    const builtin = await loadBuiltin(SOUND_CATEGORIES.filter((c) => !covered.has(c)));
     const byCategory = new Map<SoundCategory, SoundFile[]>();
     for (const source of [pro, kit, builtin]) {
       for (const s of source) {
@@ -243,7 +249,7 @@ export function soundLibrary(): Promise<SoundLibrary> {
       }
     }
     const sounds = [...byCategory.values()].flat();
-    const counts = { pro: 0, kit: 0, builtin: 0, ai: 0 } as Record<SoundFile["source"], number>;
+    const counts = { pro: 0, kit: 0, builtin: 0 } as Record<SoundFile["source"], number>;
     for (const s of sounds) counts[s.source]++;
     return { sounds, byCategory, counts };
   })();
@@ -256,49 +262,6 @@ export function soundLibrary(): Promise<SoundLibrary> {
 /** For tests: forget the loaded library (after adding the kit, say). */
 export function resetSoundLibrary() {
   loading = null;
-}
-
-export interface PickOptions {
-  intensity?: Intensity;
-  /** Length of moment to fit (risers, count-ups, typing). */
-  span?: number;
-  /** Position in a sequence (ORDERED categories). */
-  index?: number;
-  random: () => number;
-  /** Sounds used recently, to avoid back-to-back repeats. */
-  recent?: string[];
-}
-
-/** The sound for a category: right intensity, best fit for the moment, not the one just used. Falls back along CATEGORY[c].fallback. */
-export function pickSound(lib: SoundLibrary, category: SoundCategory, o: PickOptions): SoundFile | null {
-  let cat: SoundCategory | undefined = category;
-  for (let hops = 0; cat && hops < 5; hops++) {
-    const list = lib.byCategory.get(cat);
-    if (list?.length) {
-      if (ORDERED.has(cat)) return list[(o.index ?? 0) % list.length]!;
-      const want = o.intensity ?? "medium";
-      const ranked = [...list].sort((a, b) => score(a) - score(b));
-      function score(s: SoundFile) {
-        const tier = s.intensity === want ? 0 : (s.intensity === "medium" || want === "medium") ? 1 : 2.5;
-        const fit = o.span ? Math.abs(Math.log(Math.max(0.05, s.fits) / Math.max(0.05, o.span))) * 2 : 0;
-        const repeat = o.recent?.includes(s.id) ? 1.2 + (o.recent.indexOf(s.id) === o.recent.length - 1 ? 2 : 0) : 0;
-        return tier + fit + repeat;
-      }
-      // Among the equally good ones, vary.
-      const best = score(ranked[0]!);
-      const pool = ranked.filter((s) => score(s) <= best + 0.35);
-      return pool[Math.floor(o.random() * pool.length)]!;
-    }
-    cat = CATEGORY[cat].fallback;
-  }
-  return null;
-}
-
-/** Gain (dB) that brings a sound onto the kit's loudness scale for its category and intensity. */
-export function levelGain(s: SoundFile, category: SoundCategory, intensity: Intensity = "medium"): number {
-  // Kit sounds are already matched to each other; their intensity tiers are deliberate.
-  if (s.source === "kit") return s.intensity === intensity ? 0 : Math.max(-4, Math.min(4, INTENSITY_DB[intensity] - INTENSITY_DB[s.intensity]));
-  return CATEGORY[category].level + INTENSITY_DB[intensity] - s.lufs;
 }
 
 /* ---------------- decoding (cached per process) ---------------- */

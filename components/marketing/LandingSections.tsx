@@ -1,9 +1,9 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
-import { VIBE_PRESETS } from "@/engine/presets";
-import { FORMATS } from "@/lib/formats";
-import { PLANS, TRIAL } from "@/lib/plans";
+import { effectsOf, FORMATS, TEMPLATE_CATEGORIES } from "@/lib/formats";
+import { CAPTION_LANGUAGES } from "@/engine/types";
+import { maxClipsFree, maxClipsPaid, PLANS, TRIAL } from "@/lib/plans";
 import showcase from "@/lib/showcase.json";
 import { LogoMark } from "../art";
 import { IconArrowRight, IconArrowUpRight, IconCheck, IconSpark, IconUpload } from "../icons";
@@ -15,8 +15,6 @@ import { clipById } from "./showcase-data";
 
 /* ======================= 3. Videos edited by KivoEdit ======================= */
 
-const GFX: Record<string, string> = { off: "Off", subtle: "Subtle", rich: "Rich" };
-
 export function Showcase() {
   const items: ShowcaseItem[] = FORMATS.filter((f) => f.clip && clipById(f.clip)).map((f) => {
     const clip = clipById(f.clip!)!;
@@ -27,10 +25,10 @@ export function Showcase() {
       src: clip.src,
       poster: clip.poster,
       facts: [
-        ["Style", f.vibe === "auto" ? "AI picks" : VIBE_PRESETS[f.vibe].label],
+        ["Template", TEMPLATE_CATEGORIES.find((c) => c.id === f.category)?.label ?? (f.mode === "enhance" ? "Your own cut" : "AI picks")],
+        ["Effects", effectsOf(f)],
         ["Captions", f.captions === "auto" ? "AI picks" : CAPTION_STYLES[f.captions].label],
         ["Length", f.length === "auto" ? "Fits your footage" : `${f.length} seconds`],
-        ["Motion graphics", GFX[f.graphics] ?? f.graphics],
       ],
       href: login(`/app?format=${f.id}`),
     };
@@ -44,7 +42,7 @@ export function Showcase() {
             Videos edited by <span className="accent">KivoEdit</span>
           </>
         }
-        sub="Every clip here is a real KivoEdit export of free stock footage. Turn the sound on to hear the music and the cuts."
+        sub="Pick a template, drop your footage, get this. Every clip is a real KivoEdit export of free stock footage: turn the sound on to hear the music and the cuts."
         className="mb-8 px-5 sm:mb-10"
       />
       <div data-reveal>
@@ -54,7 +52,7 @@ export function Showcase() {
   );
 }
 
-/* ======================= 4. Three steps, each with a live mock-up (clippfy.pro's workflow cards) ======================= */
+/* ======================= 4. Three steps, each with a live mock-up ======================= */
 
 function Illus({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cx("illus relative h-[230px] overflow-hidden rounded-[18px] border border-edge bg-white", className)}>{children}</div>;
@@ -70,7 +68,7 @@ function UploadIllus() {
           <IconUpload className="size-[18px]" />
         </span>
         <p className="mt-2.5 text-[13.5px] font-semibold text-snow">Drop clips or paste a link</p>
-        <p className="mt-0.5 text-[11.5px] text-faint">Phone videos · Google Drive · up to 30 clips</p>
+        <p className="mt-0.5 text-[11.5px] text-faint">Phone videos · Google Drive · Dropbox</p>
       </div>
       {thumbs.map((id, i) => {
         const clip = clipById(id);
@@ -178,9 +176,9 @@ function PostIllus() {
 }
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
-  { title: "Drop your raw clips", text: "Phone videos, a podcast or a Google Drive link. Up to 30 clips at once.", art: <UploadIllus /> },
-  { title: "KivoEdit edits everything", text: "Cuts, captions, music, a hook and motion graphics, in about two minutes.", art: <EditIllus /> },
-  { title: "Download and post", text: "Export in 9:16, 1:1 or 16:9. Ask for changes in plain words, any time.", art: <PostIllus /> },
+  { title: "Drop your raw clips", text: `Phone videos, a podcast or a Google Drive link. Up to ${maxClipsPaid()} clips at once (${maxClipsFree()} on Free).`, art: <UploadIllus /> },
+  { title: "Pick a template, or just say it", text: "Car edit, podcast clip, film look and more, or describe the edit in plain words. Cuts, captions, music and effects in about 2 minutes.", art: <EditIllus /> },
+  { title: "Download and post", text: `Export in 9:16, 1:1 or 16:9, with captions in ${CAPTION_LANGUAGES.length} languages. Ask for changes in plain words, any time.`, art: <PostIllus /> },
 ];
 
 export function Steps({ signedIn }: { signedIn: boolean }) {
@@ -213,7 +211,7 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
   );
 }
 
-/* ======================= Try it for $1 (clippfy.pro's trial card, with real facts instead of a countdown) ======================= */
+/* ======================= Try it for $1 (a trial card with real facts, no countdown) ======================= */
 
 /** The one $1 offer on the site: it leads the pricing section, above the monthly plans. */
 export function TrialCard({ signedIn }: { signedIn: boolean }) {
@@ -255,7 +253,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
             ))}
           </div>
           <ul className="mt-6 grid gap-x-4 gap-y-2.5 text-[14px] text-fog sm:grid-cols-2">
-            {["All 12 caption styles", "Full editor and AI chat", "Music and motion graphics", "Changes in plain words"].map((t) => (
+            {["Every template and caption style", "Full editor and AI chat", "Shorts from long videos", "Changes in plain words"].map((t) => (
               <li key={t} className="flex items-center gap-2">
                 <IconCheck className="size-4 shrink-0 text-snow" />
                 {t}

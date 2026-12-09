@@ -6,15 +6,60 @@ export const ANIMATION_LEVELS = ["minimal", "medium", "max"] as const;
 export const LENGTHS = [15, 30, 45, 60, 90] as const;
 export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
-/** Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. */
-export const DESIGNS = ["depth", "halo", "studio", "explainer", "ribbon", "collage"] as const;
+/**
+ * Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. Depth word and
+ * its slam and gold variants put giant words behind the head; halo, studio, explainer, ribbon and collage put a whole
+ * designed scene behind and around the person.
+ */
+export const DESIGNS = ["depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
-export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch"] as const;
+export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 export const GRAPHICS_LEVELS = ["off", "subtle", "rich"] as const;
 export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
+/** Languages captions can be translated into (engine/translate.ts): the ones the caption fonts can draw. */
+export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"] as const;
+export type CaptionLanguage = (typeof CAPTION_LANGUAGES)[number];
+export const LANGUAGE_NAMES: Record<CaptionLanguage, string> = { en: "English", es: "Spanish", pt: "Portuguese", fr: "French", de: "German", it: "Italian", id: "Indonesian", hi: "Hindi" };
 export type CaptionPosition = (typeof CAPTION_POSITIONS)[number];
+/** Colour grades a template can ask for instead of its style's own (engine/presets.ts GRADES). */
+export const GRADE_IDS = ["teal", "film", "punch", "mono", "neon"] as const;
+export type GradeId = (typeof GRADE_IDS)[number];
+
+/**
+ * Velocity ramp (montage shots without their own sound): the shot races in at high speed, then drops into slow motion
+ * for the rest of it, so every cut lands like a hit. Speeds over fractions of the shot's OUTPUT time.
+ */
+export const VELOCITY: ReadonlyArray<{ frac: number; speed: number }> = [
+  { frac: 0.28, speed: 2.6 },
+  { frac: 0.14, speed: 1.2 },
+  { frac: 0.58, speed: 0.42 },
+];
+/** Seconds of footage a velocity shot uses per second on screen. */
+export const VELOCITY_GAIN = VELOCITY.reduce((s, p) => s + p.frac * p.speed, 0);
+
+/** The editing effects a template turns on (engine/finalize.ts and engine/render.ts carry them out). */
+export const FxSchema = z.object({
+  /** Velocity ramps on the montage shots. */
+  velocity: z.boolean().default(false),
+  /** A white flash on every bar of the music. */
+  flash: z.boolean().default(false),
+  /** A camera shake on every beat. */
+  shake: z.boolean().default(false),
+  /** Black cinema bars at the top and bottom. */
+  letterbox: z.boolean().default(false),
+  /** Character intro: the opening shot freezes on a beat, the subject is cut out with a white outline over a dark copy of the frame, and the title slams in. */
+  intro: z.boolean().default(false),
+  /** Beat outline: a glowing outline around the person that flashes on every beat. */
+  outline: z.boolean().default(false),
+  /** Clone trail: copies of the person trail behind them on the drop. */
+  clones: z.boolean().default(false),
+  /** A colour grade instead of the style's own. */
+  grade: z.enum(GRADE_IDS).optional().catch(undefined),
+});
+export type Fx = z.infer<typeof FxSchema>;
+export const NO_FX: Fx = { velocity: false, flash: false, shake: false, letterbox: false, intro: false, outline: false, clones: false };
 
 /** A caption word the user corrected (or removed with text ""), keyed by where it is spoken in the source clip. */
 export const CaptionEditSchema = z.object({ assetId: z.string().max(16), start: z.number().min(0), text: z.string().max(60) });
@@ -26,6 +71,8 @@ export const CaptionsSchema = z.object({
   position: z.enum(CAPTION_POSITIONS).default("bottom"),
   /** Size multiplier on the style's own size. */
   size: z.number().min(0.6).max(1.6).default(1),
+  /** Show the captions translated into this language (unset = the language spoken). */
+  language: z.enum(CAPTION_LANGUAGES).optional().catch(undefined),
 });
 
 export type Vibe = (typeof VIBES)[number];
@@ -60,8 +107,8 @@ export const EditOptionsSchema = z.object({
   note: z.string().max(1000).optional(),
   /** The chosen format's style brief ("Gym montage: hard cuts on every beat..."): guidance, never text to show. */
   brief: z.string().max(500).optional(),
-  /** A designed look around the person (none = the classic graphics). */
-  design: z.enum(["none", ...DESIGNS]).default("none"),
+  /** A designed look around the person (none = the classic graphics). Retired looks on saved edits become none. */
+  design: z.enum(["none", ...DESIGNS]).default("none").catch("none"),
   resolution: z.enum(["720p", "1080p"]).default("1080p"),
   aspect: z.enum(ASPECTS).default("9:16"),
   watermark: z.boolean().default(false),
@@ -73,6 +120,8 @@ export const EditOptionsSchema = z.object({
   captionsAuto: z.boolean().default(false),
   /** Enhance mode: keep the user's cut (order and timing) and only add captions, zooms, graphics and audio polish. */
   keepCut: z.boolean().default(false),
+  /** One Short cut from a longer video: a single self-contained moment (each Short of a batch avoids the others' footage through `exclude`). */
+  shorts: z.boolean().default(false),
   /** Title style override (otherwise the style's own look decides). */
   hookStyle: z.enum(["box", "poster", "cinema", "marker", "comic"]).optional(),
   /** Stock B-roll cut over the speaker when they name something you can see (needs a Pexels/Pixabay key or BROLL_DIR). */
@@ -81,6 +130,16 @@ export const EditOptionsSchema = z.object({
   emojis: z.boolean().default(true),
   /** Zooms that land on key words in talking videos. */
   zooms: z.boolean().default(true),
+  /** A template's editing effects: velocity ramps, beat flashes and shakes, cinema bars, its own grade. */
+  fx: FxSchema.default(NO_FX),
+  /** A template's music feel ("phonk"): tracks with that mood are picked first. */
+  musicMood: z.string().max(24).optional(),
+  /** "Edit like this video": typical seconds per shot of the user's reference; montage shots follow it instead of the style's own pacing. */
+  pace: z.number().min(0.3).max(8).optional(),
+  /** The transitions the reference uses: the edit picks only from these (plain cuts always allowed). */
+  transitions: z.array(z.enum(TRANSITIONS)).max(8).optional(),
+  /** The reference video the style came from (engine/reference.ts), in words; vibe = its style for footage nobody talks in. */
+  reference: z.object({ name: z.string().max(120), summary: z.string().max(400), vibe: z.enum(VIBES).optional() }).optional(),
   /** Footage ranges the user removed. */
   exclude: z.array(z.object({ assetId: z.string(), start: z.number(), end: z.number() })).default([]),
 });
@@ -98,8 +157,6 @@ export interface Asset {
   fps: number;
   hasAudio: boolean;
   hdr: boolean;
-  /** The voice cleaned by the isolator (engine/voice-isolate.ts), used in place of the clip's own sound. */
-  cleanAudio?: string;
 }
 
 export interface Word {
@@ -108,7 +165,7 @@ export interface Word {
   end: number;
 }
 
-/** One usable moment inside a clip, produced by the analyzer (Gemini or heuristic). */
+/** One usable moment inside a clip, produced by the analyzer (the vision model over FFmpeg measurements, or those alone). */
 export const SegmentSchema = z.object({
   start: z.number(),
   end: z.number(),
@@ -123,8 +180,6 @@ export const SegmentSchema = z.object({
   bestMoment: z.number(),
   /** How well this moment works as the opening shot (clear subject + action from the first frame). Older analyses lack it. */
   hookScore: z.number().min(0).max(1).optional(),
-  /** The camera visibly shakes (handheld walking, jitter): shots from it get stabilised. Older analyses lack it. */
-  shaky: z.boolean().optional(),
 });
 export type SegmentData = z.infer<typeof SegmentSchema>;
 export interface Segment extends SegmentData {
@@ -135,8 +190,8 @@ export interface Segment extends SegmentData {
 export interface ClipAnalysis {
   assetId: string;
   sha256: string;
-  /** gemini = watched the video; vision = a vision model read contact sheets of frames; heuristic = FFmpeg measurements only. */
-  source: "gemini" | "vision" | "heuristic";
+  /** vision = a vision model read contact sheets of frames, over FFmpeg's measurements; heuristic = the measurements only. */
+  source: "vision" | "heuristic";
   summary: string;
   hasSpeech: boolean;
   segments: Segment[];
@@ -172,16 +227,24 @@ export const ShotSchema = z.object({
    * whole shot over a blurred copy of itself (wide scenery, groups, screens filmed sideways).
    */
   fit: z.enum(["crop", "blur"]).optional(),
-  /** Smooth out camera shake (set from the analysis on shaky footage; the user can switch it on or off). */
+  /** Smooth out camera shake: a switch per shot (the editor, the chat or an agent); never set automatically. */
   stabilize: z.boolean().optional(),
+  /** Velocity ramp (VELOCITY): races in, then slow motion. The shot then uses VELOCITY_GAIN x its length in footage. */
+  velocity: z.boolean().optional(),
+  /**
+   * Character intro: `at` seconds into the shot the picture freezes for `hold` seconds (the subject cut out with a white
+   * outline over a dark black-and-white copy of the frame, the title slamming in), then plays on from where it froze.
+   * The hold is part of the shot's time on screen, so the last `hold` seconds of its footage are never shown.
+   */
+  intro: z.object({ at: z.number().min(0.1).max(10), hold: z.number().min(0.5).max(4) }).optional(),
+  /**
+   * Follow the speaker (engine/track.ts): where the person is, 0..1 across the way the crop moves (x for a wide clip in
+   * a tall frame, y for a tall clip in a wide one), at moments of the source clip (seconds), smoothed like a camera
+   * operator would move. The crop follows it (engine/motion.ts: framingAt); unset, it stays at cx/cy.
+   */
+  track: z.array(z.tuple([z.number(), z.number().min(0).max(1)])).max(120).optional(),
 });
 export type Shot = z.infer<typeof ShotSchema>;
-
-export interface TextOverlay {
-  text: string;
-  start: number;
-  end: number;
-}
 
 /** A motion graphic on the output timeline, rendered as animated ASS (libass) over the video. */
 export const GraphicSchema = z.object({
@@ -194,8 +257,6 @@ export const GraphicSchema = z.object({
   value: z.string().max(24).optional(),
   /** list: up to 5 short items. */
   items: z.array(z.string().max(48)).max(5).optional(),
-  /** Designed looks: an icon drawn next to the text (engine/icons.ts names, e.g. "money", "clock"). */
-  icon: z.string().max(24).optional(),
 });
 export type Graphic = z.infer<typeof GraphicSchema>;
 
@@ -226,6 +287,8 @@ export const BrollSchema = z.object({
   source: z.string().max(20).optional(),
   /** Cached file on the worker (set when the footage is fetched). */
   file: z.string().max(400).optional(),
+  /** The footage in storage, for the editor's live preview (worker/clip-facts.ts uploads it with the version). */
+  key: z.string().max(400).optional(),
   /** The page to credit (Pexels and Pixabay ask for a credit where results are shown). */
   credit: z.string().max(160).optional(),
   url: z.string().max(400).optional(),
@@ -258,15 +321,13 @@ export interface EDL {
   fps: number;
   duration: number;
   shots: Shot[];
-  /** Legacy on-screen texts (rendered as hook graphics). */
-  texts: TextOverlay[];
   graphics: Graphic[];
   /** Accent color for motion graphics (#RRGGBB). */
   accent: string;
   sfx: boolean;
   music: MusicChoice | null;
   originalAudioVolume: number;
-  captions: { enabled: boolean; style: CaptionStyleId; position?: CaptionPosition; size?: number };
+  captions: { enabled: boolean; style: CaptionStyleId; position?: CaptionPosition; size?: number; language?: CaptionLanguage };
   watermark: boolean;
   planner: "ai" | "rules";
   title: string;
@@ -275,7 +336,7 @@ export interface EDL {
   /** Caption words as rendered (output timeline), for the transcript editor. */
   words?: TimelineWord[];
   /** The source clips this edit was cut from (engine ids a1, a2… in upload order). */
-  sources?: Array<{ id: string; name: string; duration: number; width: number; height: number; hasAudio: boolean }>;
+  sources?: Array<{ id: string; name: string; duration: number; width: number; height: number; hasAudio: boolean; fps?: number }>;
   /** One frame per shot, side by side, for the timeline (storage key; set by the worker). */
   strip?: { key: string; count: number; w: number; h: number };
   /** Last change was made by hand in the timeline editor. */
@@ -289,6 +350,12 @@ export interface EDL {
   /** Beat times on the output timeline (music only) and how hard the picture pulses on them (0 = off). */
   beats?: number[];
   beatPulse?: number;
+  /**
+   * Template effects drawn at render time: a flash on every bar, a shake on every beat, cinema bars, a glowing outline
+   * around the person on every beat, copies of the person trailing behind them on the drop (`neon` = the colour of the
+   * outline and the trail). The Character intro is on its shot (Shot.intro).
+   */
+  fx?: { flash?: boolean; shake?: boolean; letterbox?: boolean; outline?: boolean; clones?: boolean; neon?: string };
   /** What the quality check found in the rendered file (set after the render). */
   qc?: QcReport;
   /** The style it was cut in (sets the sound palette). */
@@ -303,6 +370,12 @@ export interface EDL {
   sounds?: SoundCue[];
   /** Key words drawn in the highlight colour in the captions (lower case). */
   keywords?: string[];
+  /**
+   * What the AI planner picked from the transcript, in any language: the words to colour and the emoji moments, each
+   * anchored to a spoken word ("clip@second" in the source, like Broll.anchor) so the picks follow it through later
+   * cuts. The finishing layer uses them instead of its English word lists (engine/finish.ts: planFinish).
+   */
+  picks?: { keywords: string[]; emojis: Array<{ at: string; emoji: string }> };
   /** Which finishing touches are switched on (B-roll, emojis, zooms), whether or not any landed this time. */
   finish?: { broll: boolean; emojis: boolean; zooms: boolean };
   /** The sound effects the last render placed (for the editor and agents). */
@@ -329,14 +402,29 @@ export const ManualEditSchema = z.object({
 export type ManualEdit = z.infer<typeof ManualEditSchema>;
 
 export interface Usage {
-  geminiInputTokens: number;
-  geminiOutputTokens: number;
-  /** Text planning on Groq (gpt-oss), when it answered instead of Gemini. */
+  /** Groq tokens: the planner and the vision model. */
   groqInputTokens: number;
   groqOutputTokens: number;
   whisperSeconds: number;
 }
 
-export const newUsage = (): Usage => ({ geminiInputTokens: 0, geminiOutputTokens: 0, groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
+export const newUsage = (): Usage => ({ groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
 
-export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed">) => (s.out - s.in) / s.speed;
+/** Seconds of footage a shot uses per second on screen: its speed, times VELOCITY_GAIN when it has a velocity ramp. */
+export const footageRate = (s: { speed: number; velocity?: boolean }) => (s.speed || 1) * (s.velocity ? VELOCITY_GAIN : 1);
+
+export const shotDuration = (s: Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }) => (s.out - s.in) / footageRate(s);
+
+/**
+ * Length of a shot list on the output timeline: the sum of (out - in) / speed over the shots, measured the way the
+ * renderer will play them (in/out in either order, velocity ramps included). Used to cap hand edits before they render.
+ */
+export const timelineSeconds = (shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed"> & { velocity?: boolean }>) =>
+  shots.reduce((sum, s) => sum + Math.abs(shotDuration({ ...s, speed: Math.min(2, Math.max(0.5, s.speed || 1)) })), 0);
+
+/**
+ * Longest timeline a hand edit may render, on every plan: 180 s, the longest edit the engine makes. A version that
+ * already runs a little longer (talking edits end on a whole sentence) stays editable, as long as it doesn't grow.
+ */
+export const HAND_EDIT_MAX_SECONDS = 180;
+export const handEditMaxSeconds = (baseSeconds = 0) => Math.max(HAND_EDIT_MAX_SECONDS, Math.ceil(baseSeconds || 0));

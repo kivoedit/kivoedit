@@ -1,6 +1,10 @@
+import { introWindow } from "./intro";
 import type { SfxEvent } from "./sfx";
 import { isCategory, type Intensity, type SoundCategory } from "./sfx-catalog";
-import { shotDuration, type EDL, type Transition, type Vibe, type Word } from "./types";
+import { shotDuration, VELOCITY, type EDL, type Transition, type Vibe, type Word } from "./types";
+
+/** Where a velocity shot drops into slow motion (fraction of its time on screen): the end of its fast pieces. */
+const VELOCITY_SLAM = VELOCITY.slice(0, -1).reduce((s, p) => s + p.frac, 0);
 
 /**
  * The sound designer: decides which effect goes where, the way an editor would. The rule the best editors (and
@@ -33,16 +37,16 @@ interface Palette {
   density: number;
 }
 
-const CUTS_HARD: Palette["cut"] = { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell" };
+const CUTS_HARD: Palette["cut"] = { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell", blur: "whoosh", leak: "shine" };
 
 export const PALETTES: Record<Vibe, Palette> = {
   hype: { intensity: "hard", hook: ["impact", "whoosh"], cut: CUTS_HARD, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "impact", push: "whoosh-deep" }, broll: "whoosh", cta: "notify", drop: true, playful: false, contextual: 6, bus: 2.5, density: 0.9 },
   fitness: { intensity: "hard", hook: ["impact", "whoosh"], cut: CUTS_HARD, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "impact", push: "whoosh-deep" }, broll: "whoosh", cta: "notify", drop: true, playful: false, contextual: 6, bus: 2.5, density: 0.9 },
-  funny: { intensity: "medium", hook: ["pop"], cut: { whip: "swoosh", zoom: "swoosh", flash: "pop", glitch: "glitch", dip: "swell" }, emphasis: "boing", callout: "pop", number: "countup", list: "step", emoji: "bubble", zoom: { punch: "zoom-in", push: "swoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 4, bus: 2, density: 0.75 },
-  cinematic: { intensity: "medium", hook: ["whoosh-deep"], cut: { whip: "whoosh-deep", zoom: "whoosh-deep", flash: "impact", glitch: "glitch", dip: "swell" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "whoosh-deep", push: "whoosh-deep" }, broll: "whoosh-deep", cta: "sting", drop: false, playful: false, contextual: 0, bus: 0.5, density: 0.5 },
-  aesthetic: { intensity: "soft", hook: ["shine"], cut: { whip: "swoosh", zoom: "swoosh", flash: "shine", glitch: "swoosh", dip: "swell" }, emphasis: "chime", callout: "swipe", number: "chime", list: "step", emoji: "bubble", zoom: { punch: "swoosh", push: "swoosh" }, broll: "swoosh", cta: "chime", drop: false, playful: false, contextual: 0, bus: -0.5, density: 0.45 },
-  vlog: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "shutter", glitch: "glitch", dip: "swell" }, emphasis: "impact", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 5, bus: 2, density: 0.7 },
-  talking: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: false, contextual: 5, bus: 2, density: 0.7 },
+  funny: { intensity: "medium", hook: ["pop"], cut: { whip: "swoosh", zoom: "swoosh", flash: "pop", glitch: "glitch", dip: "swell", blur: "swoosh", leak: "shine" }, emphasis: "boing", callout: "pop", number: "countup", list: "step", emoji: "bubble", zoom: { punch: "zoom-in", push: "swoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 4, bus: 2, density: 0.75 },
+  cinematic: { intensity: "medium", hook: ["whoosh-deep"], cut: { whip: "whoosh-deep", zoom: "whoosh-deep", flash: "impact", glitch: "glitch", dip: "swell", blur: "whoosh-deep", leak: "shine" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "whoosh-deep", push: "whoosh-deep" }, broll: "whoosh-deep", cta: "sting", drop: false, playful: false, contextual: 0, bus: 0.5, density: 0.5 },
+  aesthetic: { intensity: "soft", hook: ["shine"], cut: { whip: "swoosh", zoom: "swoosh", flash: "shine", glitch: "swoosh", dip: "swell", blur: "swoosh", leak: "shine" }, emphasis: "chime", callout: "swipe", number: "chime", list: "step", emoji: "bubble", zoom: { punch: "swoosh", push: "swoosh" }, broll: "swoosh", cta: "chime", drop: false, playful: false, contextual: 0, bus: -0.5, density: 0.45 },
+  vlog: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "shutter", glitch: "glitch", dip: "swell", blur: "whoosh", leak: "shine" }, emphasis: "impact", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: true, contextual: 5, bus: 2, density: 0.7 },
+  talking: { intensity: "medium", hook: ["whoosh", "pop"], cut: { whip: "whoosh", zoom: "whoosh", flash: "impact", glitch: "glitch", dip: "swell", blur: "whoosh", leak: "shine" }, emphasis: "boom", callout: "swoosh", number: "countup", list: "step", emoji: "pop", zoom: { punch: "zoom-in", push: "whoosh" }, broll: "swoosh", cta: "notify", drop: false, playful: false, contextual: 5, bus: 2, density: 0.7 },
 };
 
 /* ---------------- words worth a sound ---------------- */
@@ -134,12 +138,25 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
       const kind = p.cut[s.transitionIn];
       if (kind) add({ t, kind, priority: 3, why: `${s.transitionIn} transition` });
     }
+    // A velocity ramp lands with a deep hit where the shot drops into slow motion.
+    if (s.velocity) add({ t: t + shotDuration(s) * VELOCITY_SLAM, kind: "whoosh-deep", priority: 2, intensity: "medium", why: "velocity ramp into slow motion" });
     t += shotDuration(s);
   });
+
+  // 1b. Character intro: a hit and a camera shutter as the picture freezes (the title slams in with them), and a rush
+  //     of air as it plays on.
+  const intro = introWindow(edl);
+  if (intro) {
+    add({ t: intro.start, kind: "impact", priority: 3.5, gain: 1.1, why: "character intro: the freeze" });
+    add({ t: intro.start + 0.01, kind: "shutter", priority: 3.5, intensity: "medium", gain: 0.75, why: "character intro: freeze frame" });
+    add({ t: intro.end, kind: "whoosh", priority: 3, why: "character intro: plays on" });
+  }
 
   // 2. Graphics. A designed look draws its own and brings its own sounds.
   const look = Boolean(lookEvents);
   for (const g of look ? [] : (edl.graphics ?? [])) {
+    // The intro's title lands with the intro's own sounds.
+    if (intro && g.type === "hook" && g.start >= intro.start - 0.2 && g.start < intro.end) continue;
     switch (g.type) {
       case "hook":
         p.hook.forEach((kind, k) => add({ t: g.start + (k === 0 ? 0 : 0.02), kind, priority: 3, gain: k === 0 ? 1 : 0.7, why: "hook title" }));
@@ -182,9 +199,10 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
   for (const e of edl.emojis ?? []) add({ t: e.start + 0.04, kind: p.emoji, intensity: "soft", priority: 1.5, gain: 0.85, why: `emoji ${e.emoji}` });
   for (const b of edl.broll ?? []) add({ t: b.start, kind: p.broll, priority: 2.5, why: `B-roll: ${b.query}` });
 
-  // 5. The drop: on music edits, a riser into a bass hit on the first strong beat after the hook.
+  // 5. The drop: on music edits, a riser into a bass hit on the first strong beat after the hook (after a Character
+  //    intro, on the beat it plays on from: the riser builds through the hold).
   if (p.drop && edl.music && edl.beats?.length) {
-    const beat = edl.beats.find((b) => b >= 1.8 && b <= 4.5);
+    const beat = intro ? intro.end : edl.beats.find((b) => b >= 1.8 && b <= 4.5);
     if (beat !== undefined) {
       add({ t: beat, kind: "riser", span: Math.min(2, beat - 0.2), priority: 3, intensity: "medium", gain: 0.85, why: "build into the drop" });
       add({ t: beat, kind: "bass-drop", priority: 3, why: "the drop" });
@@ -203,15 +221,14 @@ export function designSound({ edl, lookEvents }: SoundDesignInput): SfxEvent[] {
     }
   }
 
-  // 7. Sounds the planner or the user asked for (an AI-made sound when a prompt is given and a key is set).
+  // 7. Sounds the user asked for: the library sound any word of the description names, else a pop.
   for (const c of edl.sounds ?? []) {
-    // The fallback if no AI sound can be made: the library sound any word of the description names, else a pop.
     const named = (c.prompt ?? "")
       .split(/\s+/)
       .map((w) => wordSound(w))
       .find((k): k is SoundCategory => Boolean(k));
     const kind = isCategory(c.kind) ? c.kind : (named ?? "pop");
-    add({ t: c.t, kind, prompt: c.prompt, priority: 1.5, why: c.prompt ? `asked for: ${c.prompt}` : `asked for: ${kind}` });
+    add({ t: c.t, kind, priority: 1.5, why: c.prompt ? `asked for: ${c.prompt}` : `asked for: ${kind}` });
   }
 
   return thin(ev, D, p.density);
@@ -238,9 +255,4 @@ export function thin(events: SfxEvent[], duration: number, density: number): Sfx
     keep.push(e);
   }
   return keep.sort((a, b) => a.t - b.t);
-}
-
-/** Older callers: the effects for an edit without a designed look. */
-export function sfxEvents(edl: EDL, opts: { graphics?: boolean } = {}): SfxEvent[] {
-  return designSound({ edl: opts.graphics === false ? { ...edl, graphics: [] } : edl });
 }

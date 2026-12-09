@@ -1,5 +1,5 @@
 import path from "node:path";
-import { ffmpeg, hdrToSdr, probe } from "./ffmpeg";
+import { chain, ffmpeg, hdrToSdr, probe } from "./ffmpeg";
 import type { Asset } from "./types";
 import { errorMessage, limiter, sha256File } from "./util";
 
@@ -58,12 +58,56 @@ export async function ingestFiles(files: string[], concurrency: number): Promise
   return { assets, warnings };
 }
 
-/** Small, low-fps copy used only for analysis (cheap to upload to Gemini, fast to scan). */
+/** Small, low-fps copy used only for analysis (fast to scan, cheap to cut contact sheets from). */
 /** Frame rate of the analysis proxy: frame n sits at n / PROXY_FPS seconds. */
 export const PROXY_FPS = 10;
 
+/**
+ * The editor's preview copy of a clip (lib/preview.ts): H.264 at 720 px on the short side (never upscaled), 30 fps
+ * with a keyframe every half second so seeks land at once, SDR, stereo AAC, faststart, and tagged BT.709 so the
+ * browser decodes the colours the export has. About 15 MB a minute.
+ */
+export async function makePreviewProxy(asset: Pick<Asset, "path" | "hdr" | "hasAudio" | "width" | "height">, out: string): Promise<void> {
+  const short = Math.max(2, Math.floor(Math.min(720, asset.width, asset.height) / 2) * 2);
+  const scale = asset.width >= asset.height ? `scale=-2:${short}:flags=bicubic` : `scale=${short}:-2:flags=bicubic`;
+  await ffmpeg([
+    "-i",
+    asset.path,
+    "-map",
+    "0:v:0",
+    ...(asset.hasAudio ? ["-map", "0:a:0"] : []),
+    "-vf",
+    chain("fps=30", scale, hdrToSdr(asset.hdr), "format=yuv420p"),
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "27",
+    "-g",
+    "15",
+    "-keyint_min",
+    "15",
+    "-sc_threshold",
+    "0",
+    "-colorspace",
+    "bt709",
+    "-color_primaries",
+    "bt709",
+    "-color_trc",
+    "bt709",
+    "-color_range",
+    "tv",
+    ...(asset.hasAudio ? ["-c:a", "aac", "-b:a", "96k", "-ac", "2", "-ar", "48000"] : ["-an"]),
+    "-movflags",
+    "+faststart",
+    out,
+  ]);
+}
+
 export async function makeProxy(asset: Asset, out: string): Promise<void> {
-  const vf = `${hdrToSdr(asset.hdr)}scale=640:640:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=${PROXY_FPS}`;
+  // Frames are dropped first and the picture made small before anything else touches it.
+  const vf = chain(`fps=${PROXY_FPS}`, "scale=640:640:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2", hdrToSdr(asset.hdr));
   await ffmpeg([
     "-i",
     asset.path,
