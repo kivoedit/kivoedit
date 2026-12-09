@@ -121,6 +121,13 @@ const SPECS: Spec[] = [
   { id: "velocity", format: "velocity", label: "Velocity edit", hook: "SEND IT", sources: [SRC.kickflip, SRC.parkSkate, SRC.cyclist, SRC.sunsetSkate], length: 12 },
   // Designed looks (the person is cut out so the graphics sit behind her). Title only: she isn't given words to say.
   { id: "look-depth", format: "depth", label: "Depth word", hook: "CONFIDENCE", sources: [SRC.vlogger], length: 8 },
+  { id: "look-slam", format: "slam", label: "Slam word", hook: "FOCUS", sources: [SRC.vlogger], length: 8 },
+  { id: "look-gold", format: "gold", label: "Gold word", hook: "LEGACY", sources: [SRC.vlogger], length: 8 },
+  { id: "look-halo", format: "halo", label: "Halo", hook: "3 habits of confident people", sources: [SRC.vlogger], length: 8 },
+  { id: "look-studio", format: "studio", label: "Studio", hook: "Confidence is a skill", sources: [SRC.vlogger], length: 8 },
+  { id: "look-explainer", format: "explainer", label: "Explainer", hook: "How confidence works", sources: [SRC.vlogger], length: 8 },
+  { id: "look-ribbon", format: "ribbon", label: "Ribbon", hook: "NO EXCUSES", sources: [SRC.vlogger], length: 8 },
+  { id: "look-collage", format: "collage", label: "Collage", hook: "Be your own fan", sources: [SRC.vlogger], length: 8 },
 ];
 
 /** Sample narration with Windows' offline voice (no API, no quota). Text goes through a file, never the command line. */

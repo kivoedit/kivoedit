@@ -157,6 +157,7 @@ export const Composer = forwardRef<
     setGraphics(f.graphics);
     setCaptionsOn(true);
     setCaptionStyle(f.captions);
+    if (f.sfx !== undefined) setSfx(f.sfx);
     setModeState(f.mode);
   }, []);
   const setMode = useCallback(

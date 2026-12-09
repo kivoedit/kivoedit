@@ -3,6 +3,7 @@ import { enterToSubmit } from "@/lib/keys";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { DESIGN_INFO } from "@/engine/design";
 import { instantEdit } from "@/engine/instant";
 import type { Aspect, EDL, EditOptions, ManualEdit } from "@/engine/types";
 import { api, ApiError, type Me } from "@/lib/client-api";
@@ -194,7 +195,9 @@ export function Editor({ initial }: { initial: Detail }) {
   const plannedEdl = active && d.job?.planned && !draftEdl ? (d.job.planned.edl as EDL) : null;
   const instantEdl = !draftEdl && chain ? (chained?.edl ?? null) : null;
   const liveEdl = draftEdl ?? instantEdl ?? plannedEdl;
-  const live = Boolean(liveEdl && preview.data && !noPreview && !showRender);
+  // Looks drawn around the cut-out person (Halo, Studio...) need the server's matte: those play the last render.
+  const previewable = !liveEdl?.design || DESIGN_INFO[liveEdl.design]?.live !== false;
+  const live = Boolean(liveEdl && preview.data && !noPreview && !showRender && previewable);
   const timeRef = useRef(time);
   timeRef.current = time;
   useEffect(() => {
@@ -414,11 +417,11 @@ export function Editor({ initial }: { initial: Detail }) {
                     draftApi.unrendered &&
                     !live && (
                       <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
-                        <span className="size-1.5 rounded-full bg-snow" /> {showRender ? "This is the last render." : "Loading the live preview…"}
+                        <span className="size-1.5 rounded-full bg-snow" /> {!previewable ? "This look shows once it renders. This is the last render." : showRender ? "This is the last render." : "Loading the live preview…"}
                       </div>
                     )
                   )}
-                  {liveEdl && preview.data && !noPreview && (
+                  {liveEdl && preview.data && !noPreview && previewable && (
                     <div className="absolute bottom-3 right-3 flex rounded-full bg-white/90 p-0.5 text-[12px] shadow-[0_8px_20px_-10px_rgb(12_12_12/0.3)] backdrop-blur" role="group" aria-label="What the player shows">
                       {(
                         [

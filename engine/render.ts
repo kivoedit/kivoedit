@@ -4,7 +4,7 @@ import path from "node:path";
 import { buildAss } from "./captions";
 import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
 import { applyIntro, type IntroResult } from "./intro-render";
-import { lookGraph, prepareLook, type PreparedLook } from "./look";
+import { joltFilter, layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { translateWords } from "./translate";
 import { writeSfxTrack } from "./sfx";
@@ -252,13 +252,13 @@ export async function renderEdl(
     );
   }
 
-  // Depth word (engine/design.ts): the person's matte and the layer of giant words. Never fatal: without them the edit
+  // A designed look (engine/design.ts): the person's matte and the look's drawings. Never fatal: without them the edit
   // renders with the classic graphics.
   let look: PreparedLook | null = null;
   if (edl.design) {
     try {
       look = await stage("look", () => prepareLook(edl, segFiles, dir, { dir: cacheDir, cut }));
-      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.captured} frames drawn`);
+      console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.drawn} drawn (${look.captured} frames), ${look.reused} from the cache`);
     } catch (e) {
       console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
@@ -311,9 +311,9 @@ export async function renderEdl(
   let nextInput = sfxIndex + (hasSfx ? 1 : 0);
   const lookInputs = look
     ? {
-        // The matte may sit in the project's render cache, outside this folder.
+        // The matte and the drawings may sit in the project's render cache, outside this folder.
         matte: (args.push("-i", path.relative(dir, look.matte)), `[${nextInput++}:v]`),
-        layer: (args.push("-i", path.basename(look.layer)), `[${nextInput++}:v]`),
+        layers: look.layers.map((l) => (args.push(...layerInputArgs(l, dir)), { ...l, label: `[${nextInput++}:v]` })),
       }
     : null;
   const cutfxMatte = cutfx ? (args.push("-i", path.relative(dir, cutfx.matte)), `[${nextInput++}:v]`) : null;
@@ -349,9 +349,14 @@ export async function renderEdl(
     graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
     let vv = "[graded]";
     if (look && lookInputs) {
-      const lk = lookGraph({ video: vv, matte: lookInputs.matte, layer: lookInputs.layer, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+      const lk = lookGraph({ video: vv, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
       graph.push(...lk.graph);
       vv = lk.out;
+      // Slam word: the picture jolts as each word lands (text drawn after stays steady).
+      if (look.jolts.length) {
+        graph.push(`${vv}${joltFilter(edl.width, edl.height, look.jolts)}[lk_jolt]`);
+        vv = "[lk_jolt]";
+      }
     }
     if (cutfx && cutfxMatte) {
       const cf = cutFxGraph({ video: vv, matte: cutfxMatte, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, neon: edl.fx?.neon ?? "#FFFFFF", fx: cutfx });

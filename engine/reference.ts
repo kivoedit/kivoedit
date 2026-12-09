@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { askVision, contactSheets, frameTimes } from "./analyze-vision";
 import { config } from "./config";
+import { DESIGN_INFO, DESIGNS, type Design } from "./design";
 import { chain, ffmpeg, hdrToSdr, probe } from "./ffmpeg";
 import { PROXY_FPS } from "./ingest";
 import { transcribe } from "./transcribe";
@@ -109,6 +110,8 @@ const ViewSchema = z.object({
   textOverlays: z.enum(["none", "few", "many"]).optional().catch(undefined),
   emojis: z.boolean().optional().catch(undefined),
   look: z.enum(LOOKS).optional().catch(undefined),
+  /** A designed look around the person, when the reference is built on one (engine/design.ts). */
+  design: z.enum(["none", ...DESIGNS]).optional().catch(undefined),
 });
 export type ReferenceView = z.infer<typeof ViewSchema>;
 
@@ -131,6 +134,8 @@ export interface ReferenceStyle {
   graphics: GraphicsLevel | null;
   emojis: boolean | null;
   musicMood?: string;
+  /** The designed look it's built on, for talking edits (the person is cut out so graphics sit behind them). */
+  design?: Design | null;
 }
 
 /* ---------------- measuring ---------------- */
@@ -442,9 +447,10 @@ async function viewWithFrames(sample: string, info: { width: number; height: num
     viewPrompt(m),
     `The images are contact sheets of ${times.length} frames from it, in reading order (left to right, top to bottom).`,
     "Reply with JSON only, these keys:",
-    `{"summary": "...", "kind": "talking|voiceover|montage", "vibe": "${VIBES.join("|")}", "captions": true|false, "captionStyle": "${CAPTION_STYLE_IDS.join("|")}", "captionPosition": "bottom|middle|top", "title": true|false, "textOverlays": "none|few|many", "emojis": true|false, "look": "${LOOKS.join("|")}"}`,
+    `{"summary": "...", "kind": "talking|voiceover|montage", "vibe": "${VIBES.join("|")}", "captions": true|false, "captionStyle": "${CAPTION_STYLE_IDS.join("|")}", "captionPosition": "bottom|middle|top", "title": true|false, "textOverlays": "none|few|many", "emojis": true|false, "look": "${LOOKS.join("|")}", "design": "none|${DESIGNS.join("|")}"}`,
     "kind: talking = a person faces the camera and talks in most frames; voiceover = footage with captions but nobody talking to camera; montage = footage, no captions.",
     "captionStyle: bold = heavy white with one word highlighted yellow; karaoke = word-by-word colour; minimal = small clean; boxed = on white cards; impact = tall condensed 1-2 words; cinema = spaced film subtitles; classic = italic serif.",
+    `design: graphics layered behind a talking person (they're cut out of the frame), else none. ${DESIGN_VIEW}`,
   ].join("\n");
   const reply = await askVision(sheets.slice(0, 2), text, usage);
   const body = reply.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
@@ -455,6 +461,9 @@ async function viewWithFrames(sample: string, info: { width: number; height: num
 }
 
 /* ---------------- the style ---------------- */
+
+/** What each designed look looks like in a frame, for the vision model. */
+const DESIGN_VIEW = "depth = one giant word behind the person's head; slam = giant words behind the head with a hard flash; gold = a giant gold word behind the head; halo = a glowing ring behind the head with dark glass cards; studio = a coloured studio backdrop behind the person with gold headings; explainer = paper and grid behind the person, marker headings, sticky notes; ribbon = bright scrolling word bands behind the person, bold tilted slabs; collage = paper cut-outs behind the person with a white sticker outline, ransom-note letters.";
 
 const nearestAspect = (w: number, h: number): Aspect => {
   const r = w / h;
@@ -503,6 +512,8 @@ export function styleFrom(m: ReferenceMeasure, view: ReferenceView | null, sourc
     graphics,
     emojis: view?.emojis ?? null,
     musicMood: energy === "high" && !talking ? "energetic" : energy === "calm" ? "chill" : undefined,
+    // Our looks are built around a talking person: a montage's graphics don't carry over.
+    design: talking && view?.design && view.design !== "none" ? view.design : null,
   };
 }
 
@@ -522,6 +533,7 @@ export function describeStyle(s: ReferenceStyle): string {
   if (s.graphics === "off") parts.push("no titles");
   else if (s.graphics === "rich") parts.push("lots of on-screen text");
   if (s.emojis) parts.push("emojis");
+  if (s.design) parts.push(`the ${DESIGN_INFO[s.design].label} look`);
   parts.push(`${Math.round(s.duration)} s long`);
   return parts.join(" · ");
 }
@@ -555,6 +567,8 @@ export function applyReference(o: EditOptions, s: ReferenceStyle, name: string, 
   }
   if (!lock.graphics && s.graphics) next.graphics = s.graphics;
   if (s.emojis !== null) next.emojis = s.emojis;
+  // A look the user picked (a template) stays; otherwise the reference's look comes along.
+  if (s.design && o.design === "none" && !o.keepCut) next.design = s.design;
   if (!lock.length && !o.keepCut) {
     next.length = o.shorts ? clamp(Math.round(s.duration), 20, 60) : clamp(Math.round(s.duration), 6, 90);
     next.autoLength = false;

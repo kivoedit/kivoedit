@@ -16,13 +16,15 @@ import { graphicsEvents } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
-import { applyPatch, parseInstruction } from "../engine/plan-revise";
+import { applyPatch, parseInstruction, quickTweaks } from "../engine/plan-revise";
 import { composeEdits, cutOnBeats } from "../engine/derive";
 import { instantEdit } from "../engine/instant";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
-import { designBeats, designData, designScenes, designSfx, keyWord, matteRanges } from "../engine/design";
+import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
+import { joltFilter, lookDrawings } from "../engine/look";
+import { FORMATS } from "../lib/formats";
 import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
@@ -104,7 +106,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "captions.fonts", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "captions.fonts", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "looks.slam", "looks.gold", "looks.halo", "looks.studio", "looks.explainer", "looks.ribbon", "looks.collage", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -649,6 +651,116 @@ await test("looks.chrome", async () => {
   assert(stats!.captured > 0, "no frames were captured");
   return `Chrome drew ${stats!.captured} frames of a giant word`;
 });
+
+/*
+ * One test per designed look (Depth word is looks.layers and looks.chrome): what it makes of a 20-second talk with
+ * captions, for a medium shot and for a tight close-up (pure); its format card and the chat phrase that asks for it;
+ * then its first beat and its background or loop drawn in Chrome at half size, as prepareLook draws them.
+ */
+const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
+  slam: ["big"],
+  gold: ["big"],
+  halo: ["title", "chip", "number", "list"],
+  studio: ["heading", "card", "number", "list"],
+  explainer: ["heading", "card", "number", "list"],
+  ribbon: ["title", "chip", "number", "list"],
+  collage: ["heading", "card", "number", "list"],
+};
+function lookTalk(width: number, height: number): EDL {
+  const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
+  const words = said.map((text, i) => ({ text, start: 0.3 + i * 0.47, end: 0.3 + i * 0.47 + 0.4, assetId: "a1", src: 0.3 + i * 0.47 }));
+  return {
+    ...(edl as EDL),
+    width,
+    height,
+    fps: 30,
+    duration: 20,
+    words,
+    captions: { ...(edl as EDL | null)?.captions, enabled: true, style: "bold", position: "bottom" },
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
+      { type: "callout", start: 3, end: 5, text: "Morning light" },
+      { type: "emphasis", start: 6, end: 6.8, text: "power" },
+      { type: "number", start: 8, end: 9.5, text: "minutes a day", value: "10" },
+      { type: "callout", start: 11, end: 13, text: "2 · Sleep early" },
+      { type: "list", start: 14, end: 18, text: "Do this", items: ["Light", "Water", "Walk"] },
+    ] as Graphic[],
+  } as EDL;
+}
+const MEDIUM_SHOT = { x: 0.5, y: 0.3, w: 0.26, top: 0.21 };
+const CLOSE_UP = { x: 0.52, y: 0.18, w: 0.52, top: 0.094 };
+async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
+  const info = DESIGN_INFO[look];
+  const talk = lookTalk(1080, 1920);
+  const plan = designData(talk, look, MEDIUM_SHOT);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(LOOK_KINDS[look].every((k) => kinds.has(k)), `${look} should make ${LOOK_KINDS[look].join(", ")}; it made ${[...kinds].join(", ")}`);
+  for (const b of plan.beats) assert(b.start >= 0 && b.end > b.start && b.end <= talk.duration + 1e-6, `"${b.text}" runs ${b.start}-${b.end}`);
+  const overlapping = (bs: Beat[]) => bs.some((b, i) => i > 0 && b.start < bs[i - 1]!.end - 1e-6);
+  assert(!overlapping(plan.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap");
+  assert(plan.scenes.length >= 2 && plan.scenes.every((sc, i) => i === 0 || sc.variant !== plan.scenes[i - 1]!.variant), `the colours should change each section: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${sc.variant}`).join(", ")}`);
+  assert(plan.captions && plan.captions.top >= 0.5, "the page should know where the captions are, to keep beats clear of them");
+  const sfx = designSfx(plan.beats, plan.scenes, look);
+  const heard = (t: number) => sfx.some((e) => e.t >= t - 0.05 && e.t <= t + 0.75);
+  assert(plan.beats.every((b) => heard(b.kind === "list" ? (b.items?.[0]?.at ?? b.start) : b.start)), `a beat lands without a sound: ${plan.beats.filter((b) => !heard(b.start)).map((b) => b.text).join(", ")}`);
+  if (info.word) {
+    assert(info.matte === "moments" && plan.beats.every((b) => b.kind === "big" && b.z === "behind"), "a word look puts giant words behind the person, cut out only then");
+    const ranges = matteRanges(plan.beats);
+    assert(plan.beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
+  } else assert(info.matte === "always", "a scene look needs the person cut out the whole time");
+  const jolts = joltTimes(look, plan.beats);
+  if (look === "slam") {
+    assert(jolts.length === plan.beats.length, `every slammed word should jolt the camera (${jolts.length} of ${plan.beats.length})`);
+    assert(plan.beats.every((b) => sfx.some((e) => e.kind === "impact" && e.intensity === "hard" && Math.abs(e.t - (b.start + SLAM_LAND - 0.04)) < 0.01)), "every slammed word should land with a hard hit");
+    // FFmpeg evaluates the jolt for every frame, including long before a landing (where exp() would overflow).
+    await ffmpeg(["-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=270x480:r=30:d=1.2", "-vf", joltFilter(270, 480, [0.1, 0.7, 20]), "-f", "null", "-"]);
+  } else assert(!jolts.length, `only Slam word jolts the camera`);
+  if (look === "gold") assert(plan.beats.every((b) => sfx.some((e) => e.kind === "shine" && Math.abs(e.t - b.start) < 0.01)), "every gold word should shine");
+  // A tight close-up leaves no room above the head: headings move in front, onto the chest.
+  const tight = designData(talk, look, CLOSE_UP);
+  assert(!overlapping(tight.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap on a close-up");
+  if (!info.word) {
+    assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
+    // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
+    // section's loop is drawn around where the head is then.
+    const lean = Array.from({ length: 41 }, (_, i) => ({ t: i / 2, head: i < 24 ? MEDIUM_SHOT : CLOSE_UP }));
+    const leaned = designData(talk, look, MEDIUM_SHOT, lean);
+    const late = leaned.beats.filter((b) => b.start >= 12.4);
+    assert(late.length > 0 && late.every((b) => b.z === "front" && b.head && b.head.top! <= CLOSE_UP.top + 1e-9), `beats up after leaning in should come in front, around the closer head: ${late.map((b) => `${b.kind}/${b.z}@${b.start.toFixed(1)} top ${b.head?.top}`).join(", ")}`);
+    assert(!overlapping(leaned.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap after leaning in");
+    const lastScene = leaned.scenes[leaned.scenes.length - 1]!;
+    assert(lastScene.start < 12 || lastScene.head?.w === CLOSE_UP.w, "a section after leaning in should draw its loop around the closer head");
+  }
+  // Its card and the words that ask for it in the chat.
+  const card = FORMATS.find((f) => f.design === look);
+  assert(card && card.captions === info.caption && card.clip === `look-${look}` && card.category && card.vibe === "talking" && card.musicMood, `the ${look} card is missing or doesn't match the look`);
+  const ask = `make it the ${info.label} look`;
+  assert(lookRequest(ask) === look, `"${ask}" wasn't understood`);
+  const base = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", graphics: "subtle" });
+  const tweak = quickTweaks(ask, base).patch;
+  assert(tweak.design === look && tweak.captions?.style === info.caption, `the chat should switch to ${look} with ${info.caption} captions`);
+  // Drawn in Chrome at half size: the first beat, and the set or one second of the loop.
+  const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
+  const { drawings } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
+  const beat = drawings.find((d) => d.name.startsWith("look-beat-"))!;
+  const scene = drawings.find((d) => !d.name.startsWith("look-beat-"));
+  assert(beat && (info.word || scene), "nothing to draw");
+  const picked = [beat, ...(scene ? [scene] : [])].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`), dir }));
+  const stats = await renderHtmlLayers(picked, 1);
+  picked.forEach((j, i) => {
+    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);
+    assert(stats[i]!.captured > 0 && stats[i]!.y >= 0 && stats[i]!.y < 960, `${path.basename(j.out)}: nothing captured`);
+  });
+  const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");
+  return `${kindsLine}; ${plan.scenes.length} sections, ${sfx.length} sounds${jolts.length ? `, ${jolts.length} jolts` : ""}; drew ${stats.reduce((t, x) => t + x.captured, 0)} frames`;
+}
+await test("looks.slam", () => lookCheck("slam"));
+await test("looks.gold", () => lookCheck("gold"));
+await test("looks.halo", () => lookCheck("halo"));
+await test("looks.studio", () => lookCheck("studio"));
+await test("looks.explainer", () => lookCheck("explainer"));
+await test("looks.ribbon", () => lookCheck("ribbon"));
+await test("looks.collage", () => lookCheck("collage"));
 
 await test("captions.translate", () => {
   // The words of a request, the sentence split and the timing: offline (the translation itself is an AI call).
