@@ -109,18 +109,21 @@ export async function checkResend(): Promise<CheckResult> {
   return { ...base, status: d.status === "verified" ? "ok" : "warn", detail: d.status === "verified" ? `Key works; ${from} is verified.` : `Key works; ${from} is ${d.status} (add the DNS records Resend shows).` };
 }
 
+const S3_SETTINGS = ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"];
+
 export async function checkStorage(): Promise<CheckResult> {
-  const base = { id: "storage", name: "Cloudflare R2 — video storage", need: "launch" as const, envs: ["STORAGE_DRIVER", "S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"], href: "https://dash.cloudflare.com/?to=/:account/r2" };
-  if (env("STORAGE_DRIVER") !== "s3") return { ...base, status: process.env.NODE_ENV === "production" ? "error" : "warn", detail: "Using local disk (.volt/storage) — fine for development, not for a server.", fix: "Create an R2 bucket and API token, then set STORAGE_DRIVER=s3 and the S3_* values." };
-  const missing = ["S3_ENDPOINT", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"].filter((k) => !env(k));
+  const base = { id: "storage", name: "Supabase Storage — video storage", need: "launch" as const, envs: ["STORAGE_DRIVER", ...S3_SETTINGS], href: "https://supabase.com/dashboard/projects" };
+  if (env("STORAGE_DRIVER") !== "s3")
+    return { ...base, status: process.env.NODE_ENV === "production" ? "error" : "warn", detail: "Using local disk (.volt/storage) — fine for development, not for a server.", fix: "Create a private bucket and an S3 access key in Supabase (Storage → S3 Connection), then set STORAGE_DRIVER=s3 and the S3_* values (docs/DEPLOY.md, step 4)." };
+  const missing = S3_SETTINGS.filter((k) => !env(k));
   if (missing.length) return { ...base, status: "error", detail: `Missing ${missing.join(", ")}.` };
   try {
-    const { S3Client, HeadBucketCommand } = await import("@aws-sdk/client-s3");
-    const s3 = new S3Client({ region: env("S3_REGION") || "auto", endpoint: env("S3_ENDPOINT"), credentials: { accessKeyId: env("S3_ACCESS_KEY_ID"), secretAccessKey: env("S3_SECRET_ACCESS_KEY") } });
-    await s3.send(new HeadBucketCommand({ Bucket: env("S3_BUCKET") }), { abortSignal: AbortSignal.timeout(T) });
+    // The app's own client (path-style, the region, no upload checksums), so this tests what uploads will use.
+    const [{ HeadBucketCommand }, { makeS3Client }] = await Promise.all([import("@aws-sdk/client-s3"), import("./storage")]);
+    await makeS3Client().send(new HeadBucketCommand({ Bucket: env("S3_BUCKET") }), { abortSignal: AbortSignal.timeout(T) });
     return { ...base, status: "ok", detail: `Bucket ${env("S3_BUCKET")} is reachable.` };
   } catch (e) {
-    return { ...base, status: "error", detail: `Can't open bucket ${env("S3_BUCKET")}: ${(e instanceof Error ? e.name : "error").slice(0, 60)}.`, fix: "Check the endpoint (https://<account>.r2.cloudflarestorage.com), bucket name and token permissions (Object Read & Write)." };
+    return { ...base, status: "error", detail: `Can't open bucket ${env("S3_BUCKET")}: ${(e instanceof Error ? e.name : "error").slice(0, 60)}.`, fix: "Check the endpoint (https://<project-ref>.storage.supabase.co/storage/v1/s3), the region shown with it, the bucket name and the access key." };
   }
 }
 

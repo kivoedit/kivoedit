@@ -8,8 +8,8 @@ import { NavMenu } from "./NavMenu";
 const start = `/login?next=${encodeURIComponent("/app")}`;
 
 /**
- * clippfy.pro's floating header bar, in the dropmax.io palette: a white rounded bar with a hairline border, the logo
- * on the left, the section links in the middle, sign in and the glossy blue "Try it free" on the right.
+ * The floating header bar: a white rounded bar with a hairline border, the logo on the left, the section links in the
+ * middle, sign in and the glossy blue "Try it free" on the right.
  */
 export async function Nav() {
   const signedIn = Boolean(await getSession().catch(() => null));

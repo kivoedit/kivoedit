@@ -1,7 +1,7 @@
 # Running KivoEdit in production
 
 What watches the server, what to do when something alerts, and how to restore a backup. Setting the server up is
-[DEPLOY.md](DEPLOY.md). Commands below run on the server from `/opt/volt`, where
+[DEPLOY.md](DEPLOY.md). Commands below run on the server from `/opt/kivoedit`, where
 `C="docker compose -f compose.prod.yml --env-file .env.production"`.
 
 ## Alerts
@@ -113,7 +113,8 @@ At 90%: `df -h /`, then `docker system df` (`docker image prune -a` removes old 
 
 ## Backups
 
-- **What**: the Postgres database (accounts, projects, plans, billing). Videos are in R2 and are not part of it.
+- **What**: the Postgres database (accounts, projects, plans, billing). Videos are in Supabase Storage and are not
+  part of it.
 - **When**: nightly at 03:17 (`/etc/cron.d/kivoedit`), and before every deploy (`deploy.sh` stops if that dump fails).
 - **How**: `pg_dump` to a temporary file → checked (`gzip -t` and pg_dump's closing line) → encrypted with AES-256 →
   checked to decrypt → moved into `/var/backups/volt/volt-<date>-<time>.sql.gz.gpg`. A broken dump never replaces a good one.
@@ -124,7 +125,11 @@ At 90%: `df -h /`, then `docker system df` (`docker image prune -a` removes old 
 
 ### Off-site copy (do this before launch)
 
-1. Cloudflare → R2 → create a bucket `kivoedit-backups` (not the media bucket).
+The copy goes to a different provider from the videos on purpose: a Cloudflare R2 bucket (free up to 10 GB), with a
+token that opens that bucket only. (Supabase's S3 keys open every bucket in a project, so a backups bucket beside the
+videos would share the media key.)
+
+1. Cloudflare → R2 → create a bucket `kivoedit-backups`.
 2. R2 → Manage API tokens → Create: *Object Read & Write*, limited to `kivoedit-backups` only.
 3. `nano /etc/kivoedit/backup.env`: uncomment the lines and fill in the key, secret and endpoint.
 4. `bash deploy/backup.sh` → the last line says `copied to offsite:kivoedit-backups/db`; `bash deploy/restore.sh --list`
@@ -162,15 +167,24 @@ bash deploy/restore.sh --fetch volt-2026-12-07-0317.sql.gz.gpg --into-live
 
 ## Deleting data
 
-- **A project** (the trash button): its rows go at once, then its R2 files and the worker's folder and cached analyses
-  of its clips. If R2 or the worker can't be reached, the worker retries every 30 seconds and alerts after 3 failures.
+- **A project** (the trash button): its rows go at once, then its stored files and the worker's folder and cached
+  analyses of its clips. If storage or the worker can't be reached, the worker retries every 30 seconds and alerts
+  after 3 failures.
 - **An account** (Billing → Delete account, confirmed by typing the email): any paid plan is cancelled in Whop at once
-  (refunds stay a decision made in Whop), then every row is deleted, all of the user's R2 files (`u/<id>/`) and the
+  (refunds stay a decision made in Whop), then every row is deleted, all of the user's stored files (`u/<id>/`) and the
   worker's files. If Whop can't be reached, nothing is deleted and the user is asked to try again, so nobody keeps
   paying for a deleted account.
 
 ## Sign-in protection
 
+- **Invite-only sign-up** (`SIGNUP_ALLOWLIST`): comma-separated addresses that may create an account, and
+  `@example.com` entries for whole domains. While it is set, anyone else is told "KivoEdit is invite-only for now."
+  before a sign-in email goes out, and Google sign-in can't create their account either (checked when the account
+  would be created). People who already have an account always sign in. It fails closed: empty in production, nobody
+  can sign up and the web server refuses to start, unless `SIGNUP_OPEN=true` opens sign-up to anyone on purpose.
+- **Founder access** (`FOUNDER_EMAILS`): these accounts get the Pro plan's limits with no subscription while checkout
+  is off (no Whop keys), and Plan & billing shows "Founder access (Pro)". Once checkout is on, founders get the plan
+  they pay for. List founders in `SIGNUP_ALLOWLIST` too, so they can create their accounts.
 - Sign-in emails per address: 3 per 15 minutes and 10 a day, counted in Postgres (Gmail dots and `+tags` count as one address).
 - The Resend quota is counted (`RESEND_DAILY_QUOTA` 100, `RESEND_MONTHLY_QUOTA` 3000: the free plan) and alerts at
   70, 90 and 100%. Raise both when you upgrade Resend.
@@ -189,7 +203,10 @@ All optional; the defaults suit the 2 vCPU server.
 | `ALERT_THROTTLE_MIN` | 15 | Minutes between repeats of the same alert from the app |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | (none) | Bot check on sign-in; off while either is unset |
 | `RESEND_DAILY_QUOTA`, `RESEND_MONTHLY_QUOTA` | 100, 3000 | Your Resend plan's limits, for the quota alerts |
-| `FREE_HAND_EDITS_PER_DAY` | 10 | Timeline edits a Free account can render per 24 hours |
+| `SIGNUP_ALLOWLIST` | required in production | Who may create an account; see [Sign-in protection](#sign-in-protection) |
+| `SIGNUP_OPEN` | off | `true`: anyone can create an account (the public launch) |
+| `FOUNDER_EMAILS` | (none) | Accounts with Pro's limits while checkout is off |
+| `FREE_HAND_EDITS_PER_DAY` | (none: no limit) | A cap on the timeline edits a Free account can render per 24 hours (each is a full render) |
 | `JOB_DEADLINE_MIN` | 60 | Longest an edit may run before it is stopped and refunded |
 | `MIN_FREE_DISK_GB` | 15 (2 in development) | The worker takes no job with less free disk |
 | `CACHE_MAX_AGE_DAYS` | `RAW_RETENTION_DAYS` + 1 | Age at which the worker's cache files are deleted |
@@ -198,5 +215,6 @@ All optional; the defaults suit the 2 vCPU server.
 | `DB_POOL_SIZE` | 10 | Postgres connections per process |
 | `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_IDLE_TX_TIMEOUT_MS` | 30000, 10000, 60000 | Postgres stops a query, a wait for a lock, or an idle transaction after this long |
 | `VOLT_CPUS` | 2 (compose), else the machine's | CPUs the worker sizes its thread pools for: set it to the container's CPU limit, which Node can't see |
-| `MATTE_THREADS`, `LOOK_TABS` | `VOLT_CPUS`, 1 (compose) | Threads for the cut-out model (more than the CPUs halves its speed); browsers drawing designed looks |
+| `MATTE_THREADS` | `VOLT_CPUS` (compose: 2) | Threads for the cut-out model (more than the CPUs halves its speed) |
+| `CHROME_EXECUTABLE`, `REMOTION_BUNDLE` | set in the Docker image | The Chromium Remotion drives, and the bundle built with the image |
 | `WORKERS` | 1 | Worker containers started by `deploy.sh`; keep 1 on 2 vCPU |

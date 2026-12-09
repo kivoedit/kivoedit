@@ -12,10 +12,10 @@ const COLS: Array<[string, Array<[string, string]>]> = [
 const real = (v: string) => (v && !v.startsWith("[") && !v.endsWith("example.com") ? v : null);
 
 /**
- * The footer every product site has, in clippfy.pro's layout: the logo and a line about KivoEdit, three link columns,
- * the copyright row, and the brand name set huge and faint underneath.
+ * The site footer: the logo and a line about KivoEdit, three link columns, the copyright row, and the brand name set
+ * huge and faint underneath.
  */
-export function Footer({ embedded: _embedded }: { embedded?: boolean } = {}) {
+export function Footer() {
   const l = legal();
   const line = [real(l.entity), real(l.address), real(l.email)].filter(Boolean).join(" · ");
   return (

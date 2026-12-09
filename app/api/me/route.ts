@@ -11,6 +11,8 @@ export const GET = route(async () => {
   return json({
     user: { id: user.id, name: user.name, email: user.email, image: user.image },
     plan: q.plan,
+    // Listed in FOUNDER_EMAILS while checkout is off: Pro's limits with no subscription (lib/access.ts).
+    founder: q.founder,
     usage: { used: q.used, limit: q.limit, remaining: q.remaining, period: q.plan.period, since: q.since?.toISOString() ?? null, renewsAt: q.renewsAt?.toISOString() ?? null },
     subscription,
     billing: {

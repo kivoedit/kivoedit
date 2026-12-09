@@ -12,6 +12,9 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ["/faq", 0.6],
     ["/terms", 0.2],
     ["/privacy", 0.2],
+    ["/refunds", 0.2],
+    ["/cookies", 0.2],
+    ["/licenses", 0.1],
   ];
   return pages.map(([path, priority]) => ({ url: `${base}${path}`, changeFrequency: "weekly", priority }));
 }

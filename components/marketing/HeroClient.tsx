@@ -9,7 +9,7 @@ import { cx } from "../ui";
 import { ShowcaseVideo } from "./media";
 import { clipById } from "./showcase-data";
 
-/* ---------------- Real edits floating at the hero's sides (dropmax.io's fanned cards) ---------------- */
+/* ---------------- Real edits floating at the hero's sides, fanned out ---------------- */
 
 type Float = { id: string; className: string; rotate: number; depth: number; bob: number };
 

@@ -5,6 +5,7 @@ import { LogoMark } from "@/components/art";
 import { IconCheck } from "@/components/icons";
 import { ShowcaseVideo } from "@/components/marketing/media";
 import { clipById } from "@/components/marketing/showcase-data";
+import { INVITE_ONLY, signupRestricted } from "@/lib/access";
 import { getSession } from "@/lib/api";
 import { googleEnabled, turnstileSiteKey } from "@/lib/auth";
 import { PLANS, TRIAL } from "@/lib/plans";
@@ -15,6 +16,17 @@ export const metadata: Metadata = { title: "Sign in" };
 /** Only allow relative in-app redirects (no open redirects). */
 const safeNext = (n: string | undefined) => (n && /^\/(?![\/\\])/.test(n) && !/[\\\s]/.test(n) && n.length < 500 ? n : "/app");
 
+/**
+ * A failed sign-in comes back here as ?error=CODE (an expired email link, a refused Google sign-in). Each code maps to
+ * a fixed message: the error_description in the link is never shown, so a crafted link can't put words on this page.
+ */
+function signInError(code: string | undefined): string | null {
+  if (!code) return null;
+  if (code === "INVITE_ONLY") return INVITE_ONLY;
+  if (code === "INVALID_TOKEN") return "That sign-in link has expired or was already used. Ask for a new one below.";
+  return "Sign-in didn't finish. Please try again.";
+}
+
 /** Real KivoEdit edits (stock footage) fanned on the showcase side. */
 const FAN: Array<[string, number, number]> = [
   ["travel", -9, 26],
@@ -23,14 +35,17 @@ const FAN: Array<[string, number, number]> = [
 ];
 
 /**
- * Sign up / sign in, in dropmax.io's language: one white page, Google first (white, 56px), then the email link with
- * the glossy primary button. Large screens get a showcase panel: the hero's WebGL light and three real edits.
- * Google and email both create the account on first use.
+ * Sign up / sign in: one white page, Google first (white, 56px), then the email link with the glossy primary
+ * button. Large screens get a showcase panel: the hero's WebGL light and three real edits.
+ * Google and email both create the account on first use, for the addresses SIGNUP_ALLOWLIST allows (lib/access.ts).
  */
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
-  const next = safeNext((await searchParams).next);
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
+  const sp = await searchParams;
+  const next = safeNext(sp.next);
   if (await getSession().catch(() => null)) redirect(next);
   const trial = next.includes("plan=trial");
+  // Invite-only (SIGNUP_ALLOWLIST set): no sign-up offer on the page; strangers are told before they ask for a link.
+  const inviteOnly = signupRestricted();
   return (
     <div className="grid min-h-dvh bg-canvas text-snow lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
       <div className="flex flex-col px-5 py-6 sm:px-10">
@@ -42,20 +57,24 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </Link>
         <div className="flex flex-1 items-center justify-center py-12">
           <div className="anim w-full max-w-[420px]" style={{ ["--d" as string]: "80ms" }}>
-            <p className="chip-glass inline-flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13px] font-medium text-fog">
-              <span className="rounded-full bg-deep px-2 py-0.5 text-[11.5px] font-bold text-white">{PLANS.free.videos} free</span>
-              videos when you sign up
-            </p>
+            {!inviteOnly && (
+              <p className="chip-glass inline-flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13px] font-medium text-fog">
+                <span className="rounded-full bg-deep px-2 py-0.5 text-[11.5px] font-bold text-white">{PLANS.free.videos} free</span>
+                videos when you sign up
+              </p>
+            )}
             <h1 className="text-depth mt-6 text-[clamp(34px,4vw,44px)] font-semibold leading-[1.06] tracking-[-0.04em]">
               Welcome to <span className="accent">KivoEdit</span>
             </h1>
-            <p className="mt-2.5 text-[16px] text-fog">Sign up or sign in. It&apos;s the same button, and it takes seconds.</p>
+            <p className="mt-2.5 text-[16px] text-fog">
+              {inviteOnly ? <>{INVITE_ONLY} Sign in with the address you were invited with.</> : <>Sign up or sign in. It&apos;s the same button, and it takes seconds.</>}
+            </p>
             {trial && (
               <p className="mt-5 rounded-[14px] bg-surface px-4 py-3 text-[13.5px] leading-snug text-snow ring-1 ring-edge">
                 Sign in to start your <strong>${TRIAL.price} trial</strong>: {TRIAL.days} days of {PLANS[TRIAL.plan].name}, then ${PLANS[TRIAL.plan].usd.monthly}/mo, cancel anytime.
               </p>
             )}
-            <LoginForm next={next} googleEnabled={googleEnabled} turnstileSiteKey={turnstileSiteKey()} />
+            <LoginForm next={next} googleEnabled={googleEnabled} turnstileSiteKey={turnstileSiteKey()} initialError={signInError(sp.error)} />
             <p className="mt-8 text-center text-[12.5px] leading-relaxed text-faint">
               By continuing you agree to our{" "}
               <Link href="/terms" className="text-fog underline underline-offset-2 hover:text-snow">

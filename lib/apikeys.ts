@@ -32,8 +32,7 @@ export async function revokeApiKey(userId: string, id: string) {
 
 /** Resolve a bearer key to its user (or null). Updates "last used" at most every 5 minutes. */
 export async function userFromApiKey(key: string | null | undefined) {
-  // kv_sk_ = KivoEdit keys; em_sk_ (EditMax) and volt_sk_ = keys made before the renames (still valid).
-  if (!key || !(key.startsWith("kv_sk_") || key.startsWith("em_sk_") || key.startsWith("volt_sk_"))) return null;
+  if (!key || !key.startsWith("kv_sk_")) return null;
   const [row] = await db
     .select({ keyId: apiKeys.id, lastUsedAt: apiKeys.lastUsedAt, id: user.id, name: user.name, email: user.email })
     .from(apiKeys)

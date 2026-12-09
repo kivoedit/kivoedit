@@ -1,25 +1,25 @@
 # Deploying KivoEdit
 
-One server runs everything with Docker: **Caddy** (automatic HTTPS) → **web** (Next.js) + **worker** (FFmpeg renders) + **Postgres**. Videos are stored in **Cloudflare R2**. Updates are one command.
+One server runs everything with Docker: **Caddy** (automatic HTTPS) → **web** (Next.js) + **worker** (FFmpeg renders) + **Postgres**. Videos are stored in **Supabase Storage**, through its S3 API. Updates are one command.
 
 ```
 Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Postgres
                    │            │  signed upload/download URLs
                    │            ▼
-                   │      Cloudflare R2  ◄── worker (FFmpeg + Groq: vision, gpt-oss, Whisper)
+                   │   Supabase Storage  ◄── worker (FFmpeg + Groq: vision, gpt-oss, Whisper)
 ```
 
 ## What it costs per month
 
 | Item | Cost |
 |---|---|
-| Server: 2 vCPU / 8 GB RAM / ~100 GB disk (Ubuntu 24.04), e.g. Hostinger KVM 2 | the plan's monthly price (compare renewal prices) |
+| Server: 2 vCPU / 8 GB RAM / ~100 GB disk (Ubuntu 24.04), e.g. Hostinger KVM 2 | ~$9–15 (KVM 2: $8.79 on a 24-month term, $14.99 at renewal; checked 9 December 2026) |
 | Domain (.com via Cloudflare Registrar) | ~$1 (≈ $10–12/year) |
-| Cloudflare R2 | free up to 10 GB, then $0.015/GB, no download fees |
+| Supabase Storage | Pro plan from $25 (100 GB, then $0.0213/GB; 250 GB egress). The Free plan (1 GB, files up to 50 MB) only suits testing |
 | Resend (sign-in emails) | free up to 3,000/month |
 | AI (Groq views the footage, plans and transcribes; paid Developer tier) | pay as you go; the per-edit cost on the Groq-only setup is still to be measured before launch |
 | Whop | % per sale only (see whop.com fees) |
-| Off-site backups (a second R2 bucket) | a few cents (one small encrypted dump a night) |
+| Off-site backups (a Cloudflare R2 bucket: a different provider from the videos, on purpose) | a few cents (one small encrypted dump a night) |
 | Alerts (a Discord or Slack webhook) and uptime check (UptimeRobot) | free |
 
 ---
@@ -38,22 +38,23 @@ In Cloudflare → your domain → **DNS**:
 
 (Keep it grey so Caddy can get the HTTPS certificate. You can turn the orange proxy on later with SSL mode **Full (strict)**.)
 
-## Step 4 — Storage (Cloudflare R2)
-1. Cloudflare → **R2** → create bucket `volt-media` (location: Automatic).
-2. **R2 → Manage API tokens → Create token**: *Object Read & Write*, limited to `volt-media`. Copy the **Access Key ID**, **Secret Access Key** and the **S3 endpoint** (`https://<account-id>.r2.cloudflarestorage.com`).
-3. Bucket → **Settings → CORS policy** → paste (replace the domain) — browsers upload straight to R2:
+## Step 4 — Storage (Supabase)
+Not yet tested against a live Supabase project: run the upload check in the launch checklist before real users arrive.
 
-```json
-[
-  {
-    "AllowedOrigins": ["https://kivoedit.com"],
-    "AllowedMethods": ["PUT", "GET", "HEAD"],
-    "AllowedHeaders": ["content-type"],
-    "ExposeHeaders": ["ETag"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
+1. supabase.com → **New project**, in the region nearest the server (e.g. Singapore for a Singapore server). KivoEdit
+   uses only its Storage; the database stays in Postgres on your server.
+2. **Storage → New bucket**: `kivoedit-media`, **private** (not public). Downloads use signed links.
+3. **Storage → Settings → S3 Connection**: turn the connection on, copy the **Endpoint**
+   (`https://<project-ref>.storage.supabase.co/storage/v1/s3`) and the **Region**, then **New access key** and copy
+   the **Access key ID** and **Secret access key**. These keys open every bucket in the project and skip row-level
+   security, so they stay on the server.
+4. **Storage → Settings → Upload file size limit**: raise it. KivoEdit accepts clips up to 4 GB; the Free plan stops at
+   50 MB, Pro goes up to 500 GB. A size limit on the bucket itself must not be lower.
+5. These go into `.env.production` in step 10: `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET=kivoedit-media`,
+   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.
+
+Browsers upload straight to the bucket with signed links. Supabase has no per-bucket CORS setting to fill in (R2 and
+AWS have one), so the launch checklist's browser upload is what proves it works.
 
 ## Step 5 — Email (Resend)
 1. Sign up at resend.com → **Domains → Add domain** → add the DNS records it shows in Cloudflare → wait until **Verified**.
@@ -80,8 +81,8 @@ Easiest: push KivoEdit to a **private GitHub repo**, then on the server:
 
 ```bash
 ssh root@YOUR_SERVER_IP
-git clone https://github.com/YOUR_USER/volt.git /opt/volt
-cd /opt/volt
+git clone https://github.com/kivoedit/kivoedit.git /opt/kivoedit
+cd /opt/kivoedit
 bash deploy/setup-server.sh
 ```
 
@@ -89,9 +90,9 @@ bash deploy/setup-server.sh
 
 ## Step 10 — Configure and start
 ```bash
-cd /opt/volt
+cd /opt/kivoedit
 cp .env.production.example .env.production
-nano .env.production        # fill everything from steps 1–8
+nano .env.production        # fill everything from steps 1–8, plus SIGNUP_ALLOWLIST and FOUNDER_EMAILS
 openssl rand -base64 48      # use for BETTER_AUTH_SECRET
 openssl rand -hex 24         # use for POSTGRES_PASSWORD (also inside DATABASE_URL)
 bash deploy/deploy.sh
@@ -104,6 +105,10 @@ and within a minute `"worker":{"ok":true,…}` (the worker's heartbeat) and the 
 now — every backup is encrypted with it. Then set up alerts, off-site backups and the uptime check:
 [docs/OPERATIONS.md](OPERATIONS.md).
 
+For the private test, set `SIGNUP_ALLOWLIST` to the founders' addresses (only they can create accounts) and
+`FOUNDER_EMAILS` to the same addresses (Pro's limits while checkout is off):
+[docs/OPERATIONS.md](OPERATIONS.md#sign-in-protection).
+
 If something is missing, the web/worker container stops with a clear list of missing settings:
 ```bash
 docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
@@ -111,11 +116,10 @@ docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
 
 ### Depth word
 
-Nothing to set up: the Docker image installs Chromium (Puppeteer draws the giant words with it) and the person cut-out
-model ships in `assets/models/modnet.onnx`. It makes a render heavier: roughly 20-40 s more per 30-second video on 4
+Nothing to set up: the Docker image installs Chromium and builds the Remotion bundle (Remotion draws the words and the
+motion graphics with it), and the person cut-out model ships in `assets/models/modnet.onnx`. It makes a render heavier: roughly 20-40 s more per 30-second video on 4
 vCPUs, about twice that on this 2 vCPU server (the cut-out, `MATTE_THREADS`, runs only while a word is behind the
-person, while Chrome draws the words). Chrome uses about 250 MB while it draws; `LOOK_TABS` sets how many browsers draw at once (default a
-third of the CPU threads, 1-4). A new version of the same cut (new text, music or graphics) reuses the cut-out. If
+person, while Chrome draws the words). Chrome uses about 250 MB while it draws; one Chrome draws one batch at a time. A new version of the same cut (new text, music or graphics) reuses the cut-out. If
 Chrome or the model is missing, the edit still renders, with the classic graphics.
 
 ### Cut-out effects (Character intro, Beat outline, Clone trail)
@@ -138,14 +142,14 @@ punch-in, flash and jolt, without a cut-out.
   the worker arrive there with their stack traces, scrubbed of personal data ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry)).
 - **Uptime monitoring**: add `https://kivoedit.com/api/health?strict=1` to UptimeRobot (free). It fails when the
   database is down, the worker stops sending its heartbeat or a job has waited over 15 minutes, not only when the site is down.
-- **Updates**: `cd /opt/volt && bash deploy/deploy.sh` (pulls, rebuilds, saves a database dump, migrates the database, restarts; running edits finish first).
+- **Updates**: `cd /opt/kivoedit && bash deploy/deploy.sh` (pulls, rebuilds, saves a database dump, migrates the database, restarts; running edits finish first).
 - **More rendering capacity**: not `WORKERS=2` on this server (see [Capacity](#capacity-one-2-vcpu--8-gb-server)): move rendering to its own server.
 
 ## Capacity (one 2 vCPU / 8 GB server)
 
-Rendering is the only part that needs this server's CPU: uploads and downloads go straight to R2 with signed links, and
+Rendering is the only part that needs this server's CPU: uploads and downloads go straight to Supabase Storage with signed links, and
 the AI runs at Groq. Measured for the production audit on two real 4-clip jobs, pinned to 2 CPUs with this
-server's settings (one worker, `VOLT_CONCURRENCY=2`, `LOOK_TABS=1`) and AI calls off. Treat every
+server's settings (one worker, `VOLT_CONCURRENCY=2`) and AI calls off. Treat every
 figure as ±40% until the same two jobs have run on the server itself (launch checklist).
 
 | 15-second 1080×1920 edit | Time on 2 vCPU | Peak memory |
@@ -154,7 +158,7 @@ figure as ±40% until the same two jobs have run on the server itself (launch ch
 | Gym: cut-out intro, beat outline, clone trail | 122 s | 1.5 GB |
 
 - **A change or hand edit** re-renders from the saved plan: 54 s (car) to 120 s (gym). Real jobs add 10–30 s of network
-  waits (AI planning, R2 transfers, transcription).
+  waits (AI planning, storage transfers, transcription).
 - **Throughput:** about 40 car-style or 25 gym-style renders an hour at 100% CPU. Plan on **15–25 an hour** sustained,
   which keeps CPU under 70% so the site and Postgres stay responsive. Every AI change and hand edit counts as a render.
 - **Bursts queue:** the 20th person to submit at the same moment waits roughly 30–50 minutes. A 60-second video takes
@@ -184,17 +188,19 @@ Grow when a measured trigger trips, not on a date: `/api/health` shows how long 
    multi-worker fix from the audit (P1: heartbeat and `locked_by` checks, one job folder per attempt).
 2. **Managed Postgres.** Point-in-time restore replaces the nightly dump, and the database leaves the disk that renders
    fill. Add a connection pooler once more than about five processes connect (each opens up to `DB_POOL_SIZE`, 10).
-3. **More workers** on the same queue, and shared caches in R2 so any worker can serve a change without paying to view the clips again.
+3. **More workers** on the same queue, and shared caches in object storage so any worker can serve a change without paying to view the clips again.
 
 ## Launch checklist
 - [ ] `/api/health` OK, sign-in email arrives, Google sign-in works
-- [ ] Upload a real phone clip → edit finishes → download works (R2 CORS OK)
+- [ ] Upload a real phone clip over 50 MB from a browser on `https://kivoedit.com` → edit finishes → download works (proves Supabase's CORS, the raised upload limit and signed links)
 - [ ] Paste a Google Drive link → it imports
 - [ ] Buy Creator on Whop production with a real card → plan upgrades → cancel → "Keep my plan" → refund it in Whop
 - [ ] Connect Claude Code with an API key → `kivoedit_list_videos` works
 - [ ] Terms & Privacy reviewed by a lawyer; support email set
-- [ ] Licensed music tracks added to `assets/music/manifest.json` (otherwise edits use the clips' own audio)
+- [ ] Optional: licensed music added to `assets/music/manifest.json`, next to the 7 generated tracks
 - [ ] `ALLOW_DEV_PLAN_SWITCH=false`, `ALLOW_PRIVATE_URLS=false`, `WHOP_ENVIRONMENT=production`
+- [ ] Sign-up: `SIGNUP_ALLOWLIST` lists exactly who may join (an unlisted address is told it's invite-only), or
+      `SIGNUP_OPEN=true` opens it on purpose for the public launch (with neither, the web server won't start)
 - [ ] `ALERT_WEBHOOK_URL` set, and a test alert arrives ([docs/OPERATIONS.md](OPERATIONS.md#alerts))
 - [ ] `SENTRY_DSN` set, a test event arrives, and the DSN has a rate limit ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry))
 - [ ] Backup passphrase in your password manager, off-site bucket set, one restore rehearsed with `deploy/restore.sh`

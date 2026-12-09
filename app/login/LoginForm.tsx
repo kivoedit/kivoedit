@@ -40,10 +40,23 @@ function Turnstile({ siteKey, round, onToken }: { siteKey: string; round: number
   );
 }
 
-export function LoginForm({ next, googleEnabled, turnstileSiteKey = null }: { next: string; googleEnabled: boolean; turnstileSiteKey?: string | null }) {
+export function LoginForm({
+  next,
+  googleEnabled,
+  turnstileSiteKey = null,
+  initialError = null,
+}: {
+  next: string;
+  googleEnabled: boolean;
+  turnstileSiteKey?: string | null;
+  /** Why the last sign-in failed, when Better Auth sent the browser back here (signInError in page.tsx). */
+  initialError?: string | null;
+}) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "google">("idle");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
+  // Where a failed sign-in lands (an expired link, an address that isn't invited): back here, with ?error=CODE.
+  const errorCallbackURL = `/login?next=${encodeURIComponent(next)}`;
   // Turnstile: the token for the next request (each works once), and a counter that asks for a fresh one.
   const [captcha, setCaptcha] = useState<string | null>(null);
   const [captchaRound, setCaptchaRound] = useState(0);
@@ -54,7 +67,7 @@ export function LoginForm({ next, googleEnabled, turnstileSiteKey = null }: { ne
   const google = async () => {
     setError(null);
     setState("google");
-    const { error } = await authClient.signIn.social({ provider: "google", callbackURL: next });
+    const { error } = await authClient.signIn.social({ provider: "google", callbackURL: next, errorCallbackURL });
     if (error) {
       setError(error.message ?? "Google sign-in failed.");
       setState("idle");
@@ -68,6 +81,7 @@ export function LoginForm({ next, googleEnabled, turnstileSiteKey = null }: { ne
     const { error } = await authClient.signIn.magicLink({
       email: email.trim(),
       callbackURL: next,
+      errorCallbackURL,
       ...(captcha ? { fetchOptions: { headers: { "x-turnstile-token": captcha } } } : {}),
     });
     if (turnstileSiteKey) setCaptchaRound((n) => n + 1);
@@ -157,7 +171,7 @@ export function LoginForm({ next, googleEnabled, turnstileSiteKey = null }: { ne
         </p>
       )}
       <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-fog">
-        {["No editing skills needed", "Ready in minutes", "Cancel anytime"].map((t) => (
+        {["No editing skills needed", "Ready in about 2 minutes", "Cancel anytime"].map((t) => (
           <li key={t} className="inline-flex items-center gap-1">
             <IconCheck className="size-3.5 text-snow" /> {t}
           </li>

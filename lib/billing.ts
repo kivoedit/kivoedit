@@ -6,30 +6,21 @@ import { subscriptions, user as userTable, webhookEvents } from "@/db/schema";
 import { alert, reportError } from "./alert";
 import { HttpError } from "./api";
 import { newId } from "./id";
-import { PLAN_RANK, TRIAL, type PlanId } from "./plans";
+import { billingEnabled, planIdFor, whopPlanEnv as envKey, type Currency, type Interval, type PaidPlan } from "./billing-config";
+import { PLAN_RANK, TRIAL } from "./plans";
+
+export { billingEnabled, planIdFor };
 
 /**
  * Billing with Whop. Plans ("variants", plan_…) are created in the Whop dashboard; their ids come from env vars,
  * so prices change without code changes. Whop is the source of truth: plans change only from verified webhooks.
  */
 
-export type PaidPlan = Exclude<PlanId, "free">;
-export type Interval = "month" | "year";
-export type Currency = "usd" | "inr";
-
 const PAID: PaidPlan[] = ["agent", "creator", "pro"];
 const INTERVALS: Interval[] = ["month", "year"];
 const RANK: Record<string, number> = PLAN_RANK;
 /** Membership statuses that keep paid features on. `canceling` = cancelled at period end, still paid up. */
 export const ENTITLED = ["active", "trialing", "past_due", "canceling"];
-
-const envKey = (plan: PaidPlan, interval: Interval) => `WHOP_PLAN_${plan.toUpperCase()}_${interval === "month" ? "MONTHLY" : "YEARLY"}`;
-
-/** Whop plan id for a KivoEdit plan. INR-priced plans are optional; USD is the fallback. */
-export function planIdFor(plan: PaidPlan, interval: Interval, currency: Currency): string | undefined {
-  const key = envKey(plan, interval);
-  return (currency === "inr" ? process.env[`${key}_INR`] : undefined) || process.env[key] || undefined;
-}
 
 export function voltPlanFor(whopPlanId: string): { plan: PaidPlan; interval: Interval } | null {
   // The $1 trial plan is Creator, billed monthly after the trial.
@@ -43,7 +34,6 @@ export function voltPlanFor(whopPlanId: string): { plan: PaidPlan; interval: Int
   return null;
 }
 
-export const billingEnabled = () => Boolean(process.env.WHOP_API_KEY && planIdFor("creator", "month", "usd"));
 /** Whop plan for the $1 trial (initial price $1, trial period, then Creator monthly). Optional. */
 export const trialPlanId = () => process.env.WHOP_PLAN_TRIAL || undefined;
 

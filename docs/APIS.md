@@ -10,8 +10,10 @@ server's environment (production). `npm run check` and the dev Setup page test e
 | 1 | **Groq** (connected) | Views every clip (a vision model), the AI editor that plans every cut and chat change (gpt-oss-120b), captions (Whisper) and caption translation | `GROQ_API_KEY` | Free tier for testing; production needs the paid Developer tier (pay as you go). Per-edit cost still to be measured | console.groq.com/keys |
 | 2 | **Pexels** | B-roll cutaways: stock footage when the speaker names something you can see | `PEXELS_API_KEY` | Free (200 requests an hour, 20,000 a month; unlimited on request) | pexels.com/api: sign up, the key appears at once |
 | 3 | **Pixabay** | Second B-roll source when Pexels has nothing | `PIXABAY_API_KEY` | Free (100 requests a minute) | Log in at pixabay.com, then pixabay.com/api/docs shows your key |
+| 4 | **Supabase Storage**, through its S3 API | Uploads, exports and thumbnails in production (development keeps files on disk) | `STORAGE_DRIVER=s3`, `S3_*` | Free plan: 1 GB and 50 MB per file, too small for phone footage. Pro: from $25 a month with 100 GB, then $0.0213 per GB (checked 9 December 2026) | supabase.com: a project, then Storage. Setup in [DEPLOY.md](DEPLOY.md#step-4--storage-supabase) |
 
-That is the whole list for this release. Everything else below is either built in (no key) or for later.
+That is the whole list for this release. Groq is the only AI provider. Everything else below is either built in (no
+key) or for later.
 
 ### Rules that come with these keys
 
@@ -56,6 +58,7 @@ style. Only the reference is sent for this, never the user's footage. TikTok, Yo
 |---|---|
 | Groq (viewing the clips, planning, captions) | To be measured |
 | Pexels + Pixabay | $0 |
+| Supabase Storage (Pro plan) | From $25 |
 
 The per-edit cost on the Groq-only setup is still to be measured before launch. Groq's prices are in
 [COSTS.md](COSTS.md); for the vision model's price, check console.groq.com/docs/models.
@@ -74,8 +77,8 @@ Lapoz's or a stock pack's, can't be passed on to our users.
 | Google Lyria 3 / 3.5 | AI music, very cheap | About $0.04 per 30 s clip, $0.08 per full song | On hold: Google's terms don't clearly allow putting its music inside a product. Ask Google before using it. |
 | **Our own sound pack** | About 100 sounds commissioned from a sound designer, copyright transferred in writing | Roughly $100-300 | Optional. Drop the files in `assets/sfx/pro` with a `manifest.json` (same fields as the kit: category, sync, lufs); it takes over every category it fills. |
 
-Until music is licensed, edits use KivoEdit's own six tracks (or none), and creators can add a trending sound when
-they post.
+Until music is licensed, edits use KivoEdit's own 7 tracks, synthesized in code by `scripts/make-music.ts` (or none),
+and creators can add a trending sound when they post. No ElevenLabs service is used.
 
 ## Optional later: not built yet, with the exact API to use
 
@@ -85,6 +88,14 @@ they post.
 | Foley from the picture (sounds for B-roll and action) | fal.ai `mirelo-ai/sfx2.0/video-to-audio` | $0.015 per second | Marked "commercial use". Avoid `fal-ai/mmaudio-v2`: its weights are non-commercial. |
 | Translate and dub videos | ElevenLabs Dubbing (`POST /v1/dubbing/project`) and Sync.so lip-sync (`lipsync-2`) | $2.20/min dubbing, $3/min lip-sync | A strong upsell later. Check ElevenLabs' OEM terms first (they govern putting its service inside another product). |
 | Eye-contact correction | None worth using | — | No pay-per-use API is left. NVIDIA Maxine needs an AI Enterprise licence (about $4,500 per GPU per year) and your own GPU. |
+
+## In use: Remotion
+
+- **Remotion** 4.0 (motion graphics as React compositions, `remotion/`): draws the motion graphics and the designed looks
+  on our own worker, with the system Chromium, never on Remotion's cloud. No key to connect. Users and agents pick our
+  templates and fill in their fields; nobody uploads Remotion code (the licence needs written permission for that). The
+  licence is free for companies of up to 3 people, and freelancers and contractors count towards that headcount. From
+  4 people it is $0.01 a render with a $100 monthly minimum (Remotion for Automators; checked 9 December 2026).
 
 ## Looked at and turned down
 
@@ -105,6 +116,5 @@ they post.
   stickers instead.
 - **Freesound API**: free for non-commercial use only; commercial use needs a negotiated agreement. The SFX Kit (CC0)
   replaces it.
-- **Remotion**: we'd have to rewrite the renderer in React, then pay $0.01 a render once the team passes 3 people.
 - **HeyGen HyperFrames** (Apache-2.0): free, and built the same way as our Depth word look. Ideas only. Its bundled
   Pixabay sounds and its MusicGen fallback (non-commercial) are not used.

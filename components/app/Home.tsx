@@ -62,8 +62,6 @@ export function Home({
 
   return (
     <div className="relative isolate min-h-[calc(100dvh-4rem)] overflow-hidden">
-      <div aria-hidden className="beam pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px]" />
-
       <div className="mx-auto max-w-[1120px] px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
           <p className="anim text-[15px] text-faint" style={d(120)} suppressHydrationWarning>

@@ -11,7 +11,7 @@ const letters = (name: string) =>
     .join("");
 
 /**
- * clippfy.pro's "Trusted by" row (stacked faces, a line of stars), from real data only: the faces of real reviewers
+ * The "Trusted by" row (stacked faces, a line of stars), from real data only: the faces of real reviewers
  * who shared their photo (at least three) and the average rating once there are ten real reviews. Until then the live
  * site doesn't show it; development shows a clearly marked preview so the layout can be judged.
  */

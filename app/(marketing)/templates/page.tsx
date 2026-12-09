@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CaptionSample } from "@/components/art";
 import { IconArrowRight } from "@/components/icons";
-import { PageHero, TopLight } from "@/components/marketing/Landing";
+import { PageHero } from "@/components/marketing/Landing";
 import { Footer } from "@/components/marketing/Footer";
 import { ShowcaseVideo } from "@/components/marketing/media";
 import { clipById } from "@/components/marketing/showcase-data";
@@ -36,7 +36,6 @@ export default function TemplatesPage() {
   return (
     <>
       <div className="relative isolate overflow-hidden">
-        <TopLight />
         <div className="mx-auto max-w-6xl px-5 pb-28 pt-16 sm:pt-24">
           <PageHero
             eyebrow="Templates"
@@ -92,7 +91,7 @@ export default function TemplatesPage() {
           </section>
 
           <h2 className="mt-28 text-[clamp(34px,4.6vw,58px)] font-medium tracking-[-0.035em] text-snow">
-            12 caption <span className="accent">styles.</span>
+            {CAPTION_STYLE_IDS.length} caption <span className="accent">styles.</span>
           </h2>
           <p className="mt-3 max-w-xl text-fog">Word by word, the spoken word lit up, in the language you choose. Every look uses the exact font file the export uses.</p>
           <div className="mt-10 grid grid-cols-2 gap-3 md:grid-cols-3">

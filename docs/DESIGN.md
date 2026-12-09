@@ -1,50 +1,63 @@
 # KivoEdit design system
 
-A bright, conversion-first light theme (reference: the Dropmax design system the founder chose): crisp white
-surfaces, electric-blue actions, hot pink only for promotions, near-black text, medium-weight Inter headlines with one
-bold or underlined phrase. Product shots are real KivoEdit edits of free stock clips (`npm run showcase`), never
-AI-generated footage. Every section has to earn its scroll.
+A bright, conversion-first light theme: white surfaces and a light grey panel, near-black text, glossy electric-blue
+buttons, hot pink only on the promo bar, semibold Inter headlines with one bold, underlined phrase. Product shots are
+real KivoEdit edits of free stock clips (`npm run showcase`), never AI-generated footage. Every section has to earn its
+scroll.
 
 ## Tokens (`app/globals.css` → `@theme`)
 
 Token names are historical (`volt` = primary, `night-*` = surfaces, `snow` = main text); the values are the system.
+Several older names now carry the same value as another token (for example `lime`, `accent` and `success` are all
+near-black, `volt-soft` and `hot-soft` the neutral fill); the table lists the ones to reach for.
 
 | Token | Value | Use |
 |---|---|---|
-| `volt` | `#0075FD` | Primary — CTAs, links, selected states (white text on it) |
-| `volt-bright` | `#005FE0` | Hover / pressed blue |
-| `volt-soft` | `#EBF4FF` | Pale blue fills |
-| `hot` | `#FF0A6A` | Promotions only: the ribbon, urgency chips, the Pro plan |
-| `night`, `night-2` | `#FFFFFF` | Page and cards |
-| `night-3`, `night-4` | `#F6F8FB`, `#EEF2F7` | Muted fills, inputs, hover; selected |
-| `edge`, `edge-2` | `#E7EBF0`, `#D5D9DF` | Soft border; border |
-| `snow` | `#0C0C0C` | Primary text |
-| `fog` | `#3F434B` | Secondary text (10:1) |
-| `faint` | `#6B7280` | Tertiary text (4.8:1) |
-| `ink` | `#FFFFFF` | Text on blue / dark fills |
+| `volt` (`volt-bright`, `spark`, `blue-2`) | `#0075FD` | Primary: the glossy buttons, links, focus and selected states (white text on it) |
+| `volt-deep` (`blue-3`) | `#005ED0` | Darker blue |
+| `hot` (`pink-2`) | `#FF1461` | The promo bar only |
+| `hot-dark` | `#D7004F` | Darker pink |
+| `star` | `#F5B400` | Filled review stars |
+| `canvas`, `night`, `night-2`, `paper`, `card` | `#FFFFFF` | Page and cards |
+| `surface`, `night-3` | `#F7F9FC` | The grey panel, muted fills, inputs |
+| `night-4`, `night-5` | `#EEF1F5`, `#E6E9EE` | Hover and selected fills, progress tracks |
+| `volt-soft`, `hot-soft`, `lime-soft` | `#F1F3F6` | Soft neutral fills (no tint anywhere) |
+| `edge` (`line`), `edge-2` (`line-2`) | `#E9ECF1`, `#D5D9DF` | Soft border; border |
+| `snow`, `ink`, `deep` | `#0C0C0C` | Main text, dark fills (the hero pill, promo tags) |
+| `fog` (`ink-2`) | `#3F434B` | Body copy |
+| `faint` (`muted`) | `#6B6F76` | Meta text |
+| `danger` | `#EF4444` | Errors |
 
-Type: **Inter** (variable) for everything — headlines 500 with −0.03em tracking, one phrase in 600–700 with a soft
-blue underline; labels 600; body 16–18px. Poppins stays only where a preview shows a burned-in hook (the renderer's
-graphics font). Radius: 14px buttons and inputs, 16px cards, full pills for chips. Depth: borders plus `card-lift`
-(a faint blue-tinted shadow); primary buttons get `btn-glow` (soft sheen), pink ones `btn-glow-hot`.
+The shadcn names (`primary`, `secondary`, `ring`, …) map onto the same palette for any shadcn-style component added to
+`components/ui`. Shadows: `shadow-soft` (cards), `shadow-lift` (hover, the recommended plan), `shadow-nav` (header).
+
+Type: **Inter** (variable) for everything, set by `next/font` in `app/layout.tsx`: headlines semibold with tight
+tracking (about −0.035em), one phrase in bold with a soft grey underline (`.accent`); body 16–18px. **Space Grotesk**
+draws the small uppercase `.eyebrow` labels, **Geist Mono** numbers and code, **Geist Pixel** only the error page's big
+word. Poppins and the other caption fonts in `public/fonts` appear only where a preview shows burned-in captions or a
+hook (the renderer's own font files).
+
+Shape: buttons 14px (12px small), cards 20px, the grey panels 28px, full pills for chips. Buttons: `.btn` with a size
+(`.btn-lg`, `.btn-md`, `.btn-sm`, `.btn-hero`) and a colour: `.btn-primary` (glossy blue with a sheen on hover) or
+`.btn-white`. Every button carries the liquid-glass rim; app buttons from `components/ui.tsx` get it through
+`.btn-glow`, `.glass-light` or `.glass-dark`.
 
 ## Components
 
 | Component | File | Notes |
 |---|---|---|
-| Button / ButtonLink (`volt`, `hot`, `outline`, …) | `components/ui.tsx` | Blue = primary, pink = promotional; 56px (`lg`) for hero CTAs |
-| Scene | `components/scenes.tsx` | Illustrated out-of-focus shot (8 settings) + color grades |
-| CaptionLine | `components/captionLine.tsx` | Caption chunk drawn with the renderer's numbers in container units |
-| PhoneMock | `components/marketing/mock.tsx` | Device frame + scene + animated captions + hook |
-| EditorMock | `components/marketing/EditorMock.tsx` | Hero: chat, preview, inspector, timeline with playhead |
-| StyleSwitcher, ChatDemo, CaptionStudio | `components/marketing/*` | Interactive demos (tabs / radiogroup) |
-| PricingTable | `components/marketing/PricingTable.tsx` | 4 plans from `lib/plans.ts`; missing features shown crossed out |
+| Button / ButtonLink (`volt`, `hot`, `outline`, …) | `components/ui.tsx` | App buttons; `buttonClass()` for links styled as buttons |
+| Scene | `components/scenes.tsx` | Illustrated out-of-focus shot (8 settings) + colour grades, for template cards without footage |
+| CaptionSample | `components/art.tsx` | A caption style drawn with its real font, for the templates page and the start gallery |
+| ShowcaseVideo / `clipById` | `components/marketing/media.tsx` | Real Pexels clips edited by the engine (`npm run showcase`); lazy, plays only while in view, starts paused for reduced-motion and Save-Data visitors |
+| Hero, StatRow, PageHero | `components/marketing/Landing.tsx` | The landing hero and its facts, counted from the code (skills, templates, caption styles and languages) |
+| ReviewWall, TrustedBy | `components/marketing/Reviews.tsx`, `TrustedBy.tsx` | Real reviews only; production shows nothing until real reviews exist |
+| PricingTable | `components/marketing/PricingTable.tsx` | 4 plans from `lib/plans.ts`, every limit spelled out |
+| Composer | `components/app/Composer.tsx` | Mode (AI edit, Add captions, Long video → Shorts), clips or links, prompt, quick requests, settings |
+| StartGallery / `lib/formats.ts` | `components/app/StartGallery.tsx` | Template cards with real edits; each template sets style, length, pacing, captions, graphics and a brief for the AI |
 | PaywallHost / `openPaywall()` | `components/app/Paywall.tsx` | Upgrade dialog → Whop checkout |
-| ShowcaseVideo / SHOWCASE | `components/marketing/media.tsx` | Real Pexels clips edited by the engine (`npm run showcase`); lazy, plays only in view, obeys "Pause animations". `PhoneMock` uses one automatically for each scene that has a clip |
-| Showreel | `components/marketing/Showcase.tsx` | "Paste raw clips. AI edits everything." strip of finished KivoEdit exports (hooks and grades burned in) |
-| FormatPicker / `lib/formats.ts` | `components/FormatPicker.tsx` | Pick a format (Viral reel, Talking head, Podcast clip, Gym montage, Travel vlog, Cinematic, Aesthetic, Recipe, Polish my edit); sets style, length, pacing, captions, graphics and a brief for the AI |
 | MicButton | `components/MicButton.tsx` | Voice input: browser speech recognition, else a short recording transcribed by `/api/transcribe` (Groq) |
-| TimelineEditor, EditPanel, useDraft | `components/app/edit/*` | The app's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio. Sends one hand edit on "Render changes" |
+| TimelineEditor, EditPanel, useDraft | `components/app/edit/*` | The editor's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio. Sends one hand edit on "Save changes" |
 
 ## States
 
@@ -54,21 +67,25 @@ graphics font). Radius: 14px buttons and inputs, 16px cards, full pills for chip
   to Whop. `billing_disabled` shows an inline alert; in development the buttons switch plans directly.
 - **Editor**: queued / editing (progress + stage) / ready / failed (retry keeps the same settings, including
   enhance mode). Free exports show "Remove watermark".
-- **Edit mode**: loading timeline → clean → "Unrendered changes" (banner on the video, pill on the timeline, Render and
-  Discard enabled) → rendering → the new version loads clean. Split at playhead needs a clean timeline (the playhead
-  belongs to the rendered video). Hand edits are free; AI chat changes use the plan's free changes.
-- **Dev setup banner** (development only): names missing keys (Groq → AI editing and captions, music library).
-- **Motion**: every looping animation stops with "Pause animations" (and starts paused for reduced-motion and
-  Save-Data visitors); entrance animations still finish so nothing stays invisible.
+- **Edit mode**: loading timeline → clean → "Unsaved changes" (a status badge in the editor; "Save changes" and
+  Discard enabled) → saving and rendering → the new version loads clean. Split at playhead needs a clean timeline (the playhead
+  belongs to the rendered video). Hand edits don't use the plan's videos; AI chat changes use the plan's free changes.
+- **Dev setup banner** (development only): names missing keys (Groq → AI editing and captions) and an empty music
+  library.
+- **Motion**: looping animations and videos start paused for reduced-motion and Save-Data visitors (`lib/motion.ts`);
+  entrance animations still finish so nothing stays invisible. No page shows a pause control at the moment.
 
 ## Accessibility — what was checked
 
-Targets: WCAG 2.2 AA. Checked in this build:
+Targets: WCAG 2.2 AA.
 
-- 1.4.3 Contrast: token pairs measured (fog 6.2:1, faint 4.6:1 on night, ink on lime 11:1).
+- 1.4.3 Contrast, computed from the tokens: snow on white 19.6:1, fog on white 9.9:1, faint on white 5.1:1 and on the
+  grey panel 4.8:1. Below AA for normal-size text: white on `volt` 4.2:1 (the 15–17px button labels) and white on
+  `hot` 3.8:1 (the promo bar's 12.5px text).
 - 2.1.1 Keyboard / 2.4.7 Focus visible: global `:focus-visible` ring; tabs, radiogroups, slider and dialog are
   operable by keyboard.
-- 2.2.2 Pause, Stop, Hide: pause control for all looping motion.
+- 2.2.2 Pause, Stop, Hide: **open.** Looping motion pauses only for reduced-motion and Save-Data visitors; other
+  visitors have no pause control (`setMotionPaused` in `lib/motion.ts` is ready for one).
 - 2.4.1 Bypass blocks: skip link on site and app. 2.4.11 Focus not obscured: `scroll-padding-top` under the sticky header.
 - 4.1.2 Name, role, value: dialog `aria-modal` + labelled; tabs/radios expose `aria-selected`/`aria-checked`; nav exposes `aria-current`.
 - 2.5.8 Target size: interactive targets ≥ 24px (checked on a 375px viewport).
@@ -81,6 +98,6 @@ These need to happen before claiming conformance.
 - One loud thing per view (the underlined phrase, or one blue CTA). Pink punctuates, never dominates.
 - No fake urgency: no countdowns, fake discounts, reviews or "someone just bought" toasts.
 - Show the product, not decoration: mocks mirror real screens and real export numbers.
-- No fake reviews, user counts or logos. Comparisons say where numbers come from.
-- New caption font = font file in `public/fonts` + `@font-face` + `BUNDLED_FONTS` + a style entry (see
-  architecture candidate 5 for folding these into one registry).
+- No fake reviews, user counts or logos. Counts on the site come from the code (`lib/plans.ts`, `engine/types.ts`).
+- New caption font = font file in `public/fonts` + `@font-face` in `app/globals.css` + `BUNDLED_FONTS` in
+  `engine/fonts.ts` + a style entry in `engine/captionStyles.ts`.

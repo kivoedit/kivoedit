@@ -27,7 +27,7 @@
 			}
 		}
 	}
-	# Videos upload straight to R2; API requests are small.
+	# Videos upload straight to Supabase Storage; API requests are small.
 	request_body {
 		max_size 20MB
 	}

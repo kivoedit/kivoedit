@@ -13,5 +13,4 @@ export interface ShowcaseClip {
 
 // Plain data (no "use client"), so server components can read it too.
 export const SHOWCASE = showcase as ShowcaseClip[];
-export const clipFor = (scene: string) => SHOWCASE.find((c) => c.scene === scene) ?? null;
 export const clipById = (id: string) => SHOWCASE.find((c) => c.id === id) ?? null;

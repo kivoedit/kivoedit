@@ -27,7 +27,7 @@ export function FaqList({ groups, limit }: { groups?: string[]; limit?: number }
   );
 }
 
-/** The handful of questions people actually ask, in clippfy.pro's FAQ card, with a closing row. */
+/** The handful of questions people actually ask, in one FAQ card, with a closing row. */
 const TOP = [
   "Can I fully edit a video in minutes with KivoEdit?",
   "Do I need editing experience?",

@@ -6,9 +6,10 @@ import { pipeline } from "node:stream/promises";
 import { isLocalStorage, localPath, verifyLocalSignature } from "@/lib/storage";
 
 /**
- * Development-only file server for STORAGE_DRIVER=local. Mimics S3/R2 signed URLs:
+ * Development-only file server for STORAGE_DRIVER=local. Mimics S3 signed URLs:
  * PUT uploads a file, GET streams it (with Range support so the video player can seek).
- * In production (STORAGE_DRIVER=s3) the browser talks to R2 directly and this route returns 404.
+ * In production (STORAGE_DRIVER=s3) the browser talks to the bucket (Supabase Storage) directly, and this route
+ * returns 404.
  */
 export const runtime = "nodejs";
 

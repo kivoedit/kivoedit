@@ -48,7 +48,7 @@ Never print, log or commit the API key.
 
 **Links**: call `kivoedit_create_video` with `video_urls` and the brief. Files must be shared publicly ("anyone with the link").
 
-**Then** poll `kivoedit_get_video` every ~15 seconds (edits usually take 1–3 minutes). When `status` is `ready`, give the
+**Then** poll `kivoedit_get_video` every ~15 seconds (an edit usually takes about 2 minutes). When `status` is `ready`, give the
 user the `download_url` (valid for a few hours) and offer a follow-up change.
 
 ## Writing the brief

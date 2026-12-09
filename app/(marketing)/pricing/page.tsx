@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { PageHero, TopLight } from "@/components/marketing/Landing";
+import { PageHero } from "@/components/marketing/Landing";
 import { TrialCard } from "@/components/marketing/LandingSections";
 import { PricingTable } from "@/components/marketing/PricingTable";
 import { Footer } from "@/components/marketing/Footer";
@@ -29,7 +29,6 @@ export default async function PricingPage() {
   return (
     <>
       <div className="relative isolate overflow-hidden">
-        <TopLight />
         <div className="mx-auto max-w-6xl px-5 pb-28 pt-16 sm:px-6 sm:pt-24">
           <PageHero
             eyebrow="Pricing"

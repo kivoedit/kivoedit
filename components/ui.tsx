@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps } from "react";
 
 export const cx = (...c: Array<string | false | null | undefined>) => c.filter(Boolean).join(" ");
 
@@ -37,14 +37,15 @@ export function Spinner({ className }: { className?: string }) {
   return <span className={cx("inline-block size-4 animate-spin rounded-full border-2 border-current border-r-transparent", className)} aria-hidden />;
 }
 
-export function Progress({ value, className, dark }: { value: number; className?: string; dark?: boolean }) {
+export function Progress({ value, className }: {
+  value: number;
+  className?: string;
+  /** @deprecated Does nothing: the bar looks the same everywhere. Still accepted because the editor passes it. */
+  dark?: boolean;
+}) {
   return (
-    <div className={cx("h-1.5 overflow-hidden rounded-full", dark ? "bg-night-4" : "bg-night-4", className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={cx("h-1.5 overflow-hidden rounded-full bg-night-4", className)} role="progressbar" aria-valuenow={Math.round(value * 100)} aria-valuemin={0} aria-valuemax={100}>
       <div className="h-full rounded-full bg-snow transition-[width] duration-700 ease-out" style={{ width: `${Math.max(2, Math.min(100, value * 100))}%` }} />
     </div>
   );
-}
-
-export function Mono({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cx("font-mono text-[11px] uppercase tracking-[0.16em]", className)}>{children}</span>;
 }

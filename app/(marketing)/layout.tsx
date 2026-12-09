@@ -3,8 +3,7 @@ import { PromoBar } from "@/components/marketing/PromoBar";
 import { Reveal } from "@/components/marketing/Reveal";
 
 /**
- * Marketing shell: Dropmax's promo bar (scrolls away), Ref 01's sticky pill header, the page. Each page closes with
- * the blue footer itself (the home page folds it into its $1 finale).
+ * Marketing shell: the promo bar (scrolls away), the sticky pill header, the page. Each page renders its own footer.
  */
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
   return (

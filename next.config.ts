@@ -4,9 +4,9 @@ const dev = process.env.NODE_ENV !== "production";
 
 /**
  * Content Security Policy. Next.js injects small inline scripts, so script-src needs 'unsafe-inline' (no nonces,
- * to keep pages static). Media, thumbnails and direct uploads go to the storage bucket (Cloudflare R2 signed URLs),
- * hence https: for img/media/connect. Cloudflare Turnstile (the sign-in check, only when TURNSTILE_* keys are set)
- * loads a script and an iframe from challenges.cloudflare.com. Everything else is same-origin only.
+ * to keep pages static). Media, thumbnails and direct uploads go to the storage bucket (Supabase Storage signed
+ * URLs), hence https: for img/media/connect. Cloudflare Turnstile (the sign-in check, only when TURNSTILE_* keys are
+ * set) loads a script and an iframe from challenges.cloudflare.com. Everything else is same-origin only.
  */
 const csp = [
   "default-src 'self'",

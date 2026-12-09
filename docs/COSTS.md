@@ -1,6 +1,7 @@
 # KivoEdit — API setup, running costs and unit economics
 
-Prices checked 15 November 2026 on each provider's own pricing page. AI prices change often — check again before launch.
+Prices checked 15 November 2026 on each provider's own pricing page (Supabase and the server on 9 December 2026). AI
+prices change often — check again before launch.
 
 ## 1. Connect the APIs (what each key does)
 
@@ -14,16 +15,18 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 | `WHOP_API_KEY`, `WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_*` | Checkout, renewals, cancellations | Upgrades disabled (dev: plan switch) | Whop dashboard → Developer | Free; Whop takes a fee per payment |
 | `RESEND_API_KEY` + `EMAIL_FROM` | Sign-in emails (magic links) | Links are printed in the server log (dev only) | resend.com | Free up to 3,000 emails/month |
 | `GOOGLE_CLIENT_ID/SECRET` | "Continue with Google" | Email links only | Google Cloud console → OAuth | Free |
-| `S3_*` (Cloudflare R2) | Storing uploads and exports in production | Local disk (dev only) | Cloudflare dashboard → R2 | Free up to 10 GB |
-| Music library (`assets/music`) | Background music matched to the style | Clips keep their own sound | Licensed tracks you own the rights to | Depends on the licence |
+| `STORAGE_DRIVER=s3`, `S3_*` (Supabase Storage, S3 API) | Storing uploads and exports in production | Local disk (dev only) | supabase.com → your project → Storage → S3 Connection ([DEPLOY.md](DEPLOY.md#step-4--storage-supabase)) | Free plan for testing (1 GB, 50 MB per file); Pro from $25/month |
+| Music library (`assets/music`) | Background music matched to the style | Clips keep their own sound | 7 tracks synthesized by `scripts/make-music.ts` ship with the repo; add licensed tracks next to them | $0 (licensed tracks: depends on the licence) |
 
 **The free tier is fine for testing.** Groq's free tier is limited to roughly 20 requests/minute and a few hours of
 audio per day, and its vision model views only about 2 clips a minute — enough for testing, not for launch. Before
 real users upload footage, move to Groq's paid Developer tier (pay as you go).
 
-**Music:** the repo only contains a generated 120 BPM test beat for engine development. KivoEdit never puts it into real
-edits. Add tracks you are licensed to use in apps (for example a business/SaaS licence from a music library) to
-`assets/music` with a `manifest.json` entry (`id`, `file`, `title`, `moods`, `bpm`, `offset`, `duration`, `license`).
+**Music:** the repo ships 7 royalty-free tracks synthesized in code by `scripts/make-music.ts` (no samples, nothing
+downloaded), each on an exact beat grid. Add tracks you are licensed to use in apps (for example a business/SaaS licence
+from a music library) to `assets/music` with a `manifest.json` entry (`id`, `file`, `title`, `moods`, `bpm`, `offset`,
+`duration`, `license`). `npm run samples` writes a 120 BPM test beat to `samples/music` for engine development; real
+edits never use it.
 
 ## 2. Per-service prices
 
@@ -32,14 +35,15 @@ edits. Add tracks you are licensed to use in apps (for example a business/SaaS l
 | Groq gpt-oss-120b (`openai/gpt-oss-120b`, default planner) | Planning the edit, chat changes, caption translation | $0.15 / 1M input tokens, $0.60 / 1M output tokens |
 | Groq vision model (`qwen/qwen3.8-27b`, default) | Viewing the clips from contact sheets of their frames | Check console.groq.com/docs/models |
 | Groq Whisper Large v3 Turbo | Captions, filler-word removal, jump cuts | $0.04 per hour of audio (10 s minimum per request) |
-| Cloudflare R2 | Uploads, exports, thumbnails | Free: 10 GB-month, 1M Class A, 10M Class B ops. Then $0.015/GB-month, $4.50/M Class A, $0.36/M Class B. No egress fees |
+| Supabase Storage (S3 API) | Uploads, exports, thumbnails | Free plan: 1 GB stored, 5 GB egress, files up to 50 MB. Pro: from $25/month with 100 GB stored (then $0.0213/GB) and 250 GB egress (then $0.09/GB, or $0.03/GB cached); files up to 500 GB |
 | Whop | Checkout, renewals, payouts | ~2.7% + $0.30 per card payment; extra for international cards and currency conversion; payout fees vary by method |
 | Resend | Sign-in emails | Free up to 3,000 emails / month |
-| Server (VPS, 4 vCPU / 8 GB) | Web app, worker (FFmpeg rendering), Postgres | ~$20–40 / month |
-| Domain | volt.yourdomain | ~$10–12 / year |
+| Server (VPS, 2 vCPU / 8 GB / 100 GB disk, as in [DEPLOY.md](DEPLOY.md)) | Web app, worker (FFmpeg rendering), Postgres | ~$9–15 / month (Hostinger KVM 2: $8.79 on a 24-month term, $14.99 at renewal) |
+| Domain | kivoedit.com | ~$10–12 / year |
 
 Hand edits in the timeline editor and agents' `kivoedit_edit_timeline` calls use **no AI at all** — they only cost render
-time on your own server.
+time on your own server. They are unlimited on every plan; `FREE_HAND_EDITS_PER_DAY` can cap them on Free if renders
+start to crowd the server.
 
 ## 3. AI cost per video
 
@@ -59,7 +63,7 @@ hour). It counts the vision model's tokens at the LLM rate, which may not be tha
 | Viewing the clips | **Groq vision model** (`VISION_MODEL`, default `qwen/qwen3.8-27b`), paid Developer tier | Same key as the rest; 2–30 s per clip in our tests; price: check console.groq.com/docs/models | Groq's free tier with `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12`: about 2 clips a minute — testing only | Still frames can't show motion or sound, so FFmpeg's measurements are merged in |
 | Planning the edit (text) | **Groq gpt-oss-120b** (`GROQ_PLANNER_MODEL`) | $0.15 / $0.60 per 1M tokens and 3–7 s per plan | Groq's free tier (limits per account) — testing only | `GROQ_FALLBACK_MODEL` (default gpt-oss-20b) is tried when it can't answer, then the rule-based editor |
 | Captions | **Groq Whisper Large v3 Turbo** | $0.04 per audio hour, word timestamps, ~99 languages | Free tier: 2,000 requests and 28,800 audio seconds a day | — |
-| Music | **Lyria 3.5** (Google's API, paid only), run once offline to generate KivoEdit's own library | ~$0.08 per song; Google's terms claim no ownership of generated output | None | ~40 tracks ≈ $3 one-time; every track carries a SynthID watermark. The running app never calls Lyria and needs no Google key |
+| Music | **KivoEdit's own tracks**, synthesized in code (`scripts/make-music.ts`) | No licence to buy, nothing downloaded, no API at run time | — | 7 tracks today; licensed tracks can be added next to them ([APIS.md](APIS.md#music-and-sounds-what-we-can-buy-and-what-we-cant)) |
 | Self-hosted (Ollama, whisper.cpp) | Not at launch | Free per call, but needs a GPU server (≈$200+/month) to be fast enough | — | Worth revisiting at very high volume |
 
 Every AI call has a deadline and falls back down a chain (`GROQ_PLANNER_MODEL` → `GROQ_FALLBACK_MODEL` list →
@@ -87,5 +91,5 @@ lower to win users who already live in those tools. Editing inside KivoEdit (AI 
 
 ## 6. Fixed monthly cost at launch
 
-Server ~$20–40 + domain ~$1 + R2 ~$0 (free tier) + Resend $0 = **~$25–45 / month**. AI and payment costs scale only with
-paying usage.
+Server ~$9–15 + domain ~$1 + Supabase Pro $25 + Resend $0 = **~$35–41 / month**. Private testing can stay on Supabase's
+free plan while every clip is under 50 MB. AI and payment costs scale only with paying usage.

@@ -70,20 +70,14 @@ export function NavLinks() {
   );
 }
 
-/**
- * Marks <html data-scrolled> once the page moves (the pills firm up their shadow) and <html data-past-hero> once the
- * hero's call to action is gone (the header's trial pill unfolds). Pages without a hero get it straight away.
- */
+/** Marks <html data-scrolled> once the page moves, so the header pill firms up its shadow. */
 export function ScrollState() {
   const path = usePathname();
   useEffect(() => {
     const root = document.documentElement;
-    const hero = document.getElementById("hero");
     const on = () => {
       if (window.scrollY > 12) root.setAttribute("data-scrolled", "");
       else root.removeAttribute("data-scrolled");
-      if (!hero || window.scrollY > hero.offsetHeight * 0.62) root.setAttribute("data-past-hero", "");
-      else root.removeAttribute("data-past-hero");
     };
     on();
     window.addEventListener("scroll", on, { passive: true });
