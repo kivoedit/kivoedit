@@ -13,6 +13,30 @@ export function shotStarts(shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed
   return starts;
 }
 
+/**
+ * How many frames each shot fills in the export: its start and end on the timeline, each rounded to the nearest frame.
+ * Cuts then land within half a frame of where the edit puts them however many shots come before (frames rounded per
+ * shot would add up: a 0.857 s shot is 26 frames, and twelve of them push the last cut 3 frames late).
+ */
+export function shotFrames(shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed" | "velocity">>, fps: number): number[] {
+  const starts = shotStarts(shots);
+  const end = starts.length ? starts[starts.length - 1]! + shotDuration(shots[shots.length - 1]!) : 0;
+  return starts.map((t, i) => Math.max(1, Math.round((i + 1 < starts.length ? starts[i + 1]! : end) * fps) - Math.round(t * fps)));
+}
+
+/** Frames the shot renders carry past their length, so the final pass can cut each one to its exact frame count. */
+export const SHOT_SLACK_FRAMES = 2;
+
+/**
+ * An FFmpeg concat-demuxer list joining the rendered shots as the final pass does (each cut to its frame count), for
+ * stream-copied joins (the cut-out mattes). `file` turns a shot file into the path the list should hold.
+ */
+export function shotJoinList(files: string[], shots: ReadonlyArray<Pick<Shot, "in" | "out" | "speed" | "velocity">>, fps: number, file: (f: string) => string): string {
+  const frames = shotFrames(shots, fps);
+  // outpoint half a frame early drops the slack frames (no B-frames in the shot files); duration places the next shot.
+  return files.map((f, i) => [`file '${file(f)}'`, `outpoint ${((frames[i]! - 0.5) / fps).toFixed(6)}`, `duration ${(frames[i]! / fps).toFixed(6)}`].join("\n")).join("\n");
+}
+
 /** The shot at output time `t` (the last one past the end), with its start. */
 export function shotAt(edl: Pick<EDL, "shots">, starts: number[], t: number): number {
   let lo = 0;

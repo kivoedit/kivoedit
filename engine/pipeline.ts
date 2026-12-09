@@ -505,7 +505,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
 type Run = <T>(fn: () => Promise<T>) => Promise<T>;
 
 export const sourcesOf = (assets: Asset[]): NonNullable<EDL["sources"]> =>
-  assets.map((a) => ({ id: a.id, name: a.name, duration: round3(a.duration), width: a.width, height: a.height, hasAudio: a.hasAudio }));
+  assets.map((a) => ({ id: a.id, name: a.name, duration: round3(a.duration), width: a.width, height: a.height, hasAudio: a.hasAudio, fps: round3(a.fps) }));
 
 /** Speech found from the audio of every clip that has sound (cached by file hash). */
 async function detectVoiceAll(assets: Asset[], cacheDir: string, run: Run): Promise<Map<string, VoiceResult>> {
@@ -584,6 +584,8 @@ export interface ManualEditInput {
   onProgress?: (p: Progress) => void;
   /** Longest timeline that may be rendered, in seconds (checked after clamping, before anything is rendered). */
   maxSeconds?: number;
+  /** The new edit is derived and about to render (see EditJobInput.onPlanned). */
+  onPlanned?: EditJobInput["onPlanned"];
 }
 
 /** A hand edit whose timeline is longer than the cap (lib/actions.ts refuses these before they are queued, too). */
@@ -657,6 +659,7 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     const enhanced = await enhanceEdl(edl, options, warnings, { fetch: true });
     if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
   }
+  await Promise.resolve(input.onPlanned?.(edl, options)).catch((e) => console.warn(`[edit] couldn't share the new edit: ${errorMessage(e)}`));
 
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
   report("render", "Rendering", 0.2);

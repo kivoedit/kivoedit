@@ -42,6 +42,7 @@ export async function rememberClips(job: Job, result: EditJobResult): Promise<vo
         duration: src.duration,
         width: src.width,
         height: src.height,
+        fps: src.fps,
         hasAudio: src.hasAudio,
         // Words found earlier stay when this job didn't need them (captions off, sound muted).
         words: words ? words.map((w) => ({ text: w.text, start: w.start, end: w.end })) : before?.sha256 === sha256 ? (before.words ?? null) : null,

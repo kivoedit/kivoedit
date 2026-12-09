@@ -288,3 +288,19 @@ export const LOOKS: Record<Vibe, { grade: string; hook: HookStyle; beatPulse: nu
   aesthetic: { grade: "eq=contrast=0.94:saturation=0.86:brightness=0.035:gamma=1.04,colorcorrect=rl=0:bl=0.001:rh=0.015:bh=-0.022", hook: "cinema", beatPulse: 0, accent: "#F3E9DC" },
   cinematic: { grade: "eq=contrast=1.1:saturation=0.9:gamma=0.98,colorcorrect=rl=-0.006:bl=0.021:rh=0.023:bh=-0.046,noise=alls=5:allf=t,vignette=angle=PI/4.5", hook: "cinema", beatPulse: 0, accent: "#E3B868" },
 };
+
+/**
+ * The grades as they were before colorcorrect (colorbalance, an RGB round trip per frame): an edit made then renders,
+ * and previews, with today's fitted equivalent. Anything else is left as it is.
+ */
+const BEFORE_COLORCORRECT: Record<string, string> = {
+  "eq=contrast=1.18:saturation=1.12:gamma=0.94:brightness=-0.03,colorbalance=rs=-0.08:gs=-0.02:bs=0.1:rh=0.08:gh=0.02:bh=-0.08,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/4.5": GRADES.teal,
+  "eq=contrast=1.06:saturation=0.85:gamma=1.02,colorbalance=rs=0.04:bs=-0.05:rh=0.06:gh=0.02:bh=-0.06,noise=alls=7:allf=t,vignette=angle=PI/4": GRADES.film,
+  "eq=contrast=1.22:saturation=1.3:gamma=0.95,colorbalance=rs=0.06:gs=-0.02:bs=-0.04,unsharp=5:5:0.6:5:5:0,vignette=angle=PI/5": GRADES.punch,
+  "eq=contrast=1.12:saturation=1.35:gamma=0.96,colorbalance=rs=0.05:gs=-0.06:bs=0.1:rh=-0.04:bh=0.08,vignette=angle=PI/5": GRADES.neon,
+  "eq=contrast=1.16:saturation=1.28:gamma=0.97,colorbalance=rs=0.03:bs=-0.04:rh=0.03:bh=-0.03,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/5.5": LOOKS.fitness.grade,
+  "eq=contrast=1.05:saturation=1.18:brightness=0.01,colorbalance=rh=0.02:bh=-0.02": LOOKS.vlog.grade,
+  "eq=contrast=0.94:saturation=0.86:brightness=0.035:gamma=1.04,colorbalance=rh=0.05:gh=0.02:bh=-0.03": LOOKS.aesthetic.grade,
+  "eq=contrast=1.1:saturation=0.9:gamma=0.98,colorbalance=rs=-0.04:bs=0.07:rh=0.07:gh=0.02:bh=-0.06,noise=alls=5:allf=t,vignette=angle=PI/4.5": LOOKS.cinematic.grade,
+};
+export const modernGrade = (grade: string | undefined): string | undefined => (grade && BEFORE_COLORCORRECT[grade]) || grade;

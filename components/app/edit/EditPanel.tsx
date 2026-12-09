@@ -94,6 +94,7 @@ export function EditPanel({
   onSelectGraphic,
   time,
   busy,
+  liveTime = false,
   onRender,
 }: {
   api: DraftApi;
@@ -103,6 +104,8 @@ export function EditPanel({
   onSelectGraphic: (key: string | null) => void;
   time: number;
   busy: boolean;
+  /** The player plays the draft itself (live preview), so the playhead is a moment of the draft. */
+  liveTime?: boolean;
   onRender: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("clips");
@@ -152,9 +155,9 @@ export function EditPanel({
       </div>
 
       <div className="scroll-thin min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
-        {tab === "clips" && <ClipsTab api={api} selected={selected} onSelect={onSelect} time={time} />}
+        {tab === "clips" && <ClipsTab api={api} selected={selected} onSelect={onSelect} time={time} liveTime={liveTime} />}
         {tab === "captions" && <CaptionsTab api={api} />}
-        {tab === "text" && <TextTab api={api} selectedGraphic={selectedGraphic} onSelectGraphic={onSelectGraphic} time={time} />}
+        {tab === "text" && <TextTab api={api} selectedGraphic={selectedGraphic} onSelectGraphic={onSelectGraphic} time={time} liveTime={liveTime} />}
         {tab === "audio" && <AudioTab api={api} />}
       </div>
 
@@ -168,7 +171,7 @@ export function EditPanel({
             className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-volt text-sm font-bold text-white btn-glow transition hover:bg-volt-bright active:translate-y-0.5 active:shadow-none disabled:bg-night-4 disabled:text-fog disabled:shadow-none"
           >
             {busy && <Spinner className="size-4" />}
-            {busy ? "Rendering…" : dirty ? `Render changes · ${fmt(duration)}` : "No changes yet"}
+            {busy ? (api.saving ? "Saving…" : "Rendering…") : dirty ? `Save changes · ${fmt(duration)}` : "No changes yet"}
           </button>
           {dirty && !busy && (
             <button type="button" onClick={actions.reset} className="h-10 rounded-xl px-3 text-xs font-medium text-fog hover:bg-black/[0.04] hover:text-snow">
@@ -184,8 +187,10 @@ export function EditPanel({
 
 /* ---------------- Clips ---------------- */
 
-function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: number | null; onSelect: (i: number | null) => void; time: number }) {
-  const { draft, tl, actions, dirty, sourceDuration } = api;
+function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; selected: number | null; onSelect: (i: number | null) => void; time: number; liveTime: boolean }) {
+  const { draft, tl, actions, sourceDuration } = api;
+  // The playhead is a moment of the draft when the live preview plays it, or when nothing changed since the render.
+  const inDraft = liveTime || !api.unrendered;
   const [addFrom, setAddFrom] = useState(tl?.sources[0]?.id ?? "a1");
   const [addStart, setAddStart] = useState(0);
   const [addLen, setAddLen] = useState(3);
@@ -203,7 +208,7 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
   let start = 0;
   if (s && selected !== null) for (let k = 0; k < selected; k++) start += shotLen(draft.shots[k]!);
   const local = time - start;
-  const canSplit = Boolean(s) && !dirty && local > 0.2 && s !== undefined && local < shotLen(s) - 0.2;
+  const canSplit = Boolean(s) && inDraft && local > 0.2 && s !== undefined && local < shotLen(s) - 0.2;
   const srcMax = sourceDuration(addFrom);
 
   return (
@@ -327,7 +332,7 @@ function ClipsTab({ api, selected, onSelect, time }: { api: DraftApi; selected: 
             <button type="button" disabled={selected === draft.shots.length - 1} onClick={() => (actions.moveShot(selected, selected + 1), onSelect(selected + 1))} className={chip(false)}>
               Move later →
             </button>
-            <button type="button" disabled={!canSplit} title={dirty ? "Render first to split at the playhead" : "Pause inside this shot to split it there"} onClick={() => actions.splitShot(selected, local)} className={chip(false)}>
+            <button type="button" disabled={!canSplit} title={inDraft ? "Pause inside this shot to split it there" : "Save first to split at the playhead"} onClick={() => actions.splitShot(selected, local)} className={chip(false)}>
               Split at playhead
             </button>
             <button type="button" onClick={() => actions.duplicateShot(selected)} className={chip(false)}>
@@ -515,20 +520,21 @@ function CaptionsTab({ api }: { api: DraftApi }) {
 
 /* ---------------- Text ---------------- */
 
-function TextTab({ api, selectedGraphic, onSelectGraphic, time }: { api: DraftApi; selectedGraphic: string | null; onSelectGraphic: (k: string | null) => void; time: number }) {
-  const { draft, actions, duration, dirty } = api;
+function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { api: DraftApi; selectedGraphic: string | null; onSelectGraphic: (k: string | null) => void; time: number; liveTime: boolean }) {
+  const { draft, actions, duration } = api;
+  const inDraft = liveTime || !api.unrendered;
   const refs = useRef<Record<string, HTMLDivElement | null>>({});
   useEffect(() => {
     if (selectedGraphic) refs.current[selectedGraphic]?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [selectedGraphic]);
   if (!draft) return null;
   const list = [...draft.graphics].sort((a, b) => a.start - b.start);
-  const at = dirty ? 0 : time;
+  const at = inDraft ? time : 0;
 
   return (
     <>
       <div>
-        <Label hint={dirty ? undefined : "added at the playhead"}>Add</Label>
+        <Label hint={inDraft ? "added at the playhead" : undefined}>Add</Label>
         <div className="grid grid-cols-3 gap-1.5">
           {ADD_TEXT.map((a) => (
             <button key={a.type} type="button" onClick={() => onSelectGraphic(actions.addGraphic(a.type, at, duration))} className="inline-flex items-center justify-center gap-1 rounded-lg border border-edge bg-night-3 px-2 py-2 text-xs font-medium text-snow/85 transition hover:border-snow/40 hover:text-snow">

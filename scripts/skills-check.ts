@@ -17,6 +17,8 @@ import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
 import { applyPatch, parseInstruction } from "../engine/plan-revise";
+import { composeEdits, cutOnBeats } from "../engine/derive";
+import { instantEdit } from "../engine/instant";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
@@ -50,6 +52,9 @@ import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, S
 
 loadEnv();
 const live = process.argv.includes("--live");
+// --only a,b: run just those tests (while working on them); the skills summary is left out.
+const onlyAt = process.argv.indexOf("--only");
+const only = onlyAt >= 0 ? new Set((process.argv[onlyAt + 1] ?? "").split(",").filter(Boolean)) : null;
 const groqKey = process.env.GROQ_API_KEY ?? "";
 // Offline by design: the end-to-end edit must not spend anyone's AI quota.
 process.env.GROQ_API_KEY = "";
@@ -65,6 +70,7 @@ const assert = (ok: unknown, message: string) => {
 };
 
 async function test(id: string, fn: () => Promise<string | void> | string | void) {
+  if (only && !only.has(id)) return;
   const t0 = performance.now();
   try {
     const detail = (await fn()) ?? "";
@@ -803,6 +809,44 @@ await test("enhance.render", async () => {
   assert(log.some((x) => x.why?.startsWith("zoom")) && log.some((x) => x.why?.startsWith("B-roll")) && log.some((x) => x.why?.startsWith("emoji")), "the zoom, emoji or cutaway has no sound");
   return `zoom, emoji, key word and B-roll rendered; ${log.length} effects; QC ${qc.status}`;
 });
+await test("edit.instant", () => {
+  const options = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto" });
+  const graphics = [{ type: "hook", start: 0, end: 2 }, { type: "callout", start: 3, end: 4 }] as Graphic[];
+  const ctx = { options, edl: { music: { trackId: "t", file: "", start: 0, volume: 0.8, duck: false, bpm: 120 }, graphics, originalAudioVolume: 1 } };
+  const said = (text: string) => instantEdit(text, ctx);
+  assert(said("make the captions bigger please")?.edit.captions?.size === 1.25, "“make the captions bigger please” should grow the captions at once");
+  assert(said("put the captions in the middle")?.edit.captions?.position === "middle", "“put the captions in the middle” should move them");
+  assert(said("change the song")?.edit.music?.reroll === true, "“change the song” should ask for a new track");
+  assert(said("turn the music down")?.edit.music?.volume === 0.56, "“turn the music down” should lower it");
+  assert(said("make it landscape")?.edit.aspect === "16:9", "“make it landscape” should switch the format");
+  const hook = said("remove the hook")?.edit.graphics;
+  assert(hook?.length === 1 && hook[0]!.type === "callout", "“remove the hook” should drop only the hook");
+  const both = said("bigger captions and no music");
+  assert(both?.edit.captions?.size === 1.25 && both.edit.music?.enabled === false, "two simple requests in one sentence should both apply");
+  // Anything not fully understood goes to the AI whole.
+  for (const text of ["captions in Spanish", "make it 20 seconds", "bigger captions and make it punchier", "add lofi music", "remove the second shot"]) assert(!said(text), `“${text}” needs the AI`);
+
+  // Changes made while another renders go as one edit; two new tracks can't be one.
+  const one = composeEdits({ captions: { size: 1.25 }, summary: "Bigger captions" }, { music: { enabled: false }, summary: "No music" });
+  assert(one?.captions?.size === 1.25 && one.music?.enabled === false && one.summary === "Bigger captions · No music", "two edits should compose into one");
+  assert(composeEdits({ music: { reroll: true } }, { music: { reroll: true } }) === null, "two new tracks are two renders");
+
+  // New music on a beat cut: every cut moves onto the new track's beats and two-beat shots stay two-beat shots.
+  const shot = (inT: number, len: number): Shot => ShotSchema.parse({ assetId: "a1", in: inT, out: inT + len, speed: 1, transitionIn: "cut" });
+  const old = [shot(0, 1), shot(5, 1), shot(10, 1), shot(15, 0.5), shot(20, 2)]; // cuts every two beats at 120 BPM
+  const oldBeats = Array.from({ length: 12 }, (_, k) => k * 0.5);
+  const newBeats = Array.from({ length: 14 }, (_, k) => 0.1 + k * (60 / 130));
+  const moved = cutOnBeats(old, oldBeats, newBeats, () => 60);
+  assert(moved, "a cut on the beat should move to the new beats");
+  let t = 0;
+  const cuts = moved!.shots.slice(0, -1).map((s) => (t += shotDuration(s)));
+  const off = Math.max(...cuts.map((c) => Math.min(...newBeats.map((b) => Math.abs(b - c)))));
+  assert(off < 0.002, `every cut should land on a new beat (worst ${Math.round(off * 1000)} ms off)`);
+  const beatsPer = moved!.shots.slice(1, -1).map((s) => Math.round(shotDuration(s) / (60 / 130)));
+  assert(beatsPer.join() === "2,2,1", `the rhythm should stay (got ${beatsPer.join()} beats)`);
+  assert(cutOnBeats([shot(0, 0.77), shot(5, 1.13), shot(10, 0.91), shot(20, 2)], oldBeats, newBeats, () => 60) === null, "a cut off the beat stays as it is");
+  return "simple requests apply at once without AI, queued changes compose, new music keeps the cut on its beats";
+});
 await test("live.transcribe", async () => {
   if (!live) return "skip: run with --live to send one generated clip to Groq Whisper";
   if (!groqKey) return "skip: GROQ_API_KEY is not set";
@@ -822,6 +866,7 @@ const width = Math.max(...results.map((r) => r.id.length));
 console.log("\nKivoEdit skills check\n");
 for (const r of results) console.log(`  ${ICON[r.outcome]} ${r.id.padEnd(width)}  ${r.detail}`);
 const failed = new Set(results.filter((r) => r.outcome === "fail").map((r) => r.id));
+if (only) process.exit(failed.size ? 1 : 0);
 const skipped = new Set(results.filter((r) => r.outcome === "skip").map((r) => r.id));
 const liveSkills = SKILLS.filter((s) => s.status === "live");
 const broken = liveSkills.filter((s) => s.tests.some((t) => failed.has(t)));

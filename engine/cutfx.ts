@@ -4,6 +4,7 @@ import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, personMatte, type Matte, type MatteFrames, type MatteShape } from "./segment";
+import { shotJoinList } from "./timeline";
 import { shotDuration, type EDL } from "./types";
 
 /**
@@ -155,10 +156,11 @@ function within(windows: Array<[number, number]>, ranges: Array<[number, number]
   return out;
 }
 
-/** Join the rendered shots (they share codec settings, so no re-encode) into one clean file for the matte. */
-async function joinShots(segFiles: string[], dir: string): Promise<string> {
+/** Join the rendered shots (they share codec settings, so no re-encode) into one clean file for the matte, each cut
+ * to its frame count as the final pass cuts it. */
+async function joinShots(edl: EDL, segFiles: string[], dir: string): Promise<string> {
   const list = path.join(dir, "cutfx-list.txt");
-  await writeFile(list, segFiles.map((f) => `file '${path.relative(dir, f).replace(/\\/g, "/")}'`).join("\n"), "utf8");
+  await writeFile(list, shotJoinList(segFiles, edl.shots, edl.fps, (f) => path.relative(dir, f).replace(/\\/g, "/")), "utf8");
   const clean = path.join(dir, "cutfx-clean.mp4");
   await ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.basename(list), "-c", "copy", "-an", path.basename(clean)], { cwd: dir });
   return clean;
@@ -188,9 +190,9 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
     }
   };
   const D = edl.duration;
-  const clean = await t("join", () => joinShots(segFiles, dir));
+  const clean = await t("join", () => joinShots(edl, segFiles, dir));
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const key = keyOf({ v: 4, cut: cache.cut, pieces, windows, outline: wantOutline });
+  const key = keyOf({ v: 5, cut: cache.cut, pieces, windows, outline: wantOutline });
   const name = `cutfx-matte-${key}`;
   const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
   const kept = hit ? await readCachedJson<Saved>(hit[0]!) : null;

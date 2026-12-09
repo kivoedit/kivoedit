@@ -56,13 +56,17 @@ export interface ChosenMusic {
   beatInterval: number;
 }
 
-/** Pick the track deterministically from (musicSeed, vibe), so revisions keep the same song unless asked. */
-export function chooseTrack(tracks: TrackInfo[], options: EditOptions, preset: VibePreset): ChosenMusic | null {
+/**
+ * Pick the track deterministically from (musicSeed, vibe), so revisions keep the same song unless asked. `avoid`: the
+ * track playing now, for "new music" (skipped whenever the library has another).
+ */
+export function chooseTrack(tracks: TrackInfo[], options: EditOptions, preset: VibePreset, avoid?: string): ChosenMusic | null {
   if (options.music !== "auto") return null;
+  const pool = avoid && tracks.some((t) => t.id !== avoid) ? tracks.filter((t) => t.id !== avoid) : tracks;
   // A template's music feel ("phonk" for a car edit) narrows the pick to tracks with that mood, when there are any.
-  const feel = options.musicMood ? tracks.filter((t) => t.moods.includes(options.musicMood!)) : [];
+  const feel = options.musicMood ? pool.filter((t) => t.moods.includes(options.musicMood!)) : [];
   const moods = options.musicMood ? [options.musicMood, ...preset.musicMoods] : preset.musicMoods;
-  const track = pickTrack(feel.length ? feel : tracks, moods, seededRandom(options.musicSeed * 104729 + VIBES.indexOf(options.vibe)));
+  const track = pickTrack(feel.length ? feel : pool, moods, seededRandom(options.musicSeed * 104729 + VIBES.indexOf(options.vibe)));
   if (!track) return null;
   const start = chooseMusicStart(track, options.length);
   return {
@@ -82,6 +86,6 @@ export function pickForEdit(tracks: TrackInfo[], previous: Pick<EDL, "music" | "
   const o = editOptions(options, edit);
   const total = (edit.shots ?? previous.shots).reduce((s, x) => s + shotDuration(x), 0);
   const preset = VIBE_PRESETS[o.vibe];
-  const m = chooseTrack(tracks, { ...o, musicSeed: o.musicSeed + (wanted === "reroll" ? 1 : 0), music: "auto", length: clamp(Math.round(total), 5, 180) }, preset);
+  const m = chooseTrack(tracks, { ...o, musicSeed: o.musicSeed + (wanted === "reroll" ? 1 : 0), music: "auto", length: clamp(Math.round(total), 5, 180) }, preset, wanted === "reroll" ? previous.music?.trackId : undefined);
   return m ? { music: m.music, beats: m.beats, originalAudioVolume: preset.originalAudioVolume } : null;
 }

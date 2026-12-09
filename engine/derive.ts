@@ -2,7 +2,7 @@ import { timelineWords } from "./captions";
 import { planFinish, retimeBroll, wantsBroll } from "./finish";
 import { sanitizeGraphics } from "./graphics";
 import { clamp, round3 } from "./num";
-import { shotDuration, type CaptionEdit, type ClipAnalysis, type EDL, type EditOptions, type ManualEdit, type MusicChoice, type Shot } from "./types";
+import { footageRate, shotDuration, type CaptionEdit, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type ManualEdit, type MusicChoice, type Shot } from "./types";
 
 /**
  * A hand edit applied to a version: the new EDL, exactly as the timeline editor arranged it, clamped to what can be
@@ -57,6 +57,30 @@ export function editOptions(options: EditOptions, edit: ManualEdit): EditOptions
   return o;
 }
 
+/**
+ * Two hand edits as one (`b` made on the result of `a`), so changes made while another rendered go to the server as one
+ * render. Null when one edit can't say both: each changes the music beyond its volume (two new tracks, music off then on).
+ */
+export function composeEdits(a: ManualEdit, b: ManualEdit): ManualEdit | null {
+  const volumeOnly = (m: ManualEdit["music"]) => !m || Object.keys(m).every((k) => k === "volume");
+  if (!volumeOnly(a.music) && !volumeOnly(b.music) && b.music?.enabled !== false) return null;
+  const pick = <K extends keyof ManualEdit>(k: K): ManualEdit[K] => (b[k] !== undefined ? b[k] : a[k]);
+  const out: ManualEdit = {
+    shots: pick("shots"),
+    graphics: pick("graphics"),
+    captions: a.captions || b.captions ? { ...a.captions, ...b.captions } : undefined,
+    captionEdits: a.captionEdits || b.captionEdits ? mergeCaptionEdits(a.captionEdits ?? [], b.captionEdits ?? []) : undefined,
+    music: b.music?.enabled === false ? b.music : a.music || b.music ? { ...a.music, ...b.music } : undefined,
+    originalAudioVolume: pick("originalAudioVolume"),
+    sfx: pick("sfx"),
+    finish: a.finish || b.finish ? { ...a.finish, ...b.finish } : undefined,
+    aspect: pick("aspect"),
+    summary: [a.summary, b.summary].filter(Boolean).join(" · ").slice(0, 200) || undefined,
+  };
+  for (const k of Object.keys(out) as Array<keyof ManualEdit>) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
 /** Whether the edit needs a track the version doesn't have: "reroll" (new music) or "add" (music turned back on). */
 export function musicWanted(previous: Pick<EDL, "music">, edit: ManualEdit): "reroll" | "add" | null {
   if (edit.music?.enabled === false) return null;
@@ -75,6 +99,73 @@ export interface Cut {
   duration: number;
   /** The edit wanted a track and none was given (the preview plays on without it; the server reports no library). */
   musicMissing: boolean;
+  /** The text moved with the cut (a new track's beats moved the cuts: cutOnBeats). Unset: as the edit or version has it. */
+  graphics?: Graphic[];
+}
+
+/** Shortest shot a beat move may leave (seconds). */
+const MIN_BEAT_SHOT = 0.3;
+
+/**
+ * A cut made on the old track's beats, moved onto a new track's, so "new music" keeps the edit on the beat without
+ * making a new cut. The shots, their order and where their footage starts stay. Each shot becomes the whole number of
+ * new beats nearest to its length, so the rhythm stays (two-beat shots stay two-beat shots); when the tempos differ so
+ * much that this would change the video's length by more than 12%, each cut goes to the beat nearest to where it was
+ * instead. A shot the clip can't stretch to stays as long as it can be. `warp` maps a moment of the old cut to the same
+ * moment of the new one, for the text. Null when the old cut wasn't on its beats (a talking edit, a timeline arranged
+ * by hand): there's no rhythm to keep.
+ */
+export function cutOnBeats(
+  shots: Shot[],
+  oldBeats: number[],
+  newBeats: number[],
+  sourceDuration: (assetId: string) => number,
+): { shots: Shot[]; warp: (t: number) => number } | null {
+  if (shots.length < 3 || !oldBeats.length || newBeats.length < 2) return null;
+  const lens = shots.map((s) => shotDuration(s));
+  const ends: number[] = [];
+  lens.reduce((t, d) => (ends.push(t + d), t + d), 0);
+  const cuts = ends.slice(0, -1);
+  const near = (beats: number[], x: number) => beats.reduce((m, b) => Math.min(m, Math.abs(b - x)), Infinity);
+  if (cuts.filter((c) => near(oldBeats, c) <= 0.06).length < cuts.length * 0.6) return null;
+
+  const place = (want: (i: number, at: number) => number) => {
+    const out: Shot[] = [];
+    const starts: number[] = [];
+    let at = 0;
+    shots.forEach((s, i) => {
+      // The Character intro's hold has to fit in the opening shot.
+      const min = Math.max(MIN_BEAT_SHOT, s.intro ? s.intro.at + s.intro.hold + 0.2 : 0);
+      const goal = want(i, at);
+      let best: number | null = null;
+      for (const b of newBeats) if (b >= at + min - 1e-6 && (best === null || Math.abs(b - goal) < Math.abs(best - goal))) best = b;
+      // Past the track's last beat (or the end of the video, which needn't land on one): as long as it was.
+      const len = best !== null && Math.abs(best - goal) < 0.75 * (newBeats[1]! - newBeats[0]!) ? best - at : Math.max(min, goal - at);
+      const next = { ...s };
+      if (Math.abs(len - lens[i]!) > 0.004) {
+        const src = sourceDuration(s.assetId);
+        const span = Math.min(len * footageRate(s), src);
+        next.in = round3(Math.max(0, Math.min(s.in, src - span)));
+        next.out = round3(Math.min(src, next.in + span));
+      }
+      starts.push(at);
+      out.push(next);
+      at += shotDuration(next);
+    });
+    return { out, starts, total: at };
+  };
+  const total = ends[ends.length - 1]!;
+  let r = place((i, at) => at + lens[i]!);
+  if (Math.abs(r.total - total) > 0.12 * total) r = place((i) => ends[i]!);
+  const { out, starts } = r;
+  const oldStarts = ends.map((e, i) => e - lens[i]!);
+  const warp = (t: number) => {
+    let k = 0;
+    while (k + 1 < shots.length && oldStarts[k + 1]! <= t) k++;
+    const scale = shotDuration(out[k]!) / Math.max(1e-6, lens[k]!);
+    return round3(starts[k]! + Math.max(0, t - oldStarts[k]!) * scale);
+  };
+  return { shots: out, warp };
 }
 
 /**
@@ -127,11 +218,26 @@ export function deriveCut(previous: EDL, options: EditOptions, edit: ManualEdit,
     shots.push(s);
   }
   if (!shots.length) throw new Error("The timeline has no clips left. Add at least one clip.");
+  // A new track for a cut made on the beat: the cuts move onto the new track's beats, and the text with them.
+  let graphics: Graphic[] | undefined;
+  if (wanted === "reroll" && picked && beats?.length && previous.beats?.length && !edit.shots && !previous.talking) {
+    const moved = cutOnBeats(shots, previous.beats, beats, (id) => byId.get(id)?.duration ?? 0);
+    if (moved) {
+      shots.splice(0, shots.length, ...moved.shots);
+      if (!edit.graphics && previous.graphics?.length) {
+        graphics = previous.graphics.map((g) => {
+          if (g.type === "progress") return g;
+          const start = moved.warp(g.start);
+          return { ...g, start, end: round3(start + (g.end - g.start)) };
+        });
+      }
+    }
+  }
   shots[0]!.transitionIn = "cut";
   // The Character intro freezes the opening shot only: a shot moved away from the start plays normally.
   for (const s of shots.slice(1)) delete s.intro;
   const duration = round3(shots.reduce((sum, s) => sum + shotDuration(s), 0));
-  return { options: o, music, beats, originalAudioVolume, shots, duration, musicMissing };
+  return { options: o, music, beats, originalAudioVolume, shots, duration, musicMissing, graphics };
 }
 
 /** The clips whose sound the cut plays (the server transcribes these when captions need them). */
@@ -151,7 +257,7 @@ export function deriveEdl(
   const { options, duration } = cut;
   const size = outputSize(options.aspect, options.resolution);
   // Text that now runs past the end (the video got shorter) slides back to end with the video instead of vanishing.
-  const fitted = (edit.graphics ?? previous.graphics ?? []).map((g) => {
+  const fitted = (edit.graphics ?? cut.graphics ?? previous.graphics ?? []).map((g) => {
     const len = Math.max(0.5, g.end - g.start);
     return g.end > duration && g.type !== "progress" ? { ...g, start: Math.max(0, duration - len), end: duration } : g;
   });

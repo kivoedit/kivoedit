@@ -1,7 +1,10 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { assets, projects, versions } from "@/db/schema";
+import { config } from "@/engine/config";
 import { emojiAvailable } from "@/engine/emoji-files";
+import { loadTracks } from "@/engine/music";
+import type { TrackInfo } from "@/engine/music-pick";
 import { soundLibrary } from "@/engine/sfx-library";
 import type { SoundFile } from "@/engine/sfx-plan";
 import { shotDuration, type EDL, type EditOptions, type Word } from "@/engine/types";
@@ -22,6 +25,8 @@ export interface ClipFacts {
   duration: number;
   width: number;
   height: number;
+  /** Frames a second (absent in facts saved before it was recorded). */
+  fps?: number;
   hasAudio: boolean;
   /** Words spoken in the clip (source seconds); null when it was never transcribed. */
   words: Word[] | null;
@@ -37,6 +42,8 @@ export interface PreviewSource {
   duration: number;
   width: number;
   height: number;
+  /** Frames a second of the upload (a paused preview shows the source frame the render picks; 30 when unknown). */
+  fps: number;
   hasAudio: boolean;
   /** Words spoken in it (source seconds), for captions after a trim. */
   words: Word[];
@@ -52,7 +59,9 @@ export interface PreviewData {
   sources: PreviewSource[];
   /** B-roll footage by storage key. */
   broll: Record<string, string>;
-  music: { url: string } | null;
+  /** A track plays from musicBase + its id; the library's index lets the editor pick "new music" itself. */
+  musicBase: string;
+  tracks: TrackInfo[];
   sounds: PreviewSound[];
   /** Emoji images live at emojiBase + id + ".png" ("" when the server has none). */
   emojiBase: string;
@@ -111,6 +120,7 @@ export async function previewData(versionId: string, userId: string): Promise<Pr
         duration: facts?.duration ?? s?.duration ?? 0,
         width: facts?.width ?? s?.width ?? 0,
         height: facts?.height ?? s?.height ?? 0,
+        fps: facts?.fps ?? s?.fps ?? 30,
         hasAudio: facts?.hasAudio ?? s?.hasAudio ?? true,
         words: facts?.words ?? fallbackWords.get(id) ?? [],
       };
@@ -120,7 +130,8 @@ export async function previewData(versionId: string, userId: string): Promise<Pr
   const broll: Record<string, string> = {};
   for (const b of edl.broll ?? []) if (b.key && !broll[b.key]) broll[b.key] = await previewUrl(b.key);
 
-  const lib = await soundLibrary().catch(() => null);
+  const [lib, library] = await Promise.all([soundLibrary().catch(() => null), loadTracks(config.musicDir).catch(() => [])]);
+  const tracks: TrackInfo[] = library.map((t) => ({ id: t.id, title: t.title, moods: t.moods, bpm: t.bpm, offset: t.offset, duration: t.duration }));
   const sounds: PreviewSound[] = (lib?.sounds ?? []).map(({ file: _file, ...s }) => ({ ...s, url: `/api/media/lib/sfx/${encodeURIComponent(s.id)}` }));
 
   const clean = withoutServerPaths(edl);
@@ -130,7 +141,8 @@ export async function previewData(versionId: string, userId: string): Promise<Pr
     options: row.options as EditOptions,
     sources,
     broll,
-    music: edl.music ? { url: `/api/media/lib/music/${encodeURIComponent(edl.music.trackId)}` } : null,
+    musicBase: "/api/media/lib/music/",
+    tracks,
     sounds,
     emojiBase: emojiAvailable() ? "/api/media/lib/emoji/" : "",
     pending: sources.some((s) => !s.proxy) && edl.shots.some((sh) => shotDuration(sh) > 0),

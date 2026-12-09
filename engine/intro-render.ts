@@ -2,6 +2,7 @@ import { rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { cutoutFrame, type Cutout, type SubjectBox } from "./cutout";
 import { expr, ffmpeg } from "./ffmpeg";
+import { zoomCrop } from "./motion";
 import type { EDL, Shot } from "./types";
 
 /** Character intro, drawn (engine/intro.ts plans it). */
@@ -86,13 +87,13 @@ export async function applyIntro(seg: string, intro: NonNullable<Shot["intro"]>,
     const ay = b.y1 > 0.97 ? H : Math.round(((b.y0 + b.y1) / 2) * H);
     graph.push(
       // The frame behind pushes in slowly; the sticker pops.
-      `[1:v]format=yuv420p,${sized(`1+0.05*t/${T}`)},crop=${W}:${H}[ibg]`,
+      `[1:v]format=yuv420p,${zoomCrop(W, H, `1+0.05*t/${T}`)}[ibg]`,
       `[2:v]format=rgba,${sized(pop)}[igs]`,
       `[ibg][igs]overlay=x=${expr(`${ax}-${ax}*w/${W}`)}:y=${expr(`${ay}-${ay}*h/${H}`)}:eval=frame:format=auto[icomp]`,
       `[icomp]format=yuv420p,${flash},${jolt},setsar=1,setpts=PTS-STARTPTS+${n3(at)}/TB[iv]`,
     );
   } else {
-    graph.push(`[1:v]format=yuv420p,${sized(pop)},crop=${W}:${H},vignette=angle=PI/4.5,eq=contrast=1.08:saturation=1.12,${flash},${jolt},setsar=1,setpts=PTS-STARTPTS+${n3(at)}/TB[iv]`);
+    graph.push(`[1:v]format=yuv420p,${zoomCrop(W, H, pop)},vignette=angle=PI/4.5,eq=contrast=1.08:saturation=1.12,${flash},${jolt},setsar=1,setpts=PTS-STARTPTS+${n3(at)}/TB[iv]`);
   }
   graph.push(`[0:v][iv]overlay=0:0:eof_action=pass:enable=${expr(`between(t,${n3(at)},${n3(at + hold)})`)},format=yuv420p[v]`);
   const loop = (file: string) => ["-loop", "1", "-framerate", String(fps), "-t", T, "-i", file];

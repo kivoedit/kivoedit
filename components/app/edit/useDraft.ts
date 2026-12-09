@@ -5,8 +5,9 @@ import { api } from "@/lib/client-api";
 import type { EditableTimeline } from "@/lib/projects";
 
 /**
- * The timeline editor's working copy of one version. Every change is local until "Render changes", which sends
- * only what changed as a hand edit (rendered exactly as arranged, no AI, free).
+ * The timeline editor's working copy of one version. Every change is local (the live preview plays it at once) until
+ * "Save", which sends only what changed as a hand edit (rendered exactly as arranged, no AI, free). Editing goes on
+ * while a save renders: when the new version arrives, a draft changed since the save keeps those changes on top of it.
  */
 export type TL = EditableTimeline;
 export type DraftShot = TL["shots"][number] & { key: string; thumb: number | null };
@@ -47,6 +48,12 @@ function fromTimeline(tl: TL): Draft {
   };
 }
 
+/** A draft carried onto a new version: each shot shows the new version's thumbnail for the same footage. */
+function withThumbs(d: Draft, tl: TL): Draft {
+  const at = (s: DraftShot) => tl.shots.findIndex((x) => x.assetId === s.assetId && x.in === s.in && x.out === s.out);
+  return { ...d, shots: d.shots.map((s) => ({ ...s, thumb: tl.strip && at(s) >= 0 && at(s) < tl.strip.count ? at(s) : null })) };
+}
+
 /** Comparable form of a draft (no UI keys). */
 const shape = (d: Draft) =>
   JSON.stringify({
@@ -67,6 +74,9 @@ export function useDraft(versionId: string | null) {
   const [loading, setLoading] = useState(false);
   const base = useRef<{ draft: Draft; shape: string } | null>(null);
   const log = useRef<string[]>([]);
+  /** The draft as it was sent by "Save", while that save renders (null otherwise). */
+  const [saving, setSaving] = useState<string | null>(null);
+  const savingRef = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     if (!versionId) return;
@@ -74,11 +84,15 @@ export function useDraft(versionId: string | null) {
     setError(null);
     try {
       const t = await api<TL>(`/api/versions/${versionId}/timeline`);
-      const d = fromTimeline(t);
-      base.current = { draft: d, shape: shape(d) };
-      log.current = [];
+      const fresh = fromTimeline(t);
+      const sent = savingRef.current;
+      base.current = { draft: fresh, shape: shape(fresh) };
       setTl(t);
-      setDraft(d);
+      // The version a save made: adopt it, unless the draft changed after the save (those changes stay, on top of it).
+      setDraft((cur) => (sent !== null && cur && shape(cur) !== sent ? withThumbs(cur, t) : fresh));
+      if (sent === null) log.current = [];
+      savingRef.current = null;
+      setSaving(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load the timeline.");
     } finally {
@@ -90,7 +104,10 @@ export function useDraft(versionId: string | null) {
     void load();
   }, [load]);
 
-  const dirty = useMemo(() => Boolean(draft && base.current && shape(draft) !== base.current.shape), [draft]);
+  // While a save renders, "changed" means changed since that save. `unrendered`: the draft isn't the version's render
+  // (the live preview plays it), saved or not.
+  const unrendered = useMemo(() => Boolean(draft && base.current && shape(draft) !== base.current.shape), [draft]);
+  const dirty = useMemo(() => Boolean(draft && base.current && shape(draft) !== (saving ?? base.current.shape)), [draft, saving]);
   const duration = useMemo(() => (draft ? r3(draft.shots.reduce((s, x) => s + shotLen(x), 0)) : 0), [draft]);
   const sourceDuration = useCallback((assetId: string) => tl?.sources.find((s) => s.id === assetId)?.duration || 0, [tl]);
 
@@ -227,7 +244,21 @@ export function useDraft(versionId: string | null) {
     return { edit: { ...edit, summary: summary.slice(0, 200) }, summary };
   }, [draft]);
 
-  return { tl, draft, loading, error, dirty, duration, sourceDuration, actions, toEdit, reload: load };
+  /** "Save" sent the draft: it stays editable while the save renders. */
+  const markSaving = useCallback(() => {
+    if (!draft) return;
+    const sent = shape(draft);
+    savingRef.current = sent;
+    setSaving(sent);
+    log.current = [];
+  }, [draft]);
+  /** The save didn't happen (refused, or the render failed): the changes are unsaved again. */
+  const saveFailed = useCallback(() => {
+    savingRef.current = null;
+    setSaving(null);
+  }, []);
+
+  return { tl, draft, loading, error, dirty, unrendered, saving: saving !== null, duration, sourceDuration, actions, toEdit, markSaving, saveFailed, reload: load };
 }
 
 export type DraftApi = ReturnType<typeof useDraft>;

@@ -397,6 +397,9 @@ function asHandEdit(payload: RevisePayload): { edit: ManualEdit; reply: string }
   return null;
 }
 
+/** The editor plays a change as planned while it renders (lib/projects.ts: projectDetail, job.planned). */
+const sharePlanned = (jobId: string) => (edl: EDL, options: EditOptions) => db.update(jobs).set({ preview: { edl, options } }).where(eq(jobs.id, jobId)).then(() => undefined);
+
 async function runRevise(job: Job) {
   const payload = job.payload as RevisePayload;
   const [base] = await db.select().from(versions).where(eq(versions.id, payload.baseVersionId));
@@ -420,6 +423,7 @@ async function runRevise(job: Job) {
           onProgress: progressWriter(job.id, [0, 1]),
           // Same cap as startRevision (lib/actions.ts), checked again on the clamped result before anything renders.
           maxSeconds: handEditMaxSeconds(base.duration),
+          onPlanned: sharePlanned(job.id),
         })
       : await runEdit({
           files,
@@ -428,8 +432,7 @@ async function runRevise(job: Job) {
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
           renderCache: renderCacheOf(job.projectId),
           onProgress: progressWriter(job.id, [0, 1]),
-          // The editor plays the planned change while it renders (lib/projects.ts: projectDetail).
-          onPlanned: (edl, options) => db.update(jobs).set({ preview: { edl, options } }).where(eq(jobs.id, job.id)).then(() => undefined),
+          onPlanned: sharePlanned(job.id),
         });
     if (hand?.reply) result.reply = hand.reply;
   } catch (e) {

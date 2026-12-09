@@ -326,7 +326,7 @@ export interface EDL {
   /** Caption words as rendered (output timeline), for the transcript editor. */
   words?: TimelineWord[];
   /** The source clips this edit was cut from (engine ids a1, a2… in upload order). */
-  sources?: Array<{ id: string; name: string; duration: number; width: number; height: number; hasAudio: boolean }>;
+  sources?: Array<{ id: string; name: string; duration: number; width: number; height: number; hasAudio: boolean; fps?: number }>;
   /** One frame per shot, side by side, for the timeline (storage key; set by the worker). */
   strip?: { key: string; count: number; w: number; h: number };
   /** Last change was made by hand in the timeline editor. */

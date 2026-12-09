@@ -16,7 +16,8 @@ import { config } from "./config";
 import { chain, CommandError, expr, ffmpeg, hdrToSdr } from "./ffmpeg";
 import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type LocalZoom } from "./motion";
 import { qcGraph, type QcStills } from "./qc";
-import { shotBeats, shotStarts } from "./timeline";
+import { modernGrade } from "./presets";
+import { SHOT_SLACK_FRAMES, shotBeats, shotFrames, shotStarts } from "./timeline";
 import { shotDuration, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
 import { limiter } from "./util";
 
@@ -27,6 +28,8 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
   const { width: W, height: H, fps } = edl;
   const srcLen = shot.out - shot.in;
   const D = shotDuration(shot);
+  // A couple of frames past its length (the last frame held): the final pass cuts it to its place on the timeline.
+  const len = D + SHOT_SLACK_FRAMES / fps;
 
   // Static crop to the frame's shape around the subject, then scale to the output size (engine/motion.ts: shotFraming,
   // which the editor's preview uses too).
@@ -67,8 +70,8 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
   const a =
     shot.keepAudio && asset.hasAudio
       ? `[0:a]asetpts=PTS-STARTPTS,${shot.speed !== 1 ? `atempo=${n3(shot.speed)},` : ""}aresample=48000,aformat=channel_layouts=stereo,${gap}` +
-        `afade=t=in:st=0:d=0.03,afade=t=out:st=${n3(Math.max(0, D - 0.04))}:d=0.04,apad,atrim=end=${n3(D)}[a]`
-      : `anullsrc=r=48000:cl=stereo,atrim=end=${n3(D)}[a]`;
+        `afade=t=in:st=0:d=0.03,afade=t=out:st=${n3(Math.max(0, D - 0.04))}:d=0.04,apad,atrim=end=${n3(len)}[a]`
+      : `anullsrc=r=48000:cl=stereo,atrim=end=${n3(len)}[a]`;
 
   await ffmpeg([
     "-ss",
@@ -100,7 +103,7 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
     "-ac",
     "2",
     "-t",
-    n3(D),
+    n3(len),
     out,
   ]);
 }
@@ -115,7 +118,7 @@ export interface RenderResult {
 }
 
 /** Bump when renderShot or applyIntro would draw the same shot differently: cached work made before is then remade. */
-const RENDER_VERSION = 2;
+const RENDER_VERSION = 4;
 
 export interface RenderOptions {
   /** The project's render cache (engine/render-cache.ts). Unset: the job's own folder, so nothing is reused. */
@@ -324,7 +327,10 @@ export async function renderEdl(
   const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
 
   const graph: string[] = [];
-  graph.push(`${segFiles.map((_, i) => `[${i}:v][${i}:a]`).join("")}concat=n=${n}:v=1:a=1[cv0][ca]`);
+  // Each shot cut to its exact frame count (engine/timeline.ts: shotFrames), so every cut stays on its beat.
+  const frames = shotFrames(edl.shots, edl.fps);
+  segFiles.forEach((_, i) => graph.push(`[${i}:v]trim=end_frame=${frames[i]},setpts=PTS-STARTPTS[s${i}v]`, `[${i}:a]atrim=end=${(frames[i]! / edl.fps).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`));
+  graph.push(`${segFiles.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=${n}:v=1:a=1[cv0][ca]`);
   // B-roll cutaways over the speaker (graded with everything else, captions still on top).
   let cv = "[cv0]";
   brollInputs.forEach((c, i) => {
@@ -340,7 +346,7 @@ export async function renderEdl(
   // Colour grade first, then the look's layers around the person, then the outline and the trail (after the grade, so
   // the neon stays pure), then text and graphics on top (so captions stay pure white).
   if ((look && lookInputs) || (cutfx && cutfxMatte)) {
-    graph.push(`${cv}${[edl.grade, bars].filter(Boolean).join(",") || "null"}[graded]`);
+    graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
     let vv = "[graded]";
     if (look && lookInputs) {
       const lk = lookGraph({ video: vv, matte: lookInputs.matte, layer: lookInputs.layer, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
@@ -354,7 +360,7 @@ export async function renderEdl(
     }
     graph.push(`${vv}ass=overlay.ass${fontsOpt}[vass]`);
   } else {
-    graph.push(`${cv}${[edl.grade, bars].filter(Boolean).map((f) => `${f},`).join("")}ass=overlay.ass${fontsOpt}[vass]`);
+    graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).map((f) => `${f},`).join("")}ass=overlay.ass${fontsOpt}[vass]`);
   }
   // Emojis spring up above the captions (overshoot, settle, a gentle float, shrink away).
   let vo = "[vass]";

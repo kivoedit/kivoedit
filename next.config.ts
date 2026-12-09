@@ -10,7 +10,9 @@ const dev = process.env.NODE_ENV !== "production";
  */
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
+  // 'wasm-unsafe-eval': the editor's live preview draws captions with libass compiled to WebAssembly (jassub).
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://challenges.cloudflare.com${dev ? " 'unsafe-eval'" : ""}`,
+  "worker-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
@@ -37,6 +39,20 @@ const nextConfig: NextConfig = {
   // The engine and worker use Node APIs (FFmpeg, fs); keep these server-only packages out of the bundle.
   serverExternalPackages: ["postgres"],
   poweredByHeader: false,
+  turbopack: {
+    rules: {
+      // The live preview's caption renderer (jassub): see the loader for why.
+      "*.js": {
+        condition: { path: /jassub[\\/]dist[\\/]worker[\\/]worker\.js$/ },
+        loaders: ["./scripts/turbopack/jassub-worker-loader.cjs"],
+      },
+    },
+    resolveAlias: {
+      // jassub imports a requestVideoFrameCallback polyfill (GPL-3.0) for subtitles drawn over a <video>. The preview
+      // draws captions onto its own canvas and never hands jassub a video, so the polyfill stays out of the bundle.
+      "rvfc-polyfill": "./scripts/turbopack/empty.js",
+    },
+  },
   experimental: {
     // Source maps for the server bundle (files in .next/server, never served). lib/sentry.ts maps web stack frames
     // through them, so Sentry shows our files, lines and code instead of minified chunks.

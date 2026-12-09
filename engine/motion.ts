@@ -248,15 +248,31 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
 export function motionFilters(m: ShotMotion, W: number, H: number): string {
   const chain: string[] = [];
   if (m.zoom) {
-    chain.push(`scale=w=${expr(`trunc(${W}*${m.zoom}/2)*2`)}:h=${expr(`trunc(${H}*${m.zoom}/2)*2`)}:eval=frame`);
+    chain.push(zoomCrop(W, H, m.zoom, m.x, m.y));
   } else if (m.staticZoom > 1) {
     chain.push(`scale=${Math.round((W * m.staticZoom) / 2) * 2}:${Math.round((H * m.staticZoom) / 2) * 2}`);
-  }
-  if (m.zoom || m.staticZoom > 1) {
     chain.push(`crop=${W}:${H}:x=${expr(`clip(${m.x},0,in_w-out_w)`)}:y=${expr(`clip(${m.y},0,in_h-out_h)`)}`);
   }
   chain.push(...m.post);
   return chain.length ? "," + chain.join(",") : "";
+}
+
+/**
+ * Scale a W x H picture by `zoom` (an expression of t) every frame, then crop the W x H window at (x, y): expressions
+ * that may use in_w/in_h (the zoomed size) and out_w/out_h (the window). FFmpeg's crop keeps in_w and in_h from the
+ * first frame when the size changes mid-stream (measured on FFmpeg 9: a centred 1.5x zoom drifted 260 px toward the
+ * corner), so the zoomed size is written out in full. Overlay reads its sizes per frame and needs none of this.
+ */
+export function zoomCrop(W: number, H: number, zoom: string, x = "(in_w-out_w)/2", y = "(in_h-out_h)/2"): string {
+  const iw = `(trunc(${W}*(${zoom})/2)*2)`;
+  const ih = `(trunc(${H}*(${zoom})/2)*2)`;
+  const sized = (e: string) =>
+    e
+      .replace(/\b(in_w|iw)\b/g, iw)
+      .replace(/\b(in_h|ih)\b/g, ih)
+      .replace(/\b(out_w|ow)\b/g, String(W))
+      .replace(/\b(out_h|oh)\b/g, String(H));
+  return `scale=w=${expr(iw)}:h=${expr(ih)}:eval=frame,crop=${W}:${H}:x=${expr(sized(`clip(${x},0,in_w-out_w)`))}:y=${expr(sized(`clip(${y},0,in_h-out_h)`))}`;
 }
 
 /**

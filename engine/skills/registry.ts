@@ -515,9 +515,9 @@ export const SKILLS: SkillManifest[] = [
     dependencies: { assets: ["assets/music/manifest.json"] },
     input: "The style's moods and the edit length.",
     output: "A music choice and beat times.",
-    config: { "options.music": "auto, none or original", "options.musicSeed": "a new seed picks a new track" },
+    config: { "options.music": "auto, none or original", "options.musicSeed": "a new seed picks a new track (never the one playing); its beats move the cuts" },
     security: LOCAL,
-    tests: ["music.beats"],
+    tests: ["music.beats", "edit.instant"],
   }),
   skill({
     id: "audio.joins",
@@ -794,9 +794,9 @@ export const SKILLS: SkillManifest[] = [
     input: "The current edit and an instruction.",
     output: "A new version of the edit.",
     config: {},
-    compatibility: `${FFMPEG}. Common requests are understood without AI; the rest need a planner key.`,
+    compatibility: `${FFMPEG}. Common requests are understood without AI (and shown at once in the editor's live preview); the rest need a planner key.`,
     security: PLANNER,
-    tests: ["revise.parse"],
+    tests: ["revise.parse", "edit.instant"],
   }),
 
   /* ------------------------------ 7. Export and quality control ------------------------------ */

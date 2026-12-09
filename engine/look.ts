@@ -7,6 +7,7 @@ import { fontUrl, renderHtmlLayers } from "./html-layer";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, personMatte, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
+import { shotJoinList } from "./timeline";
 import type { EDL, Graphic } from "./types";
 
 /**
@@ -48,7 +49,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
 
   // 1. The edit without captions or graphics, as one file (the shots share codec settings, so they join without a re-encode).
   const list = path.join(dir, "look-list.txt");
-  await writeFile(list, segFiles.map((f) => `file '${path.relative(dir, f).replace(/\\/g, "/")}'`).join("\n"), "utf8");
+  await writeFile(list, shotJoinList(segFiles, edl.shots, edl.fps, (f) => path.relative(dir, f).replace(/\\/g, "/")), "utf8");
   const clean = path.join(dir, "look-clean.mp4");
   await t("join", () => ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.basename(list), "-c", "copy", "-an", path.basename(clean)], { cwd: dir }));
 
@@ -58,7 +59,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const ranges = matteRanges(plan.beats);
   const fps = 15;
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
-  const name = `look-matte-${keyOf({ v: 2, cut: cache.cut, fps, ranges })}`;
+  const name = `look-matte-${keyOf({ v: 3, cut: cache.cut, fps, ranges })}`;
   const hit = await fromCache(cache.dir, [`${name}.json`, `${name}.mkv`]);
   const saved = hit ? await readCachedJson<Matte>(hit[0]!) : null;
   const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
