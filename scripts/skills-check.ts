@@ -29,7 +29,7 @@ import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
 import { fontUrl, renderHtmlLayers } from "../engine/html-layer";
-import { fillHoles, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
+import { fillHoles, frameSelect, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
@@ -717,6 +717,11 @@ await test("cutout.memo", async () => {
   assert(fresh.hits === 0, "a fresh memo found pictures");
   assert(vb.hits >= later, `only ${vb.hits} of ${frames} frames found in the memo after the trim (the untouched shot alone has ${later})`);
   assert(off <= xb.length * 0.001, `the matte made from the memo differs from a fresh run in ${off} pixels`);
+  // A whole 8-second chunk picks 120 frames: FFmpeg must take the selection and give back exactly those frames.
+  const picks = Array.from({ length: 120 }, (_, k) => 2 * k + (k % 3 === 0 ? 1 : 0));
+  const tiny = path.join(dir, "memo-select.gray");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=32x32:rate=30:duration=8", "-vf", `${frameSelect(picks)},format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", tiny]);
+  assert(readFileSync(tiny).length === 120 * 32 * 32, `the 120-frame selection gave ${readFileSync(tiny).length / 1024} frames`);
   return `after a 3-frame trim, ${vb.hits} of ${frames} frames came from the memo (the untouched shot: all ${later}), and the matte matches a fresh run`;
 });
 await test("looks.layers", () => {

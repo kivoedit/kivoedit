@@ -407,6 +407,15 @@ export class SteadyMatte {
   }
 }
 
+/**
+ * An FFmpeg select filter for the frames numbered `ns` (counted from the first frame it sees). The terms are nested in
+ * halves: FFmpeg refuses a long flat sum (120 terms fail to parse, as "Cannot allocate memory").
+ */
+export function frameSelect(ns: number[]): string {
+  const anyOf = (xs: number[]): string => (xs.length === 1 ? `eq(n,${xs[0]})` : `(${anyOf(xs.slice(0, xs.length >> 1))}+${anyOf(xs.slice(xs.length >> 1))})`);
+  return ns.length ? `select='${anyOf(ns)}'` : "select=0";
+}
+
 /** Mean change between two rgb24 pictures, per channel (of 255), from every seventh pixel. */
 function meanChange(a: Uint8Array, b: Uint8Array): number {
   let sum = 0;
@@ -686,7 +695,7 @@ export async function personMatte(
         continue;
       }
       // Chunks start on whole seconds (8 s each), so the seek lands exactly on a frame and `n` counts from it.
-      const frames = align ? `select='${times.map((_, k) => `eq(n,${pick(first + k) - first * align})`).join("+")}',` : `fps=${fps},`;
+      const frames = align ? `${frameSelect(times.map((_, k) => pick(first + k) - first * align))},` : `fps=${fps},`;
       await ffmpeg(["-v", "error", "-y", "-ss", (first / fps).toFixed(3), "-i", video, "-frames:v", String(count), "-vf", `${frames}scale=${w}:${h}:flags=bilinear`, ...(align ? ["-fps_mode", "passthrough"] : []), "-f", "rawvideo", "-pix_fmt", "rgb24", rgbFile]);
       const fd = openSync(rgbFile, "r");
       try {
