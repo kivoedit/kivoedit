@@ -1,7 +1,8 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { db, withUserLock, type Exec } from "@/db";
 import { jobs, projects, user as userTable } from "@/db/schema";
 import { HttpError } from "./api";
+import { BACKGROUND_JOBS } from "./jobs";
 import { cancelMembershipsNow } from "./billing";
 import { enqueueCleanup } from "./retention";
 import { storage } from "./storage";
@@ -19,7 +20,7 @@ const BUSY = "An edit is still running. Wait for it to finish, then delete your 
  */
 export async function deleteAccount(userId: string): Promise<{ cancelledMemberships: number }> {
   const activeJobOf = (exec: Exec) =>
-    exec.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.userId, userId), inArray(jobs.status, ["queued", "running"]))).limit(1);
+    exec.select({ id: jobs.id }).from(jobs).where(and(eq(jobs.userId, userId), inArray(jobs.status, ["queued", "running"]), notInArray(jobs.type, BACKGROUND_JOBS))).limit(1);
   if ((await activeJobOf(db)).length) throw new HttpError(409, BUSY, "busy");
 
   const cancelledMemberships = await cancelMembershipsNow(userId);

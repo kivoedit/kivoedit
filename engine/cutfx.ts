@@ -3,7 +3,7 @@ import path from "node:path";
 import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
-import { matteAvailable, personMatte, type Matte, type MatteShape } from "./segment";
+import { matteAvailable, personMatte, type Matte, type MatteFrames, type MatteShape } from "./segment";
 import { shotDuration, type EDL } from "./types";
 
 /**
@@ -199,14 +199,16 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
     saved = { ...kept, matte: { ...kept.matte, file: hit[1]! } };
   } else {
     const size = { width: edl.width, height: edl.height, duration: D, clean: true };
-    // 1. A quick look, three frames a second, to judge every shot.
-    const look = await t("judge", () => personMatte(clean, path.join(dir, `cutfx-look-${key}.mkv`), { ...size, fps: 3, ranges: pieces, stats: true }));
+    // 1. A quick look, three frames a second, to judge every shot. Its frames are every fifth of the matte proper's,
+    // which takes them as they are.
+    const seen: MatteFrames = new Map();
+    const look = await t("judge", () => personMatte(clean, path.join(dir, `cutfx-look-${key}.mkv`), { ...size, fps: 3, ranges: pieces, stats: true, keep: seen }));
     const verdict = judgeShots(look.frames ?? [], pieces);
     if (!verdict.ranges.length) throw new Error(`no shot with a clear person in it (${pieces.length} judged)`);
     // 2. The matte proper, only where something will be drawn.
     const draw = wantOutline ? verdict.ranges : within(windows, verdict.ranges);
     if (!draw.length) throw new Error("the trail's shots have no clear person in them");
-    const made = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true }));
+    const made = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true, known: seen }));
     const matte = { ...made, file: await fileIntoCache(cache.dir, `${name}.mkv`, made.file) };
     saved = { matte, ranges: verdict.ranges, clean: verdict.clean, judged: pieces.length };
     await jsonIntoCache(cache.dir, `${name}.json`, saved);

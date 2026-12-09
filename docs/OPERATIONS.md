@@ -96,13 +96,15 @@ applies to containers created after it, which `deploy.sh` does).
 Everything shares the root disk: Postgres, Docker images, the worker's files and the local backups.
 
 - The worker keeps per project `work/<project>/` (the clip list and saved plans) and an analysis cache, B-roll and
-  translation cache in `.volt/cache`. The downloaded clips and each job's scratch files are deleted when the job ends;
-  the next change fetches the clips from R2 again.
+  translation cache in `.volt/cache`. Each job's scratch files are deleted when the job ends. The downloaded clips
+  (`work/<project>/src`) stay for `KEEP_CLIPS_HOURS` (2) after the project's last job, so the next change starts without
+  a download; with the disk short of room for a job, the worker removes idle projects' clips first, oldest first.
 - Each project's render cache, `work/<project>/cache`, keeps its rendered shots, B-roll cutaways and cut-out mattes, so a
   change that keeps the cut only re-renders the final pass. It goes with the project, expires by age like the cache
   above, and all projects together stay under `RENDER_CACHE_GB` (8): the least recently used entries go first.
-- Every hour the worker deletes the folders of deleted projects, scratch files older than 6 hours, and cache files older
-  than `CACHE_MAX_AGE_DAYS` (default `RAW_RETENTION_DAYS` + 1 = 8). The translation cache expires by age only.
+- Every hour the worker deletes the folders of deleted projects, scratch files older than 6 hours, kept clips idle for
+  `KEEP_CLIPS_HOURS`, and cache files older than `CACHE_MAX_AGE_DAYS` (default `RAW_RETENTION_DAYS` + 1 = 8). The
+  translation cache expires by age only. Nothing of a project with a running job is touched.
 - With less than `MIN_FREE_DISK_GB` (15) free after that cleanup, the worker stops taking jobs and alerts; a job whose
   clips wouldn't fit fails with a message and a refund.
 
@@ -192,7 +194,9 @@ All optional; the defaults suit the 2 vCPU server.
 | `MIN_FREE_DISK_GB` | 15 (2 in development) | The worker takes no job with less free disk |
 | `CACHE_MAX_AGE_DAYS` | `RAW_RETENTION_DAYS` + 1 | Age at which the worker's cache files are deleted |
 | `RENDER_CACHE_GB` | 8 | Room for rendered shots and mattes kept between versions, all projects together |
+| `KEEP_CLIPS_HOURS` | 2 | How long a project's downloaded clips stay on the worker after its last job |
 | `DB_POOL_SIZE` | 10 | Postgres connections per process |
 | `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_IDLE_TX_TIMEOUT_MS` | 30000, 10000, 60000 | Postgres stops a query, a wait for a lock, or an idle transaction after this long |
-| `MATTE_THREADS`, `LOOK_TABS` | 2, 1 (compose) | Threads for the cut-out model; browsers drawing designed looks |
+| `VOLT_CPUS` | 2 (compose), else the machine's | CPUs the worker sizes its thread pools for: set it to the container's CPU limit, which Node can't see |
+| `MATTE_THREADS`, `LOOK_TABS` | `VOLT_CPUS`, 1 (compose) | Threads for the cut-out model (more than the CPUs halves its speed); browsers drawing designed looks |
 | `WORKERS` | 1 | Worker containers started by `deploy.sh`; keep 1 on 2 vCPU |

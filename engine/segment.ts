@@ -2,6 +2,7 @@ import { closeSync, existsSync, openSync, readSync, writeSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 
 /**
@@ -118,7 +119,9 @@ export function personSession() {
 function getSession() {
   session ??= (async () => {
     const ort = createRequire(import.meta.url)("onnxruntime-node") as OrtModule;
-    const s = await ort.InferenceSession.create(modelPath(), { intraOpNumThreads: Number(process.env.MATTE_THREADS) || 4, executionMode: "sequential", graphOptimizationLevel: "all" });
+    // One thread per CPU: more only queue behind each other (on 2 CPUs: 131 ms a frame with 2 threads, 266 with 4).
+    const threads = Number(process.env.MATTE_THREADS) || Math.min(8, config.cpus);
+    const s = await ort.InferenceSession.create(modelPath(), { intraOpNumThreads: threads, executionMode: "sequential", graphOptimizationLevel: "all" });
     return { ort, s };
   })();
   return session;
@@ -278,6 +281,13 @@ const median = (xs: number[]) => {
   return s[Math.floor(s.length / 2)]!;
 };
 
+/** Matte frames by time (MatteFrames.at), with how many pixels are inside the cut-out. */
+export type MatteFrames = Map<number, { alpha: Uint8Array; on: number }>;
+export const MatteFrames = {
+  /** The key for a frame `t` seconds in: whole milliseconds, so 3 fps and 15 fps passes meet on the same frames. */
+  at: (t: number) => Math.round(t * 1000),
+};
+
 /**
  * Matte `video` into `outFile` (lossless grey FFV1, the size the model ran at, `fps` frames a second).
  *
@@ -286,12 +296,25 @@ const median = (xs: number[]) => {
  * (seconds) limits the work to where a look needs the cut-out; frames outside get an empty matte without running the
  * model. `clean` = specks and stray blobs out of every frame, and frames with no one clear in them left empty (footage
  * that isn't of people, where the model would otherwise outline odd shapes). `stats` = the shape of every matte
- * (Matte.frames, measured before `fill`); `fill` = small holes inside the person filled in (fillHoles).
+ * (Matte.frames, measured before `fill`); `fill` = small holes inside the person filled in (fillHoles). `keep` collects
+ * every frame's matte as the model and `clean` left it (by MatteFrames.at); `known` reuses such frames from an earlier
+ * pass over the same video with the same `clean`, instead of running the model on them again.
  */
 export async function personMatte(
   video: string,
   outFile: string,
-  opts: { width: number; height: number; duration: number; fps?: number; ranges?: Array<[number, number]>; clean?: boolean; stats?: boolean; fill?: boolean },
+  opts: {
+    width: number;
+    height: number;
+    duration: number;
+    fps?: number;
+    ranges?: Array<[number, number]>;
+    clean?: boolean;
+    stats?: boolean;
+    fill?: boolean;
+    keep?: MatteFrames;
+    known?: MatteFrames;
+  },
 ): Promise<Matte> {
   const { ort, s } = await getSession();
   const { w, h } = matteSize(opts.width, opts.height);
@@ -312,10 +335,11 @@ export async function personMatte(
   const heads: HeadBox[] = [];
   const shapes: MatteShape[] = [];
   let ran = 0;
+  let reused = 0;
   let withPerson = 0;
   let runMs = 0;
 
-  const infer = async (rgb: Buffer, t: number) => {
+  const model = async (rgb: Buffer) => {
     // MODNet input: RGB scaled to [-1, 1], channels first.
     for (let i = 0; i < plane; i++) {
       input[i] = rgb[i * 3]! / 127.5 - 1;
@@ -338,6 +362,16 @@ export async function personMatte(
       alpha = c.largest >= 0.015 ? c.alpha : empty;
       on = c.largest >= 0.015 ? Math.round(c.area * plane) : 0;
     }
+    return { alpha, on };
+  };
+
+  const infer = async (rgb: Buffer, t: number) => {
+    const known = opts.known?.get(MatteFrames.at(t));
+    if (known) reused++;
+    const got = known ?? (await model(rgb));
+    opts.keep?.set(MatteFrames.at(t), got);
+    let { alpha } = got;
+    const { on } = got;
     if (on > plane * 0.02) withPerson++;
     if (opts.stats) shapes.push({ t, ...shapeOf(alpha, w, h) });
     if (opts.fill && on) alpha = fillHoles(alpha, w, h);
@@ -381,7 +415,7 @@ export async function personMatte(
     }
     await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }
-  if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran}/${total} frames through the model, ${(runMs / Math.max(1, ran)).toFixed(1)} ms each`);
+  if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran - reused}/${total} frames through the model (${reused} reused), ${(runMs / Math.max(1, ran - reused)).toFixed(1)} ms each`);
 
   const head = heads.length ? { x: median(heads.map((b) => b.x)), y: median(heads.map((b) => b.y)), w: median(heads.map((b) => b.w)), top: median(heads.map((b) => b.top ?? b.y)) } : null;
   return { file: outFile, fps, width: w, height: h, head, coverage: ran ? withPerson / ran : 0, ...(opts.stats ? { frames: shapes } : {}) };

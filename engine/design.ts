@@ -3,7 +3,6 @@ import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
 import type { CaptionStyleId, EDL, Graphic, Word } from "./types";
 
-export { designPage } from "./design-page";
 
 /**
  * Depth word: giant words behind the person's head, one on every key phrase, like a magazine cover. The person is cut

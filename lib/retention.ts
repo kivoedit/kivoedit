@@ -100,6 +100,8 @@ const days = (key: string, fallback: number) => {
 export const cacheMaxAgeDays = () => days("CACHE_MAX_AGE_DAYS", rawRetentionDays() + 1);
 /** All projects' render caches together stay under this (RENDER_CACHE_GB, default 8): least recently used go first. */
 export const renderCacheCapBytes = () => days("RENDER_CACHE_GB", 8) * 1024 ** 3;
+/** A project's downloaded clips stay on the worker this long after its last job (KEEP_CLIPS_HOURS, default 2). */
+export const keepClipsMs = () => days("KEEP_CLIPS_HOURS", 2) * 3600_000;
 /** The worker stops taking jobs below this much free disk (MIN_FREE_DISK_GB, default 15; 2 in development). */
 export const minFreeDiskBytes = () => days("MIN_FREE_DISK_GB", process.env.NODE_ENV === "production" ? 15 : 2) * 1024 ** 3;
 
@@ -139,10 +141,43 @@ export async function rememberProjectClips(projectId: string, hashes: string[], 
   await Promise.all([...(await cacheFilesFor(valid)), ...alsoFresh].map((f) => utimes(f, now, now).catch(() => undefined)));
 }
 
-/** After each job, done or failed: the downloaded clips and the job's scratch files go (only clips.json stays). */
+/**
+ * After each job, done or failed: the job's scratch files go. The downloaded clips stay for keepClipsMs() after the
+ * project's last job, so the next change starts without a download; the sweep removes them after that, and sooner when
+ * the disk runs low (dropKeptClips).
+ */
 export async function clearProjectScratch(projectId: string): Promise<void> {
   const dir = projectWorkDir(projectId);
-  for (const sub of ["src", "jobs", "reference"]) await rm(path.join(dir, sub), { recursive: true, force: true });
+  for (const sub of ["jobs", "reference"]) await rm(path.join(dir, sub), { recursive: true, force: true });
+  const now = new Date();
+  await utimes(path.join(dir, "src"), now, now).catch(() => undefined);
+}
+
+/** Projects with a job running right now: their files are in use. */
+async function busyProjects(): Promise<Set<string>> {
+  return new Set((await db.select({ id: jobs.projectId }).from(jobs).where(eq(jobs.status, "running"))).map((r) => r.id));
+}
+
+/**
+ * Low disk: remove the clips kept for other projects (not those with a running job), least recently used first,
+ * until `bytes` are free. Returns how many projects' clips went.
+ */
+export async function dropKeptClips(bytes: number): Promise<number> {
+  const busy = await busyProjects();
+  const ids = (await readdir(workRoot(), { withFileTypes: true }).catch(() => [])).filter((d) => d.isDirectory() && SAFE_ID.test(d.name) && !busy.has(d.name));
+  const kept: Array<{ dir: string; used: number }> = [];
+  for (const { name } of ids) {
+    const dir = path.join(workRoot(), name, "src");
+    const s = await stat(dir).catch(() => null);
+    if (s?.isDirectory()) kept.push({ dir, used: s.mtimeMs });
+  }
+  let removed = 0;
+  for (const k of kept.sort((a, b) => a.used - b.used)) {
+    if ((await freeDiskBytes()) >= bytes) break;
+    await rm(k.dir, { recursive: true, force: true });
+    removed++;
+  }
+  return removed;
 }
 
 /** Delete everything the worker keeps for one project: its work folder and the cached analyses and transcripts of its clips. */
@@ -171,13 +206,17 @@ export async function sweepWorkerDisk(): Promise<{ projects: number; scratch: nu
       out.projects++;
     }
   }
-  // A job clears its scratch when it ends; a killed process can't. Six hours is far past the longest job.
+  // A job clears its scratch when it ends; a killed process can't. Six hours is far past the longest job. Clips kept
+  // for the next change go once the project has been idle for keepClipsMs(); never while a job of it runs.
   const scratchCutoff = Date.now() - 6 * 3600_000;
+  const clipsCutoff = Date.now() - keepClipsMs();
+  const busy = await busyProjects();
   for (const id of ids) {
+    if (busy.has(id)) continue;
     for (const sub of ["src", "jobs", "reference"]) {
       const p = path.join(workRoot(), id, sub);
       const s = await stat(p).catch(() => null);
-      if (s && s.mtimeMs < scratchCutoff) {
+      if (s && s.mtimeMs < (sub === "src" ? clipsCutoff : scratchCutoff)) {
         await rm(p, { recursive: true, force: true });
         out.scratch++;
       }

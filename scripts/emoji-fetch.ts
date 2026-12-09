@@ -7,7 +7,8 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { emojiDir, EMOJIS } from "../engine/emoji";
+import { EMOJIS } from "../engine/emoji";
+import { emojiDir } from "../engine/emoji-files";
 import { ffmpeg } from "../engine/ffmpeg";
 
 const REPO = "microsoft/fluentui-emoji";

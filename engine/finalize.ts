@@ -6,7 +6,8 @@ import { INTRO_ROOM, introWindow, placeIntro } from "./intro";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
 import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot } from "./types";
-import { clamp, overlap, round3 } from "./util";
+import { outputSize } from "./derive";
+import { clamp, overlap, round3 } from "./num";
 
 const MIN_SHOT = 0.35;
 
@@ -14,13 +15,8 @@ const MIN_SHOT = 0.35;
 const NEON: Record<NonNullable<EditOptions["fx"]["grade"]> | "none", string> = { teal: "#3CF2FF", punch: "#FF2D55", neon: "#FF3DF2", film: "#FFD08A", mono: "#FFFFFF", none: "#FFFFFF" };
 
 /** Output pixel size: the short side is 1080 (or 720) for every aspect ratio. */
-export function outputSize(aspect: EditOptions["aspect"], resolution: EditOptions["resolution"]) {
-  const short = resolution === "720p" ? 720 : 1080;
-  const long = Math.round((short * 16) / 9 / 2) * 2;
-  if (aspect === "1:1") return { width: short, height: short };
-  if (aspect === "16:9") return { width: long, height: short };
-  return { width: short, height: long };
-}
+/** Output size for an aspect and resolution (engine/derive.ts, shared with the editor's preview). */
+export { outputSize };
 
 /**
  * Turn any draft (AI or rules) into a safe, renderable EDL:

@@ -9,195 +9,18 @@ import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "
 import { translateWords } from "./translate";
 import { writeSfxTrack } from "./sfx";
 import { designSound, PALETTES, speechSpans } from "./sound-design";
-import { canvasFor } from "./ass";
 import { renderBroll } from "./broll";
-import { CAPTION_STYLES } from "./captionStyles";
-import { emojiFile } from "./emoji";
+import { emojiFile } from "./emoji-files";
+import { emojiPlacement, emojiPop } from "./finish";
 import { config } from "./config";
-import { expr, ffmpeg, hdrToSdr } from "./ffmpeg";
-import { shotDuration, VELOCITY, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
-import { clamp, limiter } from "./util";
+import { chain, CommandError, expr, ffmpeg, hdrToSdr } from "./ffmpeg";
+import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type LocalZoom } from "./motion";
+import { qcGraph, type QcStills } from "./qc";
+import { shotBeats, shotStarts } from "./timeline";
+import { shotDuration, type Asset, type Broll, type EDL, type Shot, type Word } from "./types";
+import { limiter } from "./util";
 
 const n3 = (v: number) => v.toFixed(3);
-
-/** Where emojis sit: just above the captions (below them when captions are at the top), and how big (output px). */
-function emojiPlacement(edl: EDL): { y: number; size: number } {
-  const cv = canvasFor(edl);
-  const cap = CAPTION_STYLES[edl.captions.style];
-  const s = edl.height / cv.h;
-  const size = Math.round((Math.min(edl.width, edl.height) * 0.17) / 2) * 2;
-  const textH = cap.size * cv.text * (edl.captions.size ?? 1) * 1.25 * s;
-  const gap = 22 * s + size / 2;
-  const pos = edl.captions.position ?? "bottom";
-  if (pos === "top") return { y: Math.round(cv.h * 0.13 * s + textH + gap), size };
-  const top = pos === "middle" ? (cv.h / 2) * s - textH / 2 : (cv.h - cap.marginV * cv.margin) * s - textH;
-  return { y: Math.round(Math.max(size / 2 + 10, top - gap)), size };
-}
-
-/**
- * Video filter chain for one shot, on a frame already cropped/scaled to W x H.
- * Zoom is done with a per-frame `scale` (eval=frame) + `crop`, which is smooth (no zoompan jitter).
- */
-/** A speech-driven zoom on the shot's own clock: in at s, out by e, to scale 1+k; a punch snaps in, a push eases in. */
-export interface LocalZoom {
-  s: number;
-  e: number;
-  k: number;
-  push: boolean;
-}
-
-/** Zoom factor over time for the shot's speech-driven zooms (1 outside them): eased in, held, eased out over 0.3 s. */
-function zoomExpr(zooms: LocalZoom[]): string | null {
-  if (!zooms.length) return null;
-  const terms = zooms.map((z) => {
-    const rise = z.push ? Math.max(0.4, z.e - z.s - 0.35) : 0.12;
-    const x = `clip((t-${n3(z.s)})/${n3(rise)},0,1)`;
-    const y = `clip((${n3(z.e)}-t)/0.3,0,1)`;
-    const ein = z.push ? `(${x}*${x}*(3-2*${x}))` : `(1-pow(1-${x},3))`;
-    return `${n3(z.k)}*${ein}*(${y}*${y}*(3-2*${y}))`;
-  });
-  return `(1+${terms.join("+")})`;
-}
-
-/**
- * The velocity ramp as a setpts expression: input time (seconds into the shot's footage) to output time, one straight
- * piece per VELOCITY speed, so the footage races, eases, then plays in slow motion.
- */
-export function velocityPts(D: number): string {
-  const X = "((PTS-STARTPTS)*TB)";
-  let o = 0;
-  let i = 0;
-  const pieces: Array<{ i: number; o: number; speed: number }> = [];
-  for (const p of VELOCITY) {
-    pieces.push({ i, o, speed: p.speed });
-    o += p.frac * D;
-    i += p.frac * D * p.speed;
-  }
-  // Nested from the last piece back: if(lt(X,i1), piece0, if(lt(X,i2), piece1, piece2)).
-  let e = `${n3(pieces[pieces.length - 1]!.o)}+(${X}-${n3(pieces[pieces.length - 1]!.i)})/${n3(pieces[pieces.length - 1]!.speed)}`;
-  for (let k = pieces.length - 2; k >= 0; k--) {
-    const p = pieces[k]!;
-    e = `if(lt(${X},${n3(pieces[k + 1]!.i)}),${n3(p.o)}+(${X}-${n3(p.i)})/${n3(p.speed)},${e})`;
-  }
-  return `setpts=${expr(`(${e})/TB`)}`;
-}
-
-/** Template beat effects for one shot: a shake on every beat, a flash on every bar (times on the shot's clock). */
-export interface BeatFx {
-  shake?: boolean;
-  flashes?: number[];
-}
-
-function effectChain(shot: Shot, W: number, H: number, D: number, pulses: number[] = [], amp = 0, zooms: LocalZoom[] = [], fx: BeatFx = {}): string {
-  const s = shot.strength;
-  let staticZoom = 1;
-  let zoom: string | null = null;
-  let x = "(in_w-out_w)/2";
-  let y = "(in_h-out_h)/2";
-
-  switch (shot.effect) {
-    case "zoom_in":
-      zoom = `1+${n3(0.06 + 0.12 * s)}*t/${n3(D)}`;
-      break;
-    case "zoom_out":
-      zoom = `1+${n3(0.06 + 0.12 * s)}*(1-t/${n3(D)})`;
-      break;
-    case "punch_in":
-      staticZoom = 1.1 + 0.1 * s;
-      break;
-    case "shake":
-      staticZoom = 1.06 + 0.04 * s;
-      x = `(in_w-out_w)/2*(1+0.9*sin(t*41)*exp(-1.8*t))`;
-      y = `(in_h-out_h)/2*(1+0.9*cos(t*33)*exp(-1.8*t))`;
-      break;
-    case "pan_left":
-      staticZoom = 1.12 + 0.06 * s;
-      x = `(in_w-out_w)*(1-t/${n3(D)})`;
-      break;
-    case "pan_right":
-      staticZoom = 1.12 + 0.06 * s;
-      x = `(in_w-out_w)*t/${n3(D)}`;
-      break;
-    case "none":
-      break;
-  }
-
-  // Transitions are applied to the start of the incoming shot, so cuts stay exact (no overlap math).
-  let trans: string | null = null;
-  const post: string[] = [];
-  switch (shot.transitionIn) {
-    case "zoom":
-      trans = "(1+0.35*max(0,1-t/0.3))";
-      break;
-    case "whip":
-      trans = "(1+0.2*max(0,1-t/0.2))";
-      x = `${x}+(in_w-out_w)/2*max(0,1-t/0.2)`;
-      post.push(`gblur=sigma=28:sigmaV=0.01:enable=${expr("lt(t,0.14)")}`);
-      break;
-    case "flash":
-      post.push("fade=t=in:st=0:d=0.18:color=white");
-      break;
-    case "dip":
-      post.push("fade=t=in:st=0:d=0.35:color=black");
-      break;
-    case "glitch":
-      // Six frames of RGB split and a sideways jolt, then the shot settles.
-      trans = "(1+0.08*lt(t,0.16))";
-      x = `${x}+(in_w-out_w)/2*0.8*sin(t*157)*lt(t,0.16)`;
-      post.push(`rgbashift=rh=-16:bh=16:gv=6:enable=${expr("lt(t,0.16)")}`);
-      break;
-    case "blur":
-      // The shot comes into focus over a quarter of a second while it settles from a slight push.
-      trans = "(1+0.06*max(0,1-t/0.24))";
-      post.push(`gblur=sigma=22:enable=${expr("lt(t,0.08)")}`, `gblur=sigma=10:enable=${expr("between(t,0.08,0.16)")}`, `gblur=sigma=4:enable=${expr("between(t,0.16,0.24)")}`);
-      break;
-    case "leak":
-      // A warm light-leak flash: the shot rises out of amber light.
-      post.push("fade=t=in:st=0:d=0.34:color=#FFB36B");
-      break;
-    case "cut":
-      break;
-  }
-
-  // Beat hits: a quick zoom bump that decays in ~0.2 s on every beat inside this shot (music edits only).
-  const hits = amp > 0 && pulses.length ? `(1+${n3(amp)}*(${pulses.slice(0, 8).map((b) => `gte(t,${n3(b)})*exp(-16*(t-${n3(b)}))`).join("+")}))` : null;
-  if (hits && staticZoom < 1.04) staticZoom = 1.04; // headroom so the bump never shows the frame edge
-  // Beat shake: a short, sharp jolt on every beat that dies away in about a fifth of a second.
-  if (fx.shake && pulses.length && shot.effect !== "pan_left" && shot.effect !== "pan_right") {
-    const jolt = pulses
-      .slice(0, 8)
-      .map((b) => `gte(t,${n3(b)})*exp(-14*(t-${n3(b)}))`)
-      .join("+");
-    staticZoom = Math.max(staticZoom, 1.08);
-    x = `${x}+(in_w-out_w)/2*0.75*sin(t*71)*(${jolt})`;
-    y = `${y}+(in_h-out_h)/2*0.75*cos(t*59)*(${jolt})`;
-  }
-  // Bar flash: the picture blows out to white on the bar and settles back in about a tenth of a second.
-  if (fx.flashes?.length) {
-    const blow = fx.flashes
-      .slice(0, 4)
-      .map((b) => `gte(t,${n3(b)})*exp(-26*(t-${n3(b)}))`)
-      .join("+");
-    post.push(`eq=brightness=${expr(`0.42*(${blow})`)}:contrast=${expr(`1+0.25*(${blow})`)}:eval=frame`);
-  }
-  // Speech zooms push towards the face (a little above the middle), not the centre of the frame.
-  const speech = zoomExpr(zooms);
-  if (speech && shot.effect !== "shake" && shot.effect !== "pan_left" && shot.effect !== "pan_right") y = `(in_h-out_h)*${n3(Math.min(0.55, Math.max(0.3, shot.cy)))}`;
-
-  const chain: string[] = [];
-  const dynamic = zoom !== null || trans !== null || hits !== null || speech !== null || Boolean(fx.shake && pulses.length);
-  if (dynamic) {
-    const Z = `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${hits ?? "1"}*${speech ?? "1"}`;
-    chain.push(`scale=w=${expr(`trunc(${W}*${Z}/2)*2`)}:h=${expr(`trunc(${H}*${Z}/2)*2`)}:eval=frame`);
-  } else if (staticZoom > 1) {
-    chain.push(`scale=${Math.round((W * staticZoom) / 2) * 2}:${Math.round((H * staticZoom) / 2) * 2}`);
-  }
-  if (dynamic || staticZoom > 1) {
-    chain.push(`crop=${W}:${H}:x=${expr(`clip(${x},0,in_w-out_w)`)}:y=${expr(`clip(${y},0,in_h-out_h)`)}`);
-  }
-  chain.push(...post);
-  return chain.length ? "," + chain.join(",") : "";
-}
 
 /** Render one shot to a normalized clip: W x H, 30 fps, yuv420p, 48 kHz stereo audio (silence if muted). */
 async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = [], zooms: LocalZoom[] = [], beatFx: BeatFx = {}): Promise<void> {
@@ -205,50 +28,34 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
   const srcLen = shot.out - shot.in;
   const D = shotDuration(shot);
 
-  // Static crop to 9:16 around the subject, then scale to the output size.
-  const r = W / H;
-  const sw = asset.width;
-  const sh = asset.height;
-  let cw: number, ch: number, cx: number, cy: number;
-  if (sw / sh > r) {
-    ch = sh;
-    cw = Math.min(sw, Math.round(sh * r));
-    cx = clamp(Math.round(shot.cx * sw - cw / 2), 0, sw - cw);
-    cy = 0;
-  } else {
-    cw = sw;
-    ch = Math.min(sh, Math.round(sw / r));
-    cx = 0;
-    cy = clamp(Math.round(shot.cy * sh - ch / 2), 0, sh - ch);
-  }
-
+  // Static crop to the frame's shape around the subject, then scale to the output size (engine/motion.ts: shotFraming,
+  // which the editor's preview uses too).
+  const { crop, fit } = shotFraming(shot, asset, W, H);
+  const cw = crop.w;
   // Low-resolution sources (screen recordings, old phones) get a sharper scaler and light sharpening.
   const upscale = W / cw;
   const scaler = upscale > 1.5 ? `scale=${W}:${H}:flags=lanczos,unsharp=5:5:${upscale > 2.2 ? "0.8" : "0.5"}:5:5:0` : `scale=${W}:${H}:flags=bicubic`;
+  let framing = `crop=${crop.w}:${crop.h}:${crop.x}:${crop.y},${scaler},setsar=1`;
   // Blur fill: the whole shot, fitted inside the frame, over a soft blurred copy that fills the rest. The copy is
   // blurred at a sixth of the size (fast) and scaled back up.
-  const blurFill = shot.fit === "blur" && Math.abs(sw / sh - r) / r > 0.15;
-  let framing = `crop=${cw}:${ch}:${cx}:${cy},${scaler},setsar=1`;
-  if (blurFill) {
-    const wide = sw / sh > r;
-    const fw = wide ? W : Math.round((H * (sw / sh)) / 2) * 2;
-    const fh = wide ? Math.round((W / (sw / sh)) / 2) * 2 : H;
+  if (fit) {
     const bw = Math.round(W / 12) * 2;
     const bh = Math.round(H / 12) * 2;
     framing =
       `split=2[bg][fg];[bg]scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},boxblur=8:2,scale=${W}:${H}:flags=bicubic,eq=brightness=-0.07:saturation=1.15[bgb];` +
-      `[fg]scale=${fw}:${fh}:flags=lanczos[fgs];[bgb][fgs]overlay=${(W - fw) / 2}:${(H - fh) / 2},setsar=1`;
+      `[fg]scale=${fit.w}:${fit.h}:flags=lanczos[fgs];[bgb][fgs]overlay=${(W - fit.w) / 2}:${(H - fit.h) / 2},setsar=1`;
   }
   const steady = shot.stabilize ? `,deshake=rx=32:ry=32:edge=mirror,scale=${Math.round((W * 1.05) / 2) * 2}:${Math.round((H * 1.05) / 2) * 2},crop=${W}:${H}` : "";
   // Character intro: every frame from the freeze on comes `hold` seconds later, and the fps filter fills the gap with
   // the frame it froze on (applyIntro then draws the cut-out over it). The footage plays on from where it froze.
   const intro = shot.intro && shot.intro.at + shot.intro.hold < D ? shot.intro : null;
   const freeze = intro ? `,setpts=${expr(`if(gte(T,${n3(intro.at)}),PTS+${n3(intro.hold)}/TB,PTS)`)}` : "";
+  // HDR is tone-mapped after the crop and the downscale: a quarter of the pixels of a 4K clip, or fewer.
   const v =
-    `[0:v]${hdrToSdr(asset.hdr)}${shot.velocity ? velocityPts(D) : `setpts=(PTS-STARTPTS)/${n3(shot.speed)}`}${freeze},fps=${fps},` +
-    framing +
+    `[0:v]${shot.velocity ? velocityPts(D) : `setpts=(PTS-STARTPTS)/${n3(shot.speed)}`}${freeze},fps=${fps},` +
+    chain(framing, hdrToSdr(asset.hdr)) +
     steady +
-    effectChain(shot, W, H, D, pulses, edl.beatPulse ?? 0, zooms, beatFx) +
+    motionFilters(shotMotion(shot, D, pulses, edl.beatPulse ?? 0, zooms, beatFx), W, H) +
     // setsar=1 again: per-frame scaling rounds sizes and would otherwise leave non-square pixels.
     `,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=1[v]`;
 
@@ -303,14 +110,18 @@ export interface RenderResult {
   duration: number;
   /** Milliseconds per stage: shots (with B-roll), intro, look, cutfx, sfx, final. */
   timings: Record<string, number>;
+  /** The final pass's log when it measured the picture for the quality check (RenderOptions.qc); inspectRender reads it. */
+  qcLog?: string;
 }
 
 /** Bump when renderShot or applyIntro would draw the same shot differently: cached work made before is then remade. */
-const RENDER_VERSION = 1;
+const RENDER_VERSION = 2;
 
 export interface RenderOptions {
   /** The project's render cache (engine/render-cache.ts). Unset: the job's own folder, so nothing is reused. */
   cache?: string;
+  /** Measure the picture for the quality check in the final pass, and make these stills there (engine/qc.ts). */
+  qc?: { stills?: QcStills };
 }
 
 /** Render an EDL: every shot in parallel, then one final pass for concat + captions + music mix. */
@@ -340,36 +151,8 @@ export async function renderEdl(
   const run = limiter(config.concurrency);
   let done = 0;
 
-  // Where each shot starts on the output timeline, so beats can be placed inside it.
-  const starts: number[] = [];
-  edl.shots.reduce((t, s) => (starts.push(t), t + shotDuration(s)), 0);
-  // A Character intro's hold is drawn over by applyIntro: no beat jolts or flashes on the frame it freezes on.
-  const held = (i: number, local: number) => {
-    const h = edl.shots[i]!.intro;
-    return Boolean(h && local > h.at - 0.08 && local < h.at + h.hold + 0.04);
-  };
-  const beatsIn = (i: number) => {
-    const a = starts[i]!;
-    const b = a + shotDuration(edl.shots[i]!);
-    return (edl.beats ?? [])
-      .filter((x) => x > a + 0.06 && x < b - 0.06)
-      .map((x) => x - a)
-      .filter((x) => !held(i, x));
-  };
-  // Every fourth beat: the bars of the music (its grid starts on a downbeat).
-  const barsIn = (i: number) => {
-    const a = starts[i]!;
-    const b = a + shotDuration(edl.shots[i]!);
-    return (edl.beats ?? [])
-      .filter((x, k) => k % 4 === 0 && x > a + 0.04 && x < b - 0.08)
-      .map((x) => x - a)
-      .filter((x) => !held(i, x));
-  };
-  const zoomsIn = (i: number): LocalZoom[] => {
-    const a = starts[i]!;
-    const b = a + shotDuration(edl.shots[i]!);
-    return (edl.zooms ?? []).filter((z) => z.start < b - 0.1 && z.end > a + 0.1).map((z) => ({ s: z.start - a, e: Math.min(z.end, b) - a, k: z.scale - 1, push: z.style === "push" }));
-  };
+  // Where each shot starts on the output timeline, so beats and zooms can be placed inside it (engine/timeline.ts).
+  const starts = shotStarts(edl.shots);
 
   // B-roll cutaways are prepared alongside the shots (footage that went missing from the cache is skipped).
   const brolls = (edl.broll ?? []).filter((b) => b.file && existsSync(b.file) && b.end - b.start >= 0.5 && b.start < edl.duration - 0.3);
@@ -400,11 +183,11 @@ export async function renderEdl(
     }),
   );
   // What each shot's render depends on: the same inputs give the same frames, so its key names cached work made from it.
+  // Beats only shape a shot with beat bumps or shakes on: otherwise a trim further up, which moves the beats inside
+  // every later shot, leaves those shots as they were.
   const inputs = edl.shots.map((shot, i) => {
     const asset = byId.get(shot.assetId)!;
-    const pulses = beatsIn(i);
-    const zooms = zoomsIn(i);
-    const beatFx: BeatFx = { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(i) : undefined };
+    const { pulses, zooms, beatFx } = shotBeats(edl, starts, i);
     const key = keyOf({ v: RENDER_VERSION, clip: asset.sha256, hdr: asset.hdr, audio: asset.hasAudio, size: [asset.width, asset.height], shot, out: [edl.width, edl.height, edl.fps], pulse: edl.beatPulse ?? 0, pulses, zooms, beatFx });
     return { asset, pulses, zooms, beatFx, key };
   });
@@ -579,7 +362,7 @@ export async function renderEdl(
     const place = emojiPlacement(edl);
     popInputs.forEach((e, i) => {
       const d = e.end - e.start;
-      const P = `if(lt(t,0.1),0.3+9.5*t,if(lt(t,0.22),1.25-2.08*(t-0.1),if(gt(t,${n3(d - 0.12)}),max(0.15,1-(t-${n3(d - 0.12)})*7),1+0.025*sin(8.2*(t-0.22)))))`;
+      const P = emojiPop(d);
       const S = expr(`max(2,trunc(${place.size}*(${P})/2)*2)`);
       graph.push(
         `${e.label}format=rgba,scale=w=${S}:h=${S}:eval=frame,setpts=PTS-STARTPTS+${n3(e.start)}/TB[emj${i}]`,
@@ -588,7 +371,6 @@ export async function renderEdl(
       vo = `[vem${i}]`;
     });
   }
-  graph.push(`${vo}null[vout]`);
   // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of
   // presence), then bring it to -16 LUFS so music and effects always sit at the same distance under it.
   const voice = edl.talking
@@ -619,39 +401,57 @@ export async function renderEdl(
   if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,${master}[aout]`);
   else graph.push(`[mixed]${master}[aout]`);
 
+  const encode = [
+    "-map",
+    "[vout]",
+    "-map",
+    "[aout]",
+    "-c:v",
+    "libx264",
+    "-preset",
+    "veryfast",
+    "-crf",
+    "21",
+    "-pix_fmt",
+    "yuv420p",
+    "-r",
+    String(edl.fps),
+    "-c:a",
+    "aac",
+    "-b:a",
+    "160k",
+    "-movflags",
+    "+faststart",
+    "-t",
+    n3(T),
+    path.resolve(output),
+  ];
+  const plain = [...args, "-filter_complex", [...graph, `${vo}null[vout]`].join(";"), ...encode];
+  // The quality check's picture half and the version's stills ride along: the finished frames are measured as they are
+  // encoded, instead of decoding the file again afterwards (a full-size H.264 decode, the slow part of the check).
+  const tap = opts.qc ? qcGraph("[vqc]", null, opts.qc.stills, true) : null;
+  const tapped = tap && [...args, "-filter_complex", [...graph, `${vo}split=2[vout][vqc0]`, `[vqc0]trim=duration=${n3(T)}[vqc]`, ...tap.graph].join(";"), ...encode, ...tap.outputs];
+
   const finalStart = performance.now();
-  await ffmpeg(
-    [
-      ...args,
-      "-filter_complex",
-      graph.join(";"),
-      "-map",
-      "[vout]",
-      "-map",
-      "[aout]",
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-crf",
-      "21",
-      "-pix_fmt",
-      "yuv420p",
-      "-r",
-      String(edl.fps),
-      "-c:a",
-      "aac",
-      "-b:a",
-      "160k",
-      "-movflags",
-      "+faststart",
-      "-t",
-      n3(T),
-      path.resolve(output),
-    ],
-    { cwd: dir },
-  );
+  // Kept with the job's files, so a slow or broken final pass can be run again by hand.
+  await writeFile(path.join(dir, "final-args.json"), JSON.stringify(tapped ?? plain));
+  let qcLog: string | undefined;
+  if (tapped) {
+    qcLog = await ffmpeg(tapped, { cwd: dir }).then(
+      (r) => r.stderr,
+      async (e: unknown) => {
+        // A stopped job stays stopped. Anything else: the video matters more than measuring it here, so render it
+        // plainly and let the quality check decode the file as before.
+        if (!(e instanceof CommandError) || / (stopped|not started|failed to start): /.test(e.message)) throw e;
+        console.warn(`[render] final pass failed with the quality tap, rendering without it: ${e.message.trim().split(/\r?\n/).slice(-2).join(" ").slice(0, 300)}`);
+        await ffmpeg(plain, { cwd: dir });
+        return undefined;
+      },
+    );
+  } else {
+    await ffmpeg(plain, { cwd: dir });
+  }
   timings.final = Math.round(performance.now() - finalStart);
   onProgress?.(edl.shots.length + 1, edl.shots.length + 1);
-  return { output: path.resolve(output), duration: T, timings };
+  return { output: path.resolve(output), duration: T, timings, qcLog };
 }

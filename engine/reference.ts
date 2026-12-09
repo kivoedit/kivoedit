@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { askVision, contactSheets, frameTimes } from "./analyze-vision";
 import { config } from "./config";
-import { ffmpeg, hdrToSdr, probe } from "./ffmpeg";
+import { chain, ffmpeg, hdrToSdr, probe } from "./ffmpeg";
 import { PROXY_FPS } from "./ingest";
 import { transcribe } from "./transcribe";
 import {
@@ -140,7 +140,7 @@ const percentile = (sorted: ArrayLike<number>, p: number) => sorted[Math.min(sor
 /** Tiny thumbnails of every frame (30 a second) of the reference's start, with brightness and colour per frame. */
 async function thumbnails(file: string, hdr: boolean, dir: string): Promise<Thumb[]> {
   const out = path.join(dir, "thumbs.raw");
-  await ffmpeg(["-t", String(SAMPLE_SECONDS), "-i", path.resolve(file), "-an", "-sn", "-dn", "-vf", `${hdrToSdr(hdr)}fps=${RATE},scale=${TW}:${TH}:flags=area,format=yuv444p`, "-f", "rawvideo", out], {
+  await ffmpeg(["-t", String(SAMPLE_SECONDS), "-i", path.resolve(file), "-an", "-sn", "-dn", "-vf", chain(`fps=${RATE}`, `scale=${TW}:${TH}:flags=area`, hdrToSdr(hdr), "format=yuv444p"), "-f", "rawvideo", out], {
     timeoutMs: 5 * 60_000,
   });
   const raw = await readFile(out);
@@ -418,7 +418,7 @@ async function makeSample(file: string, info: { hdr: boolean; hasAudio: boolean 
     "-i",
     path.resolve(file),
     "-vf",
-    `${hdrToSdr(info.hdr)}scale=540:540:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=${PROXY_FPS}`,
+    chain(`fps=${PROXY_FPS}`, "scale=540:540:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2", hdrToSdr(info.hdr)),
     "-c:v",
     "libx264",
     "-preset",

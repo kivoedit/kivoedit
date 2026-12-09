@@ -1,8 +1,10 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { db, type Exec } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
 import { ShotSchema, shotDuration, type EDL, type Shot } from "@/engine/types";
 import { HttpError } from "./api";
+import { BACKGROUND_JOBS } from "./jobs";
+import { withoutServerPaths } from "./preview";
 import { storage } from "./storage";
 
 /** The quality report in the shape the editor and MCP clients show. */
@@ -48,7 +50,8 @@ export async function activeJob(projectId: string, exec: Exec = db): Promise<Job
   const [j] = await exec
     .select()
     .from(jobs)
-    .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ["queued", "running"])))
+    // Background work (preview copies) never holds up a change.
+    .where(and(eq(jobs.projectId, projectId), inArray(jobs.status, ["queued", "running"]), notInArray(jobs.type, BACKGROUND_JOBS)))
     .orderBy(desc(jobs.createdAt))
     .limit(1);
   return j ?? null;
@@ -107,8 +110,21 @@ export async function editableTimeline(versionId: string, userId: string) {
 
 export type EditableTimeline = Awaited<ReturnType<typeof editableTimeline>>;
 
+const plannedOf = (p: { edl: EDL; options: unknown }) => ({ edl: withoutServerPaths(p.edl), options: p.options });
+
 const publicJob = (j: Job | null) =>
-  j && { id: j.id, type: j.type, status: j.status, stage: j.stage, message: j.message, progress: j.progress, error: j.error, createdAt: j.createdAt };
+  j && {
+    id: j.id,
+    type: j.type,
+    status: j.status,
+    stage: j.stage,
+    message: j.message,
+    progress: j.progress,
+    error: j.error,
+    createdAt: j.createdAt,
+    /** The change as planned, while it renders: the editor plays it live (null once the job is over). */
+    planned: (j.status === "queued" || j.status === "running") && j.preview ? plannedOf(j.preview as { edl: EDL; options: unknown }) : null,
+  };
 
 /** Everything the editor page needs, with short-lived signed URLs for media. */
 export async function projectDetail(id: string, userId: string) {
@@ -117,7 +133,7 @@ export async function projectDetail(id: string, userId: string) {
     db.select().from(assets).where(eq(assets.projectId, id)).orderBy(asc(assets.position)),
     db.select().from(versions).where(eq(versions.projectId, id)).orderBy(desc(versions.number)),
     db.select().from(messages).where(eq(messages.projectId, id)).orderBy(asc(messages.createdAt)),
-    db.select().from(jobs).where(eq(jobs.projectId, id)).orderBy(desc(jobs.createdAt)).limit(1),
+    db.select().from(jobs).where(and(eq(jobs.projectId, id), notInArray(jobs.type, BACKGROUND_JOBS))).orderBy(desc(jobs.createdAt)).limit(1),
   ]);
   const job = lastJobs[0] ?? null;
 

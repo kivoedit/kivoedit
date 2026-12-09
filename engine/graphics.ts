@@ -3,7 +3,7 @@ import { canvasFor, dialogue, escapeText, inlineColor, styleLine, wrap, type Can
 import type { SubjectBox } from "./cutout";
 import { introTitleY, introWindow } from "./intro";
 import type { EDL, Graphic, GraphicsLevel, Word } from "./types";
-import { clamp } from "./util";
+import { clamp } from "./num";
 
 /**
  * Motion graphics, rendered as animated ASS over the video (sharp at any resolution, no extra render pass):

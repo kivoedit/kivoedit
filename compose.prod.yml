@@ -55,7 +55,9 @@ services:
       VOLT_SERVICE: worker
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       WORKER_HEARTBEAT_FILE: /tmp/kivoedit-worker.alive
-      # 2 vCPU defaults: the cut-out model on 2 threads, one browser drawing designed looks.
+      # 2 vCPU defaults: thread pools sized for 2 CPUs (Node can't see the container's limit), the cut-out model on 2
+      # threads, one browser drawing designed looks.
+      VOLT_CPUS: ${VOLT_CPUS:-2}
       MATTE_THREADS: ${MATTE_THREADS:-2}
       LOOK_TABS: ${LOOK_TABS:-1}
     cpus: 1.5

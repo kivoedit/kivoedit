@@ -1,5 +1,3 @@
-import { fontUrl } from "./html-layer";
-
 /**
  * The page Depth word is drawn on (engine/design.ts has the data). Data arrives through window.__init;
  * window.__frame(t) draws moment t and returns a short key of what it drew (same key = same picture, so the capture
@@ -83,7 +81,11 @@ window.__frame = function (t) {
 };
 `;
 
-export function designPage(): string {
+/**
+ * The page's HTML. `fontUrl` turns a bundled font's file name into a link the page can load: a file:// link on the
+ * worker (engine/html-layer.ts), /fonts/... in the editor's preview. Pure: no Node imports.
+ */
+export function designPage(fontUrl: (file: string) => string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>
 @font-face{font-family:'Anton';src:url('${fontUrl("Anton-Regular.ttf")}');font-weight:400;font-display:block}
 ${CSS}

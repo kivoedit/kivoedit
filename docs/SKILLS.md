@@ -207,7 +207,9 @@ Every manifest carries:
 
 ### What the quality check looks at
 
-One FFmpeg pass over the finished file (about a second for a 30-second video), plus ffprobe:
+The picture is measured while the final render pass encodes it (black and frozen frames; the same pass makes the cover
+and the timeline strip), the sound in a quick pass over the finished file (after the AAC encoder, so the peaks are the
+ones people hear), plus ffprobe:
 
 | Check | Passes when | Otherwise |
 |---|---|---|

@@ -3,7 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config";
 import { analyse, audibleStart, finish, loudness150, readWav, rng, writeWav, type Stereo } from "./dsp";
-import { CATEGORY, INTENSITY_DB, isCategory, SOUND_CATEGORIES, type Intensity, type SoundCategory } from "./sfx-catalog";
+import { CATEGORY, isCategory, SOUND_CATEGORIES, type Intensity, type SoundCategory } from "./sfx-catalog";
+import type { SoundFile } from "./sfx-plan";
 import { DESIGNS } from "./sfx-synth";
 
 /**
@@ -17,26 +18,10 @@ import { DESIGNS } from "./sfx-synth";
  *           others don't cover: the floor that always works
  *
  * Every sound carries where its hit is (sync) and how loud it is (lufs, the kit's scale), so the mixer can place and
- * level a sound from any source the same way.
+ * level a sound from any source the same way. Picking and levelling live in engine/sfx-plan.ts (pure), which the
+ * editor's preview shares.
  */
-export interface SoundFile {
-  id: string;
-  category: SoundCategory;
-  file: string;
-  duration: number;
-  /** Seconds into the file that meet the moment (the hit, the end of a build, the start of a sequence). */
-  sync: number;
-  /** Loudest 150 ms, K-weighted (LUFS). */
-  lufs: number;
-  /** dB to come down where the sound's body overlaps speech. */
-  underVoice: number;
-  intensity: Intensity;
-  source: "pro" | "kit" | "builtin";
-  /** Playback-rate range that still sounds right (tuned sounds are [1, 1]). */
-  rate: [number, number];
-  /** For build-ups: the length of moment it fits (its sync point for risers, its length for runs). */
-  fits: number;
-}
+export { levelGain, ORDERED, pickSound, type PickOptions, type SoundFile } from "./sfx-plan";
 
 /* ---------------- SFX Kit mapping (kit id → our category and intensity) ---------------- */
 
@@ -100,9 +85,6 @@ const INT: Record<string, Intensity> = { s: "soft", m: "medium", h: "hard" };
 
 /** Every kit sound the editor uses (scripts/sfx-kit.ts downloads these). */
 export const kitIds = () => [...new Set(Object.values(KIT_MAP).flatMap((v) => (v ?? "").split(/\s+/).filter(Boolean).map((e) => e.split(":")[0]!)))];
-
-/** Categories whose sounds are played in order (list steps rise in pitch), not picked at random. */
-export const ORDERED = new Set<SoundCategory>(["step"]);
 
 interface KitRecord {
   id: string;
@@ -280,49 +262,6 @@ export function soundLibrary(): Promise<SoundLibrary> {
 /** For tests: forget the loaded library (after adding the kit, say). */
 export function resetSoundLibrary() {
   loading = null;
-}
-
-export interface PickOptions {
-  intensity?: Intensity;
-  /** Length of moment to fit (risers, count-ups, typing). */
-  span?: number;
-  /** Position in a sequence (ORDERED categories). */
-  index?: number;
-  random: () => number;
-  /** Sounds used recently, to avoid back-to-back repeats. */
-  recent?: string[];
-}
-
-/** The sound for a category: right intensity, best fit for the moment, not the one just used. Falls back along CATEGORY[c].fallback. */
-export function pickSound(lib: SoundLibrary, category: SoundCategory, o: PickOptions): SoundFile | null {
-  let cat: SoundCategory | undefined = category;
-  for (let hops = 0; cat && hops < 5; hops++) {
-    const list = lib.byCategory.get(cat);
-    if (list?.length) {
-      if (ORDERED.has(cat)) return list[(o.index ?? 0) % list.length]!;
-      const want = o.intensity ?? "medium";
-      const ranked = [...list].sort((a, b) => score(a) - score(b));
-      function score(s: SoundFile) {
-        const tier = s.intensity === want ? 0 : (s.intensity === "medium" || want === "medium") ? 1 : 2.5;
-        const fit = o.span ? Math.abs(Math.log(Math.max(0.05, s.fits) / Math.max(0.05, o.span))) * 2 : 0;
-        const repeat = o.recent?.includes(s.id) ? 1.2 + (o.recent.indexOf(s.id) === o.recent.length - 1 ? 2 : 0) : 0;
-        return tier + fit + repeat;
-      }
-      // Among the equally good ones, vary.
-      const best = score(ranked[0]!);
-      const pool = ranked.filter((s) => score(s) <= best + 0.35);
-      return pool[Math.floor(o.random() * pool.length)]!;
-    }
-    cat = CATEGORY[cat].fallback;
-  }
-  return null;
-}
-
-/** Gain (dB) that brings a sound onto the kit's loudness scale for its category and intensity. */
-export function levelGain(s: SoundFile, category: SoundCategory, intensity: Intensity = "medium"): number {
-  // Kit sounds are already matched to each other; their intensity tiers are deliberate.
-  if (s.source === "kit") return s.intensity === intensity ? 0 : Math.max(-4, Math.min(4, INTENSITY_DB[intensity] - INTENSITY_DB[s.intensity]));
-  return CATEGORY[category].level + INTENSITY_DB[intensity] - s.lufs;
 }
 
 /* ---------------- decoding (cached per process) ---------------- */

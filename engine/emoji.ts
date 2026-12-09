@@ -1,11 +1,10 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import type { EmojiPop, Graphic, TimelineWord } from "./types";
 
 /**
  * Emoji pops: a 3D emoji springs up above the captions on a word that has one ("money" 💰, "brain" 🧠, "fast" 🚀),
  * the way Submagic, OpusClip and Captions do it. The images are Microsoft's Fluent Emoji 3D (MIT licence), fetched
- * once by scripts/emoji-fetch.ts into assets/emoji (192 px PNG with transparency).
+ * once by scripts/emoji-fetch.ts into assets/emoji (192 px PNG with transparency). Pure (the planner runs in the browser
+ * preview too); the files themselves are found through engine/emoji-files.ts.
  */
 export interface EmojiDef {
   /** File name in assets/emoji (without .png). */
@@ -124,10 +123,6 @@ const clean = (w: string) =>
 
 /** Words too common to carry an emoji on their own even though they match ("no", "not", "like", "right"…). */
 const WEAK = new Set(["no", "not", "yes", "like", "right", "good", "time", "what", "how", "look", "see", "say", "said", "first", "top", "new", "work", "working", "play", "well", "down", "late", "show", "level", "story", "talk", "start", "small", "easy", "simple", "best", "ok", "okay", "really", "actually", "wait", "data", "card", "second", "seconds", "today", "share", "drink"]);
-
-export const emojiDir = () => path.resolve(/*turbopackIgnore: true*/ process.env.EMOJI_DIR || "assets/emoji");
-export const emojiFile = (id: string) => path.join(emojiDir(), `${id}.png`);
-export const emojiAvailable = () => existsSync(emojiFile("fire"));
 
 /** The emoji a word brings up, if any. `strong` = only words that clearly name the thing. */
 export function emojiFor(word: string, strong = false): EmojiDef | null {

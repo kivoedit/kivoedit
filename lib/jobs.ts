@@ -35,7 +35,24 @@ export interface RevisePayload {
   userMessageId?: string;
 }
 
-export async function enqueueJob(input: { projectId: string; userId: string; type: "generate" | "revise"; payload: GeneratePayload | RevisePayload; priority: number }, exec: Exec = db) {
+/**
+ * Preview copies of the project's clips for the editor (worker/proxies.ts). Queued after the first edit at the lowest
+ * priority: a change anyone asks for runs first. Never shown as "editing" and never blocks a change (BACKGROUND_JOBS).
+ */
+export interface ProxyPayload {
+  reason: "first-edit" | "missing";
+}
+
+/** Job types that run quietly in the background: the editor doesn't wait for them and changes can start meanwhile. */
+export const BACKGROUND_JOBS = ["proxy"];
+
+/** Lowest priority: background work waits until no one is waiting for an edit. */
+export const BACKGROUND_PRIORITY = -10;
+
+export async function enqueueJob(
+  input: { projectId: string; userId: string; type: "generate" | "revise" | "proxy"; payload: GeneratePayload | RevisePayload | ProxyPayload; priority: number },
+  exec: Exec = db,
+) {
   const id = newId("j");
   await exec.insert(jobs).values({ id, ...input, status: "queued", message: "Waiting for a free editor" });
   return id;

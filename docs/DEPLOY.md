@@ -165,10 +165,10 @@ figure as ±40% until the same two jobs have run on the server itself (launch ch
 - **One worker.** A second render fits in memory but not in CPU: on 2 vCPUs both run about half as fast, so throughput
   stays flat while waits and memory double. Keep `WORKERS=1` (`deploy.sh` warns otherwise).
 - **Disk fills first.** Phone footage is large (4K is roughly 350–450 MB a minute): a Free project at its 3-minute limit
-  is about 1.3 GB, a Pro project at 30 minutes about 12 GB. The worker deletes its downloaded copy of the clips after
-  every job (it fetches them from R2 again for the next change), refuses to start a job with less than
-  `MIN_FREE_DISK_GB` (15) free, removes the files of deleted projects, expires its cache by age and keeps rendered
-  shots under `RENDER_CACHE_GB` (8). `deploy/monitor.sh`
+  is about 1.3 GB, a Pro project at 30 minutes about 12 GB. The worker keeps its downloaded copy of a project's clips
+  for `KEEP_CLIPS_HOURS` (2) after its last job and removes idle projects' copies first when a job needs room, refuses
+  to start a job with less than `MIN_FREE_DISK_GB` (15) free, removes the files of deleted projects, expires its cache
+  by age and keeps rendered shots under `RENDER_CACHE_GB` (8). `deploy/monitor.sh`
   alerts at 80% and 90% full ([docs/OPERATIONS.md](OPERATIONS.md#disk)).
 - Move Groq to the paid **Developer tier** before launch: the free tier views only about 2 clips a minute.
 

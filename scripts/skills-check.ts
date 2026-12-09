@@ -9,6 +9,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
+import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
 import { config, loadEnv } from "../engine/config";
 import { ffmpeg, probe } from "../engine/ffmpeg";
 import { graphicsEvents } from "../engine/graphics";
@@ -19,10 +20,11 @@ import { applyPatch, parseInstruction } from "../engine/plan-revise";
 import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
-import { designBeats, designData, designPage, designScenes, designSfx, keyWord, matteRanges } from "../engine/design";
+import { designBeats, designData, designScenes, designSfx, keyWord, matteRanges } from "../engine/design";
+import { designPage } from "../engine/design-page";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
-import { renderHtmlLayers } from "../engine/html-layer";
+import { fontUrl, renderHtmlLayers } from "../engine/html-layer";
 import { fillHoles, matteAvailable, personMatte, shapeOf } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
@@ -37,10 +39,12 @@ import { SOUND_CATEGORIES } from "../engine/sfx-catalog";
 import { writeSfxTrack } from "../engine/sfx";
 import { designSound } from "../engine/sound-design";
 import { planKeywords, planZooms } from "../engine/enhance";
-import { emojiAvailable, planEmojis } from "../engine/emoji";
+import { planEmojis } from "../engine/emoji";
+import { emojiAvailable } from "../engine/emoji-files";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
-import { renderEdl, velocityPts } from "../engine/render";
+import { renderEdl } from "../engine/render";
+import { velocityPts } from "../engine/motion";
 import { readFile } from "node:fs/promises";
 import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
@@ -94,7 +98,7 @@ await mkdir(dir, { recursive: true });
 /* ------------------------------ The registry itself ------------------------------ */
 await test("registry", () => {
   const ids = new Set<string>();
-  const known = new Set(["doctor", "e2e.edit", "captions.ass", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
+  const known = new Set(["doctor", "e2e.edit", "captions.ass", "captions.fonts", "graphics.ass", "music.beats", "platforms", "revise.parse", "live.transcribe", "qc.good", "qc.black", "qc.frozen", "qc.silent", "qc.size", "qc.loud", "flow.stutter", "vision.sheets", "cutout.matte", "looks.layers", "looks.chrome", "sfx.library", "sfx.mix", "sfx.design", "enhance.plan", "enhance.render", "captions.translate", "shorts.exclude", "fx.velocity", "fx.render", "reference.measure", "reference.motion", "reference.style", "reference.pace", "intro.place", "fx.intro", "cutout.shape", "cutfx.plan", "cutfx.render"]);
   for (const s of SKILLS) {
     assert(!ids.has(s.id), `duplicate id ${s.id}`);
     ids.add(s.id);
@@ -387,7 +391,7 @@ await test("reference.measure", async () => {
   return `${m.cuts.length} cuts, ${m.flashes.length} flashes, cinema bars, black and white → “${describeStyle(s)}”`;
 });
 await test("reference.motion", async () => {
-  // KivoEdit's own effects must read back: velocity ramps (velocityPts) and the beat shake (engine/render.ts's exact
+  // KivoEdit's own effects must read back: velocity ramps (velocityPts) and the beat shake (engine/motion.ts's exact
   // jolt at 120 bpm). The same footage without them must read as neither: steady movement isn't a ramp or a shake.
   const S = "s=360x640:r=60";
   const moving = [`smptehdbars=${S},scroll=horizontal=0.004`, `testsrc=${S},scroll=horizontal=0.004`, `smptehdbars=${S},negate,scroll=horizontal=-0.004`, `testsrc=${S},vflip,scroll=horizontal=-0.004`, `smptehdbars=${S},hflip,scroll=vertical=0.004`, `testsrc=${S},negate,scroll=vertical=0.004`];
@@ -479,6 +483,24 @@ await test("captions.ass", () => {
     }
   }
   return `${CAPTION_STYLE_IDS.length} styles × 3 positions render`;
+});
+// engine/fonts.ts carries each bundled font's line height (it has no file access, so the browser preview can use it).
+await test("captions.fonts", () => {
+  const lineHeight = (file: string) => {
+    const b = readFileSync(file);
+    const tables = new Map<string, number>();
+    for (let i = 0, n = b.readUInt16BE(4); i < n; i++) tables.set(b.toString("ascii", 12 + i * 16, 16 + i * 16), b.readUInt32BE(20 + i * 16));
+    const head = tables.get("head")!;
+    const hhea = tables.get("hhea")!;
+    return (b.readInt16BE(hhea + 4) - b.readInt16BE(hhea + 6)) / b.readUInt16BE(head + 18);
+  };
+  for (const [family, file] of Object.entries(BUNDLED_FONTS)) {
+    const f = path.join(config.fontsDir, file);
+    assert(existsSync(f), `${family}: ${file} is missing from ${config.fontsDir}`);
+    const measured = lineHeight(f);
+    assert(Math.abs(measured - (LINE_HEIGHTS[family] ?? 0)) < 0.001, `${family}: line height ${measured}, engine/fonts.ts says ${LINE_HEIGHTS[family]}`);
+  }
+  return `${Object.keys(BUNDLED_FONTS).length} fonts bundled, line heights match`;
 });
 await test("graphics.ass", () => {
   assert(edl, "needs the end-to-end edit");
@@ -616,7 +638,7 @@ await test("looks.chrome", async () => {
   // Draws a moment of Depth word in Chrome: proves Puppeteer finds a browser and the font and CSS load.
   const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
   const out = path.join(dir, "depth-behind.mov");
-  const [stats] = await renderHtmlLayers([{ html: designPage(), data: designData(tiny, "depth", null), width: 540, height: 960, fps: 10, duration: 1.5, out, dir }], 1);
+  const [stats] = await renderHtmlLayers([{ html: designPage(fontUrl), data: designData(tiny, "depth", null), width: 540, height: 960, fps: 10, duration: 1.5, out, dir }], 1);
   assert(existsSync(out) && statSync(out).size > 3000, "Chrome didn't draw the giant word");
   assert(stats!.captured > 0, "no frames were captured");
   return `Chrome drew ${stats!.captured} frames of a giant word`;

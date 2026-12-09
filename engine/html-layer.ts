@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { rm, writeFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { jobSignal, throwIfJobAborted } from "./abort";
@@ -54,7 +53,7 @@ export function fontUrl(file: string) {
 export function lookTabs(): number {
   const env = Number(process.env.LOOK_TABS);
   if (env >= 1) return Math.min(12, Math.floor(env));
-  return Math.max(1, Math.min(4, Math.floor(os.cpus().length / 3)));
+  return Math.max(1, Math.min(4, Math.floor(config.cpus / 3)));
 }
 
 /** Frames per stretch when a layer is split across tabs (shorter stretches lose a little to page setup). */

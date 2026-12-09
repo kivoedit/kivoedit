@@ -112,6 +112,10 @@ export const assets = pgTable(
     sourceUrl: text("source_url"),
     error: text("error"),
     position: integer("position").notNull().default(0),
+    /** The editor's preview copy (H.264, 720p, a keyframe every half second), made by the worker after the first edit. */
+    proxyKey: text("proxy_key"),
+    /** What the worker learned about the clip (engine id, size, length, sound, hash, words spoken): lib/preview.ts. */
+    meta: jsonb("meta"),
     createdAt: now("created_at"),
   },
   (t) => [index("assets_project_idx").on(t.projectId)],
@@ -217,6 +221,8 @@ export const jobs = pgTable(
     stage: text("stage"),
     message: text("message"),
     progress: real("progress").notNull().default(0),
+    /** The edit as planned, before it is rendered: the editor plays it live while the render runs. */
+    preview: jsonb("preview"),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
     lockedBy: text("locked_by"),

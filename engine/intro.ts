@@ -1,6 +1,6 @@
 import type { SubjectBox } from "./cutout";
 import { shotDuration, type EDL, type Shot } from "./types";
-import { clamp, round3 } from "./util";
+import { clamp, round3 } from "./num";
 
 /**
  * Character intro (a template effect), the "who's this" opener of viral edits: a beat into the first shot the picture

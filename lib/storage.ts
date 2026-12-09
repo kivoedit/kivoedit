@@ -163,3 +163,40 @@ const s3Driver: Storage = {
 
 export const storage: Storage = process.env.STORAGE_DRIVER === "s3" ? s3Driver : localDriver;
 export const isLocalStorage = () => process.env.STORAGE_DRIVER !== "s3";
+
+/* ---------------- preview media (same origin) ---------------- */
+
+/**
+ * A link to a stored video the editor's preview draws with WebGL, which only reads same-origin (or CORS) video. In
+ * development that is the local file route; in production a route on this app that passes Range requests through to
+ * the bucket (app/api/media/stream), so the bucket needs no CORS setup.
+ */
+export async function previewUrl(key: string, expiresSec = 6 * 3600): Promise<string> {
+  if (isLocalStorage()) {
+    // A path, not the APP_URL link: the page and the file then share an origin whatever host the app is opened on.
+    const url = new URL(await localDriver.presignGet(key, { expiresSec }));
+    return `${url.pathname}${url.search}`;
+  }
+  assertKey(key);
+  const exp = Math.floor(Date.now() / 1000) + expiresSec;
+  return `/api/media/stream/${key}?${new URLSearchParams({ exp: String(exp), sig: sign("stream", key, exp) })}`;
+}
+
+/** Checks a previewUrl signature (app/api/media/stream). */
+export const verifyPreviewSignature = (key: string, exp: string | null, sig: string | null) => verifyLocalSignature("stream", key, exp, sig);
+
+/** A byte range of a stored file from the bucket, for the streaming route. */
+export async function openRange(key: string, range: string | null): Promise<{ body: ReadableStream; status: number; headers: Record<string, string> } | null> {
+  assertKey(key);
+  try {
+    const res = await client().send(new GetObjectCommand({ Bucket: bucket(), Key: key, Range: range ?? undefined }), { abortSignal: AbortSignal.timeout(60_000) });
+    const headers: Record<string, string> = { "Accept-Ranges": "bytes", "Content-Type": res.ContentType ?? "video/mp4", "Cache-Control": "private, max-age=3600" };
+    if (res.ContentLength !== undefined) headers["Content-Length"] = String(res.ContentLength);
+    if (res.ContentRange) headers["Content-Range"] = res.ContentRange;
+    return { body: Readable.toWeb(res.Body as Readable) as ReadableStream, status: res.ContentRange ? 206 : 200, headers };
+  } catch (e) {
+    const code = (e as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    if (code === 404 || code === 416) return null;
+    throw e;
+  }
+}

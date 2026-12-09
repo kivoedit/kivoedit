@@ -1,8 +1,9 @@
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { DESIGN_INFO, designData, designPage, designSfx, isDesign, matteRanges } from "./design";
+import { DESIGN_INFO, designData, designSfx, isDesign, matteRanges } from "./design";
+import { designPage } from "./design-page";
 import { ffmpeg } from "./ffmpeg";
-import { renderHtmlLayers } from "./html-layer";
+import { fontUrl, renderHtmlLayers } from "./html-layer";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, personMatte, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
@@ -77,7 +78,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
 
   // 3. The words, drawn by Chrome on a transparent background while the cut-out runs.
   const layer = path.join(dir, "look-behind.mov");
-  const job = { html: designPage(), data: designData(edl, look, probe.head), width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, out: layer, dir };
+  const job = { html: designPage(fontUrl), data: designData(edl, look, probe.head), width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, out: layer, dir };
   const [matte, stats] = await Promise.all([matteP, t("draw", () => renderHtmlLayers([job]))]);
   if (matte.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
   return {

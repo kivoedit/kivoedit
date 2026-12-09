@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { cpus } from "node:os";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 
 let envLoaded = false;
@@ -67,9 +67,16 @@ export const config = {
   get brollDir() {
     return process.env.BROLL_DIR ? path.resolve(/*turbopackIgnore: true*/ process.env.BROLL_DIR) : "";
   },
+  /**
+   * The CPUs the worker may use. Set VOLT_CPUS when that is fewer than the machine has: a container's CPU limit
+   * (compose `cpus:`) is invisible to Node, which then sizes thread pools for the whole host.
+   */
+  get cpus() {
+    return Math.max(1, Math.floor(num(process.env.VOLT_CPUS, availableParallelism())));
+  },
   get concurrency() {
-    // Shots render in parallel: half the CPU cores (2–6) unless VOLT_CONCURRENCY says otherwise.
-    return Math.max(1, num(process.env.VOLT_CONCURRENCY, Math.max(2, Math.min(6, Math.floor(cpus().length / 2)))));
+    // Shots render in parallel: half the CPUs (2–6) unless VOLT_CONCURRENCY says otherwise.
+    return Math.max(1, num(process.env.VOLT_CONCURRENCY, Math.max(2, Math.min(6, Math.floor(this.cpus / 2)))));
   },
   prices: {
     get whisperPerHour() {

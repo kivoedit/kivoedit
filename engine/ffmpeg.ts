@@ -74,7 +74,7 @@ export function ffmpeg(args: string[], opts: RunOptions = {}) {
 }
 
 /** Quote an FFmpeg filter expression: wrap in single quotes and escape commas (tested on FFmpeg 9). */
-export const expr = (e: string) => `'${e.replace(/,/g, "\\,")}'`;
+export { quote as expr } from "./ffexpr";
 
 export interface ProbeResult {
   duration: number;
@@ -147,8 +147,14 @@ export async function probe(file: string, opts: { remote?: boolean } = {}): Prom
   };
 }
 
-/** Filter chain that converts HDR (HLG/PQ) to SDR bt709. Empty string for SDR input. */
+/**
+ * Filter chain that converts HDR (HLG/PQ) to SDR bt709; empty for SDR input. It works in 32-bit float per pixel, so put
+ * it after the frame rate drop, the crop and the downscale: on a 4K clip that is a quarter of the pixels or fewer.
+ */
 export function hdrToSdr(hdr: boolean): string {
   if (!hdr) return "";
-  return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,";
+  return "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 }
+
+/** Joins filters into one chain, skipping empty ones. */
+export const chain = (...filters: Array<string | false | null | undefined>) => filters.filter(Boolean).join(",");

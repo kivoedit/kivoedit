@@ -8,15 +8,17 @@ import { abortReason, withJobSignal } from "@/engine/abort";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
 import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, TimelineTooLong, type EditJobResult, type Notice, type Progress } from "@/engine/pipeline";
-import { qcNote } from "@/engine/qc";
+import { qcNote, stripFilter, stripPlan } from "@/engine/qc";
 import { analyzeReference, applyReference } from "@/engine/reference";
-import { EditOptionsSchema, handEditMaxSeconds, newUsage, shotDuration, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
-import { errorMessage } from "@/engine/util";
+import { EditOptionsSchema, handEditMaxSeconds, newUsage, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
+import { errorMessage, limiter } from "@/engine/util";
 import { alert, reportError } from "@/lib/alert";
 import { newId } from "@/lib/id";
-import { finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
+import { BACKGROUND_JOBS, BACKGROUND_PRIORITY, enqueueJob, finishJob, updateJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
+import { rememberClips } from "./clip-facts";
+import { needsProxies, runProxies } from "./proxies";
 import type { Plan } from "@/lib/plans";
-import { clearProjectScratch, freeDiskBytes, rememberProjectClips, sweepWorkerDisk, trimRenderCaches } from "@/lib/retention";
+import { clearProjectScratch, dropKeptClips, freeDiskBytes, rememberProjectClips, sweepWorkerDisk, trimRenderCaches } from "@/lib/retention";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
 import { settleJob, userPlan } from "@/lib/usage";
 
@@ -65,23 +67,16 @@ export function noticeText(notices: Notice[]): string {
   return out.join("\n\n");
 }
 
-/** One small frame per shot, side by side, so the timeline shows real thumbnails. */
+/**
+ * One small frame per shot, side by side, so the timeline shows real thumbnails. The quality check usually made it
+ * already (same decode); this is the fallback.
+ */
 async function makeStrip(edl: EDL, video: string, out: string): Promise<{ count: number; w: number; h: number } | null> {
-  const count = edl.shots.length;
-  if (!count || count > 150) return null;
-  const h = 96;
-  const w = Math.max(2, Math.round((h * edl.width) / edl.height / 2) * 2);
-  let t = 0;
-  const frames: number[] = [];
-  for (const s of edl.shots) {
-    const d = shotDuration(s);
-    frames.push(Math.round((t + Math.min(d / 2, 0.6)) * 10));
-    t += d;
-  }
-  const select = [...new Set(frames)].map((n) => `eq(n,${n})`).join("+");
+  const plan = stripPlan(edl);
+  if (!plan) return null;
   try {
-    await ffmpeg(["-i", video, "-an", "-vf", `fps=10,select='${select}',scale=${w}:${h},tile=${new Set(frames).size}x1`, "-frames:v", "1", "-q:v", "5", "-update", "1", out]);
-    return { count: new Set(frames).size === count ? count : 0, w, h };
+    await ffmpeg(["-i", video, "-an", "-vf", `fps=10,${stripFilter(plan)}`, "-frames:v", "1", "-q:v", "5", "-update", "1", out]);
+    return { count: plan.count, w: plan.w, h: plan.h };
   } catch {
     return null;
   }
@@ -115,6 +110,10 @@ function progressWriter(jobId: string, span: [number, number]) {
 async function ensureDiskRoom(bytes: number, job: Job): Promise<void> {
   if ((await freeDiskBytes()) >= bytes) return;
   await sweepWorkerDisk().catch((e) => console.error("[disk] sweep failed:", e instanceof Error ? e.message : e));
+  if ((await freeDiskBytes()) < bytes) {
+    const n = await dropKeptClips(bytes).catch((e) => (console.error("[disk] dropping kept clips failed:", e instanceof Error ? e.message : e), 0));
+    if (n) console.log(`[disk] removed the kept clips of ${n} idle project${n === 1 ? "" : "s"} to make room`);
+  }
   const free = await freeDiskBytes();
   if (free >= bytes) return;
   alert("disk-full", `Job ${job.id} needs ${gb(bytes)} GB on the worker disk but only ${gb(free)} GB is free after cleanup.`);
@@ -191,7 +190,13 @@ async function sourceFiles(job: Job, plan: Plan | null): Promise<{ files: string
   const needed = missing.reduce((sum, a) => sum + a.size, 0);
   // Room for the download plus the renders that follow it.
   if (needed) await ensureDiskRoom(needed + 3 * 1024 ** 3, job);
-  for (const a of missing) await storage.getToFile(a.key, local(a));
+  // Clips kept from the project's last job are used as they are; the rest download three at a time.
+  if (missing.length) {
+    const t0 = performance.now();
+    const three = limiter(3);
+    await Promise.all(missing.map((a) => three(() => storage.getToFile(a.key, local(a)))));
+    console.log(`[job ${job.id}] downloaded ${missing.length} of ${usable.length} clips (${Math.round(needed / 1024 ** 2)} MB) in ${((performance.now() - t0) / 1000).toFixed(1)}s`);
+  }
   return { files: usable.map(local), notes };
 }
 
@@ -204,16 +209,26 @@ async function enforceFootageLimit(files: string[], plan: Plan) {
 async function saveVersion(job: Job, result: EditJobResult, kind: string, parentId: string | null, instruction: string | null) {
   const versionId = newId("v");
   const base = `u/${job.userId}/p/${job.projectId}/v/${versionId}`;
-  const thumb = path.join(path.dirname(result.output), `${versionId}.jpg`);
-  await ffmpeg(["-ss", String(Math.min(1, result.edl.duration / 3)), "-i", result.output, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", "-update", "1", thumb]);
+  let thumb = result.stills?.thumb;
+  if (!thumb) {
+    thumb = path.join(path.dirname(result.output), `${versionId}.jpg`);
+    await ffmpeg(["-ss", String(Math.min(1, result.edl.duration / 3)), "-i", result.output, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", "-update", "1", thumb]);
+  }
   await storage.putFile(`${base}.mp4`, result.output, "video/mp4");
   await storage.putFile(`${base}.jpg`, thumb, "image/jpeg");
-  const stripFile = path.join(path.dirname(result.output), `${versionId}.strip.jpg`);
-  const strip = await makeStrip(result.edl, result.output, stripFile);
-  if (strip?.count) {
-    await storage.putFile(`${base}.strip.jpg`, stripFile, "image/jpeg");
-    result.edl.strip = { key: `${base}.strip.jpg`, ...strip };
+  let strip = result.stills?.strip ?? null;
+  if (!strip) {
+    const file = path.join(path.dirname(result.output), `${versionId}.strip.jpg`);
+    const made = await makeStrip(result.edl, result.output, file);
+    strip = made && { ...made, file };
   }
+  if (strip?.count) {
+    await storage.putFile(`${base}.strip.jpg`, strip.file, "image/jpeg");
+    result.edl.strip = { key: `${base}.strip.jpg`, count: strip.count, w: strip.w, h: strip.h };
+  }
+
+  // What the editor's live preview needs from this job: each clip's facts and words, and the B-roll footage it plays.
+  await rememberClips(job, result).catch((e) => console.error(`[job ${job.id}] couldn't record clip facts: ${e instanceof Error ? e.message : e}`));
 
   const [{ n } = { n: 0 }] = await db
     .select({ n: dsql<number>`coalesce(max(${versions.number}), 0)::int` })
@@ -343,6 +358,12 @@ async function runGenerate(job: Job) {
     .update(projects)
     .set({ status: "ready", currentVersionId: created[0], thumbKey: firstThumb, error: null, updatedAt: new Date(), ...(firstOptions ? { options: firstOptions } : {}) })
     .where(eq(projects.id, job.projectId));
+  // Preview copies for the editor, in the background: anything anyone asks for next runs first.
+  if (await needsProxies(job.projectId)) {
+    await enqueueJob({ projectId: job.projectId, userId: job.userId, type: "proxy", payload: { reason: "first-edit" }, priority: BACKGROUND_PRIORITY }).catch((e) =>
+      console.error(`[job ${job.id}] couldn't queue preview copies: ${e instanceof Error ? e.message : e}`),
+    );
+  }
   await say(
     job.projectId,
     (shorts && created.length > 1
@@ -407,6 +428,8 @@ async function runRevise(job: Job) {
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
           renderCache: renderCacheOf(job.projectId),
           onProgress: progressWriter(job.id, [0, 1]),
+          // The editor plays the planned change while it renders (lib/projects.ts: projectDetail).
+          onPlanned: (edl, options) => db.update(jobs).set({ preview: { edl, options } }).where(eq(jobs.id, job.id)).then(() => undefined),
         });
     if (hand?.reply) result.reply = hand.reply;
   } catch (e) {
@@ -449,6 +472,7 @@ class JobStopped extends Error {}
 export async function processJob(job: Job) {
   const started = Date.now();
   console.log(`[job ${job.id}] ${job.type} for project ${job.projectId} (attempt ${job.attempts})`);
+  if (job.type === "proxy") return processBackground(job, started);
   await db.update(projects).set({ status: "processing", updatedAt: new Date() }).where(eq(projects.id, job.projectId));
   await mkdir(workRoot(), { recursive: true });
   // Everything the job starts (FFmpeg, AI calls, downloads, uploads) stops at the deadline (engine/abort.ts).
@@ -480,9 +504,28 @@ export async function processJob(job: Job) {
     );
   } finally {
     clearTimeout(timer);
-    // The downloaded clips and the job's scratch files never outlive the job (only the clip list stays).
+    // The job's scratch files go; the downloaded clips stay a while for the next change (lib/retention.ts).
     await clearProjectScratch(job.projectId).catch((e) => console.error(`[job ${job.id}] cleanup failed: ${e instanceof Error ? e.message : e}`));
     await trimRenderCaches().catch((e) => console.error(`[job ${job.id}] render cache trim failed: ${e instanceof Error ? e.message : e}`));
+  }
+}
+
+/**
+ * Background work (lib/jobs.ts: BACKGROUND_JOBS): no project status, no chat message, nothing charged or refunded. A
+ * failure is logged; the editor plays the uploads themselves where it can.
+ */
+async function processBackground(job: Job, started: number) {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(new JobStopped(`ran past its ${Math.round(jobDeadlineMs() / 60_000)} min deadline`)), jobDeadlineMs());
+  try {
+    const r = await withJobSignal(deadline.signal, () => runProxies(job));
+    await finishJob(job.id, "done");
+    console.log(`[job ${job.id}] ${r.made} preview cop${r.made === 1 ? "y" : "ies"}${r.skipped ? `, ${r.skipped} skipped` : ""} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  } catch (e) {
+    console.error(`[job ${job.id}] preview copies failed: ${e instanceof Error ? e.message : e}`);
+    await finishJob(job.id, "failed", e instanceof Error ? e.message : String(e));
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -505,6 +548,7 @@ export async function handleRecovered(ids: Array<{ id: string; status: string }>
       continue;
     }
     const [job] = await db.select().from(jobs).where(eq(jobs.id, r.id));
-    if (job) await failAndRefund(job, "The editor stopped responding. You weren't charged — please try again.");
+    // Background work fails quietly: nobody was waiting for it.
+    if (job && !BACKGROUND_JOBS.includes(job.type)) await failAndRefund(job, "The editor stopped responding. You weren't charged — please try again.");
   }
 }

@@ -266,21 +266,25 @@ export function shotBeatsFor(preset: VibePreset, beatInterval: number): number[]
  * Grades a template can ask for instead of its style's own: teal (dark teal and orange, car and night edits), film
  * (warm, soft, grain), punch (hard contrast, deep reds: gym and sport), mono (black and white with grain), neon (cool
  * magenta and cyan night colour).
+ *
+ * Shadow and highlight tints use colorcorrect, which works on the video's own YUV planes (about 1 ms a 1080x1920 frame).
+ * They were fitted by least squares to the colorbalance settings the grades first had, which convert every frame to RGB
+ * and cost ~40 ms a frame on one core: most of a 2-CPU server's final pass. Side by side the two look the same.
  */
 export const GRADES: Record<GradeId, string> = {
-  teal: "eq=contrast=1.18:saturation=1.12:gamma=0.94:brightness=-0.03,colorbalance=rs=-0.08:gs=-0.02:bs=0.1:rh=0.08:gh=0.02:bh=-0.08,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/4.5",
-  film: "eq=contrast=1.06:saturation=0.85:gamma=1.02,colorbalance=rs=0.04:bs=-0.05:rh=0.06:gh=0.02:bh=-0.06,noise=alls=7:allf=t,vignette=angle=PI/4",
-  punch: "eq=contrast=1.22:saturation=1.3:gamma=0.95,colorbalance=rs=0.06:gs=-0.02:bs=-0.04,unsharp=5:5:0.6:5:5:0,vignette=angle=PI/5",
+  teal: "eq=contrast=1.18:saturation=1.12:gamma=0.94:brightness=-0.03,colorcorrect=rl=-0.007:bl=0.036:rh=0.027:bh=-0.06,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/4.5",
+  film: "eq=contrast=1.06:saturation=0.85:gamma=1.02,colorcorrect=rl=0.01:bl=-0.007:rh=0.014:bh=-0.033,noise=alls=7:allf=t,vignette=angle=PI/4",
+  punch: "eq=contrast=1.22:saturation=1.3:gamma=0.95,colorcorrect=rl=0.02:bl=-0.002:rh=-0.008:bh=0.004,unsharp=5:5:0.6:5:5:0,vignette=angle=PI/5",
   mono: "hue=s=0,eq=contrast=1.25:gamma=0.95,unsharp=5:5:0.5:5:5:0,noise=alls=6:allf=t,vignette=angle=PI/4.5",
-  neon: "eq=contrast=1.12:saturation=1.35:gamma=0.96,colorbalance=rs=0.05:gs=-0.06:bs=0.1:rh=-0.04:bh=0.08,vignette=angle=PI/5",
+  neon: "eq=contrast=1.12:saturation=1.35:gamma=0.96,colorcorrect=rl=0.02:bl=0.028:rh=-0.028:bh=0.02,vignette=angle=PI/5",
 };
 
 export const LOOKS: Record<Vibe, { grade: string; hook: HookStyle; beatPulse: number; accent: string }> = {
   hype: { grade: "eq=contrast=1.12:saturation=1.38:gamma=0.98,unsharp=5:5:0.45:5:5:0,vignette=angle=PI/6", hook: "poster", beatPulse: 0.055, accent: "#FFE135" },
-  fitness: { grade: "eq=contrast=1.16:saturation=1.28:gamma=0.97,colorbalance=rs=0.03:bs=-0.04:rh=0.03:bh=-0.03,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/5.5", hook: "poster", beatPulse: 0.06, accent: "#C6FF3D" },
+  fitness: { grade: "eq=contrast=1.16:saturation=1.28:gamma=0.97,colorcorrect=rl=0.009:bl=-0.003:rh=0.007:bh=-0.01,unsharp=5:5:0.5:5:5:0,vignette=angle=PI/5.5", hook: "poster", beatPulse: 0.06, accent: "#C6FF3D" },
   funny: { grade: "eq=contrast=1.06:saturation=1.32:brightness=0.015", hook: "comic", beatPulse: 0.035, accent: "#FFD60A" },
-  vlog: { grade: "eq=contrast=1.05:saturation=1.18:brightness=0.01,colorbalance=rh=0.02:bh=-0.02", hook: "poster", beatPulse: 0, accent: "#FFFFFF" },
+  vlog: { grade: "eq=contrast=1.05:saturation=1.18:brightness=0.01,colorcorrect=rl=0.001:bl=0.003:rh=0.01:bh=-0.011", hook: "poster", beatPulse: 0, accent: "#FFFFFF" },
   talking: { grade: "eq=contrast=1.05:saturation=1.1,unsharp=3:3:0.35:3:3:0", hook: "poster", beatPulse: 0, accent: "#FFE135" },
-  aesthetic: { grade: "eq=contrast=0.94:saturation=0.86:brightness=0.035:gamma=1.04,colorbalance=rh=0.05:gh=0.02:bh=-0.03", hook: "cinema", beatPulse: 0, accent: "#F3E9DC" },
-  cinematic: { grade: "eq=contrast=1.1:saturation=0.9:gamma=0.98,colorbalance=rs=-0.04:bs=0.07:rh=0.07:gh=0.02:bh=-0.06,noise=alls=5:allf=t,vignette=angle=PI/4.5", hook: "cinema", beatPulse: 0, accent: "#E3B868" },
+  aesthetic: { grade: "eq=contrast=0.94:saturation=0.86:brightness=0.035:gamma=1.04,colorcorrect=rl=0:bl=0.001:rh=0.015:bh=-0.022", hook: "cinema", beatPulse: 0, accent: "#F3E9DC" },
+  cinematic: { grade: "eq=contrast=1.1:saturation=0.9:gamma=0.98,colorcorrect=rl=-0.006:bl=0.021:rh=0.023:bh=-0.046,noise=alls=5:allf=t,vignette=angle=PI/4.5", hook: "cinema", beatPulse: 0, accent: "#E3B868" },
 };

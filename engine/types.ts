@@ -277,6 +277,8 @@ export const BrollSchema = z.object({
   source: z.string().max(20).optional(),
   /** Cached file on the worker (set when the footage is fetched). */
   file: z.string().max(400).optional(),
+  /** The footage in storage, for the editor's live preview (worker/clip-facts.ts uploads it with the version). */
+  key: z.string().max(400).optional(),
   /** The page to credit (Pexels and Pixabay ask for a credit where results are shown). */
   credit: z.string().max(160).optional(),
   url: z.string().max(400).optional(),
