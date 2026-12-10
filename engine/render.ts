@@ -4,7 +4,7 @@ import path from "node:path";
 import { buildAss } from "./captions";
 import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
 import { DESIGN_INFO, isDesign } from "./design";
-import { hasRemotionGraphics, prepareGraphics, type PreparedGraphics } from "./graphics-layer";
+import { hasDrawnGraphics, prepareGraphics, type PreparedGraphics } from "./graphics-layer";
 import { applyIntro, type IntroResult } from "./intro-render";
 import { joltFilter, layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
@@ -257,14 +257,14 @@ export async function renderEdl(
     );
   }
 
-  // Motion graphics (engine/graphics-layer.ts), drawn by Remotion while the look is prepared. A look's own graphics are
+  // Motion graphics (engine/graphics-layer.ts), drawn in Chrome while the look is prepared. A look's own graphics are
   // left to it. Never fatal: graphics that couldn't be drawn go to the libass layer instead.
   const lookHandles = new Set<Graphic["type"]>(edl.design && isDesign(edl.design) ? DESIGN_INFO[edl.design].handles : []);
   const gfxWanted = (edl.graphics ?? []).filter((g) => !lookHandles.has(g.type));
-  const gfxP: Promise<PreparedGraphics | null> = hasRemotionGraphics(gfxWanted)
+  const gfxP: Promise<PreparedGraphics | null> = hasDrawnGraphics(gfxWanted)
     ? stage("graphics", () => prepareGraphics(edl, gfxWanted, dir, { dir: cacheDir }, intro?.box ?? null)).then(
         (g) => {
-          console.log(`[graphics] ${g.layers.length} by Remotion: ${g.made} drawn (${g.captured} frames), ${g.reused} from the cache, ${(g.ms / 1000).toFixed(1)}s`);
+          console.log(`[graphics] ${g.layers.length} drawn in Chrome: ${g.made} drawn (${g.captured} frames), ${g.reused} from the cache, ${(g.ms / 1000).toFixed(1)}s`);
           return g;
         },
         (e: unknown) => {
@@ -296,7 +296,7 @@ export async function renderEdl(
       console.warn(`[cutfx] left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
-  // Graphics the look or Remotion drew stay out of the caption layer.
+  // Graphics the look or the Chrome layer drew stay out of the caption layer.
   const gfx = await gfxP;
   const assEdl = look || gfx ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look?.handled.has(g.type) && !gfx?.drawn.has(g.type)) } : edl;
   // Captions in another language: the same timing, translated words (engine/translate.ts). Speech spans and sounds
@@ -339,7 +339,7 @@ export async function renderEdl(
       }
     : null;
   const cutfxMatte = cutfx ? (args.push("-i", path.relative(dir, cutfx.matte)), `[${nextInput++}:v]`) : null;
-  // Graphics drawn by Remotion (they may sit in the project's render cache, outside this folder).
+  // Graphics drawn in Chrome (they may sit in the project's render cache, outside this folder).
   const gfxInputs = (gfx?.layers ?? []).map((l) => (args.push("-i", path.relative(dir, l.file)), { ...l, label: `[${nextInput++}:v]` }));
   const brollInputs = cutaways.map((c) => (args.push("-i", path.relative(dir, c.file)), { ...c, label: `[${nextInput++}:v]` }));
   // Emojis: each image looped for as long as it shows (absolute paths: the pass runs inside the render folder).

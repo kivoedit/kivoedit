@@ -89,15 +89,13 @@ and creators can add a trending sound when they post. No ElevenLabs service is u
 | Translate and dub videos | ElevenLabs Dubbing (`POST /v1/dubbing/project`) and Sync.so lip-sync (`lipsync-2`) | $2.20/min dubbing, $3/min lip-sync | A strong upsell later. Check ElevenLabs' OEM terms first (they govern putting its service inside another product). |
 | Eye-contact correction | None worth using | — | No pay-per-use API is left. NVIDIA Maxine needs an AI Enterprise licence (about $4,500 per GPU per year) and your own GPU. |
 
-## In use: Remotion
-
-- **Remotion** 4.0 (motion graphics as React compositions, `remotion/`): draws the motion graphics and the designed looks
-  on our own worker, with the system Chromium, never on Remotion's cloud. No key to connect. Users and agents pick our
-  templates and fill in their fields; nobody uploads Remotion code (the licence needs written permission for that). The
-  licence is free for companies of up to 3 people, and freelancers and contractors count towards that headcount. From
-  4 people it is $0.01 a render with a $100 monthly minimum (Remotion for Automators; checked 9 December 2026).
-
 ## Looked at and turned down
+
+- **Remotion** 4.0 (used 9 to 11 December 2026, then taken out): React compositions rendered in headless Chrome. Free
+  for companies of up to 3 people (freelancers and contractors count), then $0.01 a render with a $100 monthly minimum.
+  The engine stays FFmpeg only: the looks and motion graphics are our own pages, drawn by our own Chrome layer
+  (`engine/html-layer.ts`, puppeteer-core with the system Chromium), with the same pictures and no licence or bundle
+  step.
 
 - **Lapoz.app** (₹1,999 for 9 skills; licence updated 10 November 2026): Claude Code skill folders that run on the
   buyer's own computer. Buying gives a licence, not ownership; it covers videos for yourself, your business or your

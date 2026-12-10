@@ -5,7 +5,7 @@ import { designPage } from "./design-page";
 import { ffmpeg } from "./ffmpeg";
 import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
-import { renderLayers, type LayerJob } from "./remotion-render";
+import { renderLayers, type LayerJob } from "./html-layer";
 import { cleanMatte, matteAvailable, MatteFrames, MatteMemo, matteSize, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { cutTimes, shotJoinList } from "./timeline";
@@ -135,7 +135,7 @@ function loopHead(h: HeadBox): HeadBox {
 export function lookDrawings(plan: DesignData, look: Design, size: { width: number; height: number; fps: number }) {
   const info = DESIGN_INFO[look];
   // Named by the page itself too (and by the renderer): a change to how the look is drawn draws everything again.
-  const v = keyOf({ page: designPage((file) => file, look), renderer: "remotion-1" });
+  const v = keyOf({ page: designPage((file) => file, look), renderer: "chrome-1" });
   const content = (data: DesignData) => ({ comp: "design" as const, look, data });
   const { width: W, height: H, fps } = size;
   const drawings: LookDrawing[] = [];
@@ -272,7 +272,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
       });
   matteP.catch(() => undefined);
 
-  // 4. The drawings, by Remotion on a transparent background while the cut-out runs. Any already in the cache are reused.
+  // 4. The drawings, in Chrome on a transparent background while the cut-out runs. Any already in the cache are reused.
   const { drawings, beats: beatAt, setName, loops: loopNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
   const scenes = plan.scenes;
 

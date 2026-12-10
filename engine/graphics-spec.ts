@@ -1,13 +1,13 @@
-import { canvasFor, wrap } from "../../engine/ass";
-import type { SubjectBox } from "../../engine/cutout";
-import { parseValue, splitHook } from "../../engine/graphics";
-import { introTitleY, introWindow } from "../../engine/intro";
-import type { EDL, Graphic } from "../../engine/types";
+import { canvasFor, wrap } from "./ass";
+import type { SubjectBox } from "./cutout";
+import { parseValue, splitHook } from "./graphics";
+import { introTitleY, introWindow } from "./intro";
+import type { EDL, Graphic } from "./types";
 
 /**
- * Where and when each motion graphic draws, worked out once from the edit (pure: the worker, the editor's preview and
- * the Remotion bundle all import it). Graphic.tsx draws a spec at any moment; the worker uses `band` to capture only
- * the rows a graphic uses and `motion` to capture a held picture once.
+ * Where and when each motion graphic draws, worked out once from the edit (pure: the worker and the editor's preview
+ * import it). engine/graphics-page.ts draws a spec at any moment; the Chrome layer (engine/html-layer.ts) uses `band`
+ * to capture only the rows a graphic uses and `motion` to capture a held picture once.
  *
  * Positions follow the libass graphics they replace (engine/graphics.ts graphicsEvents), so a graphic lands where it
  * always did: designs are 1080 px wide in portrait (1920 in landscape), scaled to the output.

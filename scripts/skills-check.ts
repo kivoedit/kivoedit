@@ -29,8 +29,9 @@ import { FORMATS } from "../lib/formats";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
-import { closeLayerBrowser, groupByHeight, renderLayers, type LayerJob } from "../engine/remotion-render";
-import { changingFrames, graphicSpecs } from "../remotion/graphics/spec";
+import { graphicsPage } from "../engine/graphics-page";
+import { changingFrames, graphicSpecs } from "../engine/graphics-spec";
+import { closeLayerBrowser, renderLayers, type LayerJob } from "../engine/html-layer";
 import { fillHoles, frameSelect, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
@@ -588,7 +589,7 @@ await test("graphics.ass", () => {
   }
   return `${GRAPHIC_TYPES.length} graphic types × 5 title styles render`;
 });
-await test("graphics.remotion", async () => {
+await test("graphics.html", async () => {
   assert(edl, "needs the end-to-end edit");
   // Where and when: every type and title style gets a spec with its rows inside the frame and its moving moments
   // inside its time; a held graphic is captured once.
@@ -603,7 +604,7 @@ await test("graphics.remotion", async () => {
   ];
   const hooks = (["box", "poster", "cinema", "marker", "comic"] as const).map((hookStyle) => graphicSpecs({ ...half, hookStyle }, [{ type: "hook", start: 0, end: 1.6, text: "3 things I wish I knew before" }])[0]!);
   const specs = [...hooks, ...graphicSpecs(half, all)];
-  assert(specs.length === 10, `expected 10 graphics drawn by Remotion (the progress bar stays in libass), got ${specs.length}`);
+  assert(specs.length === 10, `expected 10 graphics drawn in Chrome (the progress bar stays in libass), got ${specs.length}`);
   for (const sp of specs) {
     const len = sp.end - sp.start;
     assert(sp.band.y >= 0 && sp.band.h > 0 && sp.band.y + sp.band.h <= 960, `${sp.kind}: rows ${sp.band.y}+${sp.band.h} are outside the frame`);
@@ -615,14 +616,13 @@ await test("graphics.remotion", async () => {
   // The intro title lands where the Character intro's subject leaves room.
   const intro = graphicSpecs({ ...half, shots: [{ ...half.shots[0]!, intro: { at: 0.5, hold: 1.4 } }, ...half.shots.slice(1)] } as EDL, [{ type: "hook", start: 0.6, end: 1.9, text: "Meet the new beast" }], { x0: 0.3, y0: 0.45, x1: 0.7, y1: 1 } as never);
   assert(intro[0]?.kind === "intro" && intro[0].y < 960 * 0.45, `the intro title should sit above the subject: ${intro[0]?.kind} at ${intro[0]?.y}`);
-  // Batching: tall and short drawings aren't forced into one tall batch when separate page loads are cheaper.
-  const groups = groupByHeight([{ h: 1920, n: 10 }, { h: 300, n: 400 }, { h: 320, n: 400 }], 1080);
-  assert(groups.length === 2 && groups.some((g) => g.length === 2), `expected the two short drawings batched together: ${JSON.stringify(groups)}`);
+  // Text the user typed only ever goes into the page as text: the page builds its elements with the DOM, never HTML.
+  assert(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(graphicsPage(() => "")), "the graphics page must not parse text as HTML");
   // Drawn: every graphic at half size, in one pass.
   const jobs: LayerJob[] = specs.map((spec, i) => ({ content: { comp: "graphic", spec }, width: 540, height: 960, fps: 10, duration: spec.end - spec.start, band: true, out: path.join(dir, `gfx-${i}-${spec.kind}.mov`) }));
   const stats = await renderLayers(jobs);
   jobs.forEach((j, i) => {
-    assert(existsSync(j.out) && statSync(j.out).size > 2000, `Remotion didn't draw the ${specs[i]!.kind} graphic`);
+    assert(existsSync(j.out) && statSync(j.out).size > 2000, `Chrome didn't draw the ${specs[i]!.kind} graphic`);
     assert(stats[i]!.captured > 0 && stats[i]!.captured <= stats[i]!.frames, `${specs[i]!.kind}: nothing captured`);
   });
   const captured = stats.reduce((t, x) => t + x.captured, 0);
@@ -808,13 +808,12 @@ await test("looks.layers", () => {
   assert(beats.every((b) => sfx.some((e) => e.kind === "impact" && Math.abs(e.t - b.start) < 0.01)), "every giant word should land with a hit");
   return `${beats.length} giant words in 20 s, ${scenes.length} fills, cut-out on ${ranges.reduce((t, [a, e]) => t + e - a, 0).toFixed(1)} s, ${sfx.length} sounds`;
 });
-await test("looks.remotion", async () => {
-  // Draws a moment of Depth word through Remotion: proves the bundle builds, Chrome is found, and the page, its fonts
-  // and its CSS load inside the composition.
+await test("looks.html", async () => {
+  // Draws a moment of Depth word in Chrome: proves Chrome is found, and the page, its fonts and its CSS load.
   const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
   const out = path.join(dir, "depth-behind.mov");
   const [stats] = await renderLayers([{ content: { comp: "design", look: "depth", data: designData(tiny, "depth", null) }, width: 540, height: 960, fps: 10, duration: 1.5, out, band: true }]);
-  assert(existsSync(out) && statSync(out).size > 3000, "Remotion didn't draw the giant word");
+  assert(existsSync(out) && statSync(out).size > 3000, "Chrome didn't draw the giant word");
   assert(stats!.captured > 0 && stats!.captured < stats!.frames, `expected the held frames to be reused: ${stats!.captured} of ${stats!.frames} captured`);
   const [codec, w, h] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out], { encoding: "utf8" }).trim().split(",");
   assert(codec === "png" && Number(h) < 960, `expected a PNG layer of only the rows it uses, got ${codec} ${w}x${h}`);
@@ -908,7 +907,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const base = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", graphics: "subtle" });
   const tweak = quickTweaks(ask, base).patch;
   assert(tweak.design === look && tweak.captions?.style === info.caption, `the chat should switch to ${look} with ${info.caption} captions`);
-  // Drawn by Remotion at half size: the first beat, and the set or one second of the loop.
+  // Drawn in Chrome at half size: the first beat, and the set or one second of the loop.
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
   const { drawings } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   const beat = drawings.find((d) => d.name.startsWith("look-beat-"))!;
@@ -917,7 +916,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const picked: LayerJob[] = [beat, ...(scene ? [scene] : [])].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`) }));
   const stats = await renderLayers(picked);
   picked.forEach((j, i) => {
-    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Remotion didn't draw the ${path.basename(j.out)}`);
+    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);
     assert(stats[i]!.captured > 0 && stats[i]!.y >= 0 && stats[i]!.y < 960, `${path.basename(j.out)}: nothing captured`);
   });
   const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");

@@ -223,5 +223,5 @@ All optional; the defaults suit the 2 vCPU server.
 | `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_IDLE_TX_TIMEOUT_MS` | 30000, 10000, 60000 | Postgres stops a query, a wait for a lock, or an idle transaction after this long |
 | `VOLT_CPUS` | 2 (compose), else the machine's | CPUs the worker sizes its thread pools for: set it to the container's CPU limit, which Node can't see |
 | `MATTE_THREADS` | `VOLT_CPUS` (compose: 2) | Threads for the cut-out model (more than the CPUs halves its speed) |
-| `CHROME_EXECUTABLE`, `REMOTION_BUNDLE` | set in the Docker image | The Chromium Remotion drives, and the bundle built with the image |
+| `CHROME_EXECUTABLE` | set in the Docker image | The Chromium that draws the looks and the motion graphics (`engine/html-layer.ts`) |
 | `WORKERS` | 1 | Worker containers started by `deploy.sh`; keep 1 on 2 vCPU |

@@ -2,15 +2,15 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { ASS_ONLY, graphicSpecs } from "../remotion/graphics/spec";
 import type { SubjectBox } from "./cutout";
+import { ASS_ONLY, graphicSpecs } from "./graphics-spec";
+import { renderLayers, type LayerJob } from "./html-layer";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
-import { renderLayers, type LayerJob } from "./remotion-render";
 import type { EDL, Graphic } from "./types";
 
 /**
- * The edit's motion graphics (hook titles, callouts, counters, lists, big words, end cards), drawn by Remotion
- * (remotion/graphics) as transparent layers for the final pass, under the captions. Each graphic is its own drawing,
+ * The edit's motion graphics (hook titles, callouts, counters, lists, big words, end cards), drawn in Chrome
+ * (engine/graphics-page.ts, through engine/html-layer.ts) as transparent layers for the final pass, under the captions. Each graphic is its own drawing,
  * kept in the project's render cache by what it's drawn from: a new version redraws only the graphics that changed.
  * The progress bar stays in the libass layer (engine/graphics.ts).
  */
@@ -36,11 +36,11 @@ export interface PreparedGraphics {
 
 let version: Promise<string> | null = null;
 
-/** A hash of how graphics are drawn: a change to a component draws every graphic again. */
+/** A hash of how graphics are drawn: a change to the page or the specs draws every graphic again. */
 function graphicsVersion(): Promise<string> {
   version ??= (async () => {
     const h = createHash("sha256");
-    for (const f of ["remotion/graphics/Graphic.tsx", "remotion/graphics/spec.ts", "remotion/fonts.ts"]) {
+    for (const f of ["engine/graphics-page.ts", "engine/graphics-spec.ts"]) {
       const p = path.resolve(/*turbopackIgnore: true*/ f);
       h.update(f);
       if (existsSync(p)) h.update(await readFile(p));
@@ -50,8 +50,8 @@ function graphicsVersion(): Promise<string> {
   return version;
 }
 
-/** Whether any of these graphics is drawn by Remotion (the rest go to the libass layer). */
-export const hasRemotionGraphics = (graphics: Graphic[]) => graphics.some((g) => !ASS_ONLY.has(g.type));
+/** Whether any of these graphics is drawn in Chrome (the rest go to the libass layer). */
+export const hasDrawnGraphics = (graphics: Graphic[]) => graphics.some((g) => !ASS_ONLY.has(g.type));
 
 export async function prepareGraphics(edl: EDL, graphics: Graphic[], dir: string, cache: { dir: string }, introBox: SubjectBox | null): Promise<PreparedGraphics> {
   const t0 = performance.now();
