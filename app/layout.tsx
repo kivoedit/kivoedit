@@ -1,7 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Geist_Pixel, Inter, Space_Grotesk } from "next/font/google";
 import { CookieNotice } from "@/components/CookieNotice";
-import { GlassFilter } from "@/components/ui/liquid-glass-button";
 import "./globals.css";
 
 // Open-license fonts, self-hosted by next/font at build time: no request to Google from visitors.
@@ -23,11 +22,22 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light", width: "device-width", initialScale: 1 };
 
+/**
+ * Runs before the first paint and marks the page "lite" or "full" (docs/DESIGN.md, "Old devices"). Lite: in Chrome,
+ * 2 GB of memory or less, or 2 CPU cores or fewer; Save-Data is on; the connection is 2G; the visitor asked
+ * for reduced motion; or ?lite=1 is in the address. Lite pages skip live blur, endless animation and autoplaying
+ * video. Safari reports no memory, so iPhones count as full (and our full tier stays light anyway).
+ */
+const DEVICE_TIER = `(function(){try{var n=navigator,c=n.connection||{},m=n.deviceMemory,lite=/[?&]lite=1(&|$)/.test(location.search)||(m!==undefined&&(m<=2||(n.hardwareConcurrency||8)<=2))||c.saveData===true||/(^|-)2g$/.test(c.effectiveType||"")||matchMedia("(prefers-reduced-motion: reduce)").matches;document.documentElement.setAttribute("data-tier",lite?"lite":"full")}catch(e){}})()`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${eyebrow.variable} ${pixel.variable} ${mono.variable}`}>
+    // data-tier is set by the inline script below before React hydrates, hence suppressHydrationWarning.
+    <html lang="en" className={`${sans.variable} ${eyebrow.variable} ${pixel.variable} ${mono.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: DEVICE_TIER }} />
+      </head>
       <body className="canvas min-h-dvh">
-        <GlassFilter />
         {children}
         <CookieNotice />
       </body>

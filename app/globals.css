@@ -312,9 +312,8 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   html[data-scrolled] .nav-pill { box-shadow: 0 1px 2px rgb(12 12 12 / 0.05), 0 16px 34px -20px rgb(12 12 12 / 0.35); }
   .liquid-glass { position: relative; overflow: hidden; background: rgb(255 255 255 / 0.85); box-shadow: inset 0 0 0 1px var(--color-edge-2); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
   .chip-glass { position: relative; background: rgb(255 255 255 / 0.9); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 1px 2px rgb(12 12 12 / 0.05), inset 0 0 0 1px rgb(12 12 12 / 0.07), inset 1px 1px 1px -0.5px rgb(255 255 255 / 0.9), inset -1px -1px 1px -0.5px rgb(0 0 0 / 0.18), inset 0 0 6px 3px rgb(255 255 255 / 0.25); }
-  @supports (backdrop-filter: url(#container-glass)) {
-    .chip-glass { background: rgb(255 255 255 / 0.72); backdrop-filter: url(#container-glass) blur(2px); }
-  }
+  /* The lite tier draws glass without the live blur behind it (blurring moving video is costly on old GPUs). */
+  html[data-tier="lite"] :is(.glass, .liquid-glass, .chip-glass) { -webkit-backdrop-filter: none; backdrop-filter: none; }
   .panel { position: relative; background: var(--color-surface); border-radius: 28px; }
   .card { background: #fff; border: 1px solid var(--color-edge); border-radius: 20px; box-shadow: var(--shadow-soft); transition: transform 0.35s var(--ease-out-expo), box-shadow 0.35s ease, border-color 0.35s ease; }
   .card-hover:hover { transform: translateY(-3px); border-color: var(--color-edge-2); box-shadow: var(--shadow-lift); }
@@ -356,3 +355,110 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .scrub:hover::-webkit-slider-thumb, .scrub:focus-visible::-webkit-slider-thumb { transform: scale(1.3); }
   .scrub:focus-visible { outline: 2px solid var(--color-snow); outline-offset: 2px; border-radius: 999px; }
 }
+
+/*
+ * ---------- Mascots: Kivo and the crew (components/brand) ----------
+ * Only transform and opacity animate. The lite tier (html[data-tier="lite"], set before the first paint in
+ * app/layout.tsx) keeps the blink and the mood faces; reduced motion holds still; .off pauses mascots off screen.
+ */
+@layer components {
+  .kivo { display: inline-block; width: 120px; aspect-ratio: 200 / 220; flex: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  .kivo svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .kivo :is(.rig, .breath, .arm, .hinge, .x, .shadow, .ant, .blade) { transform-box: view-box; }
+  .kivo .rig { transform-origin: 100px 206px; transition: transform 0.28s cubic-bezier(0.3, 0.7, 0.4, 1.4); }
+  .kivo .breath { transform-origin: 100px 206px; }
+  .kivo .eye { transform-box: fill-box; transform-origin: center; transition: transform 0.08s ease-out, opacity 0.12s; }
+  .kivo.blink .eye { transform: scaleY(0.08); }
+  .kivo .pupil { transition: transform 0.14s ease-out; }
+  .kivo .shadow { fill: rgb(12 12 12 / 0.1); transform-origin: 100px 207px; }
+  .kivo :is(.eye-alt, .mo, .x) { opacity: 0; transition: opacity 0.14s; }
+  .kivo .arm { transition: transform 0.32s cubic-bezier(0.3, 0.7, 0.4, 1.3); }
+  .kivo[data-kind="gummy"] .arm-l { transform-origin: 50px 128px; }
+  .kivo[data-kind="gummy"] .arm-r { transform-origin: 150px 128px; }
+  .kivo[data-kind="clap"] .arm-l { transform-origin: 46px 140px; }
+  .kivo[data-kind="clap"] .arm-r { transform-origin: 154px 140px; }
+  .kivo[data-kind="bot"] .arm-l { transform-origin: 40px 150px; }
+  .kivo[data-kind="bot"] .arm-r { transform-origin: 160px 150px; }
+  .kivo .hinge { transform-origin: 46px 68px; transform: rotate(-16deg); transition: transform 0.12s cubic-bezier(0.5, 0, 0.6, 1.6); }
+  .kivo.hop .hinge { transform: rotate(0deg); }
+  .kivo .ant { transform-origin: 100px 22px; }
+  .kivo .ant-glow { opacity: 0; transition: opacity 0.2s; }
+  .kivo .blade { transform-origin: 172px 128px; }
+
+  /* Faces. A napping idle mascot looks asleep. */
+  .kivo:is([data-mood="idle"]:not([data-asleep]), [data-mood="wave"], [data-mood="render"], [data-mood="paint"]) .mo-smile { opacity: 1; }
+  .kivo:is([data-mood="cheer"], [data-mood="snip"]) .mo-open, .kivo[data-mood="cheer"] .mo-tongue { opacity: 1; }
+  .kivo:is([data-mood="listen"], [data-mood="sleep"], [data-mood="idle"][data-asleep]) .mo-o { opacity: 1; }
+  .kivo[data-mood="think"] .mo-flat { opacity: 1; }
+  .kivo[data-mood="oops"] .mo-wavy { opacity: 1; }
+  .kivo:is([data-mood="cheer"], [data-mood="sleep"], [data-mood="oops"], [data-mood="idle"][data-asleep]) .eye { opacity: 0; }
+  .kivo[data-mood="cheer"] .eye-happy, .kivo:is([data-mood="sleep"], [data-mood="idle"][data-asleep]) .eye-sleep, .kivo[data-mood="oops"] .eye-x { opacity: 1; }
+  .kivo[data-mood="think"] .pupil { transform: translate(-3px, -4px) !important; }
+  .kivo:is([data-mood="paint"], [data-mood="snip"]) .pupil { transform: translate(4px, 1px) !important; }
+  @media (hover: hover) {
+    .kivo[data-mood="idle"]:not([data-asleep]):hover .mo-smile { opacity: 0; }
+    .kivo[data-mood="idle"]:not([data-asleep]):hover .mo-open { opacity: 1; }
+    html:not([data-tier="lite"]) .kivo:hover .rig { transform: scale(1.05, 0.95); }
+  }
+
+  /* Bodies and extras. */
+  .kivo[data-mood="listen"] .rig { transform: rotate(-7deg); }
+  .kivo[data-mood="cheer"] .arm-l { transform: rotate(72deg); }
+  .kivo[data-mood="cheer"] .arm-r { transform: rotate(-72deg); }
+  .kivo[data-mood="wave"] .arm-r { animation: kivo-wave 1.1s ease-in-out infinite; }
+  .kivo:is([data-mood="snip"], [data-mood="paint"]) .arm-r { transform: rotate(-38deg); }
+  .kivo[data-mood="oops"] .rig { animation: kivo-shake 0.5s ease-in-out 1; }
+  .kivo[data-mood="listen"] .x-notes, .kivo[data-mood="think"] .x-dots, .kivo[data-mood="oops"] .x-sweat,
+  .kivo:is([data-mood="sleep"], [data-mood="idle"][data-asleep]) .x-zzz, .kivo[data-mood="render"] .x-ring,
+  .kivo[data-mood="snip"] .x-scissors, .kivo[data-mood="paint"] .x-brush, .kivo[data-mood="cheer"] .x-spark, .kivo.burst .x-spark { opacity: 1; }
+  .kivo .x-notes :is(path, circle) { animation: kivo-rise 1.8s ease-out infinite; }
+  .kivo .x-notes .n2 :is(path, circle) { animation-delay: 0.9s; }
+  .kivo .x-dots circle { animation: kivo-pulse 1.2s ease-in-out infinite; }
+  .kivo .x-dots circle:nth-child(2) { animation-delay: 0.2s; }
+  .kivo .x-dots circle:nth-child(3) { animation-delay: 0.4s; }
+  .kivo .x-zzz text { transform-box: fill-box; animation: kivo-rise 2.4s ease-out infinite; }
+  .kivo .x-zzz text:nth-child(2) { animation-delay: 0.8s; }
+  .kivo .x-zzz text:nth-child(3) { animation-delay: 1.6s; }
+  .kivo .x-ring { transform-origin: 100px 122px; }
+  .kivo[data-mood="render"] .x-ring { animation: kivo-spin 2.4s linear infinite; }
+  .kivo[data-mood="snip"] .blade-a { animation: kivo-snip-a 0.5s ease-in-out infinite; }
+  .kivo[data-mood="snip"] .blade-b { animation: kivo-snip-b 0.5s ease-in-out infinite; }
+  .kivo .x-brush { transform-origin: 160px 150px; }
+  .kivo[data-mood="paint"] .x-brush { animation: kivo-dab 0.9s ease-in-out infinite; }
+  .kivo .x-spark path { transform-box: fill-box; transform-origin: center; }
+  .kivo:is([data-mood="cheer"], .burst) .x-spark path { animation: kivo-twinkle 0.7s ease-out infinite; }
+  .kivo.burst:not([data-mood="cheer"]) .x-spark path { animation-iteration-count: 1; }
+  .kivo:is(.hop, [data-mood="think"], [data-mood="render"]) .ant-glow { opacity: 1; }
+
+  /* A tap: a hop with a squash on landing. */
+  .kivo.hop .rig { animation: kivo-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1); }
+  .kivo.hop .shadow { animation: kivo-shadow-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1); }
+
+  /* A slow breath (the robot floats), and a bounce while cheering. */
+  html:not([data-tier="lite"]) .kivo:is([data-kind="gummy"], [data-kind="clap"]) .breath { animation: kivo-breathe 3.6s ease-in-out infinite; }
+  html:not([data-tier="lite"]) .kivo[data-kind="bot"] .breath { animation: kivo-float 3s ease-in-out infinite; }
+  html:not([data-tier="lite"]) .kivo[data-kind="bot"] .shadow { animation: kivo-float-shadow 3s ease-in-out infinite; }
+  .kivo[data-mood="cheer"] .breath { animation: kivo-bounce 0.7s cubic-bezier(0.3, 0.6, 0.4, 1) infinite !important; }
+  .kivo.off, .kivo.off * { animation-play-state: paused !important; }
+
+  /* Lite tier: blink and faces only. */
+  html[data-tier="lite"] .kivo :is(.breath, .shadow, .rig, .arm, .x, .x *) { animation: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    .kivo *, .kivo .rig { animation: none !important; transition: none !important; }
+  }
+}
+@keyframes kivo-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.012, 0.988); } }
+@keyframes kivo-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes kivo-float-shadow { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.86); } }
+@keyframes kivo-hop { 0% { transform: scale(1.1, 0.88); } 32% { transform: translateY(-38px) scale(0.93, 1.08); } 56% { transform: translateY(-42px) scale(1, 1); } 82% { transform: translateY(0) scale(1.12, 0.87); } 100% { transform: none; } }
+@keyframes kivo-shadow-hop { 0%, 100% { transform: scale(1); } 45% { transform: scale(0.6); opacity: 0.5; } }
+@keyframes kivo-bounce { 0%, 100% { transform: translateY(0) scale(1.04, 0.96); } 45% { transform: translateY(-16px) scale(0.97, 1.03); } }
+@keyframes kivo-wave { 0%, 100% { transform: rotate(-30deg); } 50% { transform: rotate(-78deg); } }
+@keyframes kivo-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px) rotate(-3deg); } 45% { transform: translateX(5px) rotate(2deg); } 70% { transform: translateX(-3px); } }
+@keyframes kivo-rise { 0% { transform: translateY(8px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(-22px); opacity: 0; } }
+@keyframes kivo-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
+@keyframes kivo-spin { to { transform: rotate(360deg); } }
+@keyframes kivo-snip-a { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-16deg); } }
+@keyframes kivo-snip-b { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(16deg); } }
+@keyframes kivo-dab { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
+@keyframes kivo-twinkle { 0% { transform: scale(0) rotate(0deg); opacity: 0; } 40% { transform: scale(1.15) rotate(25deg); opacity: 1; } 100% { transform: scale(0.4) rotate(60deg); opacity: 0; } }

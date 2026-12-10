@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { LogoMark } from "../art";
+import { Kivo } from "../brand/Kivo";
+import type { KivoMood } from "../brand/kivo-art";
 import { IconArrowRight, IconMenu, IconX } from "../icons";
 import { cx } from "../ui";
-import { ShowcaseVideo } from "./media";
-import { clipById } from "./showcase-data";
 
 // The same links as the site header, so a lost visitor sees the menu they know.
 const LINKS: Array<[string, string]> = [
@@ -34,14 +34,19 @@ const Back = ({ className }: { className?: string }) => <IconArrowRight classNam
 /**
  * The 404, in the site's clean light look: one viewport on the soft grey surface, a giant faint "404" stretched to the
  * window (scaleX 1.15, scaleY measured from the window height × 1.4) with a soft oval over it, masked away towards the
- * bottom; a real KivoEdit edit where the oval is; pill links; and a menu panel that slides in from the right with its
- * items rising one after another and "Back to Home" fading in last.
+ * bottom; Kivo in the oval (a startled shake, then a wave); pill links; and a menu panel that slides in from the right
+ * with its items rising one after another and "Back to Home" fading in last.
  */
 export function NotFoundView() {
   const text = useRef<HTMLSpanElement>(null);
   const [scaleY, setScaleY] = useState(1);
   const [open, setOpen] = useState(false);
-  const clip = clipById("skate");
+  const [mood, setMood] = useState<KivoMood>("oops");
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setMood("wave"), 1400);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     const measure = () => {
@@ -102,15 +107,9 @@ export function NotFoundView() {
         </button>
       </nav>
 
-      {/* A real KivoEdit edit where the hole of the oval sits. */}
+      {/* Kivo stands where the hole of the oval sits. */}
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center" style={{ marginTop: "calc(-6vh - 40px)" }}>
-        <div className="flex h-[85vh] w-[120vw] items-center justify-center sm:h-[70vh] sm:w-[70vw] md:h-[78vh] md:w-[62vw]">
-          {clip && (
-            <div className="relative aspect-[9/16] h-[54%] overflow-hidden rounded-[22px] border-[5px] border-white shadow-[0_30px_60px_-30px_rgb(12_12_12/0.45)] sm:h-[66%]">
-              <ShowcaseVideo clip={clip} />
-            </div>
-          )}
-        </div>
+        <Kivo mood={mood} nap={false} size="clamp(150px, 27vh, 300px)" className="pointer-events-auto" label="Kivo, the KivoEdit mascot, waving" />
       </div>
 
       <main className="relative z-30 mt-auto flex flex-col items-center px-4 pb-8 text-center sm:pb-16">

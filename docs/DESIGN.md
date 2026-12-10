@@ -39,8 +39,9 @@ hook (the renderer's own font files).
 
 Shape: buttons 14px (12px small), cards 20px, the grey panels 28px, full pills for chips. Buttons: `.btn` with a size
 (`.btn-lg`, `.btn-md`, `.btn-sm`, `.btn-hero`) and a colour: `.btn-primary` (glossy blue with a sheen on hover) or
-`.btn-white`. Every button carries the liquid-glass rim; app buttons from `components/ui.tsx` get it through
-`.btn-glow`, `.glass-light` or `.glass-dark`.
+`.btn-white`. Every button carries a soft inner rim; app buttons from `components/ui.tsx` get it through
+`.btn-glow`, `.glass-light` or `.glass-dark`. (The SVG distortion filter the glass chips once looked through is gone:
+it made old GPUs filter every playing video behind a chip on every frame.)
 
 ## Components
 
@@ -58,6 +59,30 @@ Shape: buttons 14px (12px small), cards 20px, the grey panels 28px, full pills f
 | PaywallHost / `openPaywall()` | `components/app/Paywall.tsx` | Upgrade dialog → Whop checkout |
 | MicButton | `components/MicButton.tsx` | Voice input: browser speech recognition, else a short recording transcribed by `/api/transcribe` (Groq) |
 | TimelineEditor, EditPanel, useDraft | `components/app/edit/*` | The editor's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio. Sends one hand edit on "Save changes" |
+| Kivo | `components/brand/Kivo.tsx` | The mascot and its crew (Mascots, below) |
+
+## Mascots
+
+Kivo and four friends, one for each part of an edit: Snip (cuts), Cap (captions), Beat (sound) and Hue (looks).
+They're drawn in code (`components/brand/kivo-art.ts`): one SVG each, a few KB, and the KivoEdit blue `#0075fd` for
+Kivo. Three concepts share every pose: gummy (a jelly bean with a spark), clap (a film slate) and bot (a floating
+robot). `KIVO_KIND` in `Kivo.tsx` is the one drawn by default.
+
+- **Moods** (`mood`): idle, wave, listen, think, snip, paint, render, cheer, oops, sleep. An edit's status picks the
+  mood (listening while transcribing, rendering while rendering, cheer when done, oops on errors).
+- **Reactions** (`components/brand/kivo-rig.ts`, one driver for the whole page): a blink every second or two, eyes
+  that follow a mouse pointer, a hop and sparkles when tapped, and a nap after 30 s without input (idle only; `nap`).
+- **Cost:** only transform and opacity animate. Mascots off screen pause, the lite tier keeps just the blink and the
+  faces, and reduced motion holds them still.
+- Give `label` when a mascot means something on its own (the 404 page); otherwise it's hidden from screen readers.
+
+## Old devices
+
+`app/layout.tsx` runs a tiny script before the first paint and sets `html[data-tier]` to `lite` or `full`. Lite
+means one of these: Chrome reports 2 GB of memory or less, or 2 CPU cores or fewer; Save-Data is on; the connection
+is 2G; the visitor asked for reduced motion; or the address has `?lite=1` (for testing). Lite pages skip live blur
+behind glass, endless animation and the mascots' body motion. Safari reports no memory, so iPhones count as full,
+and the full tier is built to stay light too.
 
 ## States
 
