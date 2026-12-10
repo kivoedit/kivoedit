@@ -53,7 +53,14 @@ function graphicsVersion(): Promise<string> {
 /** Whether any of these graphics is drawn in Chrome (the rest go to the libass layer). */
 export const hasDrawnGraphics = (graphics: Graphic[]) => graphics.some((g) => !ASS_ONLY.has(g.type));
 
-export async function prepareGraphics(edl: EDL, graphics: Graphic[], dir: string, cache: { dir: string }, introBox: SubjectBox | null): Promise<PreparedGraphics> {
+export async function prepareGraphics(
+  edl: EDL,
+  graphics: Graphic[],
+  dir: string,
+  cache: { dir: string },
+  introBox: SubjectBox | null,
+  onDrawn?: (done: number, total: number) => void,
+): Promise<PreparedGraphics> {
   const t0 = performance.now();
   const specs = graphicSpecs(edl, graphics, introBox);
   const v = await graphicsVersion();
@@ -68,7 +75,7 @@ export async function prepareGraphics(edl: EDL, graphics: Graphic[], dir: string
   );
   const missing = named.filter((n, i) => !found.has(n.name) && named.findIndex((m) => m.name === n.name) === i);
   const jobs: LayerJob[] = missing.map(({ spec, name }) => ({ content: { comp: "graphic", spec }, width: edl.width, height: edl.height, fps: edl.fps, duration: spec.end - spec.start, band: true, out: path.join(dir, `${name}.mov`) }));
-  const stats = await renderLayers(jobs);
+  const stats = await renderLayers(jobs, onDrawn);
   await Promise.all(
     missing.map(async ({ name }, i) => {
       const y = stats[i]?.y ?? 0;

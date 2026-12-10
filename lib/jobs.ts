@@ -74,7 +74,9 @@ export async function claimJob(workerId: string): Promise<Job | null> {
   return job ?? null;
 }
 
-export async function updateJob(id: string, fields: Partial<Pick<Job, "stage" | "message" | "progress" | "lockedAt">>) {
+export type JobUpdate = Partial<Pick<Job, "stage" | "message" | "progress" | "lockedAt" | "steps" | "inputSeconds" | "outputSeconds" | "profile">>;
+
+export async function updateJob(id: string, fields: JobUpdate) {
   await db.update(jobs).set({ ...fields, lockedAt: new Date() }).where(eq(jobs.id, id));
 }
 

@@ -1,4 +1,5 @@
 import { bigint, boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import type { JobProfile, JobStep } from "../engine/steps";
 
 const now = (name: string) => timestamp(name, { withTimezone: true }).notNull().defaultNow();
 
@@ -223,6 +224,12 @@ export const jobs = pgTable(
     progress: real("progress").notNull().default(0),
     /** The edit as planned, before it is rendered: the editor plays it live while the render runs. */
     preview: jsonb("preview"),
+    /** Every step as it ran, with its times (engine/steps.ts): the status screen shows them, the time estimates learn from them. */
+    steps: jsonb("steps").$type<JobStep[]>(),
+    /** All the footage and the planned video, seconds, and what shapes the render's time (engine/steps.ts: JobFacts). */
+    inputSeconds: real("input_seconds"),
+    outputSeconds: real("output_seconds"),
+    profile: jsonb("profile").$type<JobProfile>(),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
     lockedBy: text("locked_by"),

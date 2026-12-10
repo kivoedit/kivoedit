@@ -96,6 +96,23 @@ applies to containers created after it, which `deploy.sh` does).
 - A job whose worker crashed goes back to the queue after 10 minutes without a heartbeat (after 3 attempts it fails,
   and the user is told).
 
+## Slow edits
+
+Every edit records its steps as it runs, in `jobs.steps`: each step's key, its start and end (epoch ms) and how far
+it got. Next to them are the footage's length, the planned video's length and what was rendered (`input_seconds`,
+`output_seconds`, `profile`). To see where the last five edits spent their time:
+
+```sh
+$C exec -T postgres psql -U volt -d volt -c "select id, status, input_seconds, output_seconds, profile->>'look' as look,
+  (select string_agg(s->>'k' || ' ' || round(((s->>'e')::numeric - (s->>'s')::numeric) / 1000, 1) || 's', ', ')
+   from jsonb_array_elements(steps) s where s ? 'e') as took
+  from jobs where steps is not null order by created_at desc limit 5"
+```
+
+Keys read like paths: `render.look.matte` is the look's cut-out inside the render. A step that failed carries
+`"failed": true`. A step without an end was still running when the job stopped. Steps from a second or later take carry
+`take`.
+
 ## Disk
 
 Everything shares the root disk: Postgres, Docker images, the worker's files and the local backups.

@@ -18,6 +18,7 @@ import { enhanceEdl } from "./enhance";
 import { presetFor, VIBE_PRESETS, type VibePreset } from "./presets";
 import { inspectRender, stripPlan, type QcStills } from "./qc";
 import { renderEdl } from "./render";
+import { jobProfile, stepTimer, within, type JobFacts, type Report } from "./steps";
 import { deriveCut, deriveEdl, heardSources, musicWanted } from "./derive";
 import { emojiAvailable } from "./emoji-files";
 import { followSpeakers, tracked } from "./track";
@@ -85,9 +86,16 @@ export interface EditJobInput {
   /** The project's render cache folder, kept between versions (engine/render-cache.ts). Unset: nothing is reused. */
   renderCache?: string;
   onProgress?: (p: Progress) => void;
+  /** The job's steps as they start, move and end (engine/steps.ts): ingest, analyze, plan, render.look.matte, … */
+  onStep?: Report["onStep"];
+  /** What the job's time depends on, as soon as it is known: the footage's length, then the planned video's. */
+  onFacts?: (facts: JobFacts) => void;
   /** The edit is planned and about to render: the editor plays it live meanwhile. Errors are ignored. */
   onPlanned?: (edl: EDL, options: EditOptions) => Promise<void> | void;
 }
+
+/** All the footage, seconds (one decimal). */
+const footageSeconds = (assets: Array<{ duration: number }>) => Math.round(assets.reduce((sum, a) => sum + a.duration, 0) * 10) / 10;
 
 export interface EditJobResult {
   output: string;
@@ -211,14 +219,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   const warnings: string[] = [];
   const timingsMs: Record<string, number> = {};
   const report = (stage: Stage, message: string, pct: number) => input.onProgress?.({ stage, message, pct });
-  const timed = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
-    const t0 = performance.now();
-    try {
-      return await fn();
-    } finally {
-      timingsMs[name] = Math.round(performance.now() - t0);
-    }
-  };
+  const timed = stepTimer(timingsMs, input.onStep);
   // AI viewing from contact sheets of frames (Groq vision); FFmpeg's measurements underneath, and alone without it.
   const useVision = Boolean(config.groqKey) && config.visionModel !== "off";
   // Planning reads text (the moment list, the transcript, the request): gpt-oss on Groq.
@@ -229,6 +230,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   report("ingest", "Reading your clips", 0.02);
   const { assets, warnings: ingestWarnings } = await timed("ingest", () => ingestFiles(input.files, config.concurrency));
   warnings.push(...ingestWarnings);
+  input.onFacts?.({ inputSeconds: footageSeconds(assets) });
 
   // 2. Understand each clip (cached by content hash). Listen first (from the audio, no API, cached): it decides
   //    which viewer each clip gets.
@@ -485,6 +487,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   // 7. Render (the editor plays the planned edit live meanwhile)
   await Promise.resolve(input.onPlanned?.(edl, options)).catch((e) => console.warn(`[plan] couldn't share the planned edit: ${errorMessage(e)}`));
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
+  input.onFacts?.({ outputSeconds: round3(edl.duration), profile: jobProfile(edl) });
   report("render", "Rendering", 0.55);
   const want = await stillsFor(edl, output);
   const rendered = await timed("render", () =>
@@ -494,7 +497,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       edl.words ?? [],
       jobDir,
       output,
-      (done, total) => report("render", `Rendering ${done}/${total}`, 0.55 + 0.43 * (done / total)),
+      { onStep: within(input.onStep, "render."), onProgress: (f, what) => report("render", what, 0.55 + 0.43 * f) },
       { cache: input.renderCache, qc: { stills: want } },
     ),
   );
@@ -596,6 +599,8 @@ export interface ManualEditInput {
   /** The project's render cache folder (see EditJobInput). */
   renderCache?: string;
   onProgress?: (p: Progress) => void;
+  onStep?: EditJobInput["onStep"];
+  onFacts?: EditJobInput["onFacts"];
   /** Longest timeline that may be rendered, in seconds (checked after clamping, before anything is rendered). */
   maxSeconds?: number;
   /** The new edit is derived and about to render (see EditJobInput.onPlanned). */
@@ -632,12 +637,12 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   const notices = new Set<Notice>();
   const timingsMs: Record<string, number> = {};
   const report = (stage: Stage, message: string, pct: number) => input.onProgress?.({ stage, message, pct });
+  const timed = stepTimer(timingsMs, input.onStep);
   const run = limiter(config.concurrency);
 
   report("ingest", "Reading your clips", 0.03);
-  let t0 = performance.now();
-  const { assets } = await ingestFiles(input.files, config.concurrency);
-  timingsMs.ingest = Math.round(performance.now() - t0);
+  const { assets } = await timed("ingest", () => ingestFiles(input.files, config.concurrency));
+  input.onFacts?.({ inputSeconds: footageSeconds(assets) });
 
   // The new cut: options, music and shots exactly as arranged, clamped to the clips (engine/derive.ts, which the editor's
   // preview runs too). A new track ("new music", or music turned back on) is picked here: its beat grid comes with it.
@@ -657,41 +662,47 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   const analyses: Array<Pick<ClipAnalysis, "assetId" | "words">> = assets.map((a) => ({ assetId: a.id, words: [] }));
   const heardIds = new Set(heardSources(cut, sources).map((a) => a.id));
   const heard = assets.filter((a) => heardIds.has(a.id));
-  t0 = performance.now();
-  const voice = options.captions.enabled ? await detectVoiceAll(heard, cacheDir, run) : new Map<string, VoiceResult>();
-  const needWords = heard.filter((a) => existsSync(path.join(cacheDir, `words-${a.sha256}.json`)) || (options.captions.enabled && voice.get(a.id)?.speechLike));
-  const { transcribed } = await transcribeAll(needWords, analyses, cacheDir, jobDir, usage, warnings, run);
-  timingsMs.transcribe = Math.round(performance.now() - t0);
+  const { voice, transcribed } = await timed("transcribe", async () => {
+    const voice = options.captions.enabled ? await detectVoiceAll(heard, cacheDir, run) : new Map<string, VoiceResult>();
+    const needWords = heard.filter((a) => existsSync(path.join(cacheDir, `words-${a.sha256}.json`)) || (options.captions.enabled && voice.get(a.id)?.speechLike));
+    const { transcribed } = await transcribeAll(needWords, analyses, cacheDir, jobDir, usage, warnings, run);
+    return { voice, transcribed };
+  });
   if (options.captions.enabled && heard.some((a) => voice.get(a.id)?.speechLike && !transcribed.has(a.id))) {
     notices.add(config.groqKey ? "asr_failed" : "no_asr");
   }
 
   const edl = deriveEdl(prev, cut, edit, { sources: sourcesOf(assets), analyses, emojis: emojiAvailable() });
   // Shots the speaker-following hasn't looked at yet (footage the edit added, or every shot after a format change).
-  t0 = performance.now();
-  await followSpeakers(edl, assets, { cacheDir, tmpDir: jobDir, redo: (s) => !tracked(s) }).catch((e) => warnings.push(`Couldn't follow the speaker: ${errorMessage(e).slice(0, 200)}`));
-  timingsMs.track = Math.round(performance.now() - t0);
+  await timed("track", () =>
+    followSpeakers(edl, assets, { cacheDir, tmpDir: jobDir, redo: (s) => !tracked(s) }).catch((e) => warnings.push(`Couldn't follow the speaker: ${errorMessage(e).slice(0, 200)}`)),
+  );
   // B-roll turned on: search for footage again (the derive step only re-times footage the edit already had).
   if (edl.talking && edit.finish?.broll === true) {
     edl.broll = prev.broll;
-    const enhanced = await enhanceEdl(edl, options, warnings, { fetch: true });
+    const enhanced = await timed("enhance", () => enhanceEdl(edl, options, warnings, { fetch: true }));
     if (enhanced.notes.includes("broll_no_source")) notices.add("no_broll_source");
   }
   await Promise.resolve(input.onPlanned?.(edl, options)).catch((e) => console.warn(`[edit] couldn't share the new edit: ${errorMessage(e)}`));
 
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
+  input.onFacts?.({ outputSeconds: round3(edl.duration), profile: jobProfile(edl) });
   report("render", "Rendering", 0.2);
-  t0 = performance.now();
   const want = await stillsFor(edl, output);
-  const rendered = await renderEdl(edl, assets, edl.words ?? [], jobDir, output, (done, total) => report("render", `Rendering ${done}/${total}`, 0.2 + 0.79 * (done / total)), {
-    cache: input.renderCache,
-    qc: { stills: want },
-  });
-  timingsMs.render = Math.round(performance.now() - t0);
+  const rendered = await timed("render", () =>
+    renderEdl(
+      edl,
+      assets,
+      edl.words ?? [],
+      jobDir,
+      output,
+      { onStep: within(input.onStep, "render."), onProgress: (f, what) => report("render", what, 0.2 + 0.79 * f) },
+      { cache: input.renderCache, qc: { stills: want } },
+    ),
+  );
   for (const [k, v] of Object.entries(rendered.timings)) timingsMs[`render.${k}`] = v;
-  t0 = performance.now();
-  const stills = await qualityCheck(edl, output, warnings, want, rendered.qcLog);
-  timingsMs.qc = Math.round(performance.now() - t0);
+  report("render", "Checking the video", 0.99);
+  const stills = await timed("qc", () => qualityCheck(edl, output, warnings, want, rendered.qcLog));
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
   report("done", "Done", 1);
   return {

@@ -83,8 +83,17 @@ export function stripPlan(edl: Pick<EDL, "shots" | "width" | "height">): StripPl
   return { frames, w, h, count: frames.length === n ? n : 0 };
 }
 
-/** The filter that turns a 10 fps stream into the strip. */
-export const stripFilter = (p: StripPlan) => `select='${p.frames.map((n) => `eq(n,${n})`).join("+")}',scale=${p.w}:${p.h},tile=${p.frames.length}x1`;
+/**
+ * The filter that turns a 10 fps stream into the strip. `growing`: a strip comes out at every pick, holding the latest
+ * picks after empty slots, so the last one written (`-update 1` overwrites) is the whole strip. The final render pass
+ * needs it: FFmpeg reports no progress until every output has started, and a strip made only at the end kept the status
+ * silent for most of the pass.
+ */
+export const stripFilter = (p: StripPlan, growing = false) => {
+  const n = p.frames.length;
+  const grow = growing && n > 1 ? `:overlap=${n - 1}:init_padding=${n - 1}` : "";
+  return `select='${p.frames.map((f) => `eq(n,${f})`).join("+")}',scale=${p.w}:${p.h},tile=${n}x1${grow}`;
+};
 
 /**
  * The measuring part of a filter graph: black and frozen frames on a small 10 fps copy of `video`, loudness, peaks and
@@ -101,8 +110,8 @@ export function qcGraph(video: string | null, audio: string | null, stills?: QcS
     graph.push(`${video}fps=10${branches.length > 1 ? `,split=${branches.length}` : ""}${branches.map((b) => `[${b}]`).join("")}`);
     graph.push(`[qc_q]scale=320:-2,blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=-50dB:d=1.5${sink ? ",nullsink" : "[qc_v]"}`);
     if (stills?.strip) {
-      graph.push(`[qc_s]${stripFilter(stills.strip)}[qc_strip]`);
-      outputs.push("-map", "[qc_strip]", "-frames:v", "1", "-q:v", "5", "-update", "1", stills.strip.out);
+      graph.push(`[qc_s]${stripFilter(stills.strip, sink)}[qc_strip]`);
+      outputs.push("-map", "[qc_strip]", ...(sink ? [] : ["-frames:v", "1"]), "-q:v", "5", "-update", "1", stills.strip.out);
     }
     if (stills?.thumb) {
       graph.push(`[qc_t]select='eq(n,${Math.round(stills.thumb.at * 10)})',scale=360:-2[qc_thumb]`);

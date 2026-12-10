@@ -15,10 +15,11 @@ import { renderBroll } from "./broll";
 import { emojiFile } from "./emoji-files";
 import { emojiPlacement, emojiPop } from "./finish";
 import { config } from "./config";
-import { chain, CommandError, expr, ffmpeg, hdrToSdr, LIMITED_RANGE } from "./ffmpeg";
+import { chain, CommandError, expr, ffmpeg, type FfmpegProgress, hdrToSdr, LIMITED_RANGE } from "./ffmpeg";
 import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type LocalZoom } from "./motion";
 import { qcGraph, type QcStills } from "./qc";
 import { modernGrade } from "./presets";
+import { Shares, startStep, stepTimer, within, type Report } from "./steps";
 import { SHOT_SLACK_FRAMES, shotBeats, shotFrames, shotStarts } from "./timeline";
 import { shotDuration, type Asset, type Broll, type EDL, type Graphic, type Shot, type Word } from "./types";
 import { limiter } from "./util";
@@ -116,7 +117,7 @@ async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulse
 export interface RenderResult {
   output: string;
   duration: number;
-  /** Milliseconds per stage: shots (with B-roll), intro, look, cutfx, sfx, final. */
+  /** Milliseconds per stage: shots (with B-roll), intro, graphics, look, cutfx, translate, sfx, final. */
   timings: Record<string, number>;
   /** The final pass's log when it measured the picture for the quality check (RenderOptions.qc); inspectRender reads it. */
   qcLog?: string;
@@ -132,27 +133,28 @@ export interface RenderOptions {
   qc?: { stills?: QcStills };
 }
 
-/** Render an EDL: every shot in parallel, then one final pass for concat + captions + music mix. */
-export async function renderEdl(
-  edl: EDL,
-  assets: Asset[],
-  words: Word[],
-  jobDir: string,
-  output: string,
-  onProgress?: (done: number, total: number) => void,
-  opts: RenderOptions = {},
-): Promise<RenderResult> {
+/** The parts of a render, each reporting how far along it is. */
+type RenderPart = "shots" | "intro" | "graphics" | "look" | "cutfx" | "final";
+
+/**
+ * Rough shares of a render's time, from bench runs of a 30 s talking video on 2 CPUs. Only the parts an edit has count,
+ * so the bar moves through each of them (lib/eta.ts will learn the real ones from finished jobs).
+ */
+const RENDER_SHARES: Record<RenderPart, number> = { shots: 20, intro: 8, graphics: 4, look: 50, cutfx: 35, final: 18 };
+
+/** Whose words the status shows when parts run side by side: the drawings run alongside the look and the effects. */
+const SAY_FIRST: RenderPart[] = ["look", "cutfx", "intro", "final", "shots", "graphics"];
+
+/**
+ * Render an EDL: every shot in parallel, then one final pass for concat + captions + music mix. `report`: the render's
+ * steps (shots, intro, graphics, look.*, cutfx.*, sfx, translate, final) and how far along it is, with a few words on
+ * what it is doing.
+ */
+export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir: string, output: string, report: Report = {}, opts: RenderOptions = {}): Promise<RenderResult> {
   const dir = path.join(jobDir, "render");
   const cacheDir = opts.cache ?? dir;
   const timings: Record<string, number> = {};
-  const stage = async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
-    const t0 = performance.now();
-    try {
-      return await fn();
-    } finally {
-      timings[name] = Math.round(performance.now() - t0);
-    }
-  };
+  const stage = stepTimer(timings, report.onStep);
   await mkdir(dir, { recursive: true });
   await mkdir(path.dirname(path.resolve(output)), { recursive: true });
   const byId = new Map(assets.map((a) => [a.id, a]));
@@ -164,7 +166,36 @@ export async function renderEdl(
 
   // B-roll cutaways are prepared alongside the shots (footage that went missing from the cache is skipped).
   const brolls = (edl.broll ?? []).filter((b) => b.file && existsSync(b.file) && b.end - b.start >= 0.5 && b.start < edl.duration - 0.3);
-  const total = edl.shots.length + brolls.length + 1;
+  const total = edl.shots.length + brolls.length;
+  // The Character intro's shot, and the graphics drawn in Chrome (a look's own graphics are left to it).
+  const introAt = edl.shots.findIndex((s) => s.intro && s.intro.at + s.intro.hold < shotDuration(s));
+  const lookHandles = new Set<Graphic["type"]>(edl.design && isDesign(edl.design) ? DESIGN_INFO[edl.design].handles : []);
+  const gfxWanted = (edl.graphics ?? []).filter((g) => !lookHandles.has(g.type));
+  const has: Record<RenderPart, boolean> = {
+    shots: true,
+    intro: introAt >= 0,
+    graphics: hasDrawnGraphics(gfxWanted),
+    look: Boolean(edl.design),
+    cutfx: Boolean(edl.fx?.outline || edl.fx?.clones),
+    final: true,
+  };
+  const shares = new Shares<RenderPart>(Object.fromEntries(Object.entries(RENDER_SHARES).filter(([k]) => has[k as RenderPart])));
+  const saying = new Map<RenderPart, string>();
+  const part = (p: RenderPart, f: number, what?: string) => {
+    if (what) saying.set(p, what);
+    const whole = shares.set(p, f);
+    const now = SAY_FIRST.map((k) => saying.get(k)).find(Boolean) ?? "Rendering";
+    // A part's last words go out with its last report, then give way to the parts still running.
+    if (f >= 1) saying.delete(p);
+    report.onProgress?.(whole, now);
+  };
+  const shotsStep = startStep("shots", report.onStep);
+  const shotDone = () => {
+    done++;
+    shotsStep.tick(done, total);
+    part("shots", done / total, `Rendering shot ${done} of ${total}`);
+  };
+  part("shots", 0, `Rendering shot 1 of ${total}`);
   const shotsStart = performance.now();
   // Rendered shots and B-roll are kept in the project's render cache, named by what they're made from: a change that
   // keeps the cut (captions, music, text) renders no shot again, and a trim only the shots it touched.
@@ -182,7 +213,7 @@ export async function renderEdl(
           await renderBroll(b, edl.width, edl.height, edl.fps, file);
           if (caching) file = await fileIntoCache(cacheDir, name, file);
         }
-        onProgress?.(++done, total);
+        shotDone();
         return { b, file };
       } catch (e) {
         console.warn(`[broll] "${b.query}" left out: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
@@ -216,28 +247,33 @@ export async function renderEdl(
         if (hit && meta) {
           kept[i] = meta;
           reused++;
-          onProgress?.(++done, total);
+          shotDone();
           return hit[1]!;
         }
         const file = path.join(dir, `seg_${String(i).padStart(3, "0")}.mp4`);
         await renderShot(shot, asset, edl, file, pulses, zooms, beatFx);
         fresh[i] = true;
-        onProgress?.(++done, total);
+        shotDone();
         return file;
       }),
     ),
-  );
+  ).catch((e: unknown) => {
+    shotsStep.end(true);
+    throw e;
+  });
   const cutaways = (await Promise.all(brollJobs)).filter((x): x is { b: Broll; file: string } => Boolean(x));
+  shotsStep.end();
+  part("shots", 1);
   timings.shots = Math.round(performance.now() - shotsStart);
   if (caching) console.log(`[render] ${reused} of ${edl.shots.length + brolls.length} shots and cutaways from the cache`);
 
   // Character intro (engine/intro.ts): drawn over its shot once every shot is rendered, when the machine has the most
   // memory free for the subject model. Never fatal: without it the shot keeps a plain freeze.
   let intro: IntroResult | null = null;
-  const introAt = edl.shots.findIndex((s) => s.intro && s.intro.at + s.intro.hold < shotDuration(s));
   const keptIntro = introAt >= 0 ? kept[introAt]?.intro : undefined;
   if (keptIntro) intro = { ...keptIntro, ms: 0 };
   else if (introAt >= 0) {
+    part("intro", 0, "Cutting you out for the intro");
     try {
       intro = await stage("intro", () => applyIntro(segFiles[introAt]!, edl.shots[introAt]!.intro!, edl, (m) => console.warn(`[intro] ${m}`)));
       console.log(`[intro] ${intro.model ? `${intro.model} cut-out` : "no subject found, held without a cut-out"} in ${(intro.ms / 1000).toFixed(1)}s`);
@@ -245,6 +281,7 @@ export async function renderEdl(
       console.warn(`[intro] left as a plain freeze: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
   }
+  part("intro", 1);
   // Fresh shots join the cache; the intro's only once its cut-out was drawn (a failure may not happen next time).
   if (caching) {
     await Promise.all(
@@ -259,16 +296,21 @@ export async function renderEdl(
 
   // Motion graphics (engine/graphics-layer.ts), drawn in Chrome while the look is prepared. A look's own graphics are
   // left to it. Never fatal: graphics that couldn't be drawn go to the libass layer instead.
-  const lookHandles = new Set<Graphic["type"]>(edl.design && isDesign(edl.design) ? DESIGN_INFO[edl.design].handles : []);
-  const gfxWanted = (edl.graphics ?? []).filter((g) => !lookHandles.has(g.type));
-  const gfxP: Promise<PreparedGraphics | null> = hasDrawnGraphics(gfxWanted)
-    ? stage("graphics", () => prepareGraphics(edl, gfxWanted, dir, { dir: cacheDir }, intro?.box ?? null)).then(
+  const gfxP: Promise<PreparedGraphics | null> = has.graphics
+    ? stage("graphics", (tick) =>
+        prepareGraphics(edl, gfxWanted, dir, { dir: cacheDir }, intro?.box ?? null, (d, n) => {
+          tick(d, n);
+          part("graphics", d / n, `Drawing the graphics (${d} of ${n})`);
+        }),
+      ).then(
         (g) => {
           console.log(`[graphics] ${g.layers.length} drawn in Chrome: ${g.made} drawn (${g.captured} frames), ${g.reused} from the cache, ${(g.ms / 1000).toFixed(1)}s`);
+          part("graphics", 1);
           return g;
         },
         (e: unknown) => {
           console.warn(`[graphics] drawn by libass instead: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
+          part("graphics", 1);
           return null;
         },
       )
@@ -277,31 +319,36 @@ export async function renderEdl(
   // renders with the classic graphics.
   let look: PreparedLook | null = null;
   if (edl.design) {
+    part("look", 0, "Getting the look ready");
     try {
-      look = await stage("look", () => prepareLook(edl, segFiles, dir, { dir: cacheDir, cut }));
+      look = await stage("look", () => prepareLook(edl, segFiles, dir, { dir: cacheDir, cut }, { onStep: within(report.onStep, "look."), onProgress: (f, what) => part("look", f, what) }));
       console.log(`[look] ${edl.design}: ${Object.entries(look.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")} · ${look.drawn} drawn (${look.captured} frames), ${look.reused} from the cache${look.matteReused ? ` · ${look.matteReused} cut-out frames reused` : ""}`);
     } catch (e) {
       console.warn(`[look] ${edl.design} left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
+    part("look", 1);
   }
   // Beat outline and Clone trail (engine/cutfx.ts): the person's matte, cut where they show. Never fatal either.
   let cutfx: PreparedCutFx | null = null;
-  if (edl.fx?.outline || edl.fx?.clones) {
+  if (has.cutfx) {
+    part("cutfx", 0, "Finding the shots you're in");
     try {
-      cutfx = await stage("cutfx", () => prepareCutFx(edl, segFiles, dir, { dir: cacheDir, cut }));
+      cutfx = await stage("cutfx", () => prepareCutFx(edl, segFiles, dir, { dir: cacheDir, cut }, { onStep: within(report.onStep, "cutfx."), onProgress: (f, what) => part("cutfx", f, what) }));
       const what = [cutfx.outline && `outline on ${cutfx.outline.length} beats`, cutfx.clones && `trail ${cutfx.clones.length}x`].filter(Boolean).join(", ");
       const took = Object.entries(cutfx.timings).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ");
       console.log(`[cutfx] ${what}, ${cutfx.clean}/${cutfx.judged} shots clear enough${took ? `: ${took}` : ""}${cutfx.matteReused ? ` · ${cutfx.matteReused} cut-out frames reused` : ""}`);
     } catch (e) {
       console.warn(`[cutfx] left off: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
     }
+    part("cutfx", 1);
   }
   // Graphics the look or the Chrome layer drew stay out of the caption layer.
   const gfx = await gfxP;
   const assEdl = look || gfx ? { ...edl, graphics: (edl.graphics ?? []).filter((g) => !look?.handled.has(g.type) && !gfx?.drawn.has(g.type)) } : edl;
   // Captions in another language: the same timing, translated words (engine/translate.ts). Speech spans and sounds
   // still follow the words as spoken.
-  const captionWords = edl.captions.enabled && edl.captions.language ? await translateWords(words, edl.captions.language, (m) => console.warn(`[captions] ${m}`)) : words;
+  const language = edl.captions.enabled ? edl.captions.language : undefined;
+  const captionWords = language ? await stage("translate", () => translateWords(words, language, (m) => console.warn(`[captions] ${m}`))) : words;
   await writeFile(path.join(dir, "overlay.ass"), buildAss(assEdl, captionWords, { introBox: intro?.box ?? null }), "utf8");
 
   const n = segFiles.length;
@@ -309,21 +356,22 @@ export async function renderEdl(
   // Sound design: an effect for each thing that happens on screen (cuts, zooms, B-roll, text, emojis, numbers) and
   // for the odd word worth underlining. A designed look brings a sound for every beat it draws.
   let hasSfx = false;
-  const sfxStart = performance.now();
   if (edl.sfx !== false) {
-    const events = designSound({ edl, lookEvents: look?.sfx });
-    const vibe = edl.vibe ?? (edl.talking ? "talking" : "hype");
-    const mixed = await writeSfxTrack(events, T, path.join(dir, "sfx.wav"), {
-      seed: Math.round(T * 1000) + edl.shots.length,
-      speech: speechSpans(words),
-      // Music-driven edits have no voice to sit under: effects come up to meet the music.
-      busDb: PALETTES[vibe].bus + (edl.music && !edl.talking ? 2 : 0),
+    part("final", 0, "Adding the sound effects");
+    await stage("sfx", async () => {
+      const events = designSound({ edl, lookEvents: look?.sfx });
+      const vibe = edl.vibe ?? (edl.talking ? "talking" : "hype");
+      const mixed = await writeSfxTrack(events, T, path.join(dir, "sfx.wav"), {
+        seed: Math.round(T * 1000) + edl.shots.length,
+        speech: speechSpans(words),
+        // Music-driven edits have no voice to sit under: effects come up to meet the music.
+        busDb: PALETTES[vibe].bus + (edl.music && !edl.talking ? 2 : 0),
+      });
+      hasSfx = mixed.written;
+      edl.sfxLog = mixed.placed;
+      console.log(`[sfx] ${mixed.placed.length} effects`);
     });
-    hasSfx = mixed.written;
-    edl.sfxLog = mixed.placed;
-    console.log(`[sfx] ${mixed.placed.length} effects`);
   }
-  timings.sfx = Math.round(performance.now() - sfxStart);
   const args: string[] = [];
   // Shots and cutaways may sit in the project's render cache, outside this folder.
   for (const f of segFiles) args.push("-i", path.relative(dir, f));
@@ -470,26 +518,38 @@ export async function renderEdl(
   const tap = opts.qc ? qcGraph("[vqc]", null, opts.qc.stills, true) : null;
   const tapped = tap && [...args, "-filter_complex", [...graph, `${vo}${LIMITED_RANGE},split=2[vout][vqc0]`, `[vqc0]trim=duration=${n3(T)}[vqc]`, ...tap.graph].join(";"), ...encode, ...tap.outputs];
 
-  const finalStart = performance.now();
   // Kept with the job's files, so a slow or broken final pass can be run again by hand.
   await writeFile(path.join(dir, "final-args.json"), JSON.stringify(tapped ?? plain));
-  let qcLog: string | undefined;
-  if (tapped) {
-    qcLog = await ffmpeg(tapped, { cwd: dir }).then(
+  part("final", 0, "Putting it all together");
+  const qcLog = await stage("final", async (tick): Promise<string | undefined> => {
+    // The status counts the seconds of video written, from FFmpeg's frame count (its own clock is the slowest of the
+    // pass's outputs, and steps back near the end). Each attempt counts from zero.
+    const counter = () => {
+      let at = 0;
+      return ({ frame, time }: FfmpegProgress) => {
+        const sec = frame !== null ? frame / edl.fps : time;
+        if (sec === null) return;
+        at = Math.min(T, Math.max(at, sec));
+        tick(Math.round(at * 10) / 10, Math.round(T * 10) / 10);
+        part("final", at / T, `Putting it all together (${Math.floor(at)} of ${Math.round(T)} s)`);
+      };
+    };
+    if (!tapped) {
+      await ffmpeg(plain, { cwd: dir, onProgress: counter() });
+      return undefined;
+    }
+    return ffmpeg(tapped, { cwd: dir, onProgress: counter() }).then(
       (r) => r.stderr,
       async (e: unknown) => {
         // A stopped job stays stopped. Anything else: the video matters more than measuring it here, so render it
         // plainly and let the quality check decode the file as before.
         if (!(e instanceof CommandError) || / (stopped|not started|failed to start): /.test(e.message)) throw e;
         console.warn(`[render] final pass failed with the quality tap, rendering without it: ${e.message.trim().split(/\r?\n/).slice(-2).join(" ").slice(0, 300)}`);
-        await ffmpeg(plain, { cwd: dir });
+        await ffmpeg(plain, { cwd: dir, onProgress: counter() });
         return undefined;
       },
     );
-  } else {
-    await ffmpeg(plain, { cwd: dir });
-  }
-  timings.final = Math.round(performance.now() - finalStart);
-  onProgress?.(edl.shots.length + 1, edl.shots.length + 1);
+  });
+  part("final", 1);
   return { output: path.resolve(output), duration: T, timings, qcLog };
 }

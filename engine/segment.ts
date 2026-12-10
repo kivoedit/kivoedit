@@ -581,6 +581,8 @@ export async function personMatte(
     cuts?: number[];
     memo?: MatteMemo;
     srcFps?: number;
+    /** After each frame: how many of the matte's frames are done. */
+    onFrame?: (done: number, total: number) => void;
   },
 ): Promise<Matte> {
   const { ort, s } = await getSession();
@@ -613,6 +615,7 @@ export async function personMatte(
     if (!steady) writeSync(out, alpha);
     else for (const a of steady.push(alpha, rgb, cutAt.has(index))) writeSync(out, a);
     index++;
+    opts.onFrame?.(index, total);
   };
   // With a memo: each matte frame from the first video frame in its stretch that lies a whole number of stretches into
   // its shot, so the frames picked from a shot don't depend on where the shot sits in the video.

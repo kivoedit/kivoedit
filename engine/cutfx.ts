@@ -4,6 +4,7 @@ import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { matteAvailable, MatteMemo, matteSize, personMatte, type Matte, type MatteFrames, type MatteShape } from "./segment";
+import { Shares, stepTimer, type Report } from "./steps";
 import { cutTimes, shotJoinList } from "./timeline";
 import { shotDuration, type EDL } from "./types";
 
@@ -175,22 +176,22 @@ interface Saved {
   judged: number;
 }
 
-/** `cache`: where the matte is kept between versions, and the key of the cut it was made from (see prepareLook). */
-export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }): Promise<PreparedCutFx> {
+/**
+ * `cache`: where the matte is kept between versions, and the key of the cut it was made from (see prepareLook).
+ * `report`: the steps (join, judge, matte) and how far along it is.
+ */
+export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }, report: Report = {}): Promise<PreparedCutFx> {
   if (!matteAvailable()) throw new Error("the person model isn't installed (assets/models/modnet.onnx)");
   const wantOutline = Boolean(edl.fx?.outline) && outlineBeats(edl).length > 0;
   const windows = edl.fx?.clones ? cloneWindows(edl) : [];
   if (!wantOutline && !windows.length) throw new Error("no beat or drop to put them on");
   const pieces = shotPieces(edl).filter(([a, b]) => wantOutline || windows.some(([wa, wb]) => wa < b && wb > a));
   const timings: Record<string, number> = {};
-  const t = async <T>(name: string, fn: () => Promise<T>) => {
-    const t0 = performance.now();
-    try {
-      return await fn();
-    } finally {
-      timings[name] = Math.round(performance.now() - t0);
-    }
-  };
+  const t = stepTimer(timings, report.onStep);
+  const shares = new Shares<"join" | "judge" | "matte">({ join: 1, judge: 25, matte: 74 });
+  const moved = (part: "join" | "judge" | "matte", done: number, total: number, what: string) =>
+    report.onProgress?.(shares.set(part, done / Math.max(1, total)), `${what} (${Math.round((done / Math.max(1, total)) * 100)}%)`);
+  const forWhat = wantOutline && windows.length ? "the outline and trail" : wantOutline ? "the outline" : "the trail";
   const D = edl.duration;
   const clean = await t("join", () => joinShots(edl, segFiles, dir));
   // The same cut gives the same matte: a new version that only changes text, music or graphics reuses it.
@@ -214,13 +215,44 @@ export async function prepareCutFx(edl: EDL, segFiles: string[], dir: string, ca
     try {
       // 1. A quick look, three frames a second, to judge every shot.
       const seen: MatteFrames = new Map();
-      const look = await t("judge", () => personMatte(clean, path.join(dir, `cutfx-look-${key}.mkv`), { ...size, fps: 3, ranges: pieces, stats: true, keep: seen, memo, srcFps: edl.fps, cuts }));
+      const look = await t("judge", (tick) =>
+        personMatte(clean, path.join(dir, `cutfx-look-${key}.mkv`), {
+          ...size,
+          fps: 3,
+          ranges: pieces,
+          stats: true,
+          keep: seen,
+          memo,
+          srcFps: edl.fps,
+          cuts,
+          onFrame: (d, n) => {
+            tick(d, n);
+            moved("judge", d, n, "Finding the shots you're in");
+          },
+        }),
+      );
       const verdict = judgeShots(look.frames ?? [], pieces);
       if (!verdict.ranges.length) throw new Error(`no shot with a clear person in it (${pieces.length} judged)`);
       // 2. The matte proper, only where something will be drawn.
       const draw = wantOutline ? verdict.ranges : within(windows, verdict.ranges);
       if (!draw.length) throw new Error("the trail's shots have no clear person in them");
-      const { pictures, ...made } = await t("matte", () => personMatte(clean, path.join(dir, "cutfx-matte.mkv"), { ...size, fps: 15, ranges: draw, fill: true, known: seen, steady: true, cuts, memo, srcFps: edl.fps }));
+      const { pictures, ...made } = await t("matte", (tick) =>
+        personMatte(clean, path.join(dir, "cutfx-matte.mkv"), {
+          ...size,
+          fps: 15,
+          ranges: draw,
+          fill: true,
+          known: seen,
+          steady: true,
+          cuts,
+          memo,
+          srcFps: edl.fps,
+          onFrame: (d, n) => {
+            tick(d, n);
+            moved("matte", d, n, `Cutting you out for ${forWhat}`);
+          },
+        }),
+      );
       matteReused = memo.hits;
       if (memo.added) {
         const base = path.join(memoTmp, "cutfx-memo");

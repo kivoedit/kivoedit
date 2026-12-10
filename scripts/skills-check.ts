@@ -20,7 +20,7 @@ import { platformsFor } from "../engine/platforms";
 import { applyPatch, parseInstruction, quickTweaks } from "../engine/plan-revise";
 import { composeEdits, cutOnBeats } from "../engine/derive";
 import { instantEdit } from "../engine/instant";
-import { inspectRender, type QcReport, type QcStatus } from "../engine/qc";
+import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
 import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
@@ -51,6 +51,7 @@ import { emojiAvailable } from "../engine/emoji-files";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl } from "../engine/render";
+import { mergeStep, Shares, stepTimer, within, type JobFacts, type JobStep } from "../engine/steps";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
 import { ffExpr } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
@@ -193,13 +194,54 @@ await test("platforms", () => {
 
 /* ------------------------------ A real edit, start to finish, with no AI ------------------------------ */
 let edl: EDL | null = null;
+await test("steps.record", async () => {
+  // A job's steps (engine/steps.ts): reported as they start, move and end, kept as one record each; a failed one says
+  // so; a later take's steps stay apart; the bar's shares never move back.
+  const rec: JobStep[] = [];
+  let reports = 0;
+  const timings: Record<string, number> = {};
+  const t = stepTimer(
+    timings,
+    within((s) => {
+      reports++;
+      mergeStep(rec, s);
+    }, "render."),
+  );
+  await t("shots", async (tick) => {
+    tick(1, 2);
+    tick(2, 2);
+  });
+  await t("look", async () => {
+    throw new Error("no person in the frames");
+  }).catch(() => undefined);
+  assert(rec.length === 2, `expected 2 steps, got ${rec.length}: ${rec.map((s) => s.k).join(", ")}`);
+  const [shots, look] = rec as [JobStep, JobStep];
+  assert(shots.k === "render.shots" && shots.done === 2 && shots.total === 2 && shots.e !== undefined && shots.e >= shots.s && !shots.failed, `shots: ${JSON.stringify(shots)}`);
+  assert(look.k === "render.look" && look.failed && look.e !== undefined, `look: ${JSON.stringify(look)}`);
+  assert("shots" in timings && "look" in timings, "the steps' times are missing");
+  mergeStep(rec, { ...shots, take: 1 });
+  assert(rec.length === 3, "a later take's step replaced the first take's");
+  const shares = new Shares<"a" | "b" | "c">({ a: 1, b: 3 });
+  const seen = [shares.set("a", 0.5), shares.set("c", 1), shares.set("b", 1), shares.set("a", 0.2), shares.set("a", 1)];
+  const want = [0.125, 0.125, 0.875, 0.875, 1];
+  assert(seen.every((v, i) => Math.abs(v - want[i]!) < 1e-9), `the shares went ${seen.join(", ")}, expected ${want.join(", ")}`);
+  return `2 steps from ${reports} reports, the failed one marked, takes kept apart; shares ${seen.map((v) => v.toFixed(2)).join(" → ")}`;
+});
+
 await test("e2e.edit", async () => {
   const beep = "sine=frequency=220:beep_factor=4:sample_rate=48000";
   const sources = [await clip("src-a", "testsrc2=size=1280x720:rate=30", beep), await clip("src-b", "mandelbrot=size=1280x720:rate=30", beep), await clip("src-c", "smptehdbars=size=1280x720:rate=30", beep)];
+  // What the status screen gets as it runs: the steps, the progress and the facts its time depends on.
+  const steps: JobStep[] = [];
+  const pcts: number[] = [];
+  const facts: JobFacts = {};
   const r = await runEdit({
     files: sources,
     jobDir: path.join(dir, "job"),
     options: { vibe: "hype", length: 8, animation: "medium", captions: { enabled: false, style: "bold" }, music: "auto", resolution: "720p" },
+    onStep: (s) => mergeStep(steps, s),
+    onProgress: (p) => pcts.push(p.pct),
+    onFacts: (f) => Object.assign(facts, f),
   });
   edl = r.edl;
   assert(existsSync(r.output), "no output file");
@@ -209,7 +251,23 @@ await test("e2e.edit", async () => {
   assert(qc.status !== "fail", `quality check failed: ${qc.checks.filter((c) => c.status === "fail").map((c) => `${c.id} (${c.detail})`).join(", ")}`);
   assert(qc.measured.width === 720 && qc.measured.height === 1280, `expected 720×1280, got ${qc.measured.width}×${qc.measured.height}`);
   const warns = qc.checks.filter((c) => c.status === "warn").map((c) => c.id);
-  return `${r.edl.shots.length} shots, ${r.edl.duration.toFixed(1)} s, ${r.edl.music ? "library music" : "no music"}, ${qc.measured.lufs?.toFixed(1)} LUFS, QC ${qc.status}${warns.length ? ` (${warns.join(", ")})` : ""}`;
+  const unended = steps.filter((s) => s.e === undefined || s.failed);
+  assert(!unended.length, `steps that didn't end cleanly: ${unended.map((s) => s.k).join(", ")}`);
+  for (const k of ["ingest", "plan", "render", "render.shots", "render.final", "qc"]) assert(steps.some((s) => s.k === k), `no "${k}" step among ${steps.map((s) => s.k).join(", ")}`);
+  const fin = steps.find((s) => s.k === "render.final")!;
+  assert(fin.total && fin.done !== undefined && fin.done >= fin.total * 0.9, `FFmpeg's progress reached ${fin.done} of ${fin.total} s in the final pass`);
+  assert(pcts.every((p, i) => i === 0 || p >= pcts[i - 1]! - 1e-9) && pcts.at(-1) === 1, `the progress went ${pcts.map((p) => p.toFixed(2)).join(" ")}`);
+  assert(Math.abs((facts.inputSeconds ?? 0) - 15) < 0.5, `footage reported as ${facts.inputSeconds} s, not 15`);
+  assert(facts.outputSeconds !== undefined && Math.abs(facts.outputSeconds - r.edl.duration) < 0.01 && facts.profile?.shots === r.edl.shots.length, `planned video reported as ${JSON.stringify(facts)}`);
+  // The final pass grows the timeline strip as the shots go by: the last one it wrote must show every shot, like the
+  // strip made from the finished file (which differs only by the H.264 encode).
+  assert(r.stills?.strip, "the final pass made no timeline strip");
+  const ref = path.join(dir, "strip-ref.jpg");
+  await ffmpeg(["-v", "error", "-i", r.output, "-an", "-vf", `fps=10,${stripFilter(stripPlan(r.edl)!)}`, "-frames:v", "1", "-q:v", "5", "-update", "1", ref]);
+  const cmp = await ffmpeg(["-i", r.stills!.strip!.file, "-i", ref, "-lavfi", "[0][1]psnr", "-f", "null", "-"]);
+  const psnr = /average:(inf|[\d.]+)/.exec(cmp.stderr)?.[1];
+  assert(psnr && (psnr === "inf" || Number(psnr) > 25), `the strip from the final pass doesn't match the file (PSNR ${psnr})`);
+  return `${r.edl.shots.length} shots, ${r.edl.duration.toFixed(1)} s, ${r.edl.music ? "library music" : "no music"}, ${qc.measured.lufs?.toFixed(1)} LUFS, QC ${qc.status}${warns.length ? ` (${warns.join(", ")})` : ""}; ${steps.length} steps, ${pcts.length} progress reports, strip ${psnr === "inf" ? "identical" : `${Number(psnr).toFixed(1)} dB`}`;
 });
 
 await test("fx.velocity", async () => {

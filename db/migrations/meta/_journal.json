@@ -43,6 +43,13 @@
       "when": 1796774916107,
       "tag": "0005_live_preview",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796936134539,
+      "tag": "0006_job_steps",
+      "breakpoints": true
     }
   ]
 }

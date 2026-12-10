@@ -454,8 +454,9 @@ const run = limiter(1);
 /**
  * Draw layers. Each job gets its file (`out`), its rows (`y`) and how many frames were captured. One drawing at a time
  * (the cut-out runs alongside on a small server), a page's drawings one after another so each page loads once.
+ * `onDrawn` hears of each finished one.
  */
-export function renderLayers(jobs: LayerJob[]): Promise<LayerStats[]> {
+export function renderLayers(jobs: LayerJob[], onDrawn?: (done: number, total: number) => void): Promise<LayerStats[]> {
   if (!jobs.length) return Promise.resolve([]);
   return run(() =>
     withChrome(async (c) => {
@@ -463,9 +464,11 @@ export function renderLayers(jobs: LayerJob[]): Promise<LayerStats[]> {
       const ids = jobs.map((j) => pageOf(j).id);
       const order = jobs.map((_, i) => i).sort((a, b) => (ids[a]! < ids[b]! ? -1 : ids[a]! > ids[b]! ? 1 : a - b));
       const done: Array<{ captured: number; y: number }> = new Array(jobs.length);
+      let n = 0;
       for (const i of order) {
         throwIfJobAborted();
         done[i] = await drawJob(c, jobs[i]!);
+        onDrawn?.(++n, jobs.length);
       }
       const ms = Math.round(performance.now() - t0);
       return jobs.map((j, i) => ({ frames: frameCount(j), captured: done[i]!.captured, ms, y: done[i]!.y }));

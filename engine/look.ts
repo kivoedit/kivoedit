@@ -8,6 +8,7 @@ import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "
 import { renderLayers, type LayerJob } from "./html-layer";
 import { cleanMatte, matteAvailable, MatteFrames, MatteMemo, matteSize, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
+import { Shares, stepTimer, type Report } from "./steps";
 import { cutTimes, shotJoinList } from "./timeline";
 import type { EDL, Graphic } from "./types";
 
@@ -171,9 +172,10 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
 
 /**
  * `cache`: where mattes and drawings are kept between versions, and the key of the cut they were made from
- * (renderEdl: a hash of every shot's render inputs).
+ * (renderEdl: a hash of every shot's render inputs). `report`: the look's steps (join, probe, matte, draw) and how far
+ * along it is.
  */
-export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }): Promise<PreparedLook> {
+export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cache: { dir: string; cut: string }, report: Report = {}): Promise<PreparedLook> {
   const look = edl.design;
   if (!look) throw new Error("no look on this edit");
   // Edits saved before a look was retired keep their name; they render with the classic graphics.
@@ -182,20 +184,25 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const info = DESIGN_INFO[look];
   const always = info.matte === "always";
   const timings: Record<string, number> = {};
-  const t = async <T>(name: string, fn: () => Promise<T>) => {
-    const t0 = performance.now();
-    try {
-      return await fn();
-    } finally {
-      timings[name] = Math.round(performance.now() - t0);
-    }
+  const t = stepTimer(timings, report.onStep);
+  // How far along the look is: the quick look for the head, then the cut-out with the drawings alongside it. What the
+  // cache already has counts as done. While the cut-out runs, the drawings move the bar but not the words.
+  const shares = new Shares<"join" | "probe" | "matte" | "draw">({ join: 1, probe: 12, matte: 60, draw: 27 });
+  let doing = "Getting the look ready";
+  let cutting = false;
+  let drawing = false;
+  const moved = (part: "join" | "probe" | "matte" | "draw", f: number, what?: string) => {
+    if (what) doing = what;
+    report.onProgress?.(shares.set(part, f), doing);
   };
+  const pct = (done: number, total: number) => `${Math.round((done / Math.max(1, total)) * 100)}%`;
 
   // 1. The edit without captions or graphics, as one file (the shots share codec settings, so they join without a re-encode).
   const list = path.join(dir, "look-list.txt");
   await writeFile(list, shotJoinList(segFiles, edl.shots, edl.fps, (f) => path.relative(dir, f).replace(/\\/g, "/")), "utf8");
   const clean = path.join(dir, "look-clean.mp4");
   await t("join", () => ffmpeg(["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.basename(list), "-c", "copy", "-an", path.basename(clean)], { cwd: dir }));
+  moved("join", 1, "Finding you in the frame");
 
   const plan0 = designData(edl, look, null);
   if (!plan0.beats.length && !info.set && !info.loop) throw new Error("no key phrases to put behind the person");
@@ -227,7 +234,20 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     const memo = await openMemo("look-memo-probe", undefined, false);
     let p: Matte;
     try {
-      p = await t("probe", () => personMatte(clean, path.join(dir, "look-probe.mkv"), { ...size, fps: probeFps(edl.duration), keep: frames, memo, srcFps: edl.fps, cuts }));
+      p = await t("probe", (tick) =>
+        personMatte(clean, path.join(dir, "look-probe.mkv"), {
+          ...size,
+          fps: probeFps(edl.duration),
+          keep: frames,
+          memo,
+          srcFps: edl.fps,
+          cuts,
+          onFrame: (d, n) => {
+            tick(d, n);
+            moved("probe", d / n, `Finding you in the frame (${pct(d, n)})`);
+          },
+        }),
+      );
       await keepMemo(memo, "look-memo-probe", p.pictures);
     } finally {
       memo.close();
@@ -241,6 +261,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     probe = { head: heads.length ? quantHead(medianHead(heads)) : p.head ? quantHead(p.head) : null, coverage: p.coverage, heads };
     await jsonIntoCache(cache.dir, `${probeName}.json`, probe);
   }
+  moved("probe", 1);
   if (probe.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
 
   // 3. The cut-out: the whole video (a new background goes behind the person), or only while a word is behind them.
@@ -257,20 +278,36 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
   const matteP: Promise<Matte> = cached
     ? Promise.resolve(cached)
-    : t("matte", async () => {
+    : t("matte", async (tick) => {
         const memo = await openMemo(memoName, matteOpts.side, Boolean(matteOpts.clean));
+        cutting = true;
         try {
-          const { pictures, ...m } = await personMatte(clean, path.join(dir, "look-matte.mkv"), { ...size, fps, ...(ranges ? { ranges } : {}), ...matteOpts, steady: true, cuts, memo, srcFps: edl.fps });
+          const { pictures, ...m } = await personMatte(clean, path.join(dir, "look-matte.mkv"), {
+            ...size,
+            fps,
+            ...(ranges ? { ranges } : {}),
+            ...matteOpts,
+            steady: true,
+            cuts,
+            memo,
+            srcFps: edl.fps,
+            onFrame: (d, n) => {
+              tick(d, n);
+              moved("matte", d / n, `Cutting you out (${pct(d, n)})`);
+            },
+          });
           await keepMemo(memo, memoName, pictures);
           matteReused = memo.hits;
           const file = await fileIntoCache(cache.dir, `${matteName}.mkv`, m.file);
           await jsonIntoCache(cache.dir, `${matteName}.json`, { ...m, file });
           return { ...m, file };
         } finally {
+          cutting = false;
           memo.close();
         }
       });
   matteP.catch(() => undefined);
+  void matteP.then(() => moved("matte", 1, drawing ? "Drawing the look" : undefined), () => undefined);
 
   // 4. The drawings, in Chrome on a transparent background while the cut-out runs. Any already in the cache are reused.
   const { drawings, beats: beatAt, setName, loops: loopNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
@@ -286,7 +323,18 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   );
   const missing = drawings.filter((d) => !found.has(d.name));
   const jobs: LayerJob[] = missing.map((d) => ({ ...d.job, out: path.join(dir, `${d.name}.${d.ext}`) }));
-  const [matte, stats] = await Promise.all([matteP, jobs.length ? t("draw", () => renderLayers(jobs)) : Promise.resolve([])]);
+  if (!jobs.length) moved("draw", 1);
+  drawing = jobs.length > 0;
+  const drawn = jobs.length
+    ? t("draw", (tick) =>
+        renderLayers(jobs, (d, n) => {
+          tick(d, n);
+          drawing = d < n;
+          moved("draw", d / n, cutting ? undefined : `Drawing the look (${d} of ${n})`);
+        }),
+      )
+    : Promise.resolve([]);
+  const [matte, stats] = await Promise.all([matteP, drawn]);
   await rm(memoTmp, { recursive: true, force: true }).catch(() => undefined);
   await Promise.all(
     missing.map(async (d, i) => {

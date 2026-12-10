@@ -18,6 +18,8 @@ export interface RunOptions {
   timeoutMs?: number;
   /** Stops the command (SIGKILL). Defaults to the running job's signal (engine/abort.ts), so a job past its deadline leaves no process behind. */
   signal?: AbortSignal;
+  /** Sees the command's output as it comes. */
+  onStdout?: (chunk: string) => void;
 }
 
 /** Run a command without a shell (no quoting/escaping problems on Windows or Linux). */
@@ -41,6 +43,7 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
     child.stderr.setEncoding("utf8");
     child.stdout.on("data", (d: string) => {
       stdout += d;
+      opts.onStdout?.(d);
     });
     child.stderr.on("data", (d: string) => {
       stderr += d;
@@ -69,8 +72,49 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
   });
 }
 
-export function ffmpeg(args: string[], opts: RunOptions = {}) {
-  return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", ...args], { timeoutMs: 20 * 60_000, ...opts });
+/** One of FFmpeg's -progress reports. */
+export interface FfmpegProgress {
+  /** Frames of the first video output written so far: the steady measure of a render. */
+  frame: number | null;
+  /**
+   * How far into the output FFmpeg is, in seconds. It is the slowest of the outputs still open, so with several outputs
+   * it can stay N/A for most of the pass or step back near its end.
+   */
+  time: number | null;
+}
+
+export interface FfmpegOptions extends RunOptions {
+  /** FFmpeg's -progress report (on stdout): about twice a second, and once more at the end. */
+  onProgress?: (p: FfmpegProgress) => void;
+}
+
+export function ffmpeg(args: string[], opts: FfmpegOptions = {}) {
+  const { onProgress, ...run } = opts;
+  if (!onProgress) return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", ...args], { timeoutMs: 20 * 60_000, ...run });
+  let rest = "";
+  let report: FfmpegProgress = { frame: null, time: null };
+  return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", ...args], {
+    timeoutMs: 20 * 60_000,
+    ...run,
+    onStdout: (d) => {
+      run.onStdout?.(d);
+      const lines = (rest + d).split("\n");
+      rest = lines.pop() ?? "";
+      // A report is a block of key=value lines that ends with progress=continue (or progress=end).
+      for (const line of lines) {
+        const eq = line.indexOf("=");
+        const key = line.slice(0, eq);
+        const value = line.slice(eq + 1).trim();
+        if (key === "frame" && /^\d+$/.test(value)) report.frame = Number(value);
+        // out_time_us, or out_time_ms in older builds (microseconds too, despite the name); N/A before the first frame.
+        else if ((key === "out_time_us" || key === "out_time_ms") && /^\d+$/.test(value)) report.time = Number(value) / 1e6;
+        else if (key === "progress") {
+          onProgress(report);
+          report = { frame: null, time: null };
+        }
+      }
+    },
+  });
 }
 
 /** Quote an FFmpeg filter expression: wrap in single quotes and escape commas (tested on FFmpeg 9). */
