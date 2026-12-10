@@ -6,16 +6,17 @@ import { cx } from "./ui";
 
 /* ---------------- brand ---------------- */
 
-/** KivoEdit mark: an "E" built from three timeline clips, with a pink playhead dot. */
-export function LogoMark({ className, dark }: { className?: string; dark?: boolean }) {
+/** KivoEdit mark: an "E" built from three timeline clips, with a playhead dot. `invert`: white tile for dark backgrounds. */
+export function LogoMark({ className, dark, invert }: { className?: string; dark?: boolean; invert?: boolean }) {
+  const [tile, ink] = invert ? ["#fff", "#0c0c0c"] : ["#0c0c0c", "#fff"];
   return (
     // Solid design.md colours (no gradient, so no shared SVG id that a hidden copy of the logo could break).
     <svg viewBox="0 0 32 32" className={cx("size-7", className)} aria-hidden data-tone={dark ? "on-light" : "brand"}>
-      <rect width="32" height="32" rx="9" fill="#0c0c0c" />
-      <rect x="8" y="8" width="16" height="4.2" rx="2.1" fill="#fff" />
-      <rect x="8" y="13.9" width="10.5" height="4.2" rx="2.1" fill="#fff" />
-      <circle cx="22.4" cy="16" r="2.3" fill="#fff" />
-      <rect x="8" y="19.8" width="16" height="4.2" rx="2.1" fill="#fff" />
+      <rect width="32" height="32" rx="9" fill={tile} />
+      <rect x="8" y="8" width="16" height="4.2" rx="2.1" fill={ink} />
+      <rect x="8" y="13.9" width="10.5" height="4.2" rx="2.1" fill={ink} />
+      <circle cx="22.4" cy="16" r="2.3" fill={ink === "#fff" ? ink : "#0075fd"} />
+      <rect x="8" y="19.8" width="16" height="4.2" rx="2.1" fill={ink} />
     </svg>
   );
 }
@@ -215,7 +216,7 @@ function PosterArt({ vibe }: { vibe: Vibe }) {
 
 export function CaptionSample({ styleId, words, active = 1, size = 1, className }: { styleId: CaptionStyleId; words: string[]; active?: number; size?: number; className?: string }) {
   const s = CAPTION_STYLES[styleId];
-  const family = s.family ? `"${s.family}", var(--font-display)` : s.font === "serif" ? "var(--font-serif)" : "var(--font-display)";
+  const family = s.family ? `"${s.family}", var(--font-sans)` : s.font === "serif" ? "var(--font-serif)" : "var(--font-sans)";
   const base: CSSProperties = {
     fontFamily: family,
     fontWeight: s.family ? 400 : s.bold ? 800 : 400,

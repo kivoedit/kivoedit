@@ -568,7 +568,7 @@ function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { ap
                 onChange={(e) => actions.updateGraphic(g.key, { value: e.target.value })}
                 aria-label="Number"
                 placeholder="e.g. 10K, $5,000, 73%"
-                className="h-9 w-full rounded-lg border border-edge bg-night px-2.5 font-display text-sm font-bold text-snow outline-none focus:border-snow/50"
+                className="h-9 w-full rounded-lg border border-edge bg-night px-2.5 font-sans text-sm font-bold text-snow outline-none focus:border-snow/50"
               />
             )}
             {g.type !== "progress" && (

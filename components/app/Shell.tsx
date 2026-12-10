@@ -203,6 +203,7 @@ function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; on
   const usageLabel = `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : "free videos left"}`;
   const signOut = async () => {
     await authClient.signOut();
+    document.cookie = "kivo_in=; Max-Age=0; path=/"; // the signed-in hint for cached pages (proxy.ts)
     router.push("/");
     router.refresh();
   };

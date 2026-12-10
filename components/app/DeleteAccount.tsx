@@ -24,6 +24,7 @@ export function DeleteAccount({ email, paid }: { email: string; paid: boolean })
     try {
       await api("/api/account", { method: "DELETE", body: { confirm: typed.trim() } });
       await authClient.signOut().catch(() => undefined);
+      document.cookie = "kivo_in=; Max-Age=0; path=/"; // the signed-in hint for cached pages (proxy.ts)
       window.location.href = "/";
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't delete your account. Please try again.");

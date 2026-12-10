@@ -84,6 +84,20 @@ is 2G; the visitor asked for reduced motion; or the address has `?lite=1` (for t
 behind glass, endless animation and the mascots' body motion. Safari reports no memory, so iPhones count as full,
 and the full tier is built to stay light too.
 
+On the new site (`app/(site)`, `components/site`), lite pages also show the scroll story as a plain sentence and play
+videos only when tapped. Everywhere, at most 6 videos play at once (`LoopVideo`), each loads its file only when it is
+about to scroll into view, and each pauses off screen.
+
+## Speed budget
+
+- **Showcase loops** (`public/showcase`, listed in `lib/showcase.json`): 720×1280, 30 fps, at most 10 s and 1.2 MB.
+  **Posters**: 540×960 JPEG, at most 40 KB.
+- `npm run build` checks both first (`prebuild` runs `scripts/web-media.ts --check`) and stops if a file is over.
+  `npx tsx scripts/web-media.ts --fix` re-encodes what's over, in place, and `npm run showcase` encodes new loops the
+  same way (two-pass H.264 sized to the budget).
+- **Pages**: the marketing pages are cached (no session read on the server: the nav reads the `kivo_in` hint cookie
+  before paint), the first screen aims at about 300 KB in total with fonts, and no video downloads before it's needed.
+
 ## States
 
 - **Composer**: idle → uploading (per-file progress) → starting → redirect. Errors sit under the field; plan

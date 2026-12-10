@@ -33,6 +33,9 @@ export function canSignUp(email: string): boolean {
   return allowed.some((entry) => (entry.startsWith("@") ? entry === domain : entry === address));
 }
 
+/** Listed in FOUNDER_EMAILS, whether or not checkout is on (for previews of unreleased pages; limits use isFounder). */
+export const isFounderEmail = (email: string | null | undefined): boolean => Boolean(email) && list("FOUNDER_EMAILS").includes(norm(email!));
+
 /** A founder: listed in FOUNDER_EMAILS, while checkout is off. Once checkout is on, founders get the plan they pay for. */
 export function isFounder(email: string | null | undefined): boolean {
   if (!email || billingEnabled()) return false;

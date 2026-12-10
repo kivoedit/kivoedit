@@ -11,7 +11,7 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
   {
     group: "Product",
     q: "Can I fully edit a video in minutes with KivoEdit?",
-    a: "Yes. Upload your raw clips, pick a template or let the AI decide, and KivoEdit cuts the best moments, adds captions word by word, music on the beat, a hook and motion graphics. A finished video is usually ready in about 2 minutes, and you can still change anything after: by chatting, or by hand on the timeline.",
+    a: "Yes. Upload your raw clips, pick a template or let the AI decide, and KivoEdit cuts the best moments, adds captions word by word, music on the beat, a hook and motion graphics. A finished video is usually ready in a few minutes (styles that cut you out of the background take longer), and you can still change anything after: by chatting, or by hand on the timeline.",
   },
   {
     group: "Product",
@@ -19,7 +19,7 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
     a: "No. There is no timeline to learn and no preset to set up: you bring the footage and say what you want in plain words. If you like editing by hand, the timeline editor is there too, to trim and move shots and change text, captions and music.",
   },
   { group: "Product", q: "What footage works best?", a: `Normal phone clips — workouts, trips, food, nights out, day-in-the-life, talking to camera. Vertical or horizontal, with or without speech. Up to ${maxClipsPaid()} clips per video on paid plans (${maxClipsFree()} on Free), or paste a Google Drive, Dropbox or direct video link.` },
-  { group: "Product", q: "How long does an edit take?", a: "About 2 minutes for a short video once your clips finish uploading; longer videos take longer. Changes from the chat are faster, because KivoEdit has already watched your footage." },
+  { group: "Product", q: "How long does an edit take?", a: "A few minutes for a short video once your clips finish uploading; longer videos take longer. Styles that cut you out of the background, like Text behind you or Halo, take the longest: often 5 to 15 minutes for a 30-second video. You can leave the page while it edits. Changes from the chat are faster, because KivoEdit has already watched your footage." },
   { group: "Product", q: "Can I change the edit after it's made?", a: "As much as you like. In the chat, ask for anything you'd tell an editor: “make it 20 seconds”, “more zooms”, “start with the sunset”, “add a hook”, “no captions”, “switch to square”, “calmer music”. Or open the timeline and change it by hand. Every change becomes a new version, so you can always go back." },
   { group: "Product", q: "Can it edit videos with no one talking, like car or gym edits?", a: "Yes. The viral edit templates (Car edit, Velocity edit, Beat drop, Gym edit) cut your footage to the beat of the music with speed ramps into slow motion, flashes, camera shakes and a colour grade. No face or voice needed." },
   { group: "Product", q: "Can it turn a long video into Shorts?", a: "Yes. Choose “Long video → Shorts”, drop one podcast, interview or vlog and pick 2 to 5 Shorts. Each one is a different moment that stands on its own, vertical, cut tight and captioned. Each Short counts as one video." },
