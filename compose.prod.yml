@@ -26,7 +26,16 @@ services:
       - web
 
   web:
-    build: .
+    build:
+      context: .
+      # Public values only (Dockerfile, build stage): never secrets.
+      args:
+        APP_URL: ${APP_URL:-}
+        SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+        LEGAL_ENTITY: ${LEGAL_ENTITY:-}
+        LEGAL_ADDRESS: ${LEGAL_ADDRESS:-}
+        LEGAL_JURISDICTION: ${LEGAL_JURISDICTION:-}
+        SIGNUP_OPEN: ${SIGNUP_OPEN:-}
     image: volt-app:${APP_TAG:-latest}
     restart: unless-stopped
     env_file: .env.production

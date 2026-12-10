@@ -12,6 +12,10 @@ RUN npm ci --no-audit --no-fund
 
 # ---- build the Next.js app ----
 FROM deps AS build
+# Public values that cached pages (the new home page) render at build time; compose.prod.yml fills them from
+# .env.production. They re-render with the server's own settings every 10 minutes, so these only matter right after a
+# deploy. Never pass secrets here: build args stay readable in the image history.
+ARG APP_URL SUPPORT_EMAIL LEGAL_ENTITY LEGAL_ADDRESS LEGAL_JURISDICTION SIGNUP_OPEN
 COPY . .
 RUN npm run build
 # Sound effects: SFX Kit by Wyzowl (CC0), pinned and checksummed. Without it the engine falls back to its built-in sounds.

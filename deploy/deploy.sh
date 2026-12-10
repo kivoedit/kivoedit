@@ -2,8 +2,8 @@
 # Build and (re)start KivoEdit from the commit checked out in /opt/kivoedit:  sudo bash deploy/deploy.sh
 #
 # The server can't reach GitHub, so code arrives by push (docs/DEPLOY.md, "Updating"):
-#   git push kivoedit-vps:/opt/kivoedit <commit>:refs/heads/deploy
-#   ssh kivoedit-vps 'cd /opt/kivoedit && git merge --ff-only deploy'
+#   git push kivoedit-vps:/opt/kivoedit <commit>:refs/heads/next-deploy
+#   ssh kivoedit-vps 'cd /opt/kivoedit && git merge --ff-only next-deploy'
 #
 # What it does:
 #   1. builds volt-app:<commit> while the old version keeps serving;

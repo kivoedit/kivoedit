@@ -105,6 +105,11 @@ and within a minute `"worker":{"ok":true,…}` (the worker's heartbeat) and the 
 now — every backup is encrypted with it. Then set up alerts, off-site backups and the uptime check:
 [docs/OPERATIONS.md](OPERATIONS.md).
 
+Cached pages (the new home page) are rendered once while the image builds, so `compose.prod.yml` passes six public
+settings from `.env.production` into the build: `APP_URL`, `SUPPORT_EMAIL`, the three `LEGAL_*` and `SIGNUP_OPEN`.
+Never add secrets to those build args: anyone with the image can read them. Everything else is read when the server
+runs, and cached pages re-render with it within 10 minutes.
+
 For the private test, set `SIGNUP_ALLOWLIST` to the founders' addresses (only they can create accounts) and
 `FOUNDER_EMAILS` to the same addresses (Pro's limits while checkout is off):
 [docs/OPERATIONS.md](OPERATIONS.md#sign-in-protection).
@@ -151,10 +156,13 @@ punch-in, flash and jolt, without a cut-out.
 The server can't reach GitHub, so you push the commit to it, then deploy it:
 
 ```bash
-git push kivoedit-vps:/opt/kivoedit <commit>:refs/heads/deploy
-ssh kivoedit-vps 'cd /opt/kivoedit && git merge --ff-only deploy'
+git push kivoedit-vps:/opt/kivoedit <commit>:refs/heads/next-deploy
+ssh kivoedit-vps 'cd /opt/kivoedit && git merge --ff-only next-deploy'
 ssh -t kivoedit-vps 'sudo bash /opt/kivoedit/deploy/deploy.sh'
 ```
+
+(The branch is `next-deploy`, not `deploy`: the server's copy has an old `deploy/private-production` branch, and Git
+can't hold a branch named `deploy` beside it.)
 
 `deploy.sh` builds `volt-app:<commit>` while the old version keeps serving, saves a database dump (and stops if that
 fails), restarts web and waits until it's healthy (it applies the migrations as it starts), then restarts the worker,
