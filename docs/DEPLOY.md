@@ -136,14 +136,36 @@ punch-in, flash and jolt, without a cut-out.
 ## Step 11 — After launch
 - **Backups**: already scheduled by `setup-server.sh` (nightly at 03:17, encrypted, 14 days kept on the server). Add
   the off-site copy and rehearse one restore: [docs/OPERATIONS.md](OPERATIONS.md#backups).
-- **Alerts**: set `ALERT_WEBHOOK_URL` (a Discord or Slack webhook) in `.env.production`. Failed edits, billing events that
-  match no plan or account, a stuck worker, low disk, failed backups and the email quota all post there.
+- **Alerts**: emailed to `ALERT_EMAIL` (else the first `ADMIN_EMAILS` or `FOUNDER_EMAILS` address) through Resend. Failed
+  edits, billing events that match no plan or account, a stuck worker, low disk, failed backups and deploys, and the
+  email quota all alert. Optionally also set `ALERT_WEBHOOK_URL` (a Discord or Slack webhook).
 - **Error tracking**: create a free Sentry project and set `SENTRY_DSN` in `.env.production`. Errors from the web app and
   the worker arrive there with their stack traces, scrubbed of personal data ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry)).
 - **Uptime monitoring**: add `https://kivoedit.com/api/health?strict=1` to UptimeRobot (free). It fails when the
   database is down, the worker stops sending its heartbeat or a job has waited over 15 minutes, not only when the site is down.
-- **Updates**: `cd /opt/kivoedit && bash deploy/deploy.sh` (pulls, rebuilds, saves a database dump, migrates the database, restarts; running edits finish first).
+- **Updates**: see [Updating](#updating) below.
 - **More rendering capacity**: not `WORKERS=2` on this server (see [Capacity](#capacity-one-2-vcpu--8-gb-server)): move rendering to its own server.
+
+## Updating
+
+The server can't reach GitHub, so you push the commit to it, then deploy it:
+
+```bash
+git push kivoedit-vps:/opt/kivoedit <commit>:refs/heads/deploy
+ssh kivoedit-vps 'cd /opt/kivoedit && git merge --ff-only deploy'
+ssh -t kivoedit-vps 'sudo bash /opt/kivoedit/deploy/deploy.sh'
+```
+
+`deploy.sh` builds `volt-app:<commit>` while the old version keeps serving, saves a database dump (and stops if that
+fails), restarts web and waits until it's healthy (it applies the migrations as it starts), then restarts the worker,
+which first finishes the edit it's running (up to 30 minutes). If the new version doesn't come up, it alerts and
+switches back to the previous image on its own. Everything goes to `/var/log/kivoedit-deploy.log`.
+
+- **Roll back**: `sudo bash deploy/rollback.sh` switches to the image that ran before the last deploy;
+  `sudo bash deploy/rollback.sh <commit>` to another kept one (`docker images volt-app`; the running image, the previous
+  one and two more are kept). Only the containers change; the database keeps what the newer version added.
+- **Migrations only add** (new tables, new nullable or defaulted columns), never drop or rename in the same deploy, so
+  an older image always runs on the newer database. Remove something in a later deploy, once nothing reads it.
 
 ## Capacity (one 2 vCPU / 8 GB server)
 
@@ -201,7 +223,7 @@ Grow when a measured trigger trips, not on a date: `/api/health` shows how long 
 - [ ] `ALLOW_DEV_PLAN_SWITCH=false`, `ALLOW_PRIVATE_URLS=false`, `WHOP_ENVIRONMENT=production`
 - [ ] Sign-up: `SIGNUP_ALLOWLIST` lists exactly who may join (an unlisted address is told it's invite-only), or
       `SIGNUP_OPEN=true` opens it on purpose for the public launch (with neither, the web server won't start)
-- [ ] `ALERT_WEBHOOK_URL` set, and a test alert arrives ([docs/OPERATIONS.md](OPERATIONS.md#alerts))
+- [ ] A test alert arrives by email ([docs/OPERATIONS.md](OPERATIONS.md#alerts))
 - [ ] `SENTRY_DSN` set, a test event arrives, and the DSN has a rate limit ([docs/OPERATIONS.md](OPERATIONS.md#error-tracking-sentry))
 - [ ] Backup passphrase in your password manager, off-site bucket set, one restore rehearsed with `deploy/restore.sh`
 - [ ] UptimeRobot watches `/api/health?strict=1`

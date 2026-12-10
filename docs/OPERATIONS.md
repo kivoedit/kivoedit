@@ -6,23 +6,28 @@ What watches the server, what to do when something alerts, and how to restore a 
 
 ## Alerts
 
-Problems post to `ALERT_WEBHOOK_URL` in `.env.production`: a Discord webhook (channel → Edit → Integrations → Webhooks →
-New → Copy URL) or a Slack incoming webhook. Both read the same message. Without it, alerts only reach the logs, as
-lines starting with `[alert]`.
+Problems are emailed through Resend (the account that sends the sign-in links) to `ALERT_EMAIL`, else the first
+address in `ADMIN_EMAILS`, else in `FOUNDER_EMAILS`, from `alerts@` on the `EMAIL_FROM` domain. They're also posted to
+`ALERT_WEBHOOK_URL` when it's set: a Discord webhook (channel → Edit → Integrations → Webhooks → New → Copy URL) or a
+Slack incoming webhook. Every alert is logged too, as a line starting with `[alert]`.
 
 | From | Alerts |
 |---|---|
 | web and worker (`lib/alert.ts`) | an edit that failed or ran past its deadline, a stuck worker, API errors (500s), a Whop event for an unknown plan or no account, a replaced membership that couldn't be stopped, the Resend quota at 70/90/100%, Turnstile unreachable, low disk on the worker, cleanup that keeps failing |
 | server (`deploy/monitor.sh`, every 5 min) | disk over 80% and 90%, no successful backup for 26 hours, a container that is down or unhealthy (it is restarted) |
+| deploys (`deploy/deploy.sh`, `deploy/rollback.sh`) | a deploy that didn't come up (it switches back to the previous image on its own), a rollback that failed |
 | backups (`deploy/backup.sh`) | a failed dump, check, encryption or off-site copy; backups not copied off-site |
 
-The same problem alerts at most every `ALERT_THROTTLE_MIN` minutes (15) from the app and every 3 hours from the server
-scripts while it lasts. Email addresses, tokens and keys are removed from alert text.
+The same problem is emailed at most once every 6 hours while it lasts, and at most `ALERT_EMAILS_PER_DAY` (10) alert
+emails go out a day from the app and 10 from the server scripts, so alerts can't use up the sign-in links' daily
+quota. The app counts in Postgres, so a process that crashes in a loop can't send one email per restart. The webhook
+gets the same problem at most every `ALERT_THROTTLE_MIN` minutes (15) from the app. Email addresses, tokens and keys
+are removed from alert text.
 
-Test the webhook from the server (it should arrive within seconds):
+Test it from the server (the email should arrive within a minute):
 
 ```bash
-bash -c 'source deploy/common.sh; ALERT_EVERY_MIN=0 alert test "Test alert: the webhook works"'
+sudo bash -c 'source deploy/common.sh; ALERT_EVERY_MIN=0 alert test "Test alert: alerts reach you"'
 ```
 
 ## Error tracking (Sentry)
@@ -199,6 +204,8 @@ All optional; the defaults suit the 2 vCPU server.
 
 | Setting | Default | What it does |
 |---|---|---|
+| `ALERT_EMAIL` | first `ADMIN_EMAILS` / `FOUNDER_EMAILS` | Who gets alert emails |
+| `ALERT_EMAILS_PER_DAY` | 10 | Most alert emails a day (app and server scripts each) |
 | `ALERT_WEBHOOK_URL` | (none) | Discord or Slack webhook for alerts |
 | `ALERT_THROTTLE_MIN` | 15 | Minutes between repeats of the same alert from the app |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | (none) | Bot check on sign-in; off while either is unset |

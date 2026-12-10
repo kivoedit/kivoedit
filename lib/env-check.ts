@@ -75,7 +75,8 @@ export function checkEnv(service: "web" | "worker"): void {
   if (service === "web" && (!e.LEGAL_ENTITY || !e.LEGAL_ADDRESS || !e.LEGAL_JURISDICTION))
     warnings.push("LEGAL_ENTITY / LEGAL_ADDRESS / LEGAL_JURISDICTION missing — Terms and Privacy show placeholders instead of who runs KivoEdit");
   if (!musicTrackCount()) warnings.push("No music tracks in MUSIC_DIR (default assets/music) — edits keep the clips' own sound");
-  if (!e.ALERT_WEBHOOK_URL) warnings.push("ALERT_WEBHOOK_URL missing — alerts (failed edits, billing problems, a stuck worker, low disk) only reach the logs");
+  if (!(e.RESEND_API_KEY && (e.ALERT_EMAIL || e.ADMIN_EMAILS || e.FOUNDER_EMAILS)) && !e.ALERT_WEBHOOK_URL)
+    warnings.push("No one gets alerts (failed edits, billing problems, a stuck worker, low disk): set RESEND_API_KEY and ALERT_EMAIL, or ALERT_WEBHOOK_URL");
   if (!e.SENTRY_DSN) warnings.push("SENTRY_DSN missing — no error tracking: errors reach only the logs and the alerts");
   else if (!/^https?:\/\/[^@\s/]+@[^\s/]+(\/[^\s]*)?\/\d+$/.test(e.SENTRY_DSN)) warnings.push("SENTRY_DSN doesn't look like a Sentry DSN (https://<key>@<host>/<project id>) — Sentry will ignore it");
   if (service === "web" && !(e.TURNSTILE_SITE_KEY && e.TURNSTILE_SECRET_KEY))

@@ -62,6 +62,16 @@ const quota = (key: string, fallback: number) => {
   return process.env[key] && Number.isFinite(n) && n > 0 ? n : fallback;
 };
 
+/** Add one to a counter row and return the new count (atomic across processes). */
+async function bump(period: string): Promise<number> {
+  const [row] = await db
+    .insert(emailCounters)
+    .values({ period, sent: 1 })
+    .onConflictDoUpdate({ target: emailCounters.period, set: { sent: dsql`${emailCounters.sent} + 1` } })
+    .returning({ sent: emailCounters.sent });
+  return row?.sent ?? 0;
+}
+
 /**
  * Count one email sent today and this month (all processes share the rows) and alert when the email provider's quota
  * is 70%, 90% and 100% used. Resend's free plan: 100 a day, 3,000 a month (RESEND_DAILY_QUOTA / RESEND_MONTHLY_QUOTA).
@@ -131,4 +141,58 @@ export async function sendMagicLinkEmail(email: string, url: string): Promise<vo
     throw new Error(`Email failed (${res.status}): ${(await res.text()).slice(0, 300)}`);
   }
   await countEmailSent().catch((e) => console.error(`[email] couldn't count the send: ${e instanceof Error ? e.message : e}`));
+}
+
+/* ---------------- alert emails ---------------- */
+
+/** Who gets alert emails: ALERT_EMAIL, else the first address in ADMIN_EMAILS, else in FOUNDER_EMAILS. */
+export function alertRecipient(): string | null {
+  for (const name of ["ALERT_EMAIL", "ADMIN_EMAILS", "FOUNDER_EMAILS"]) {
+    const first = (process.env[name] ?? "").split(",").map((s) => s.trim()).find(Boolean);
+    if (first) return first;
+  }
+  return null;
+}
+
+/** "KivoEdit <login@kivoedit.com>" -> "KivoEdit alerts <alerts@kivoedit.com>": any address on the verified domain works. */
+export function alertSender(from = process.env.EMAIL_FROM ?? ""): string | null {
+  const domain = /@([^>\s]+)/.exec(from)?.[1];
+  return domain ? `KivoEdit alerts <alerts@${domain}>` : null;
+}
+
+/**
+ * Email an alert through Resend (the account that sends the sign-in links). Each key goes out once per 6-hour slot of
+ * the UTC day, and at most ALERT_EMAILS_PER_DAY (default 10) alert emails a day. The counts live in Postgres
+ * (email_counters rows "alert/<day>/<slot>/<key>" and "alert/<day>/day"), so they hold across processes and restarts:
+ * a process that crashes in a loop can't send an email per restart, and alerts can't use up the sign-in links' quota.
+ * If the database can't be reached, nothing is sent (the server's own monitor still emails about a down container).
+ */
+export async function sendAlertEmail(key: string, text: string): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const to = alertRecipient();
+  const from = alertSender();
+  if (!apiKey || !to || !from) return;
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const slot = Math.floor(now.getUTCHours() / 6);
+  try {
+    if ((await bump(`alert/${day}/${slot}/${key.slice(0, 80)}`)) !== 1) return;
+    if ((await bump(`alert/${day}/day`)) > quota("ALERT_EMAILS_PER_DAY", 10)) return;
+  } catch (e) {
+    console.error(`[alert] email skipped, the count couldn't be checked: ${e instanceof Error ? e.message : e}`);
+    return;
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from,
+      to: [to],
+      subject: `KivoEdit alert: ${key}`,
+      text: `${text}\n\nProblem: ${key}\nTime: ${now.toISOString()}\n\nSent at most once every 6 hours per problem. Logs: docker compose logs web worker | grep '[alert]'`,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Resend answered ${res.status}`);
+  await countEmailSent().catch(() => undefined);
 }

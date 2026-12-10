@@ -7,7 +7,7 @@
 # Files: /var/backups/volt/volt-<date>-<time>[-<tag>].sql.gz.gpg, AES-256 with the passphrase in
 # /etc/kivoedit/backup.pass (made by setup-server.sh; keep a copy in your password manager: without it no backup can be
 # read). Off-site: set BACKUP_REMOTE and the rclone remote in /etc/kivoedit/backup.env (docs/OPERATIONS.md).
-# Any failure alerts through ALERT_WEBHOOK_URL; deploy/monitor.sh alerts when no backup has succeeded for 26 hours.
+# Any failure is emailed as an alert (deploy/common.sh); deploy/monitor.sh alerts when no backup has succeeded for 26 hours.
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
 load_backup_env

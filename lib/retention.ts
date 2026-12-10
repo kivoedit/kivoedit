@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rm, stat, statfs, utimes, writeFile } from "n
 import path from "node:path";
 import { and, asc, eq, inArray, lt, notInArray, sql as dsql } from "drizzle-orm";
 import { db, type Exec } from "@/db";
-import { assets, authEmailSends, cleanupTasks, jobs, projects, workerHeartbeats } from "@/db/schema";
+import { assets, authEmailSends, cleanupTasks, emailCounters, jobs, projects, workerHeartbeats } from "@/db/schema";
 import { config as engineConfig } from "@/engine/config";
 import { reportError } from "./alert";
 import { newId } from "./id";
@@ -280,4 +280,7 @@ export async function trimRenderCaches(cap = renderCacheCapBytes()): Promise<num
 export async function pruneOperationalRows(): Promise<void> {
   await db.delete(authEmailSends).where(lt(authEmailSends.createdAt, new Date(Date.now() - 2 * 86_400_000)));
   await db.delete(workerHeartbeats).where(lt(workerHeartbeats.seenAt, new Date(Date.now() - 86_400_000)));
+  // Alert-email counts ("alert/<day>/...", lib/email.ts) older than a week.
+  const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  await db.delete(emailCounters).where(and(dsql`${emailCounters.period} like 'alert/%'`, lt(emailCounters.period, `alert/${weekAgo}`)));
 }

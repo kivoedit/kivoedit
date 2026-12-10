@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Server checks every 5 minutes, from /etc/cron.d/kivoedit (installed by deploy/setup-server.sh). Alerts go to
-# ALERT_WEBHOOK_URL in .env.production, each problem at most every 3 hours while it lasts:
+# Server checks every 5 minutes, from /etc/cron.d/kivoedit (installed by deploy/setup-server.sh). Alerts are emailed
+# (deploy/common.sh, send_alert_email) and posted to ALERT_WEBHOOK_URL if set, each problem at most every 6 hours:
 #   - disk: the root disk (Postgres, the worker's files, Docker, backups) over 80% used, urgent over 90%
 #   - backups: no successful backup for 26 hours
 #   - containers: a container marked unhealthy is restarted (Docker itself only marks it), or one that isn't running

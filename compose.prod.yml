@@ -1,6 +1,6 @@
 # Production stack: Caddy (HTTPS) -> web, plus the worker and Postgres. Files live in Supabase Storage (S3 API).
-#   docker compose -f compose.prod.yml --env-file .env.production up -d --build
-# (deploy/deploy.sh does this for you.)
+# Deploy with  sudo bash deploy/deploy.sh  (it builds volt-app:<commit>, restarts web, then the worker, and keeps the
+# previous image for  sudo bash deploy/rollback.sh). APP_TAG picks the image; deploy/common.sh sets it to what's running.
 #
 # Sized for one 2 vCPU / 8 GB server (Hostinger KVM 2): ONE worker (two renders on 2 vCPUs each run about twice as
 # slow, so a second worker adds waiting, not throughput), held to 1.5 CPUs so web and Postgres stay responsive during
@@ -27,7 +27,7 @@ services:
 
   web:
     build: .
-    image: volt-app:latest
+    image: volt-app:${APP_TAG:-latest}
     restart: unless-stopped
     env_file: .env.production
     # Apply database migrations, then serve.
@@ -41,13 +41,13 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:3100/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
-      interval: 30s
+      interval: 15s
       timeout: 5s
       start_period: 40s
       retries: 3
 
   worker:
-    image: volt-app:latest
+    image: volt-app:${APP_TAG:-latest}
     restart: unless-stopped
     env_file: .env.production
     command: ["npx", "tsx", "worker/index.ts"]
@@ -56,7 +56,7 @@ services:
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       WORKER_HEARTBEAT_FILE: /tmp/kivoedit-worker.alive
       # 2 vCPU defaults: thread pools sized for 2 CPUs (Node can't see the container's limit) and the cut-out model on 2
-      # threads. One Chrome (driven by Remotion) draws the graphics and looks, one batch at a time.
+      # threads. One headless Chrome (engine/html-layer.ts) draws the designed looks and rich graphics.
       VOLT_CPUS: ${VOLT_CPUS:-2}
       MATTE_THREADS: ${MATTE_THREADS:-2}
     cpus: 1.5
@@ -69,15 +69,18 @@ services:
       timeout: 10s
       start_period: 60s
       retries: 3
+    # The web container applies migrations as it starts: the worker waits until web is healthy, so it never runs on an
+    # older database.
     depends_on:
       postgres:
         condition: service_healthy
       web:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - worker_data:/app/.volt
-    # Let a running edit finish before the container stops (deploys/restarts).
-    stop_grace_period: 10m
+    # On stop the worker takes no new jobs and finishes the one it's running (worker/index.ts). deploy/deploy.sh
+    # restarts it only after web is up, so the site stays up meanwhile. A longer edit is stopped and retried.
+    stop_grace_period: 30m
 
   postgres:
     image: postgres:17-alpine

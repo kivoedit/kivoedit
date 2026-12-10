@@ -3,9 +3,10 @@
  * webhook that matched no plan or user, sign-in email near its quota, a worker disk filling up).
  *
  * Every alert is logged as one line starting with `[alert]` (so `docker compose logs | grep '\[alert\]'` finds them),
- * and posted to ALERT_WEBHOOK_URL when it is set: a Slack or Discord incoming-webhook URL (both read the same JSON).
- * The same key is sent at most once per ALERT_THROTTLE_MIN minutes (default 15) per process, so a problem that repeats
- * can't flood the channel. Alerting never throws and never blocks the caller.
+ * emailed through Resend (lib/email.ts, sendAlertEmail: each key once per 6-hour slot, 10 a day at most), and posted to
+ * ALERT_WEBHOOK_URL when it is set: a Slack or Discord incoming-webhook URL (both read the same JSON). The same key is
+ * logged and posted at most once per ALERT_THROTTLE_MIN minutes (default 15) per process, so a problem that repeats
+ * can't flood anything. Alerting never throws and never blocks the caller.
  *
  * Errors and alerts also go to Sentry when SENTRY_DSN is set (lib/sentry.ts registers itself here as the error sink).
  */
@@ -77,6 +78,7 @@ function notify(key: string, message: string): boolean {
 
   const text = scrub(`[${service()}] ${message}`).slice(0, 1800);
   console.error(`[alert] ${key}: ${text}`);
+  emailAlert(key, text);
   const url = process.env.ALERT_WEBHOOK_URL;
   if (!url) return true;
   // `text` is what Slack reads, `content` what Discord reads; each ignores the other.
@@ -91,4 +93,12 @@ function notify(key: string, message: string): boolean {
     })
     .catch((e) => console.error(`[alert] webhook failed: ${e instanceof Error ? e.message : e}`));
   return true;
+}
+
+/** By email too. lib/email.ts raises alerts itself, so it's loaded only when an alert goes out. */
+function emailAlert(key: string, text: string): void {
+  if (!process.env.RESEND_API_KEY) return;
+  void import("./email")
+    .then((m) => m.sendAlertEmail(key, text))
+    .catch((e) => console.error(`[alert] email failed: ${e instanceof Error ? e.message : e}`));
 }
