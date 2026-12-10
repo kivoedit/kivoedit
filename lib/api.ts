@@ -4,15 +4,10 @@ import { z, ZodError } from "zod";
 import { reportError } from "./alert";
 import { auth } from "./auth";
 
-export class HttpError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-    public code?: string,
-  ) {
-    super(message);
-  }
-}
+import { HttpError } from "./http-error";
+
+// Kept free of server imports so pure modules (lib/timeline-ops.ts) and scripts can throw it too.
+export { HttpError };
 
 export const json = (data: unknown, status = 200) => NextResponse.json(data, { status });
 

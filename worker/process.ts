@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql as dsql } from "drizzle-orm";
 import { downloadLink, ImportError, parseVideoLink } from "@/lib/importer";
 import { db } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
+import { settingsLabel } from "@/engine/plan-revise";
 import { abortReason, withJobSignal } from "@/engine/abort";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
@@ -451,7 +452,9 @@ async function runRevise(job: Job, rec: JobRecord) {
   logResult(job, result);
   const manual = Boolean(payload.edit);
   const kind = manual ? "manual" : payload.instruction ? "prompt" : "fix";
-  const label = manual ? (payload.edit?.summary ?? "Timeline edit") : (payload.instruction ?? payload.fix ?? (payload.patch?.aspect ? `format ${payload.patch.aspect}` : null));
+  const label = manual
+    ? (payload.edit?.summary ?? "Timeline edit")
+    : (payload.instruction ?? payload.fix ?? (payload.patch ? (payload.patch.aspect && Object.keys(payload.patch).length === 1 ? `format ${payload.patch.aspect}` : settingsLabel(payload.patch)) : null));
   const { versionId } = await rec.time("save", () => saveVersion(job, result, kind, base.id, label));
   await db
     .update(projects)

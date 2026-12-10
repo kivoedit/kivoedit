@@ -13,7 +13,7 @@ import { planWithAi } from "./plan-ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { planRules } from "./plan-rules";
 import { planSpeechWithAi } from "./plan-speech";
-import { applyPatch, parseInstruction, patchForFix, planRevision, quickTweaks, RevisionNotUnderstood, type Fix, type OptionsPatch } from "./plan-revise";
+import { applyPatch, parseInstruction, patchForFix, planRevision, quickTweaks, RevisionNotUnderstood, settingsLabel, withLook, type Fix, type OptionsPatch } from "./plan-revise";
 import { enhanceEdl } from "./enhance";
 import { presetFor, VIBE_PRESETS, type VibePreset } from "./presets";
 import { inspectRender, stripPlan, type QcStills } from "./qc";
@@ -355,7 +355,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   if (input.revision) {
     report("plan", "Reading your request", 0.49);
     const r = input.revision;
-    let patch: OptionsPatch = { ...(r.patch ?? {}) };
+    // A direct look change (an agent's kivoedit_restyle) brings that look's captions, as asking for it in words does.
+    let patch: OptionsPatch = r.patch?.design && r.patch.design !== options.design ? withLook(r.patch, r.patch.design, options) : { ...(r.patch ?? {}) };
     if (r.fix) {
       const f = patchForFix(r.fix, options);
       patch = mergePatch(patch, f.patch);
@@ -396,7 +397,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
         reply = parsed.reply;
       }
     }
-    if (!reply && r.patch) reply = r.patch.aspect ? `Switched to ${r.patch.aspect}.` : "Updated your edit.";
+    if (!reply && r.patch) reply = r.patch.aspect && Object.keys(r.patch).length === 1 ? `Switched to ${r.patch.aspect}.` : `Done: ${settingsLabel(r.patch)}.`;
     const captionsWereAuto = options.captionsAuto;
     options = EditOptionsSchema.parse(applyPatch(options, patch));
     // A new style brings its own captions unless the user chose a caption style.

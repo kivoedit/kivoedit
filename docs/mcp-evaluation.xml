@@ -39,4 +39,16 @@
     <question>What is the first output format Volt lists (the one for Reels, TikTok and Shorts)?</question>
     <answer>9:16</answer>
   </qa_pair>
+  <qa_pair>
+    <question>How many designed looks does KivoEdit list (not counting 'none')? Answer with a number.</question>
+    <answer>8</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which caption style id does KivoEdit's Halo look bring with it?</question>
+    <answer>neon</answer>
+  </qa_pair>
+  <qa_pair>
+    <question>Which KivoEdit text graphic type counts up to a value, so it needs a value field? Answer with the type id.</question>
+    <answer>number</answer>
+  </qa_pair>
 </evaluation>

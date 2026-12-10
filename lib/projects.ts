@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { db, type Exec } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
-import { ShotSchema, shotDuration, type EDL, type Shot } from "@/engine/types";
+import { ShotSchema, shotDuration, type EDL, type EditOptions, type Shot } from "@/engine/types";
 import { HttpError } from "./api";
 import { BACKGROUND_JOBS } from "./jobs";
 import { withoutServerPaths } from "./preview";
@@ -105,6 +105,8 @@ export async function editableTimeline(versionId: string, userId: string) {
     sources: edl.sources ?? names.map((name, i) => ({ id: `a${i + 1}`, name, duration: 0, width: 0, height: 0, hasAudio: true })),
     strip: edl.strip ? { url: await storage.presignGet(edl.strip.key, { expiresSec: 6 * 3600 }), count: edl.strip.count, w: edl.strip.w, h: edl.strip.h } : null,
     transcriptAvailable: Boolean(edl.words?.length),
+    /** How the render places graphics on this video (engine/derive.ts: sanitizeGraphics). */
+    graphicRules: { talking: Boolean(edl.talking), dense: ((row.options as EditOptions | null)?.design ?? "none") !== "none" && (row.options as EditOptions | null)?.graphics !== "off" },
   };
 }
 

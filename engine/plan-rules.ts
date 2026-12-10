@@ -42,6 +42,8 @@ const FILLERS = new Set(
 );
 /** A word as the filler lists see it: lower case, letters (with their accents and vowel signs) and digits only. */
 export const fillerToken = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}'-]/gu, "");
+/** A filler on its own ("um", "uh", "hmm", "äh"): always safe to cut. Words that are fillers only sometimes ("like") are not. */
+export const isFillerWord = (text: string) => FILLERS.has(fillerToken(text));
 
 /** Longest a talking-head shot runs before KivoEdit cuts to a new framing (keeps energy up on long takes). */
 const MAX_TALK_SHOT = 5.5;

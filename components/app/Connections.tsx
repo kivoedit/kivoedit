@@ -122,19 +122,26 @@ const APPS: App[] = [
   },
 ];
 
-const PROMPTS = ["Use KivoEdit to turn these clips into a 30-second reel: <links>", "Make the hook bigger and switch the captions to Boxed", "Cut the first shot and add a title at the start"];
+const PROMPTS = [
+  "Use KivoEdit to turn these clips into a 30-second reel with the Halo look: <links>",
+  "Tighten the pauses, cut the ums, then check the frames before you send it",
+  "Cut 12 to 15 seconds and put a number card on the price",
+];
 
 const TOOLS: Array<[string, string]> = [
   ["kivoedit_create_video", "Make a video from Drive, Dropbox or video links"],
   ["kivoedit_upload_files", "Upload files from your computer"],
   ["kivoedit_start_video", "Start editing uploaded files"],
   ["kivoedit_get_video", "Check progress, get the download link"],
+  ["kivoedit_get_frames", "Look at frames of the video to check its work"],
+  ["kivoedit_get_transcript", "Read what's said, with times, pauses and ums"],
+  ["kivoedit_get_timeline", "Read the exact edit: shots, graphics, captions"],
+  ["kivoedit_edit_timeline", "Cut or keep parts, tighten pauses, edit shots, captions, graphics and music (free)"],
+  ["kivoedit_restyle", "Switch the look, style, length, captions or music"],
   ["kivoedit_edit_video", "Change a video in plain words"],
-  ["kivoedit_get_timeline", "Read the exact edit: shots, text, captions"],
-  ["kivoedit_edit_timeline", "Trim, move or split shots, fix captions, add text"],
-  ["kivoedit_list_videos", "List your recent videos"],
-  ["kivoedit_list_styles", "See styles, caption looks and formats"],
+  ["kivoedit_list_styles", "See styles, looks, templates and graphics"],
   ["kivoedit_list_skills", "See everything the editor does to a video"],
+  ["kivoedit_list_videos", "List your recent videos"],
 ];
 
 function ago(iso: string) {
@@ -370,6 +377,7 @@ export function Connections({ endpoint }: { endpoint: string }) {
 
       <section className="mt-12 rounded-[24px] border border-edge bg-night-2 p-5 sm:p-6">
         <h2 className="text-[15px] font-semibold text-snow">What your AI can do</h2>
+        <p className="mt-1 text-[13px] text-fog">A plain edit takes a few minutes; a designed look often 5 to 15 for a 30-second video. Your AI checks back on its own and looks at the result before handing it to you.</p>
         <dl className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
           {TOOLS.map(([t, d]) => (
             <div key={t}>

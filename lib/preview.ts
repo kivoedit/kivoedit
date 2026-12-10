@@ -77,7 +77,7 @@ export const withoutServerPaths = (edl: EDL): EDL => ({
 });
 
 /** Each clip's words in source time, rebuilt from the version's own captions (versions made before clip facts existed). */
-function wordsFromEdl(edl: EDL): Map<string, Word[]> {
+export function wordsFromEdl(edl: EDL): Map<string, Word[]> {
   const out = new Map<string, Word[]>();
   const speedOf = new Map<string, number>();
   for (const s of edl.shots) speedOf.set(s.assetId, s.speed || 1);

@@ -20,7 +20,8 @@ Counted from the code at the time of writing; the site shows the live numbers fr
   [docs/SKILLS.md](docs/SKILLS.md)).
 - **Music**: 7 royalty-free tracks synthesized in code by `scripts/make-music.ts`. Sound effects from the CC0 SFX Kit
   (`npm run sfx:kit`).
-- **MCP server** with 10 tools at `/api/mcp`, and an agent skill (`lib/skills/SKILL.md`) for Claude, Codex and Cursor.
+- **MCP server** with 13 tools at `/api/mcp` (make, look at, read and exactly edit videos; see `docs/MCP.md`), and an
+  agent skill (`lib/skills/SKILL.md`) for Claude, Codex and Cursor.
 - **Plans**: Free, Agent, Creator and Pro, counted in videos, with prices and limits in `lib/plans.ts`. A video starts
   from up to 10 clips on Free and 30 on the paid plans.
 

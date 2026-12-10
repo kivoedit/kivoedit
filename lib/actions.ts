@@ -3,7 +3,7 @@ import { and, count, eq, gte, inArray, ne, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withUserLock } from "@/db";
 import { assets, jobs, messages, projects, versions } from "@/db/schema";
-import { applyPatch, parseInstruction } from "@/engine/plan-revise";
+import { applyPatch, parseInstruction, settingsLabel, type OptionsPatch } from "@/engine/plan-revise";
 import type { ReferenceLocks } from "@/engine/reference";
 import { VIBE_PRESETS } from "@/engine/presets";
 import {
@@ -547,17 +547,44 @@ const FIX_LABELS: Record<Fix, string> = {
   regenerate: "Try a different take",
 };
 
+/**
+ * Direct setting changes that need the edit planned again (an agent's kivoedit_restyle): the designed look, the style,
+ * the length, the motion graphics, the caption style or language, and the music. A new look brings its own captions
+ * (engine/plan-revise.ts: withLook). Formats and caption or music switches that keep the cut are hand edits instead.
+ */
+export const SettingsInput = z
+  .object({
+    design: z.enum(["none", ...DESIGNS]).optional(),
+    vibe: z.enum(VIBES).optional(),
+    length: z.number().int().min(5).max(180).optional(),
+    graphics: z.enum(GRAPHICS_LEVELS).optional(),
+    music: z.enum(MUSIC_MODES).optional(),
+    captions: z.object({ enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), language: z.enum(CAPTION_LANGUAGES).optional() }).strict().optional(),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined && (typeof x !== "object" || Object.keys(x).length > 0)), "Choose at least one setting to change.");
+
+/** The settings that were given, as an options patch (keys left undefined are dropped, captions included). */
+function settingsPatch(v: z.infer<typeof SettingsInput>): OptionsPatch {
+  const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as Partial<T>;
+  const { captions, ...rest } = v;
+  const caps = captions ? defined(captions) : {};
+  return { ...defined(rest), ...(Object.keys(caps).length ? { captions: caps } : {}) };
+}
+
 export const ReviseInput = z
   .object({
     instruction: z.string().trim().min(2).max(500).optional(),
     fix: z.enum(FIXES).optional(),
     aspect: z.enum(ASPECTS).optional(),
+    /** Settings to change, then plan the edit again (an agent's kivoedit_restyle). */
+    settings: SettingsInput.optional(),
     versionId: z.string().optional(),
     /** Hand edit from the timeline editor (or an agent's timeline ops): rendered as arranged, free. */
     edit: ManualEditSchema.optional(),
   })
   .refine(
-    (b) => b.instruction || b.fix || b.aspect || (b.edit && Object.keys(b.edit).length > 0),
+    (b) => b.instruction || b.fix || b.aspect || b.settings || (b.edit && Object.keys(b.edit).length > 0),
     "Tell KivoEdit what to change.",
   );
 
@@ -618,7 +645,7 @@ export async function startRevision(
 
     const q = await quota(userId, tx);
     // Hand edits in the timeline cost nothing (no AI); AI changes and quick fixes use the plan's free changes.
-    const manual = Boolean(body.edit) && !body.instruction && !body.fix && !body.aspect;
+    const manual = Boolean(body.edit) && !body.instruction && !body.fix && !body.aspect && !body.settings;
     if (manual && body.edit!.shots) {
       // Every plan: a hand edit can't make the video longer than 180 s (the worker checks the result again).
       const cap = handEditMaxSeconds(base.duration);
@@ -650,10 +677,13 @@ export async function startRevision(
         "quota",
       );
     }
+    // Only the settings given: a key left empty must not clear the current look, style or caption language.
+    const settings = body.settings ? settingsPatch(body.settings) : undefined;
+    const patch = body.aspect || settings ? { ...settings, ...(body.aspect ? { aspect: body.aspect } : {}) } : undefined;
     const text = manual
       ? `✎ ${describeEdit(body.edit!)}`
       : (body.instruction ??
-        (body.fix ? FIX_LABELS[body.fix] : `Switch to ${body.aspect}`));
+        (body.fix ? FIX_LABELS[body.fix] : body.settings ? settingsLabel(patch!) : `Switch to ${body.aspect}`));
     const userMessageId = newId("m");
     const charged = free ? 0 : 1;
     const jobId = await enqueueJob(
@@ -665,7 +695,7 @@ export async function startRevision(
           baseVersionId: baseId,
           instruction: body.instruction,
           fix: body.fix,
-          patch: body.aspect ? { aspect: body.aspect } : undefined,
+          patch,
           edit: manual ? { ...body.edit!, summary: describeEdit(body.edit!) } : undefined,
           charged,
           userMessageId,

@@ -1,15 +1,36 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { CAPTION_STYLE_IDS } from "@/engine/types";
+import { DESIGN_INFO, DESIGNS } from "@/engine/design";
+import { VIBE_PRESETS } from "@/engine/presets";
+import { FORMATS } from "./formats";
 import { zip } from "./zip";
 
 /**
  * Agent skills, one per tool, all generated from lib/skills/SKILL.md with this deployment's address filled in.
  * They're a paid-plan perk (see /api/skills/[tool]); the MCP server itself is what actually does the work.
+ * The lists of templates, looks, styles and caption styles are filled in from the code ({{TEMPLATES}} and the like),
+ * so a skill downloaded today names exactly what the editor has today.
  */
 export const SKILL_TOOLS = ["claude", "claude-code", "cursor", "codex"] as const;
 export type SkillTool = (typeof SKILL_TOOLS)[number];
 
-const template = () => readFileSync(/*turbopackIgnore: true*/ path.join(process.cwd(), "lib", "skills", "SKILL.md"), "utf8");
+const LISTS: Record<string, () => string> = {
+  TEMPLATES: () =>
+    FORMATS.filter((f) => f.category)
+      .map((f) => `  - \`${f.id}\`: ${f.label} — ${f.blurb}${f.design ? ` (look \`${f.design}\`)` : ""}`)
+      .join("\n"),
+  LOOKS: () =>
+    DESIGNS.map((d) => {
+      const { label, blurb, caption } = DESIGN_INFO[d];
+      return `  - \`${d}\`: ${label} — ${blurb}${/caption/i.test(blurb) ? "" : ` (${caption} captions)`}`;
+    }).join("\n"),
+  STYLES: () => (Object.keys(VIBE_PRESETS) as Array<keyof typeof VIBE_PRESETS>).map((v) => `\`${v}\`: ${VIBE_PRESETS[v].description.toLowerCase()}`).join("; "),
+  CAPTION_STYLES: () => CAPTION_STYLE_IDS.map((c) => `\`${c}\``).join(", "),
+};
+
+const template = () =>
+  readFileSync(/*turbopackIgnore: true*/ path.join(process.cwd(), "lib", "skills", "SKILL.md"), "utf8").replace(/\{\{([A-Z_]+)\}\}/g, (all, key: string) => LISTS[key]?.() ?? all);
 const withUrl = (s: string, appUrl: string) => s.replaceAll("https://YOUR-KIVOEDIT-DOMAIN", appUrl.replace(/\/$/, ""));
 /** The skill body without its Claude frontmatter. */
 const body = (appUrl: string) => withUrl(template(), appUrl).replace(/^---[\s\S]*?---\s*/, "");
@@ -28,7 +49,7 @@ export function skillFile(tool: SkillTool, appUrl: string): { filename: string; 
       return {
         filename: "kivoedit.mdc",
         type: "text/markdown; charset=utf-8",
-        data: `---\ndescription: Edit videos with KivoEdit over MCP — raw clips or links in, captioned, beat-synced vertical video out; exact timeline edits and caption fixes.\nglobs:\nalwaysApply: false\n---\n\n${body(appUrl)}`,
+        data: `---\ndescription: Edit videos with KivoEdit over MCP — raw clips or links in, captioned, beat-synced vertical video out with designed looks; exact edits (cut or keep ranges, tighten pauses and fillers, graphics, captions, music) and a look at the frames before handing it over.\nglobs:\nalwaysApply: false\n---\n\n${body(appUrl)}`,
       };
     case "codex":
       // Append to AGENTS.md (project or ~/.codex/AGENTS.md); Codex reads it on every task.

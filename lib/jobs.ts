@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db, sql, type Exec } from "@/db";
 import { jobs, type Job } from "@/db/schema";
 import type { ReferenceLocks } from "@/engine/reference";
+import type { OptionsPatch } from "@/engine/plan-revise";
 import type { EditOptions, ManualEdit } from "@/engine/types";
 import { newId } from "./id";
 
@@ -27,8 +28,8 @@ export interface RevisePayload {
   baseVersionId: string;
   instruction?: string;
   fix?: Fix;
-  /** Direct option changes (e.g. aspect ratio picker). */
-  patch?: Partial<Pick<EditOptions, "aspect" | "vibe" | "animation" | "length">>;
+  /** Direct option changes: the format picker, or an agent's kivoedit_restyle (look, style, length, captions, music). */
+  patch?: OptionsPatch;
   /** A hand edit from the timeline editor or an agent's timeline ops (rendered as arranged, no AI). */
   edit?: ManualEdit;
   charged: number;

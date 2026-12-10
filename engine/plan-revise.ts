@@ -90,16 +90,42 @@ export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch
   // A designed look by name ("make it a halo edit", "studio look", "text behind me"), with that look's captions.
   const look = lookRequest(text);
   if (look && look !== o.design) {
-    patch.design = look;
-    if (look === "none") done.push("no designed look");
-    else {
-      const info = DESIGN_INFO[look];
-      if (o.captions.enabled && !patch.captions?.style) patch.captions = { ...patch.captions, style: info.caption };
-      if (o.graphics === "off") patch.graphics = "subtle";
-      done.push(`the ${info.label} look`);
-    }
+    Object.assign(patch, withLook(patch, look, o));
+    done.push(look === "none" ? "no designed look" : `the ${DESIGN_INFO[look].label} look`);
   }
   return { patch, done };
+}
+
+/**
+ * Switching to a designed look brings that look's caption style (unless one was chosen in the same change) and at
+ * least subtle graphics; "none" just drops the look. Used for plain words and for direct setting changes (agents).
+ */
+export function withLook(patch: OptionsPatch, look: EditOptions["design"], o: EditOptions): OptionsPatch {
+  const next: OptionsPatch = { ...patch, design: look };
+  if (look === "none") return next;
+  if (o.captions.enabled && next.captions?.enabled !== false && !next.captions?.style) next.captions = { ...next.captions, style: DESIGN_INFO[look].caption };
+  if (o.graphics === "off" && !next.graphics) next.graphics = "subtle";
+  return next;
+}
+
+/** A direct setting change in a few words, for the chat and the version list ("Halo look · cinematic style · 30 s"). */
+export function settingsLabel(patch: OptionsPatch): string {
+  const parts: string[] = [];
+  if (patch.design) parts.push(patch.design === "none" ? "No designed look" : `${DESIGN_INFO[patch.design].label} look`);
+  if (patch.vibe) parts.push(`${VIBE_PRESETS[patch.vibe].label} style`);
+  if (patch.length) parts.push(`${patch.length} s`);
+  if (patch.aspect) parts.push(`format ${patch.aspect}`);
+  if (patch.graphics) parts.push(`motion graphics ${patch.graphics}`);
+  if (patch.animation) parts.push(`${patch.animation} animation`);
+  if (patch.music) parts.push(patch.music === "auto" ? "library music" : patch.music === "original" ? "the clips' own sound" : "no music");
+  if (patch.captions?.enabled === false) parts.push("captions off");
+  else {
+    if (patch.captions?.style) parts.push(`${patch.captions.style} captions`);
+    if (patch.captions?.language) parts.push(`captions in ${LANGUAGE_NAMES[patch.captions.language]}`);
+  }
+  if (!parts.length) return "New settings";
+  const text = parts.join(" · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 export type Fix = "shorter" | "longer" | "more_animation" | "less_animation" | "new_music" | "captions_on" | "captions_off" | "regenerate";

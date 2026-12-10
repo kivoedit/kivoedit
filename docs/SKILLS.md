@@ -196,7 +196,9 @@ Every manifest carries:
   list and the platforms the file is ready for.
 - **The chat.** If the check finds something, the assistant says so in the same message as "Your edit is ready".
 - **AI agents (MCP).** `kivoedit_list_skills` lists the live skills and their options. `kivoedit_get_video` returns the
-  quality result with the download link.
+  quality result with the download link, and `kivoedit_get_frames` shows the agent the frames themselves so it can
+  check its own work (`export.agent-review`). Agents tighten pauses and cut ranges with the same rules as the editor
+  (`cutting.pause-removal`); docs/MCP.md has every tool and operation.
 
 ### Adding a skill
 

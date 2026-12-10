@@ -66,9 +66,10 @@ export function rulesGraphics(duration: number, words: Word[], level: GraphicsLe
 /**
  * Clamp, de-overlap and cap graphics so the screen never gets cluttered. `talking`: labels, numbers, lists and emphasis
  * share the top band on talking videos, so they never overlap there. `dense`: a designed look, which puts a beat on
- * every key phrase (they arrive already one at a time).
+ * every key phrase (they arrive already one at a time). Any other field on a graphic is kept, so a caller can tell which
+ * of its graphics survived (lib/timeline-ops.ts).
  */
-export function sanitizeGraphics(graphics: Graphic[], duration: number, level: GraphicsLevel, talking = false, dense = false): Graphic[] {
+export function sanitizeGraphics<G extends Graphic>(graphics: G[], duration: number, level: GraphicsLevel, talking = false, dense = false): G[] {
   if (level === "off") return [];
   const minDur = (t: Graphic["type"]) => (dense && t !== "hook" && t !== "cta" && t !== "progress" ? Math.min(MIN_DUR[t], 0.9) : MIN_DUR[t]);
   const limit = dense ? Math.max(LIMITS[level], Math.ceil(duration / 2) + 3) : Math.max(LIMITS[level], Math.round(duration / SPACING[level]));
@@ -86,7 +87,7 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
     .filter((g) => (g.type === "number" ? Boolean(g.value) : g.type === "list" ? Boolean(g.items?.length) : g.type === "progress" ? true : Boolean(g.text)))
     .sort((a, b) => a.start - b.start);
 
-  const out: Graphic[] = [];
+  const out: G[] = [];
   // The hook owns the opening: nothing else pops up while it's on screen. A place label waits for it to finish;
   // numbers and emphasis words are tied to the moment they're said, so they're dropped instead.
   const hookEnd = sorted.find((g) => g.type === "hook" && g.start < 1)?.end ?? 0;
@@ -116,7 +117,7 @@ export function sanitizeGraphics(graphics: Graphic[], duration: number, level: G
   const n = Math.max(0, limit - keep.size);
   for (let k = 0; k < n; k++) {
     const target = ((k + 0.5) / n) * duration;
-    let best: Graphic | null = null;
+    let best: G | null = null;
     for (const g of rest) if (!keep.has(g) && (!best || Math.abs(g.start - target) < Math.abs(best.start - target))) best = g;
     if (best) keep.add(best);
   }

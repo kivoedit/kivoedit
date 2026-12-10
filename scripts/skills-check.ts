@@ -58,6 +58,10 @@ import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engin
 import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
 import { followShots } from "../engine/timeline";
+import { grabFrame } from "../lib/agent-tools";
+import { HttpError } from "../lib/http-error";
+import type { EditableTimeline } from "../lib/projects";
+import { applyOps, type TimelineOp } from "../lib/timeline-ops";
 import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
@@ -1171,6 +1175,111 @@ await test("edit.follow", () => {
   // An effect changed on a shot: nothing moves.
   assert(followShots(graphics, before, before.map((s) => ({ ...s, effect: "zoom_in" as const }))) === graphics, "a change that keeps every shot's timing should leave the text alone");
   return "a trim, a move and a delete keep each callout on its footage (lead-ins kept); the hook, end card and progress bar stay put; text on deleted footage goes";
+});
+
+await test("mcp.ops", () => {
+  // An agent's exact edits (MCP kivoedit_edit_timeline): cuts by time, kept ranges and tightened pauses land on the
+  // right footage, and graphics need their fields.
+  const shot = (asset: string, inT: number, len: number, sound = true): Shot => ShotSchema.parse({ assetId: asset, in: inT, out: inT + len, speed: 1, transitionIn: "cut", keepAudio: sound });
+  const word = (text: string, start: number, end: number): TimelineWord => ({ text, start, end, assetId: "a1", src: start });
+  const tl = {
+    versionId: "v_test",
+    duration: 12,
+    width: 1080,
+    height: 1920,
+    shots: [shot("a1", 0, 4), shot("a1", 10, 3), shot("a2", 0, 5, false)], // on screen 0-4, 4-7, 7-12
+    graphics: [{ type: "callout", start: 8, end: 9.5, text: "three" }] as Graphic[],
+    words: [word("Hello", 0.2, 0.5), word("um,", 0.6, 0.9), word("world", 1.0, 1.3), word("again", 2.5, 2.9)],
+    sources: [{ id: "a1", name: "talk.mp4", duration: 20 }, { id: "a2", name: "broll.mp4", duration: 6 }],
+  } as unknown as EditableTimeline;
+  const near = (a: number | undefined, b: number) => a !== undefined && Math.abs(a - b) < 0.002;
+  const spans = (shots: Shot[] | undefined) => (shots ?? []).map((x) => `${x.assetId} ${+x.in.toFixed(3)}-${+x.out.toFixed(3)}`).join(", ");
+  const refused = (ops: TimelineOp[], re: RegExp) => {
+    try {
+      applyOps(tl, ops);
+    } catch (e) {
+      assert(e instanceof HttpError && e.status === 400 && re.test(e.message), `expected a 400 matching ${re}, got: ${e instanceof Error ? e.message : String(e)}`);
+      return;
+    }
+    throw new Error(`${JSON.stringify(ops)} should have been refused`);
+  };
+
+  // Tighten (default 0.3 s): the 1.2 s pause shrinks to 0.3 s, the "um" and the silent end go; shots without speech stay.
+  const notes: string[] = [];
+  const t = applyOps(tl, [{ op: "tighten" }], notes).shots!;
+  assert(t.length === 5 && near(t[0]!.out, 0.6) && near(t[1]!.in, 0.9) && near(t[1]!.out, 1.45) && near(t[2]!.in, 2.35) && near(t[2]!.out, 3.05), `tighten should keep a1 0-0.6, 0.9-1.45 and 2.35-3.05, then shots 2 and 3, not ${spans(t)}`);
+  assert(t[1]!.transitionIn === "cut" && t[3]!.in === 10 && t[3]!.out === 13 && t[4]!.assetId === "a2", "tightened pieces open on a hard cut and shots without speech stay as they were");
+  assert(/3 pauses/.test(notes[0] ?? "") && /1 filler/.test(notes[0] ?? ""), `the note should count 3 pauses and 1 filler: "${notes[0]}"`);
+  // A longer max_pause keeps the 1.2 s pause; only the filler and the end go.
+  const loose = applyOps(tl, [{ op: "tighten", max_pause: 1.5 }]).shots!;
+  assert(loose.length === 4 && near(loose[1]!.in, 0.9) && near(loose[1]!.out, 3.65), `max_pause 1.5 should keep 0.9-3.65 s, not ${spans(loose)}`);
+  refused([{ op: "tighten", shots: [2] }], /Nothing to tighten/);
+
+  // Cut 4.5-5.5 s: the middle of shot 2 (its clip's 10.5-11.5 s) goes, the rest of it stays either side.
+  const c = applyOps(tl, [{ op: "cut_range", start: 4.5, end: 5.5 }]).shots!;
+  assert(c.length === 4 && near(c[1]!.out, 10.5) && near(c[2]!.in, 11.5) && c[2]!.transitionIn === "cut", `cutting 4.5-5.5 s should split shot 2 at its clip's 10.5 and 11.5 s, not ${spans(c)}`);
+  // Keep 0-3 and 8-12 s: shot 1 loses its last second, shot 2 goes, shot 3 starts a second later.
+  const k = applyOps(tl, [{ op: "keep_ranges", ranges: [{ start: 8, end: 12 }, { start: 0, end: 3 }] }]).shots!;
+  assert(spans(k) === "a1 0-3, a2 1-5", `keeping 0-3 and 8-12 s should leave a1 0-3, a2 1-5, not ${spans(k)}`);
+  refused([{ op: "keep_ranges", ranges: [{ start: 20, end: 30 }] }], /hold no footage/);
+  refused([{ op: "cut_range", start: 0, end: 12 }], /every shot/);
+
+  // Format, a new track, and graphics by their fields.
+  assert(applyOps(tl, [{ op: "set_format", format: "1:1" }]).aspect === "1:1", "set_format should set the format");
+  const music = applyOps(tl, [{ op: "set_audio", new_track: true }]).music;
+  assert(music?.enabled === true && music.reroll === true, "new_track should turn music on with a new track");
+  refused([{ op: "add_text", type: "number", text: "saved", start: 1, end: 3 }], /needs a value/);
+  refused([{ op: "add_text", type: "list", text: "What to pack", start: 1, end: 3 }], /needs 1 to 5 items/);
+  refused([{ op: "add_text", type: "hook", text: " ", start: 0, end: 2 }], /needs text/);
+  refused([{ op: "edit_text", text_index: 1, type: "number" }], /needs a value/);
+  const g = applyOps(tl, [{ op: "add_text", type: "list", text: "What to pack", items: ["Passport", " ", "Charger"], start: 1, end: 3 }, { op: "edit_text", text_index: 1, type: "number", value: "$5,000" }]).graphics!;
+  assert(g.length === 2 && g[0]!.type === "number" && g[0]!.value === "$5,000" && g[1]!.items?.join("/") === "Passport/Charger", `graphics should be the edited number and the new list, not ${JSON.stringify(g)}`);
+
+  // A graphic the render would leave out is refused with the reason: the hook owns the opening, one centre graphic at a time.
+  const hooked = { ...tl, graphics: [{ type: "hook", start: 0, end: 1.5, text: "Watch this" }, ...tl.graphics] as Graphic[] } as EditableTimeline;
+  const hookRefusal = (() => {
+    try {
+      applyOps(hooked, [{ op: "add_text", type: "number", value: "10K", text: "views", start: 0.5, end: 2.5 }]);
+    } catch (e) {
+      return e instanceof HttpError ? e.message : String(e);
+    }
+    return "accepted";
+  })();
+  assert(/hook owns the opening until 1\.5 s\. Start it at 1\.5 s or later/.test(hookRefusal), `a number during the hook should be refused with where to put it, not: ${hookRefusal}`);
+  refused([{ op: "add_text", type: "emphasis", text: "BOOM", start: 3, end: 4 }, { op: "add_text", type: "number", value: "3", text: "tips", start: 3.5, end: 5 }], /only one centre graphic/);
+  const placed = applyOps(hooked, [{ op: "add_text", type: "number", value: "10K", text: "views", start: 2, end: 3.5 }]).graphics!;
+  assert(placed.some((x) => x.type === "number" && x.start === 2), "a number after the hook should be placed as asked");
+
+  // A cut that leaves less than 0.2 s of a shot takes that sliver too, and says so.
+  const sliverNotes: string[] = [];
+  const sl = applyOps(tl, [{ op: "cut_range", start: 4.1, end: 6.9 }], sliverNotes).shots!;
+  assert(spans(sl) === "a1 0-4, a2 0-5" && /0\.2 s more: what was left of shot 2/.test(sliverNotes[0] ?? ""), `cutting 4.1-6.9 s should take all of shot 2 and say why, not ${spans(sl)} / "${sliverNotes[0]}"`);
+  return "tighten shortens pauses to max_pause and cuts fillers, cut and keep ranges land on the right footage (slivers reported), graphics need their fields and must fit";
+});
+
+await test("mcp.frames", async () => {
+  // What an agent sees with kivoedit_get_frames: small JPEGs read straight from the render at the times asked.
+  const file = await clip("frames", PATTERN, VOICE_LIKE, undefined, 3);
+  const frames = await Promise.all([0.5, 1.5, 2.9].map((t) => grabFrame(file, t)));
+  const size = (b: Buffer) => {
+    for (let i = 2; i + 9 < b.length; ) {
+      if (b[i] !== 0xff) {
+        i++;
+        continue;
+      }
+      const m = b[i + 1]!;
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return `${b.readUInt16BE(i + 7)}x${b.readUInt16BE(i + 5)}`;
+      i += 2 + b.readUInt16BE(i + 2);
+    }
+    return "unknown";
+  };
+  for (const [i, jpeg] of frames.entries()) {
+    assert(jpeg[0] === 0xff && jpeg[1] === 0xd8, `frame ${i + 1} should be a JPEG`);
+    assert(size(jpeg) === "360x640", `frame ${i + 1} should be 360x640 (640 on the long side), not ${size(jpeg)}`);
+    assert(jpeg.length < 150_000, `frame ${i + 1} should be small, not ${Math.round(jpeg.length / 1024)} KB`);
+  }
+  assert(!frames[0]!.equals(frames[2]!), "frames at different times should differ");
+  return `3 frames at 360x640, ${Math.round(frames.reduce((n, f) => n + f.length, 0) / frames.length / 1024)} KB each on average`;
 });
 
 await test("edit.instant", () => {
