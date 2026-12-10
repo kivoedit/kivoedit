@@ -10,6 +10,7 @@
   "scripts": {
     "predev": "tsx scripts/services-up.ts",
     "dev": "next dev -p 3100",
+    "prebuild": "tsx scripts/web-media.ts --check",
     "build": "next build",
     "start": "next start -p 3100",
     "preworker": "tsx scripts/services-up.ts",

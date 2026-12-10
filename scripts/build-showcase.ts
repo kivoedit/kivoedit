@@ -16,7 +16,7 @@
  * Raw clips live in .volt/showcase/raw (Pexels license: free for commercial use; authors credited in lib/showcase.json).
  */
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -25,6 +25,7 @@ import { runEdit } from "../engine/pipeline";
 import type { EditOptionsInput } from "../engine/types";
 import { NO_FX } from "../engine/types";
 import { FORMATS } from "../lib/formats";
+import { encodeLoop, encodePoster, LOOP_MAX_SECONDS } from "./web-media";
 
 const { values } = parseArgs({ options: { only: { type: "string" } } });
 loadEnv();
@@ -198,18 +199,27 @@ interface Music {
 }
 
 /**
- * Crisp web loop: 720×1280 with the edit's own music under it (faded at both ends so the loop doesn't click), plus a
- * sharp poster frame taken once the title is on screen. No music (the raw "before") means no audio track.
+ * Web loop within the site's media budget (scripts/web-media.ts): 720×1280, at most LOOP_MAX_SECONDS, with the edit's
+ * own music under it (faded at both ends so the loop doesn't click), plus a poster frame taken once the title is on
+ * screen. No music (the raw "before") means no audio track. The music is mixed into a near-lossless copy first, then
+ * encodeLoop sizes the picture to the budget.
  */
 async function webCopy(input: string, id: string, seconds: number, music: Music | null, posterAt = 1.6) {
   const mp4 = path.join(PUB, `${id}.mp4`);
   const jpg = path.join(PUB, `${id}.jpg`);
-  const t = seconds.toFixed(2);
+  const mixed = path.join(PUB, `${id}.mix.mp4`);
+  const len = Math.min(seconds, LOOP_MAX_SECONDS);
+  const t = len.toFixed(2);
   const audio = music
-    ? ["-stream_loop", "-1", "-ss", music.start.toFixed(3), "-i", music.file, "-map", "0:v:0", "-map", "1:a:0", "-af", `afade=t=in:d=0.08,afade=t=out:st=${Math.max(0, seconds - 0.9).toFixed(2)}:d=0.9,loudnorm=I=-16:TP=-1.5:LRA=11`, "-c:a", "aac", "-b:a", "128k", "-ar", "48000"]
+    ? ["-stream_loop", "-1", "-ss", music.start.toFixed(3), "-i", music.file, "-map", "0:v:0", "-map", "1:a:0", "-af", `afade=t=in:d=0.08,afade=t=out:st=${Math.max(0, len - 0.9).toFixed(2)}:d=0.9,loudnorm=I=-16:TP=-1.5:LRA=11`, "-c:a", "aac", "-b:a", "128k", "-ar", "48000"]
     : ["-an"];
-  ff(["-i", input, ...audio, "-t", t, "-vf", "scale=720:1280:flags=lanczos,fps=30", "-c:v", "libx264", "-preset", "slow", "-crf", "21", "-maxrate", "2400k", "-bufsize", "4800k", "-pix_fmt", "yuv420p", "-movflags", "+faststart", mp4]);
-  ff(["-ss", posterAt.toFixed(2), "-i", mp4, "-frames:v", "1", "-q:v", "3", "-update", "1", jpg]);
+  ff(["-i", input, ...audio, "-t", t, "-c:v", "libx264", "-preset", "fast", "-crf", "12", "-pix_fmt", "yuv420p", mixed]);
+  try {
+    encodeLoop(mixed, mp4);
+  } finally {
+    await rm(mixed, { force: true });
+  }
+  encodePoster(mp4, jpg, Math.min(posterAt, len - 0.1));
   return { src: `/showcase/${id}.mp4`, poster: `/showcase/${id}.jpg`, bytes: (await stat(mp4)).size };
 }
 
@@ -249,7 +259,7 @@ async function main() {
     const files = narrated ? [await narratedSource(spec)] : await Promise.all((spec.sources ?? []).map(rawFile));
     const r = await runEdit({ files, output: path.join(OUT, `${spec.id}.mp4`), jobDir: path.join(OUT, `job-${spec.id}`), options: optionsFor(spec, narrated) });
     const music = r.edl.music ? { file: r.edl.music.file, start: r.edl.music.start } : null;
-    const web = await webCopy(r.output, spec.id, Math.min(r.edl.duration, 12), music, spec.poster);
+    const web = await webCopy(r.output, spec.id, r.edl.duration, music, spec.poster);
     console.log(`${r.edl.shots.length} shots, ${r.edl.duration.toFixed(1)}s, captions ${narrated ? (r.edl.words?.length ?? 0) + " words" : "off"}, music ${r.edl.music?.trackId ?? "none"}, ${(web.bytes / 1024).toFixed(0)} KB`);
     const sources = narrated ? spec.segments!.map(([s]) => s) : (spec.sources ?? []);
     out.push({ id: spec.id, label: spec.label, scene: spec.scene ?? null, src: web.src, poster: web.poster, shots: r.edl.shots.length, narrated, credits: credits(sources) });
