@@ -88,6 +88,19 @@ On the new site (`app/(site)`, `components/site`), lite pages also show the scro
 videos only when tapped. Everywhere, at most 6 videos play at once (`LoopVideo`), each loads its file only when it is
 about to scroll into view, and each pauses off screen.
 
+## The new site's pages (founders preview)
+
+Every page with a new version lives under `/v3` (`app/(site)/v3`): the home page, pricing, the Styles page, the FAQ,
+the legal pages and a 404 with Kivo. `proxy.ts` sends a browser with the `kivo_v3` cookie (founders turn it on at
+`/api/preview?v3=1`) from each old address to its `/v3` version, so everyone else keeps the old pages until the switch.
+The Styles page stays at `/templates`: `/styles` was once sent there permanently, and browsers remember that. Legal text
+lives in `components/legal` and is drawn by either site's shell (`LegalPage` or `SiteLegal`), so the two can't drift.
+Pricing follows `lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the trial, the plans
+and the comparison table once it's on.
+
+The switch: move `app/(site)/v3/*` up into `app/(site)/`, delete `app/(marketing)`, drop the redirects in `proxy.ts`, and
+give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
+
 ## Speed budget
 
 - **Showcase loops** (`public/showcase`, listed in `lib/showcase.json`): 720×1280, 30 fps, at most 10 s and 1.2 MB.

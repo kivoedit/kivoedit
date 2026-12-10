@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { LogoMark } from "../art";
 import { legal } from "../marketing/Legal";
+import { SITE_LINKS } from "./SiteNav";
 
 /** Placeholders like "[business address]" stay out of the footer until they're filled in. */
 const real = (v: string) => (v && !v.startsWith("[") && !v.endsWith("example.com") ? v : null);
 
 /** The new site's footer: the logo, the links that matter, legal links and the operator's details once they're set. */
-export function SiteFooter({ home = "" }: { home?: string }) {
+export function SiteFooter() {
   const l = legal();
   const cols: Array<[string, Array<[string, string]>]> = [
-    ["Product", [[`${home}#styles`, "Styles"], [`${home}#how`, "How it works"], [`${home}#pricing`, "Pricing"], ["/templates", "Templates"], ["/faq", "FAQ"]]],
+    ["Product", SITE_LINKS],
     ["Company", [[`mailto:${l.email}`, "Contact"], ["/privacy", "Privacy"], ["/terms", "Terms"], ["/refunds", "Refunds"], ["/cookies", "Cookies"], ["/licenses", "Open source"]]],
   ];
   const line = [real(l.entity), real(l.address), real(l.email)].filter(Boolean).join(" · ");
@@ -18,7 +19,7 @@ export function SiteFooter({ home = "" }: { home?: string }) {
       <div className="mx-auto max-w-[1180px]">
         <div className="flex flex-col justify-between gap-10 md:flex-row">
           <div className="max-w-xs">
-            <Link href={home || "/"} className="inline-flex items-center gap-2" aria-label="KivoEdit home">
+            <Link href="/" className="inline-flex items-center gap-2" aria-label="KivoEdit home">
               <LogoMark className="size-8" />
               <span className="font-display text-[22px] font-extrabold tracking-[-0.03em] text-ink">KivoEdit</span>
             </Link>

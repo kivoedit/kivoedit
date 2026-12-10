@@ -6,22 +6,10 @@ import { Footer } from "@/components/marketing/Footer";
 import { FaqList } from "@/components/marketing/Sections";
 import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { getSession } from "@/lib/api";
-import { orderedPlans, PLANS } from "@/lib/plans";
+import { orderedPlans } from "@/lib/plans";
+import { PLAN_ROWS as ROWS } from "@/components/site/PlanCompare";
 
 export const metadata: Metadata = { title: "Pricing", description: "Simple plans counted in finished videos. No credits, no surprise charges, cancel anytime." };
-
-const ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }> = [
-  { label: "Videos", get: (p) => (p.period === "lifetime" ? `${p.videos} total` : `${p.videos} / month`) },
-  { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
-  { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => "Included" },
-  { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
-  { label: "Clips or links per video", get: (p) => `${p.maxClips}` },
-  { label: "Export", get: (p) => `${p.resolution}${p.watermark ? " · watermark" : ""}` },
-  { label: "Variations at once", get: (p) => `${p.maxVariations}` },
-  { label: "Free chat edits per video", get: (p) => `${p.revisionsPerVideo}` },
-  { label: "Motion graphics & sound effects", get: () => "Included" },
-  { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
-];
 
 export default async function PricingPage() {
   const signedIn = Boolean(await getSession().catch(() => null));

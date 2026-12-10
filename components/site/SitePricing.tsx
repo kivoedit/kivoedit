@@ -10,7 +10,7 @@ const PAID: PlanId[] = ["agent", "creator", "pro"];
 const billing = (q: string) => `/login?next=${encodeURIComponent(`/app/billing?plan=${q}`)}`;
 
 /** Checkout on: the $1 trial first, then the three monthly plans, every limit spelled out (lib/plans.ts). */
-function Plans() {
+export function PricingPlans() {
   return (
     <>
       <div className="relative mx-auto mt-12 flex max-w-[900px] flex-col items-center gap-6 overflow-hidden rounded-[32px] bg-ink px-6 py-10 text-center text-white sm:flex-row sm:px-10 sm:text-left">
@@ -62,7 +62,7 @@ function Plans() {
 }
 
 /** Checkout off: what's true today, with nothing to buy. */
-function Beta({ inviteOnly }: { inviteOnly: boolean }) {
+export function PricingBeta({ inviteOnly }: { inviteOnly: boolean }) {
   return (
     <div className="relative mx-auto mt-12 max-w-[860px] overflow-hidden rounded-[32px] bg-ink px-6 pb-0 pt-10 text-center text-white sm:px-12 sm:pt-12">
       <p className="tag tag-blue">{inviteOnly ? "Invite-only beta" : "Free beta"}</p>
@@ -101,7 +101,7 @@ export function SitePricing({ offer }: { offer: Offer }) {
         title={offer.checkout ? "Simple plans that count videos" : "Free while we're in beta"}
         sub={offer.checkout ? "Every plan counts finished videos. Failed edits never count, and you can cancel in one click." : undefined}
       />
-      {offer.checkout ? <Plans /> : <Beta inviteOnly={offer.inviteOnly} />}
+      {offer.checkout ? <PricingPlans /> : <PricingBeta inviteOnly={offer.inviteOnly} />}
     </section>
   );
 }
