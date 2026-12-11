@@ -9,8 +9,10 @@ import { finalizeEdl } from "./finalize";
 import { AiUnavailable } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
 import { chooseTrack, loadTracks, pickForEdit, type ChosenMusic } from "./music";
+import type { Part } from "./part";
 import { planWithAi } from "./plan-ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
+import { planPart } from "./plan-part";
 import { planRules } from "./plan-rules";
 import { planSpeechWithAi } from "./plan-speech";
 import { applyPatch, parseInstruction, patchForFix, planRevision, quickTweaks, RevisionNotUnderstood, settingsLabel, withLook, type Fix, type OptionsPatch } from "./plan-revise";
@@ -73,6 +75,8 @@ export interface RevisionInput {
   fix?: Fix;
   /** Direct setting changes (e.g. the format picker). */
   patch?: OptionsPatch;
+  /** Change only these shots (with `instruction`): everything else stays exactly as it is. */
+  part?: Part;
 }
 
 export interface EditJobInput {
@@ -356,6 +360,47 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   if (input.revision) {
     report("plan", "Reading your request", 0.49);
     const r = input.revision;
+    if (r.part) {
+      // One part of the edit: the AI re-plans those shots and their text, and the rest renders exactly as it was
+      // (the hand-edit path), so nothing outside the part moves.
+      if (!r.instruction) throw new Error("A change to part of the edit needs a request in words.");
+      if (!usePlanner) throw new RevisionNotUnderstood("Changing just a part needs the AI editor, and it isn't connected right now. Clear the selection to change the whole video.");
+      const rctx: PlanContext = { assets, analyses, options, preset, beats: null, beatInterval: null, random: seededRandom(options.seed) };
+      const planned = await timed("revise", () => planPart(rctx, r.previous, r.instruction!, r.part!, usage)).catch((e: unknown) => {
+        if (e instanceof RevisionNotUnderstood) throw e;
+        throw new RevisionNotUnderstood("The AI editor couldn't change that part right now. Try again in a minute.", errorMessage(e));
+      });
+      report("plan", "Changing that part", 0.5);
+      const done = await runManualEdit({
+        files: input.files,
+        assets,
+        previous: r.previous,
+        options,
+        edit: planned.edit,
+        output: input.output,
+        jobDir,
+        renderCache: input.renderCache,
+        onProgress: (p) => input.onProgress?.({ ...p, pct: 0.5 + 0.5 * p.pct }),
+        onStep: input.onStep,
+        onFacts: input.onFacts,
+        onPlanned: input.onPlanned,
+      });
+      const all: Usage = {
+        groqInputTokens: usage.groqInputTokens + done.usage.groqInputTokens,
+        groqOutputTokens: usage.groqOutputTokens + done.usage.groqOutputTokens,
+        whisperSeconds: usage.whisperSeconds + done.usage.whisperSeconds,
+      };
+      return {
+        ...done,
+        analyses,
+        usage: all,
+        costUsd: estimateCost(all),
+        timingsMs: { ...timingsMs, ...done.timingsMs },
+        warnings: [...warnings, ...done.warnings],
+        notices: [...new Set([...notices, ...done.notices])],
+        reply: planned.reply,
+      };
+    }
     // A direct look change (an agent's kivoedit_restyle) brings that look's captions, as asking for it in words does.
     let patch: OptionsPatch = r.patch?.design && r.patch.design !== options.design ? withLook(r.patch, r.patch.design, options) : { ...(r.patch ?? {}) };
     if (r.fix) {
@@ -607,6 +652,8 @@ export interface ManualEditInput {
   maxSeconds?: number;
   /** The new edit is derived and about to render (see EditJobInput.onPlanned). */
   onPlanned?: EditJobInput["onPlanned"];
+  /** The clips, already read (a change to part of the edit reads them while planning it). */
+  assets?: Asset[];
 }
 
 /** A hand edit whose timeline is longer than the cap (lib/actions.ts refuses these before they are queued, too). */
@@ -642,9 +689,12 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
   const timed = stepTimer(timingsMs, input.onStep);
   const run = limiter(config.concurrency);
 
-  report("ingest", "Reading your clips", 0.03);
-  const { assets } = await timed("ingest", () => ingestFiles(input.files, config.concurrency));
-  input.onFacts?.({ inputSeconds: footageSeconds(assets) });
+  let assets = input.assets;
+  if (!assets) {
+    report("ingest", "Reading your clips", 0.03);
+    assets = (await timed("ingest", () => ingestFiles(input.files, config.concurrency))).assets;
+    input.onFacts?.({ inputSeconds: footageSeconds(assets) });
+  }
 
   // The new cut: options, music and shots exactly as arranged, clamped to the clips (engine/derive.ts, which the editor's
   // preview runs too). A new track ("new music", or music turned back on) is picked here: its beat grid comes with it.

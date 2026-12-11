@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DESIGN_INFO } from "@/engine/design";
 import { instantEdit } from "@/engine/instant";
+import { partLabel, partSpan, replacePart, type Part } from "@/engine/part";
 import { shotDuration, type Aspect, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
 import { api, ApiError, type Me } from "@/lib/client-api";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
@@ -15,6 +16,7 @@ import {
   IconChat,
   IconChevronDown,
   IconChevronLeft,
+  IconCrop,
   IconDownload,
   IconExpand,
   IconFilm,
@@ -29,6 +31,7 @@ import {
   IconSpark,
   IconType,
   IconVolume,
+  IconX,
 } from "../icons";
 import { QualityChip } from "./QualityChip";
 import { Button, Spinner, cx } from "../ui";
@@ -57,6 +60,20 @@ const FIXES: Array<{ fix: string; label: string; when?: (o: EditOptions | null) 
   { fix: "captions_on", label: "Captions on", when: (o) => o?.captions?.enabled === false, edit: { captions: { enabled: true }, summary: "Captions on" } },
   { fix: "regenerate", label: "New take" },
 ];
+/** One-tap requests for a part of the edit (the AI changes only that part). */
+const PART_FIXES: Array<{ label: string; text: string; footage?: boolean }> = [
+  { label: "Different shot", text: "Use a different shot here", footage: true },
+  { label: "More motion", text: "More motion in this part" },
+  { label: "Calmer", text: "Make this part calmer" },
+  { label: "Add a callout", text: "Add a callout that names what's on screen" },
+  { label: "Remove it", text: "Remove this part" },
+];
+/** "Remove this part", "cut it", "delete these shots": a free hand edit, in the preview at once. */
+const REMOVE_PART = /^(please\s+)?(cut|remove|delete|drop|get rid of)(\s+(it|this|that|them|these|those|the))?(\s+(part|bit|section|shots?|clips?|ones?))?(\s+out)?\s*[.!]*$/i;
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+/** "1 shot", "3 shots". */
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+
 const SUGGESTIONS = ["Add a hook at the start", "Make it 20 seconds", "Captions in Spanish", "Start with the best shot", "Bigger captions", "Switch to square", "Remove the motion graphics"];
 
 const KIND: Record<string, string> = { generate: "First edit", variation: "Variation", prompt: "Chat edit", fix: "Quick fix" };
@@ -109,10 +126,16 @@ export function Editor({ initial }: { initial: Detail }) {
   const swipe = useRef({ y: Number.NaN, swiped: false });
   const [selShot, setSelShot] = useState<number | null>(null);
   const [selGfx, setSelGfx] = useState<string | null>(null);
+  /** Chat: a part of the edit picked on the timeline (shots, from 1). What you ask changes only that part. */
+  const [part, setPart] = useState<Part | null>(null);
+  /** Picking a part: the next taps on the timeline choose its first and last shot. */
+  const [picking, setPicking] = useState(false);
+  const pickFrom = useRef<number | null>(null);
   const voiceBase = useRef<string | null>(null);
   // The player on screen: the last render (<video>) or the live preview, driven the same way.
   const videoRef = useRef<PlayerHandle | null>(null);
   const chatRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastCurrent = useRef(initial.currentVersionId);
   // Player and timeline view state (what you see, not what the edit is).
   const [playing, setPlaying] = useState(false);
@@ -287,12 +310,60 @@ export function Editor({ initial }: { initial: Detail }) {
   useEffect(() => {
     setSelShot(null);
     setSelGfx(null);
+    // Shot numbers belong to one version.
+    setPart(null);
+    setPicking(false);
   }, [version?.id]);
   const plan = me?.plan;
   const freeLeft = plan ? Math.max(0, plan.revisionsPerVideo - d.revisionsUsed) : null;
   const disabled = active || sending || !version;
   // A change of ours is rendering: more changes can be made (they wait for it), just not ones the AI makes.
   const handBusy = (active && !chain?.sent) || sending || !version;
+  // A part is picked on the version's own timeline, so nothing may be rendering or waiting on top of it.
+  const canPick = Boolean(version) && !active && !chain && panel === "chat";
+  useEffect(() => {
+    if (!canPick) setPicking(false);
+  }, [canPick]);
+  useEffect(() => {
+    // A change started (it was asked with the part, or it changes the shots the part counted).
+    if (active || chain) setPart(null);
+  }, [active, chain]);
+  const partAt = part && version ? partSpan(version.timeline.shots.map((s) => s.d), part) : null;
+  // A talking edit is cut on the words: a part keeps its own footage.
+  const talkingEdit = Boolean(preview.data && preview.data.versionId === version?.id && preview.data.edl.talking);
+  const pickShot = (i: number) => {
+    const n = i + 1;
+    seek(partSpan(version?.timeline.shots.map((s) => s.d) ?? [], { from: n, to: n }).start + 0.01);
+    if (pickFrom.current === null) {
+      pickFrom.current = n;
+      setPart({ from: n, to: n });
+      return;
+    }
+    const a = pickFrom.current;
+    pickFrom.current = null;
+    setPart({ from: Math.min(a, n), to: Math.max(a, n) });
+    setPicking(false);
+    // On to the request (with a mouse: on a phone the keyboard would cover the timeline).
+    if (window.matchMedia("(pointer: fine)").matches) inputRef.current?.focus();
+  };
+  const startPicking = () => {
+    pickFrom.current = null;
+    setPart(null);
+    setPicking(true);
+  };
+  useEffect(() => {
+    if (!picking) return;
+    // The button that started it is gone: the keyboard goes on from the first shot, and Escape stops picking.
+    scrollerRef.current?.querySelector<HTMLButtonElement>("button[aria-pressed]")?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      pickFrom.current = null;
+      setPicking(false);
+      setPart(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
 
   const revise = async (body: Record<string, unknown>) => {
     setError(null);
@@ -330,6 +401,20 @@ export function Editor({ initial }: { initial: Detail }) {
   const sendText = async (text: string): Promise<boolean> => {
     // Read against the edit as it is on screen, changes waiting to render included.
     const head = chained ?? (preview.data && preview.data.versionId === version?.id ? preview.data : null);
+    if (part) {
+      const p = part;
+      if (REMOVE_PART.test(text.trim()) && head && !chained && head.edl.shots.length >= p.to) {
+        if (head.edl.shots.length === p.to - p.from + 1) {
+          setError({ message: "That's the whole video. Select fewer shots to remove." });
+          return false;
+        }
+        handEdit({ ...replacePart(head.edl, p, [], null), summary: `Removed ${partLabel(p)}` });
+        return true;
+      }
+      const ok = await revise({ instruction: text, part: p });
+      if (ok) setPart(null);
+      return ok;
+    }
     const quick = head ? instantEdit(text, { options: head.options, edl: head.edl }) : null;
     if (quick) {
       const summary = quick.done.join(" · ");
@@ -627,13 +712,43 @@ export function Editor({ initial }: { initial: Detail }) {
 
           {version && (
             <section aria-label="Timeline" className={cx("shrink-0 rounded-[22px] border border-edge bg-night-2 p-3 sm:px-4", sheet === "open" && panel !== "edit" && "max-lg:hidden")}>
-              <div className="mb-1.5 flex items-center justify-between gap-3">
-                <p className="font-label truncate text-[12.5px] text-fog">
+              <div className="mb-1.5 flex items-center justify-between gap-2 sm:gap-3">
+                <p className={cx("font-label min-w-0 truncate text-[12.5px]", picking ? "font-semibold text-volt" : "text-fog")} aria-live="polite">
                   {editing && draftApi.draft
-                    ? `${draftApi.draft.shots.length} shots · ${draftApi.draft.graphics.length} text · drag to reorder`
-                    : `${(shownTimeline ?? version.timeline).shots.length} shots · ${(shownTimeline ?? version.timeline).graphics.length} text${(shownTimeline ?? version.timeline).music ? " · music" : ""}`}
+                    ? `${count(draftApi.draft.shots.length, "shot")} · ${draftApi.draft.graphics.length} text · drag to reorder`
+                    : picking
+                      ? part
+                        ? "Now tap the last shot"
+                        : "Tap the first shot"
+                      : part && panel === "chat"
+                        ? <>{capital(partLabel(part))} selected<span className="max-sm:hidden">: ask for a change in the chat</span></>
+                        : `${count((shownTimeline ?? version.timeline).shots.length, "shot")} · ${(shownTimeline ?? version.timeline).graphics.length} text${(shownTimeline ?? version.timeline).music ? " · music" : ""}`}
                 </p>
-                <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Timeline zoom">
+                <div className="flex shrink-0 items-center gap-1">
+                {!editing && panel === "chat" && (picking || part ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      pickFrom.current = null;
+                      setPicking(false);
+                      setPart(null);
+                    }}
+                    className="font-label h-8 rounded-full px-3 text-[12.5px] font-semibold text-fog transition hover:bg-night-3 hover:text-snow"
+                  >
+                    {picking ? "Cancel" : "Clear"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startPicking}
+                    disabled={!canPick}
+                    className="font-label flex h-8 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[12.5px] font-semibold text-snow transition hover:border-edge-2 disabled:opacity-40"
+                  >
+                    <IconCrop className="size-3.5" />
+                    Select a part
+                  </button>
+                ))}
+                <div className="flex items-center gap-0.5" role="group" aria-label="Timeline zoom">
                   <button type="button" onClick={() => setZoom(ZOOMS[zoomAt - 1]!)} disabled={zoomAt <= 0} aria-label="Zoom out" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
                     <IconMinus className="size-4" />
                   </button>
@@ -641,6 +756,7 @@ export function Editor({ initial }: { initial: Detail }) {
                   <button type="button" onClick={() => setZoom(ZOOMS[zoomAt + 1]!)} disabled={zoomAt >= ZOOMS.length - 1} aria-label="Zoom in" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
                     <IconPlus className="size-4" />
                   </button>
+                </div>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -650,7 +766,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     {editing ? (
                       <TimelineEditor api={draftApi} selected={selShot} onSelect={setSelShot} selectedGraphic={selGfx} onSelectGraphic={setSelGfx} time={time} onSeek={seek} />
                     ) : (
-                      <TimelineView tl={shownTimeline ?? version.timeline} time={time} onSeek={seek} />
+                      <TimelineView tl={shownTimeline ?? version.timeline} time={time} onSeek={seek} part={panel === "chat" ? part : null} onPick={picking ? pickShot : undefined} />
                     )}
                   </div>
                 </div>
@@ -845,8 +961,22 @@ export function Editor({ initial }: { initial: Detail }) {
               </div>
 
               <div className={cx("space-y-2.5 border-t border-edge p-3", sheet === "peek" && "max-lg:border-t-0 max-lg:pt-1")}>
-                <div className={cx("no-scrollbar flex gap-1.5 overflow-x-auto", sheet === "peek" && "max-lg:hidden")}>
-                  {FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
+                <div className={cx("no-scrollbar flex gap-1.5 overflow-x-auto", sheet === "peek" && !part && "max-lg:hidden")}>
+                  {part && PART_FIXES.filter((f) => !(f.footage && talkingEdit)).map((f) => (
+                    <button
+                      key={f.label}
+                      type="button"
+                      disabled={disabled}
+                      onClick={() => {
+                        setSheet("open");
+                        void sendText(f.text);
+                      }}
+                      className="font-label h-8 shrink-0 rounded-full border border-volt/25 bg-white px-3 text-[12.5px] font-medium text-snow transition hover:border-volt/50 disabled:opacity-40"
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  {!part && FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
                     <button
                       key={f.fix}
                       type="button"
@@ -858,6 +988,21 @@ export function Editor({ initial }: { initial: Detail }) {
                     </button>
                   ))}
                 </div>
+                {part && partAt && (
+                  <div className="flex items-center gap-2 rounded-full border border-volt/25 bg-volt/[0.07] py-1 pl-3 pr-1">
+                    <IconCrop className="size-3.5 shrink-0 text-volt" />
+                    <p className="font-label min-w-0 truncate text-[12.5px] text-snow">
+                      <span className="font-semibold">{capital(partLabel(part))}</span>
+                      <span className="text-fog">
+                        {" "}
+                        · {fmt(partAt.start)}–{fmt(partAt.end)} · only this part changes
+                      </span>
+                    </p>
+                    <button type="button" onClick={() => setPart(null)} aria-label="Clear the selected part" className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-fog transition hover:bg-black/[0.06] hover:text-snow">
+                      <IconX className="size-3.5" />
+                    </button>
+                  </div>
+                )}
                 {error && (
                   <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
                     {error.message}{" "}
@@ -892,6 +1037,7 @@ export function Editor({ initial }: { initial: Detail }) {
                   className="hairline flex items-end gap-1.5 rounded-[16px] p-1.5 transition focus-within:shadow-[0_0_0_4px_rgb(12_12_12/0.05)]"
                 >
                   <textarea
+                    ref={inputRef}
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyDown={(e) => {
@@ -902,7 +1048,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     maxLength={500}
                     disabled={!version}
                     aria-label="Tell KivoEdit what to change"
-                    placeholder={version ? "Tell KivoEdit what to change…" : "Your first edit is on its way…"}
+                    placeholder={!version ? "Your first edit is on its way…" : part ? `What should change in ${partLabel(part)}?` : "Tell KivoEdit what to change…"}
                     className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[14.5px]"
                   />
                   <MicButton
@@ -1031,7 +1177,11 @@ function liveTimeline(edl: EDL, base: Timeline, was: EDL["shots"] | undefined): 
   };
 }
 
-function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek: (t: number) => void }) {
+/**
+ * The timeline of the version on screen (or of a change while it renders): click to seek. A part picked for the chat
+ * is outlined and the rest dimmed; while picking, each shot is a button that picks it.
+ */
+function TimelineView({ tl, time, onSeek, part, onPick }: { tl: Timeline; time: number; onSeek: (t: number) => void; part?: Part | null; onPick?: (i: number) => void }) {
   const D = tl.duration || 1;
   const H = TRACK.video;
   const clips = [...new Set(tl.shots.map((s) => s.clip))];
@@ -1047,8 +1197,10 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
   };
   const ticks = Array.from({ length: Math.floor(D) + 1 }, (_, i) => i).filter((t) => D < 40 || t % 5 === 0);
   const fw = tl.strip ? (H * tl.strip.w) / tl.strip.h : 0;
+  const span = part && part.to <= shots.length ? partSpan(shots.map((s) => s.d), part) : null;
+  const outside = (i: number) => Boolean(span && part && (i + 1 < part.from || i + 1 > part.to));
   return (
-    <div className="relative cursor-pointer select-none" onClick={seek}>
+    <div className={cx("relative select-none", !onPick && "cursor-pointer")} onClick={onPick ? undefined : seek}>
       <div className="relative" style={{ height: TRACK.ruler }} aria-hidden>
         {ticks.map((t) => (
           <span key={t} className="absolute top-0 h-full border-l border-edge-2/70" style={{ left: `${(t / D) * 100}%` }}>
@@ -1060,7 +1212,7 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
         {shots.map((s, i) => (
           <div
             key={i}
-            className="absolute inset-y-0 overflow-hidden border-r-2 border-white"
+            className={cx("absolute inset-y-0 overflow-hidden border-r-2 border-white transition-opacity", outside(i) && "opacity-40")}
             style={{ left: `${(s.start / D) * 100}%`, width: `${(s.d / D) * 100}%`, background: CLIP_COLORS[clips.indexOf(s.clip) % CLIP_COLORS.length] }}
             title={`Shot ${i + 1} · ${s.d.toFixed(1)}s${s.effect !== "none" ? ` · ${s.effect.replace("_", " ")}` : ""}${s.transition !== "cut" ? ` · ${s.transition}` : ""}`}
           >
@@ -1074,6 +1226,19 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
             {s.speech && <span className="absolute right-1.5 bottom-1 text-[9px] font-semibold uppercase tracking-wide text-white/85">voice</span>}
           </div>
         ))}
+        {span && <div aria-hidden className="pointer-events-none absolute inset-y-0 rounded-lg ring-[3px] ring-inset ring-volt" style={{ left: `${(span.start / D) * 100}%`, width: `${((span.end - span.start) / D) * 100}%` }} />}
+        {onPick &&
+          shots.map((s, i) => (
+            <button
+              key={`pick-${i}`}
+              type="button"
+              onClick={() => onPick(i)}
+              aria-label={`Shot ${i + 1}, ${s.d.toFixed(1)} seconds`}
+              aria-pressed={Boolean(part && i + 1 >= part.from && i + 1 <= part.to)}
+              className="absolute inset-y-0 rounded-md outline-none transition hover:bg-white/25 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-volt"
+              style={{ left: `${(s.start / D) * 100}%`, width: `${(s.d / D) * 100}%` }}
+            />
+          ))}
       </div>
       <div className="relative" style={{ height: TRACK.text, marginTop: TRACK.gap }}>
         {tl.graphics

@@ -5,6 +5,7 @@ import { projects } from "@/db/schema";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { lookMenu } from "@/engine/design";
 import { VIBE_PRESETS } from "@/engine/presets";
+import { partLabel, PartSchema } from "@/engine/part";
 import { settingsLabel } from "@/engine/plan-revise";
 import { SKILLS } from "@/engine/skills/registry";
 import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
@@ -212,10 +213,19 @@ const TOOLS = [
     name: "kivoedit_edit_video",
     title: "Change an edited video",
     description:
-      "Ask KivoEdit to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'start with the beach shot', 'try a different take'. The AI re-edits; makes a new version and keeps the earlier ones. To set the look, style, length, captions or music exactly, use kivoedit_restyle; for exact cuts, use kivoedit_edit_timeline.",
+      "Ask KivoEdit to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'start with the beach shot', 'try a different take'. The AI re-edits; makes a new version and keeps the earlier ones. Give part to change only some shots (e.g. 'more motion here', 'use a different shot', 'add a callout') and keep the rest exactly as it is. To set the look, style, length, captions or music exactly, use kivoedit_restyle; for exact cuts, use kivoedit_edit_timeline.",
     inputSchema: {
       type: "object",
-      properties: { project_id: projectId, instruction: { type: "string", description: "What to change, in plain words, e.g. 'start with the sunset shot and make it 20 seconds'." } },
+      properties: {
+        project_id: projectId,
+        instruction: { type: "string", description: "What to change, in plain words, e.g. 'start with the sunset shot and make it 20 seconds'." },
+        part: {
+          type: "object",
+          description: "Optional: change only shots from..to (numbered from 1 as kivoedit_get_timeline lists them). Shots outside it, the settings and the music stay exactly as they are.",
+          properties: { from: { type: "integer", minimum: 1 }, to: { type: "integer", minimum: 1 } },
+          required: ["from", "to"],
+        },
+      },
       required: ["project_id", "instruction"],
     },
     outputSchema: queued,
@@ -567,8 +577,9 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
 
     case "kivoedit_edit_video": {
       const id = str("project_id");
-      const { charged } = await startRevision(user.id, id, { instruction: str("instruction") }, "agent");
-      return text(`KivoEdit is making that change${charged ? " (this used 1 video from the plan)" : ""}. Poll kivoedit_get_video about every 20 seconds for the new version. ${TIMING}`, { project_id: id, status: "queued" });
+      const part = a.part === undefined ? undefined : PartSchema.parse(a.part);
+      const { charged } = await startRevision(user.id, id, { instruction: str("instruction"), part }, "agent");
+      return text(`KivoEdit is making that change${part ? ` to ${partLabel(part)} (the rest stays as it is)` : ""}${charged ? " (this used 1 video from the plan)" : ""}. Poll kivoedit_get_video about every 20 seconds for the new version. ${TIMING}`, { project_id: id, status: "queued" });
     }
 
     case "kivoedit_get_timeline": {

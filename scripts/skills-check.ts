@@ -63,6 +63,7 @@ import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engin
 import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
 import { followShots } from "../engine/timeline";
+import { partLabel, partRequest, PartSchema, partSpan, replacePart } from "../engine/part";
 import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
@@ -385,6 +386,43 @@ await test("edit.history", async () => {
   for (let i = 0; i < 150; i++) big = record(big, i, "", 0);
   assert(big.past.length === HISTORY_LIMIT && big.past[0]!.state === 50, `kept ${big.past.length}, oldest ${big.past[0]?.state}`);
   return `${steps.join(" → ")}; a new change clears redo; ${HISTORY_LIMIT} steps kept`;
+});
+
+await test("edit.part", async () => {
+  // A change to part of the edit (engine/part.ts): the part's shots and text are replaced, every other shot stays
+  // exactly as it was, text after the part moves with its footage, and "remove it" leaves the text to follow.
+  const sh = (assetId: string, a: number, b: number) => ShotSchema.parse({ assetId, in: a, out: b });
+  const prev = {
+    shots: [sh("a1", 0, 2), sh("a1", 5, 7), sh("a1", 9, 12), sh("a1", 15, 17), sh("a1", 20, 23)],
+    graphics: [
+      { type: "hook", start: 0, end: 1.8, text: "Watch this" },
+      { type: "callout", start: 4.2, end: 5.5, text: "Old label" },
+      { type: "number", start: 9.5, end: 11, text: "reps", value: "10" },
+      { type: "progress", start: 0, end: 12, text: "" },
+    ] as Graphic[],
+  };
+  const part = { from: 2, to: 3 };
+  const span = partSpan(prev.shots.map(shotDuration), part);
+  assert(span.start === 2 && span.end === 7, `span ${span.start}–${span.end}`);
+  const fresh = sh("a2", 10, 14);
+  const out = replacePart(prev, part, [fresh], [{ type: "emphasis", start: 0.5, end: 1.5, text: "Wow" }]);
+  const shots = out.shots!;
+  const kept = [shots[0], ...shots.slice(2)].map((s) => JSON.stringify(s)).join("|") === [prev.shots[0], ...prev.shots.slice(3)].map((s) => JSON.stringify(s)).join("|");
+  assert(shots.length === 4 && kept && shots[1] === fresh, `shots: ${shots.map((s) => `${s.assetId}@${s.in}-${s.out}`).join(", ")}`);
+  const g = (type: string) => out.graphics!.find((x) => x.type === type);
+  assert(g("hook")?.start === 0 && g("hook")?.end === 1.8, `hook ${JSON.stringify(g("hook"))}`);
+  assert(!out.graphics!.some((x) => x.text === "Old label"), "the part's old text is replaced");
+  assert(g("emphasis")?.start === 2.5 && g("emphasis")?.end === 3.5, `placed ${JSON.stringify(g("emphasis"))}`);
+  // The part went from 5 s to 4 s, so shot 5 now starts at 8 s: its number moves with its footage.
+  assert(g("number")?.start === 8.5 && g("number")?.end === 10, `number ${JSON.stringify(g("number"))}`);
+  assert(g("progress")?.start === 0 && g("progress")?.end === 11, `progress ${JSON.stringify(g("progress"))}`);
+  // Remove it: the shots go, and the text is left to follow its footage when the edit is derived.
+  const gone = replacePart(prev, part, [], null);
+  assert(gone.graphics === undefined && gone.shots!.map((s) => s.in).join(",") === "0,15,20", `removed: ${gone.shots!.map((s) => s.in).join(",")}`);
+  const labels = [partLabel({ from: 3, to: 3 }), partRequest({ from: 2, to: 4 }, "make it calmer")];
+  assert(labels.join(" | ") === "shot 3 | Shots 2–4: make it calmer", labels.join(" | "));
+  assert(!PartSchema.safeParse({ from: 4, to: 2 }).success && PartSchema.safeParse({ from: 2, to: 2 }).success, "a part ends on or after its first shot");
+  return `shots 2–3 replaced, 3 kept exactly; text after it moved 1 s with its footage; ${labels.join(" | ")}`;
 });
 
 await test("upload.meter", async () => {

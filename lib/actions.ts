@@ -3,6 +3,7 @@ import { and, count, eq, gte, inArray, ne, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withUserLock } from "@/db";
 import { assets, jobs, messages, projects, versions } from "@/db/schema";
+import { partLabel, partRequest, PartSchema } from "@/engine/part";
 import { applyPatch, parseInstruction, settingsLabel, type OptionsPatch } from "@/engine/plan-revise";
 import type { ReferenceLocks } from "@/engine/reference";
 import { VIBE_PRESETS } from "@/engine/presets";
@@ -606,11 +607,14 @@ export const ReviseInput = z
     versionId: z.string().optional(),
     /** Hand edit from the timeline editor (or an agent's timeline ops): rendered as arranged, free. */
     edit: ManualEditSchema.optional(),
+    /** With `instruction`: change only these shots of the version (numbered from 1 as the timeline shows them). */
+    part: PartSchema.optional(),
   })
   .refine(
     (b) => b.instruction || b.fix || b.aspect || b.settings || (b.edit && Object.keys(b.edit).length > 0),
     "Tell KivoEdit what to change.",
-  );
+  )
+  .refine((b) => !b.part || (b.instruction && !b.fix && !b.aspect && !b.settings && !b.edit), "Say in words what should change in that part.");
 
 /** Short description of a hand edit for the chat ("Trimmed 2 shots · Captions: Neon"). */
 export function describeEdit(edit: ManualEdit): string {
@@ -662,10 +666,13 @@ export async function startRevision(
       );
     }
     const [base] = await tx
-      .select({ id: versions.id, duration: versions.duration })
+      .select({ id: versions.id, duration: versions.duration, shots: dsql<number>`jsonb_array_length(${versions.edl}->'shots')` })
       .from(versions)
       .where(and(eq(versions.id, baseId), eq(versions.projectId, projectId)));
     if (!base) throw new HttpError(404, "Version not found.");
+    if (body.part && body.part.to > Number(base.shots)) {
+      throw new HttpError(400, `This version has ${base.shots} shots, so ${partLabel(body.part)} isn't there. Select the part again.`, "part");
+    }
 
     const q = await quota(userId, tx);
     // Hand edits in the timeline cost nothing (no AI); AI changes and quick fixes use the plan's free changes.
@@ -706,8 +713,10 @@ export async function startRevision(
     const patch = body.aspect || settings ? { ...settings, ...(body.aspect ? { aspect: body.aspect } : {}) } : undefined;
     const text = manual
       ? `✎ ${describeEdit(body.edit!)}`
-      : (body.instruction ??
-        (body.fix ? FIX_LABELS[body.fix] : body.settings ? settingsLabel(patch!) : `Switch to ${body.aspect}`));
+      : body.part && body.instruction
+        ? partRequest(body.part, body.instruction)
+        : (body.instruction ??
+          (body.fix ? FIX_LABELS[body.fix] : body.settings ? settingsLabel(patch!) : `Switch to ${body.aspect}`));
     const userMessageId = newId("m");
     const charged = free ? 0 : 1;
     const jobId = await enqueueJob(
@@ -721,6 +730,7 @@ export async function startRevision(
           fix: body.fix,
           patch,
           edit: manual ? { ...body.edit!, summary: describeEdit(body.edit!) } : undefined,
+          part: body.part,
           charged,
           userMessageId,
         },

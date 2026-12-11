@@ -138,6 +138,13 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
   stays above it). A tab opens it and the open tab, tapped again, folds it; the handle folds and opens it with a
   tap, a swipe, Enter or Space. Sending from the folded box opens it, so the answer shows. The quality chip shows on
   phones only when a check found something.
+- **Change a part** (the Chat tab): Select a part, in the timeline's header, then tap the part's first and last shot
+  (one tap, then a request, for a single shot). The part is outlined in blue and the rest dimmed; a chip above the
+  chat box names the shots and their times and says only this part changes, the box asks what should change there,
+  and one-tap requests for the part (Different shot, More motion, Calmer, Add a callout, Remove it) take the quick
+  fixes' place. Remove it is a free hand edit, in the preview at once; the rest go to the AI, which changes only those
+  shots and their text, and every other shot renders exactly as it was. The message reads "Shots 2–3: …". Picking
+  waits while a change renders, and the part clears when a change starts or another version is on screen.
 - **Chat while an edit renders**: the status card has Stop. Requests typed meanwhile show as waiting bubbles ("Sends when
   the change on screen is done (keep this page open)", Remove) and go in order once it's done, each read against the
   version it made; Stop clears them.

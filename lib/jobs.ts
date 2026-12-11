@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db, sql, type Exec } from "@/db";
 import { jobs, type Job } from "@/db/schema";
+import type { Part } from "@/engine/part";
 import type { ReferenceLocks } from "@/engine/reference";
 import type { OptionsPatch } from "@/engine/plan-revise";
 import type { EditOptions, ManualEdit } from "@/engine/types";
@@ -32,6 +33,8 @@ export interface RevisePayload {
   patch?: OptionsPatch;
   /** A hand edit from the timeline editor or an agent's timeline ops (rendered as arranged, no AI). */
   edit?: ManualEdit;
+  /** Change only these shots of the base version (with `instruction`); everything else stays exactly as it is. */
+  part?: Part;
   charged: number;
   userMessageId?: string;
 }

@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql as dsql } from "drizzle-orm";
 import { downloadLink, ImportError, parseVideoLink } from "@/lib/importer";
 import { db } from "@/db";
 import { assets, jobs, messages, projects, user, versions, type Job } from "@/db/schema";
+import { partRequest } from "@/engine/part";
 import { settingsLabel } from "@/engine/plan-revise";
 import { abortReason, withJobSignal } from "@/engine/abort";
 import { config as engineConfig } from "@/engine/config";
@@ -431,7 +432,7 @@ async function runRevise(job: Job, rec: JobRecord) {
       : await runEdit({
           files,
           options: baseOptions,
-          revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch },
+          revision: { previous: base.edl as EDL, instruction: payload.instruction, fix: payload.fix, patch: payload.patch, part: payload.part },
           jobDir: path.join(workRoot(), job.projectId, "jobs", job.id),
           renderCache: renderCacheOf(job.projectId),
           onProgress: rec.progress(),
@@ -456,7 +457,9 @@ async function runRevise(job: Job, rec: JobRecord) {
   const kind = manual ? "manual" : payload.instruction ? "prompt" : "fix";
   const label = manual
     ? (payload.edit?.summary ?? "Timeline edit")
-    : (payload.instruction ?? payload.fix ?? (payload.patch ? (payload.patch.aspect && Object.keys(payload.patch).length === 1 ? `format ${payload.patch.aspect}` : settingsLabel(payload.patch)) : null));
+    : payload.part && payload.instruction
+      ? partRequest(payload.part, payload.instruction)
+      : (payload.instruction ?? payload.fix ?? (payload.patch ? (payload.patch.aspect && Object.keys(payload.patch).length === 1 ? `format ${payload.patch.aspect}` : settingsLabel(payload.patch)) : null));
   const { versionId } = await rec.time("save", () => saveVersion(job, result, kind, base.id, label));
   await db
     .update(projects)
