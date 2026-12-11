@@ -52,7 +52,7 @@ import { planEmojis } from "../engine/emoji";
 import { emojiAvailable } from "../engine/emoji-files";
 import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
-import { renderEdl } from "../engine/render";
+import { joinShots, joinShotsSound, renderEdl } from "../engine/render";
 import { mergeStep, Shares, stepTimer, within, type JobFacts, type JobStep } from "../engine/steps";
 import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
@@ -1098,9 +1098,8 @@ await test("render.picture", async () => {
       return file;
     }),
   );
-  const trims = frames.map((f, i) => `[${i}:a]atrim=end=${(f / 30).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`);
-  const joint = [...frames.map((f, i) => `[${i}:v]trim=end_frame=${f},setpts=PTS-STARTPTS[s${i}v]`), ...trims, `${frames.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=3:v=1:a=1[cv][ca]`, "[cv]nullsink"];
-  const alone = [...trims, `${frames.map((_, i) => `[s${i}a]`).join("")}concat=n=3:v=0:a=1[ca]`];
+  const joint = [...joinShots(frames, 30), "[cv0]nullsink"];
+  const alone = joinShotsSound(frames, 30);
   const pcm = async (graph: string[], tag: string) => {
     const f = path.join(dir, `picture-sound-${tag}.raw`);
     await ffmpeg(["-v", "error", "-y", ...shots.flatMap((x) => ["-i", x]), "-filter_complex", graph.join(";"), "-map", "[ca]", "-f", "s16le", "-acodec", "pcm_s16le", f]);
@@ -1110,7 +1109,27 @@ await test("render.picture", async () => {
   const want = Math.round((frames.reduce((x, y) => x + y, 0) / 30) * 48000) * 4;
   assert(a.length === want && b.length === want, `sound lengths ${a.length} and ${b.length} bytes, expected ${want}`);
   assert(a.equals(b), "the shots' sound joined on its own differs from the sound joined alongside the picture");
-  return `spare-time queue ok; the shots' sound joins sample for sample the same without the picture (${(want / 4 / 48000).toFixed(3)} s)`;
+  // Every joined frame is paired with its own frame of the cut-out, after the cuts too: the stand-in cut-out is a grey
+  // ramp (frame k at level 3k+8), which alphamerge puts in each picture frame's alpha. Joined frame times are in
+  // microseconds, and without the frame clock a frame after a cut can land a microsecond early and take the frame before.
+  const total = frames.reduce((x, y) => x + y, 0);
+  const paired = path.join(dir, "picture-paired.gray");
+  await ffmpeg([
+    "-v", "error", "-y", ...shots.flatMap((x) => ["-i", x]),
+    "-filter_complex",
+    [
+      ...joinShots(frames, 30),
+      "[ca]anullsink",
+      "[cv0]scale=32:32,format=yuva420p[pic]",
+      `color=c=black:s=32x32:r=30:d=${(total / 30).toFixed(4)},format=gray,geq=lum='mod(3*N+8,256)'[m]`,
+      "[pic][m]alphamerge,alphaextract,crop=8:8:12:12,scale=1:1:flags=area,format=gray[out]",
+    ].join(";"),
+    "-map", "[out]", "-frames:v", String(total), "-f", "rawvideo", "-pix_fmt", "gray", paired,
+  ]);
+  const levels = [...readFileSync(paired)];
+  const off = levels.flatMap((v, k) => (Math.abs(v - ((3 * k + 8) % 256)) > 1 ? [`${k}:${Math.round((v - 8) / 3)}`] : []));
+  assert(levels.length === total && !off.length, `${levels.length} of ${total} frames; paired with another frame of the cut-out (frame:cut-out frame): ${off.slice(0, 8).join(" ")}`);
+  return `spare-time queue ok; the shots' sound joins sample for sample the same without the picture (${(want / 4 / 48000).toFixed(3)} s); all ${total} frames paired with their own cut-out frame`;
 });
 
 await test("looks.layers", () => {
