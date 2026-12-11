@@ -54,6 +54,7 @@ import { renderEdl } from "../engine/render";
 import { mergeStep, Shares, stepTimer, within, type JobFacts, type JobStep } from "../engine/steps";
 import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
+import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
 import { ffExpr } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
@@ -320,6 +321,45 @@ await test("status.eta", async () => {
   const failed = phasesOf([...planned, { k: "render.shots", s: T + 3000 }], { ...f, status: "failed" });
   assert(failed.find((p) => p.id === "shots")?.state === "stopped" && mascotOf("failed", failed).mood === "oops", `failed: ${shape(failed)}`);
   return `left: planning ${planning.s} s, rendering ${rendering.s} s, Halo ${halo.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
+});
+
+await test("edit.history", async () => {
+  // Undo and redo in the timeline editor (components/app/edit/history.ts): a burst of the same change is one step, a
+  // pause starts the next, undo and redo walk the steps both ways, a new change clears redo, 100 steps at most.
+  let h: History<string> = emptyHistory();
+  let cur = "A";
+  const change = (to: string, label: string, at: number) => {
+    h = record(h, cur, label, at);
+    cur = to;
+  };
+  // Dragging a trim handle: three moves within a second are one step; another trim after a pause is a second.
+  change("B1", "Trimmed shot 2", 0);
+  change("B2", "Trimmed shot 2", 400);
+  change("B3", "Trimmed shot 2", 900);
+  change("C", "Trimmed shot 2", 2500);
+  change("D", "Moved shot 3", 2600);
+  assert(h.past.map((p) => p.state).join(",") === "A,B3,C", `steps: ${h.past.map((p) => `${p.state}(${p.label})`).join(", ")}`);
+  const steps: string[] = [];
+  for (const dir of ["undo", "undo", "undo", "undo", "redo", "redo"] as const) {
+    const r = dir === "undo" ? undo(h, cur) : redo(h, cur);
+    if (!r) {
+      steps.push(`${dir}:none`);
+      continue;
+    }
+    h = r.history;
+    cur = r.state;
+    steps.push(`${dir}:${cur}(${r.label})`);
+  }
+  const want = "undo:C(Moved shot 3) undo:B3(Trimmed shot 2) undo:A(Trimmed shot 2) undo:none redo:B3(Trimmed shot 2) redo:C(Trimmed shot 2)";
+  assert(steps.join(" ") === want, `walked: ${steps.join(" ")}`);
+  // A new change after undoing clears what could be redone.
+  change("E", "Deleted shot 1", 9000);
+  assert(redo(h, cur) === null && h.past.at(-1)?.state === "C", `after a new change: future ${h.future.length}, last step ${h.past.at(-1)?.state}`);
+  // Unnamed changes never group, and the history keeps the last 100 steps.
+  let big: History<number> = emptyHistory();
+  for (let i = 0; i < 150; i++) big = record(big, i, "", 0);
+  assert(big.past.length === HISTORY_LIMIT && big.past[0]!.state === 50, `kept ${big.past.length}, oldest ${big.past[0]?.state}`);
+  return `${steps.join(" → ")}; a new change clears redo; ${HISTORY_LIMIT} steps kept`;
 });
 
 await test("e2e.edit", async () => {

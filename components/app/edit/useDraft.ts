@@ -4,11 +4,14 @@ import { footageRate, shotDuration, type CaptionPosition, type CaptionStyleId, t
 import { followShots } from "@/engine/timeline";
 import { api } from "@/lib/client-api";
 import type { EditableTimeline } from "@/lib/projects";
+import { emptyHistory, record, redo as redoStep, undo as undoStep, type History } from "./history";
 
 /**
  * The timeline editor's working copy of one version. Every change is local (the live preview plays it at once) until
  * "Save", which sends only what changed as a hand edit (rendered exactly as arranged, no AI, free). Editing goes on
  * while a save renders: when the new version arrives, a draft changed since the save keeps those changes on top of it.
+ * Every change can be undone and redone (edit/history.ts), Discard included; the history lasts until another version
+ * is opened (a version this draft's own save made keeps it).
  */
 export type TL = EditableTimeline;
 export type DraftShot = TL["shots"][number] & { key: string; thumb: number | null };
@@ -78,6 +81,17 @@ export function useDraft(versionId: string | null) {
   /** The draft as it was sent by "Save", while that save renders (null otherwise). */
   const [saving, setSaving] = useState<string | null>(null);
   const savingRef = useRef<string | null>(null);
+  // The latest draft and timeline, for changes made faster than renders (a drag) and for the history.
+  const draftRef = useRef<Draft | null>(null);
+  const tlRef = useRef<TL | null>(null);
+  /** Undo and redo: each step is the draft, its change log and the timeline it was made on, before a change. */
+  const hist = useRef<History<{ draft: Draft; log: string[]; tl: TL | null }>>(emptyHistory());
+  const [, setSteps] = useState(0);
+  const put = useCallback((next: Draft | null) => {
+    draftRef.current = next;
+    setDraft(next);
+  }, []);
+  const snapshot = () => ({ draft: draftRef.current!, log: [...log.current], tl: tlRef.current });
 
   const load = useCallback(async () => {
     if (!versionId) return;
@@ -88,10 +102,17 @@ export function useDraft(versionId: string | null) {
       const fresh = fromTimeline(t);
       const sent = savingRef.current;
       base.current = { draft: fresh, shape: shape(fresh) };
+      tlRef.current = t;
       setTl(t);
       // The version a save made: adopt it, unless the draft changed after the save (those changes stay, on top of it).
-      setDraft((cur) => (sent !== null && cur && shape(cur) !== sent ? withThumbs(cur, t) : fresh));
-      if (sent === null) log.current = [];
+      const cur = draftRef.current;
+      put(sent !== null && cur && shape(cur) !== sent ? withThumbs(cur, t) : fresh);
+      if (sent === null) {
+        log.current = [];
+        // Another version: a history of its own.
+        hist.current = emptyHistory();
+        setSteps((n) => n + 1);
+      }
       savingRef.current = null;
       setSaving(null);
     } catch (e) {
@@ -99,7 +120,7 @@ export function useDraft(versionId: string | null) {
     } finally {
       setLoading(false);
     }
-  }, [versionId]);
+  }, [versionId, put]);
 
   useEffect(() => {
     void load();
@@ -112,15 +133,46 @@ export function useDraft(versionId: string | null) {
   const duration = useMemo(() => (draft ? r3(draft.shots.reduce((s, x) => s + shotLen(x), 0)) : 0), [draft]);
   const sourceDuration = useCallback((assetId: string) => tl?.sources.find((s) => s.id === assetId)?.duration || 0, [tl]);
 
-  const change = useCallback((label: string, fn: (d: Draft) => Draft) => {
-    setDraft((d) => {
-      if (!d) return d;
-      const next = fn(d);
+  const change = useCallback(
+    (label: string, fn: (d: Draft) => Draft) => {
+      const d = draftRef.current;
+      if (!d) return;
+      const out = fn(d);
+      if (out === d) return;
       // Shots trimmed, moved, split or deleted: text stays on its footage, as the export will place it.
-      return next.shots !== d.shots && next.graphics === d.graphics ? { ...next, graphics: followShots(d.graphics, d.shots, next.shots) } : next;
-    });
-    if (label && log.current[log.current.length - 1] !== label) log.current.push(label);
-  }, []);
+      const next = out.shots !== d.shots && out.graphics === d.graphics ? { ...out, graphics: followShots(d.graphics, d.shots, out.shots) } : out;
+      hist.current = record(hist.current, snapshot(), label, Date.now());
+      put(next);
+      if (label && log.current[log.current.length - 1] !== label) log.current.push(label);
+      setSteps((n) => n + 1);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot reads refs only
+    [put],
+  );
+
+  /** Bring back a step of the history (an undo or a redo), on the timeline now open. */
+  const restore = useCallback(
+    (r: { history: History<{ draft: Draft; log: string[]; tl: TL | null }>; state: { draft: Draft; log: string[]; tl: TL | null }; label: string } | null, undid: boolean) => {
+      if (!r) return;
+      hist.current = r.history;
+      const t = tlRef.current;
+      const older = Boolean(t && r.state.tl !== t);
+      // Made on another version (before a save landed): each shot shows this version's thumbnail for its footage.
+      put(older ? withThumbs(r.state.draft, t!) : r.state.draft);
+      // Undoing past a save takes back a change that's already saved: say that, not the saved changes, when it's sent.
+      log.current = older && undid ? [`Undid: ${r.label}`] : r.state.log;
+      setSteps((n) => n + 1);
+    },
+    [put],
+  );
+  const undo = useCallback(() => {
+    if (draftRef.current) restore(undoStep(hist.current, snapshot()), true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot reads refs only
+  }, [restore]);
+  const redo = useCallback(() => {
+    if (draftRef.current) restore(redoStep(hist.current, snapshot()), false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot reads refs only
+  }, [restore]);
 
   /** Keep a shot inside its clip and at least 0.2 s long on screen. */
   const clampShot = useCallback(
@@ -219,12 +271,17 @@ export function useDraft(versionId: string | null) {
       setSfx: (v: boolean) => change(v ? "Sound effects on" : "Sound effects off", (d) => ({ ...d, sfx: v })),
       setFinish: (key: keyof Draft["finish"], v: boolean) =>
         change(`${{ broll: "B-roll", emojis: "Emojis", zooms: "Auto zooms" }[key]} ${v ? "on" : "off"}`, (d) => ({ ...d, finish: { ...d.finish, [key]: v } })),
+      /** Discard: back to the version as rendered. Can be undone. */
       reset: () => {
-        if (base.current) setDraft(base.current.draft);
+        if (!base.current || !draftRef.current) return;
+        hist.current = record(hist.current, snapshot(), "Discard", Date.now());
+        put(base.current.draft);
         log.current = [];
+        setSteps((n) => n + 1);
       },
     }),
-    [change, clampShot],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- snapshot reads refs only
+    [change, clampShot, put],
   );
 
   /** Only what changed, as a hand edit for the API, plus a short summary for the chat and version list. */
@@ -264,7 +321,28 @@ export function useDraft(versionId: string | null) {
     setSaving(null);
   }, []);
 
-  return { tl, draft, loading, error, dirty, unrendered, saving: saving !== null, duration, sourceDuration, actions, toEdit, markSaving, saveFailed, reload: load };
+  const h = hist.current;
+  return {
+    tl,
+    draft,
+    loading,
+    error,
+    dirty,
+    unrendered,
+    saving: saving !== null,
+    duration,
+    sourceDuration,
+    actions,
+    toEdit,
+    markSaving,
+    saveFailed,
+    reload: load,
+    undo,
+    redo,
+    /** What Undo and Redo would bring back ("Trimmed shot 2"), or null when there's nothing to. */
+    undoLabel: h.past.at(-1)?.label ?? null,
+    redoLabel: h.future.at(-1)?.label ?? null,
+  };
 }
 
 export type DraftApi = ReturnType<typeof useDraft>;

@@ -58,7 +58,7 @@ it made old GPUs filter every playing video behind a chip on every frame.)
 | StartGallery / `lib/formats.ts` | `components/app/StartGallery.tsx` | Template cards with real edits; each template sets style, length, pacing, captions, graphics and a brief for the AI |
 | PaywallHost / `openPaywall()` | `components/app/Paywall.tsx` | Upgrade dialog → Whop checkout |
 | MicButton | `components/MicButton.tsx` | Voice input: browser speech recognition, else a short recording transcribed by `/api/transcribe` (Groq) |
-| TimelineEditor, EditPanel, useDraft | `components/app/edit/*` | The editor's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio. Sends one hand edit on "Save changes" |
+| TimelineEditor, EditPanel, useDraft, history | `components/app/edit/*` | The editor's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio; undo and redo (100 steps, Discard included). Sends one hand edit on "Save changes" |
 | Kivo | `components/brand/Kivo.tsx` | The mascot and its crew (Mascots, below) |
 
 ## Mascots
@@ -120,7 +120,10 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
 - **Editor**: queued / editing (progress + stage) / ready / failed (retry keeps the same settings, including
   enhance mode). Free exports show "Remove watermark".
 - **Edit mode**: loading timeline → clean → "Unsaved changes" (a status badge in the editor; "Save changes" and
-  Discard enabled) → saving and rendering → the new version loads clean. Split at playhead needs a clean timeline (the playhead
+  Discard enabled) → saving and rendering → the new version loads clean. Undo and redo sit left of "Save changes"
+  (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z, Ctrl+Y; a text field keeps its own undo). A burst of the same change (typing, a drag, a
+  slider) is one step; their labels name the change ("Undo: Moved shot 2"). The history survives the version a save
+  makes and resets when another version is opened. Split at playhead needs a clean timeline (the playhead
   belongs to the rendered video). Hand edits don't use the plan's videos; AI chat changes use the plan's free changes.
 - **Dev setup banner** (development only): names missing keys (Groq → AI editing and captions) and an empty music
   library.

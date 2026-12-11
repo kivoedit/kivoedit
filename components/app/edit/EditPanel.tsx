@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_STYLE_IDS, type CaptionPosition, type CaptionStyleId, type Effect, type GraphicType, type Transition } from "@/engine/types";
-import { IconPlus, IconTrash } from "../../icons";
+import { IconPlus, IconRedo, IconTrash, IconUndo } from "../../icons";
 import { Spinner, cx } from "../../ui";
 import { Seg, Toggle } from "../../ui-client";
 import { fmt } from "./TimelineEditor";
@@ -58,6 +58,9 @@ function Label({ children, hint }: { children: React.ReactNode; hint?: string })
   );
 }
 
+/** The undo shortcut's modifier as this machine shows it (⌘ on Apple devices). */
+const MOD = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? "⌘" : "Ctrl+";
+
 /** Number field with − / + nudges (seconds). */
 function Nudge({ label, value, onChange, step = 0.1, min = 0 }: { label: string; value: number; onChange: (v: number) => void; step?: number; min?: number }) {
   const [text, setText] = useState(value.toFixed(2));
@@ -109,7 +112,27 @@ export function EditPanel({
   onRender: () => void;
 }) {
   const [tab, setTab] = useState<Tab>("clips");
-  const { draft, tl, actions, dirty, duration, loading, error } = api;
+  const { draft, tl, actions, dirty, duration, loading, error, undo, redo, undoLabel, redoLabel } = api;
+
+  // Ctrl/Cmd+Z undoes, Shift+Ctrl/Cmd+Z and Ctrl+Y redo, as in every editor. In a text field the field's own undo runs.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      const typing = t && (t.isContentEditable || t.tagName === "TEXTAREA" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|button|color)$/.test((t as HTMLInputElement).type)));
+      if (typing) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undo();
+      } else if ((k === "z" && e.shiftKey) || (k === "y" && e.ctrlKey && !e.metaKey)) {
+        e.preventDefault();
+        redo();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
 
   // Selecting text on the timeline opens the Text tab; selecting a shot opens Clips.
   useEffect(() => {
@@ -163,6 +186,26 @@ export function EditPanel({
 
       <div className="border-t border-edge p-3">
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={undo}
+            disabled={!undoLabel}
+            aria-label={undoLabel ? `Undo: ${undoLabel}` : "Undo"}
+            title={undoLabel ? `Undo: ${undoLabel} (${MOD}Z)` : "Nothing to undo"}
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-edge text-snow transition hover:bg-black/[0.04] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <IconUndo className="size-[18px]" />
+          </button>
+          <button
+            type="button"
+            onClick={redo}
+            disabled={!redoLabel}
+            aria-label={redoLabel ? `Redo: ${redoLabel}` : "Redo"}
+            title={redoLabel ? `Redo: ${redoLabel} (${MOD}Shift+Z)` : "Nothing to redo"}
+            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-edge text-snow transition hover:bg-black/[0.04] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+          >
+            <IconRedo className="size-[18px]" />
+          </button>
           <button
             type="button"
             onClick={onRender}
