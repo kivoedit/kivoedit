@@ -323,6 +323,7 @@ Working
 - The draft is a starting point: keep what's good, change or remove what isn't (its text graphics included), and add what the style needs.
 - Text uses the speaker's own words. Never invent a fact, a name or a number.
 - Text stays readable and off the face; a refused graphic's message says where it can go.
+- Look at a few frames before you place text: footage can already have captions or graphics burned in, and yours must not double or cover them.
 - Work in few steps: send many edits in one turn. Most first edits take 4 to 8 steps.
 
 Finishing

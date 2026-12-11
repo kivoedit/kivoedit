@@ -325,6 +325,9 @@ await test("status.eta", async () => {
   // A chat change: the cached reading isn't worth a line; the change starts with reading the request.
   const chat = phasesOf([...readAndWatched, { k: "revise", s: T + 1000 }], { ...f, kind: "chat", look: false, graphics: false, planned: null });
   assert(shape(chat) === "plan:running shots:pending polish:pending" && chat[0]!.label === "Planning the change" && chat[0]!.detail === "Reading your request", `chat: ${shape(chat)} ${chat[0]?.label} / ${chat[0]?.detail}`);
+  // A first edit the director makes from the draft: no request to read, it's directing the edit.
+  const directing = phasesOf([...planned, { k: "agent", s: T + 2000 }], { ...f, planned: null }).find((p) => p.id === "plan");
+  assert(directing?.state === "running" && directing.detail === "Directing the edit", `the director: ${JSON.stringify(directing)}`);
   // No graphics after all: the final pass started, so the graphics phase is dropped, not left waiting.
   const plain = phasesOf([...planned, done("render.shots"), { k: "render.final", s: T + 3000 }], { ...f, look: false });
   assert(shape(plain) === "watch:done listen:done plan:done shots:done polish:running", `skipped: ${shape(plain)}`);

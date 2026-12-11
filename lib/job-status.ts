@@ -164,9 +164,10 @@ function detailOf(id: PhaseId, ss: JobStep[], live: boolean, f: PhaseFacts): str
     }
     case "plan": {
       if (live) {
-        // The AI editor says what it's doing as it goes ("Cutting pauses", "Adding a title").
+        // The AI editor says what it's doing as it goes ("Cutting pauses", "Adding a title"); on a first edit it's the
+        // director, making the edit from the draft.
         const agent = running(ss, "agent");
-        if (agent) return agent.note ?? "Reading your request";
+        if (agent) return agent.note ?? (f.kind === "chat" ? "Reading your request" : "Directing the edit");
         if (running(ss, "revise")) return "Reading your request";
         if (running(ss, "plan")) return "Choosing the best moments";
         return "Adding zooms, emojis and B-roll";

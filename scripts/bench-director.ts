@@ -38,6 +38,8 @@ interface ArmResult {
   costUsd?: number;
   claudeUsd?: number;
   director?: { model: string; usd: number; seconds: number; steps: number; skills: string[]; fixed: boolean; note: string };
+  /** What the director did, from its log: its edit's tool calls, then its check's. */
+  did?: { edit: string; check: string };
   warnings?: string[];
   error?: string;
 }
@@ -113,10 +115,24 @@ async function runArm(set: BenchSet, arm: Arm, dir: string): Promise<ArmResult> 
     costUsd: report.costUsd,
     claudeUsd: report.usage.claudeUsd,
     director: report.director,
+    did: report.director ? await didOf(jobDir) : undefined,
     warnings: report.warnings,
   };
   console.log(`    ${result.duration?.toFixed(1)} s video in ${result.seconds} s · AI $${(result.costUsd ?? 0).toFixed(3)}${result.director ? ` (director $${result.director.usd.toFixed(3)}, ${result.director.steps} steps${result.director.fixed ? ", fixed" : ""})` : ""}`);
   return result;
+}
+
+/** The director's tool calls in a line each for its edit and its check ("get_frames ×2, cut_range, finish"). */
+async function didOf(jobDir: string): Promise<ArmResult["did"]> {
+  const log = JSON.parse(await readFile(path.join(jobDir, "agent.json"), "utf8").catch(() => "{}")) as { steps?: Array<{ calls: Array<{ tool: string }> }> };
+  const calls = (log.steps ?? []).flatMap((s) => s.calls.map((c) => c.tool));
+  const end = calls.indexOf("finish");
+  const line = (tools: string[]) => {
+    const counts = new Map<string, number>();
+    for (const t of tools) if (t !== "finish" && t !== "read_skill") counts.set(t, (counts.get(t) ?? 0) + 1);
+    return [...counts].map(([t, n]) => (n > 1 ? `${t} ×${n}` : t)).join(", ") || "nothing";
+  };
+  return { edit: line(end >= 0 ? calls.slice(0, end) : calls), check: end >= 0 && end < calls.length - 1 ? line(calls.slice(end + 1)) : "no changes" };
 }
 
 /** The arms of a set next to each other (each 540 px wide, held on its last frame), labelled; the last arm's sound. */
@@ -175,7 +191,7 @@ function page(all: SetResults[], dir: string): string {
   <video src="${rel(r.output!)}" controls preload="metadata" playsinline></video>
   <figcaption><b>${esc(r.arm.label)}</b>
     <span>${r.duration?.toFixed(1)} s video · made in ${r.seconds} s · AI $${(r.costUsd ?? 0).toFixed(3)}</span>
-    ${d ? `<span>Director: ${esc(d.model)} · $${d.usd.toFixed(3)} · ${d.steps} steps${d.fixed ? " · fixed after its check" : ""}</span><span>Skills: ${esc(d.skills.join(", ") || "none")}</span><q>${esc(d.note)}</q>` : ""}
+    ${d ? `<span>Director: ${esc(d.model)} · $${d.usd.toFixed(3)} · ${d.steps} steps${d.fixed ? " · fixed after its check" : ""}</span><span>Skills: ${esc(d.skills.join(", ") || "none")}</span>${r.did ? `<span>Edit: ${esc(r.did.edit)}</span><span>Check: ${esc(r.did.check)}</span>` : ""}<q>${esc(d.note)}</q>` : ""}
     ${(r.warnings ?? []).length ? `<details><summary>${r.warnings!.length} notes</summary><ul>${r.warnings!.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}
   </figcaption>
 </figure>`;
