@@ -2387,13 +2387,14 @@ await test("agent.direct-run", () =>
       assert(existsSync(r.output) && r.edl.graphics?.some((g) => g.type === "emphasis" && g.text === "quit") && r.edl.captions.enabled === false, `the rendered edit: ${JSON.stringify({ graphics: r.edl.graphics, captions: r.edl.captions })}`);
       const rep = JSON.parse(readFileSync(path.join(jobDir, "report.json"), "utf8")) as { director?: { fixed: boolean; steps: number; note: string; usd: number } };
       assert(rep.director?.fixed === true && rep.director.steps === 5 && rep.director.note.startsWith("Put the key word up, and took") && rep.director.usd > 0, `report.json: ${JSON.stringify(rep.director)}`);
+      assert(r.reply === rep.director?.note, `its note goes with the edit, for the chat: ${r.reply}`);
       assert(r.timingsMs["agent"] !== undefined && r.timingsMs["agent.review"] !== undefined && r.timingsMs["first.render"] !== undefined && r.usage.ai.some((a) => a.startsWith("direct ")), `timings ${Object.keys(r.timingsMs).join(", ")}; AI ${r.usage.ai.join(", ")}`);
       assert(pcts.every((p, i) => i === 0 || p >= pcts[i - 1]! - 1e-9) && pcts.at(-1) === 1, `the progress went ${pcts.map((p) => p.toFixed(2)).join(" ")}`);
 
       // 2. Claude down: the draft renders as it would without the director, with a note why.
       fake.answer(() => ({ status: 500, json: { type: "error", error: { type: "api_error", message: "offline" } } }));
       const down = await runEdit({ files: [file], jobDir: path.join(dir, "job-director-down"), options, director: true });
-      assert(existsSync(down.output) && down.warnings.some((w) => w.startsWith("The director couldn't finish the edit")) && down.edl.captions.enabled, `with Claude down: ${down.warnings.join(" | ")}`);
+      assert(existsSync(down.output) && down.warnings.some((w) => w.startsWith("The director couldn't finish the edit")) && down.edl.captions.enabled && down.reply === null, `with Claude down: ${down.warnings.join(" | ")}; reply ${down.reply}`);
       return `the director's edit rendered, its check fixed it and rendered again (${rep.director?.steps} steps); with Claude down the draft rendered`;
     } finally {
       console.warn = warn;

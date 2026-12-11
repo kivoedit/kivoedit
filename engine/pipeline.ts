@@ -119,7 +119,7 @@ export interface EditJobResult {
   notices: Notice[];
   /** Options actually used (after a revision's changes). */
   options: EditOptions;
-  /** Short message for the chat (revisions only). */
+  /** Short message for the chat: a revision's answer, or the director's note on a first edit it made. */
   reply: string | null;
   /** Content hashes of the source clips (the keys of their cached analyses and transcripts). */
   clipHashes: string[];
@@ -764,6 +764,8 @@ async function directFirstEdit(c: {
 
   const all = addUsages(usage, done.usage);
   const director = editor.report();
+  // Its note for the creator (what it did) goes with the edit: the app shows it when the edit is ready.
+  const said = (fixed ? fix?.reply : null) ?? out.reply;
   const result: EditJobResult = {
     ...done,
     analyses,
@@ -772,7 +774,7 @@ async function directFirstEdit(c: {
     timingsMs: { ...timingsMs, ...done.timingsMs },
     warnings: [...warnings, ...done.warnings],
     notices: [...new Set([...notices, ...done.notices])],
-    reply: null,
+    reply: said || null,
   };
   await writeFile(
     path.join(jobDir, "report.json"),
@@ -785,7 +787,7 @@ async function directFirstEdit(c: {
         costUsd: result.costUsd,
         warnings: result.warnings,
         planner: result.edl.planner,
-        director: { model, usd: director.usd, seconds: director.seconds, steps: director.steps.length, skills: director.skills ?? [], fixed, note: (fixed ? fix?.reply : null) ?? out.reply },
+        director: { model, usd: director.usd, seconds: director.seconds, steps: director.steps.length, skills: director.skills ?? [], fixed, note: said },
         shots: result.edl.shots.length,
       },
       null,

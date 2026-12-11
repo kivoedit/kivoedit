@@ -312,6 +312,8 @@ async function runGenerate(job: Job, rec: JobRecord) {
 
   let failedTakes = 0;
   let firstOptions: EditOptions | null = null;
+  /** What the director did on the first take, in its words (null when the planners made the edit alone). */
+  let directorNote: string | null = null;
   const notices = new Set<Notice>();
   const shorts = startOptions.shorts;
   // Shorts from one long video: each one avoids the footage the earlier ones used.
@@ -350,6 +352,7 @@ async function runGenerate(job: Job, rec: JobRecord) {
       // Studying the reference is part of the first take's cost.
       if (studied) result.costUsd += studied.costUsd;
       firstOptions = result.options;
+      directorNote = result.reply;
     }
     const { versionId, thumbKey } = await rec.time("save", () => saveVersion(job, result, i === 0 ? "generate" : "variation", null, null));
     created.push(versionId);
@@ -373,6 +376,8 @@ async function runGenerate(job: Job, rec: JobRecord) {
       ? `Your ${created.length} Shorts are ready, each a different moment of your video. Switch between them above the player, then ask me for changes to the one on screen.`
       : created.length > 1
       ? `Your ${created.length} versions are ready. Pick one, then ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
+      : directorNote
+      ? `Your edit is ready. ${directorNote}\n\nAsk me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
       (studied ? `\n\n${studied.note}` : "") +
       (shortNote ? `\n\n${shortNote}` : "") +
