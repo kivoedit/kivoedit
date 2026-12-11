@@ -27,7 +27,7 @@ export function Showcase() {
       facts: [
         ["Template", TEMPLATE_CATEGORIES.find((c) => c.id === f.category)?.label ?? (f.mode === "enhance" ? "Your own cut" : "AI picks")],
         ["Effects", effectsOf(f)],
-        ["Captions", f.captions === "auto" ? "AI picks" : CAPTION_STYLES[f.captions].label],
+        ["Captions", f.captionNote ?? (f.captions === "auto" ? "AI picks" : CAPTION_STYLES[f.captions].label)],
         ["Length", f.length === "auto" ? "Fits your footage" : `${f.length} seconds`],
       ],
       href: login(`/app?format=${f.id}`),

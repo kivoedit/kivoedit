@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { lookSays } from "./design";
 import { sanitizeGraphics } from "./graphics";
 import { footageAt } from "./motion";
 import { isFillerWord } from "./plan-rules";
@@ -48,6 +49,8 @@ export function timelineFromEdl(versionId: string, edl: EDL, options: Pick<EditO
     // Engine ids follow upload order (a1, a2, …).
     sources: edl.sources ?? names.map((name, i) => ({ id: `a${i + 1}`, name, duration: 0, width: 0, height: 0, hasAudio: true })),
     transcriptAvailable: Boolean(edl.words?.length),
+    /** The look shows every word itself (Headline), so the captions aren't drawn while it's on. */
+    lookShowsWords: lookSays(edl),
     /** How the render places graphics on this video (engine/derive.ts: sanitizeGraphics). */
     graphicRules: { talking: Boolean(edl.talking), dense: (options?.design ?? "none") !== "none" && options?.graphics !== "off" },
   };

@@ -38,6 +38,8 @@ export interface Format {
   sfx?: boolean;
   /** A designed look around the person (engine/design.ts): they're cut out so graphics can sit behind them. */
   design?: (typeof DESIGNS)[number];
+  /** What the card says for captions when the look shows the words itself (Headline); `captions` still sets the style. */
+  captionNote?: string;
 }
 
 export const FORMATS: Format[] = [
@@ -189,6 +191,24 @@ export const FORMATS: Format[] = [
     mode: "edit",
     category: "creator",
     brief: "Podcast clip: find the most engaging moment, start on a strong line, karaoke captions, show any numbers mentioned.",
+  },
+  {
+    id: "headline",
+    label: "Headline",
+    blurb: "A giant word behind you on every phrase",
+    clip: "look-headline",
+    vibe: "talking",
+    length: "auto",
+    animation: "medium",
+    graphics: "subtle",
+    captions: "impact",
+    captionNote: "Every word, in the look",
+    mode: "edit",
+    category: "creator",
+    design: "headline",
+    musicMood: "energetic",
+    sfx: true,
+    brief: "Tight talking reel with a giant word behind the speaker on every phrase: remove pauses and filler words, keep every sentence, keep it moving, and mark the key word or number of each point as it's said.",
   },
   {
     id: "depth",

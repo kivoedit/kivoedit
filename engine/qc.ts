@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { config } from "./config";
+import { ffSum } from "./ffexpr";
 import { ffmpeg, runCommand } from "./ffmpeg";
 import { platformsFor } from "./platforms";
 import { shotDuration, type EDL } from "./types";
@@ -92,7 +93,7 @@ export function stripPlan(edl: Pick<EDL, "shots" | "width" | "height">): StripPl
 export const stripFilter = (p: StripPlan, growing = false) => {
   const n = p.frames.length;
   const grow = growing && n > 1 ? `:overlap=${n - 1}:init_padding=${n - 1}` : "";
-  return `select='${p.frames.map((f) => `eq(n,${f})`).join("+")}',scale=${p.w}:${p.h},tile=${n}x1${grow}`;
+  return `select='${ffSum(p.frames.map((f) => `eq(n,${f})`))}',scale=${p.w}:${p.h},tile=${n}x1${grow}`;
 };
 
 /**

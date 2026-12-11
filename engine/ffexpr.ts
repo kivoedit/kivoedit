@@ -12,6 +12,26 @@ type Fn = (v: Record<string, number>) => number;
 /** Quote an expression for a filter graph: wrap in single quotes and escape commas (tested on FFmpeg 9). */
 export const quote = (e: string) => `'${e.replace(/,/g, "\\,")}'`;
 
+const SUM_GROUP = 8;
+
+/**
+ * Terms added up so FFmpeg reads the sum however long it is. FFmpeg 9 counts each term of a flat sum as a level of
+ * nesting and refuses an expression past about a hundred, with no reason given (the filter just fails to configure),
+ * so the terms go in brackets of eight, those in brackets of eight, and so on: the same value, nested a few levels
+ * deep. A term may carry its own sign ("-2*clip(t-1,0,0.5)"); the others are joined with "+". "0" when there are none.
+ */
+export function ffSum(terms: readonly string[]): string {
+  if (!terms.length) return "0";
+  const join = (list: readonly string[]) => list.map((t, i) => (i && !/^[+-]/.test(t) ? `+${t}` : t)).join("");
+  let level = [...terms];
+  while (level.length > SUM_GROUP) {
+    const next: string[] = [];
+    for (let i = 0; i < level.length; i += SUM_GROUP) next.push(`(${join(level.slice(i, i + SUM_GROUP))})`);
+    level = next;
+  }
+  return join(level);
+}
+
 const FUNCS: Record<string, (...a: number[]) => number> = {
   sin: Math.sin,
   cos: Math.cos,

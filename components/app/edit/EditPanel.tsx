@@ -460,6 +460,8 @@ function CaptionsTab({ api }: { api: DraftApi }) {
         <Toggle checked={c.enabled} onChange={(v) => actions.setCaptions({ enabled: v }, v ? "Captions on" : "Captions off")} label="Show captions" />
       </div>
 
+      {tl.lookShowsWords && <p className="px-1 text-xs leading-relaxed text-fog">The Headline look shows every word itself, so captions stay off while it&apos;s on (a translation still shows).</p>}
+
       <div className={cx(!c.enabled && "pointer-events-none opacity-40")}>
         <Label>Style</Label>
         <div className="grid grid-cols-3 gap-1.5">

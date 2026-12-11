@@ -43,6 +43,18 @@ svg{display:block;overflow:visible}
 .g-big.v1 span{background-image:linear-gradient(104deg,rgba(255,255,255,0) 42%,rgba(255,253,240,.95) 50%,rgba(255,255,255,0) 58%),linear-gradient(180deg,#FFFBEA 0%,#F3E2B0 28%,#CDB173 52%,#F6E9C4 70%,#A88A4E 100%)}
 .g-big.v2 span{background-image:linear-gradient(104deg,rgba(255,255,255,0) 42%,rgba(255,240,236,.95) 50%,rgba(255,255,255,0) 58%),linear-gradient(180deg,#FFE9E0 0%,#F4BFA6 28%,#C98466 52%,#F6D2BF 70%,#9C5A40 100%)}
 .g-big.v3 span{background-image:linear-gradient(104deg,rgba(255,255,255,0) 42%,rgba(255,244,214,.95) 50%,rgba(255,255,255,0) 58%),linear-gradient(180deg,#FFE8A8 0%,#F2B940 26%,#B9781A 50%,#F0C55A 68%,#8A5208 100%)}
+/* Headline: a giant word behind the head on every phrase, the phrase's other words in thin type over it */
+.hl-big{left:0;width:100%;text-align:center;font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:.9;white-space:nowrap}
+.hl-big span{display:inline-block;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 14px 30px rgba(0,0,0,.32))}
+.hl-big.v0 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#D6E2FF 100%)}
+.hl-big.v1 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#FFDDB0 100%)}
+.hl-big.v2 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#FFCCDF 100%)}
+.hl-big.v3 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#C4F4E2 100%)}
+.hl-thin{left:6%;width:88%;text-align:center;font-family:'Inter','Noto Sans Devanagari';font-weight:300;letter-spacing:.26em;text-transform:uppercase;color:#fff;line-height:1.2;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.4),0 3px 22px rgba(0,0,0,.45)}
+.hl-thin>span{display:inline-block;padding-left:.26em}
+.hl-thin.two{white-space:normal;text-wrap:balance}
+.hl-thin .k{font-weight:600}
+.hl-thin .w{display:inline-block}
 .g-rule{height:3px;border-radius:2px;background:linear-gradient(90deg,rgba(246,212,124,0),#F6D47C 30%,#FFF4C9 50%,#F6D47C 70%,rgba(246,212,124,0));transform-origin:50% 50%}
 
 /* halo */
@@ -375,6 +387,7 @@ function starburst(points, inner) {
 /* ---------- beats ---------- */
 function build(b) {
   var L = D.look;
+  if (L === "headline") return headline(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -394,6 +407,38 @@ function build(b) {
 
 /* Depth word, Slam word, Gold word; and the giant words of Halo and Studio: a word behind the head, like a magazine cover. */
 var SLAM = .13;
+/* A giant word's time on screen (life) and how solid it is at t (o), by look: its shade follows it. Null while it's off
+   screen. */
+function bigLife(L, b, t) {
+  var l = L === "slam" ? life(t, b.start, b.end, SLAM, .2) : L === "gold" ? life(t, b.start, b.end, .7, .35)
+    : L === "headline" ? life(t, b.start, b.end, .42, .16) : life(t, b.start, b.end, .45, .3);
+  if (l) l.o = (L === "slam" ? clamp(l.t / .05) : L === "gold" ? clamp(l.t / .32) : L === "headline" ? clamp(l.t / .16) : E.out(l.p)) * l.q;
+  return l;
+}
+/* The soft shadow around the head while a word is up, so the word reads against any background. */
+function shadeEl(h) {
+  var e = el("div", "shade");
+  e.style.background = "radial-gradient(ellipse 88% 36% at " + (h.x * 100) + "% " + (h.y * 100) + "%, rgba(0,0,0,.45) 0%, rgba(0,0,0,0) 72%)";
+  hide(e);
+  return e;
+}
+/* The shade alone, for an export (part "shade"): one per place the head is, as solid as its most solid word. */
+function buildShade() {
+  var at = {};
+  (D.beats || []).forEach(function (b) {
+    var h = b.head || D.head, k = r3(h.x) + "," + r3(h.y);
+    (at[k] = at[k] || { head: h, beats: [] }).beats.push(b);
+  });
+  Object.keys(at).forEach(function (k) {
+    var s = at[k], e = shadeEl(s.head);
+    items.push(function (t) {
+      var o = 0;
+      s.beats.forEach(function (b) { var l = bigLife(D.look, b, t); if (l) o = Math.max(o, l.o); });
+      o = r3(o * .9); if (o <= 0) { hide(e); return ""; }
+      show(e, o); return "sh" + o;
+    });
+  });
+}
 function giant(b) {
   var L = D.look, P = pal(b), v = (b.variant || 0) % 4;
   var cls = L === "depth" ? "d-big v" + v : L === "slam" ? "sl-big v" + v : L === "gold" ? "g-big v" + v : L === "studio" ? "s-big" : "h-big";
@@ -409,11 +454,11 @@ function giant(b) {
     flash.style.background = "radial-gradient(closest-side,rgba(255,255,255,.75),rgba(255,255,255,.22) 45%,rgba(255,255,255,0))";
     hide(flash);
     return function (t) {
-      var l = life(t, b.start, b.end, SLAM, .2); if (!l) { hide(box); hide(flash); return ""; }
+      var l = bigLife(L, b, t); if (!l) { hide(box); hide(flash); return ""; }
       var p = clamp(l.t / SLAM), s = 2.3 - 1.3 * p * p, a = l.t - SLAM;
       var rec = a > 0 ? Math.exp(-a * 16) * Math.sin(a * 52) : 0;
       var shake = a > 0 && a < .3 ? Math.sin(a * 96) * (1 - a / .3) * 11 * U : 0;
-      var o = clamp(l.t / .05) * l.q, sx = s * (1 + rec * .05), sy = s * (1 - rec * .08);
+      var o = l.o, sx = s * (1 + rec * .05), sy = s * (1 - rec * .08);
       show(box, r3(o));
       box.style.transform = "translate(" + r3(shake) + "px," + r3((1 - l.q) * -24 * U) + "px) scale(" + r3(sx) + "," + r3(sy) + ")";
       var fo = a > 0 ? Math.exp(-a * 9) * .9 * l.q : 0;
@@ -427,8 +472,8 @@ function giant(b) {
     rule.style.width = r3(rw) + "px"; rule.style.left = r3(D.W / 2 - rw / 2) + "px"; rule.style.top = r3(top + sr.height + 14 * U) + "px";
     hide(rule);
     return function (t) {
-      var l = life(t, b.start, b.end, .7, .35); if (!l) { hide(box); hide(rule); return ""; }
-      var p = E.out(l.p), o = clamp(l.t / .32) * l.q, sheen = E.inOut(clamp((l.t - .1) / .8));
+      var l = bigLife(L, b, t); if (!l) { hide(box); hide(rule); return ""; }
+      var p = E.out(l.p), o = l.o, sheen = E.inOut(clamp((l.t - .1) / .8));
       show(box, r3(o));
       box.style.transform = "translateY(" + r3((1 - p) * 34 * U + (1 - l.q) * -18 * U) + "px) scale(" + r3(1.07 - .07 * p) + ")";
       box.style.letterSpacing = r3(.1 * (1 - p) + .01) + "em";
@@ -440,8 +485,8 @@ function giant(b) {
     };
   }
   return function (t) {
-    var l = life(t, b.start, b.end, .45, .3); if (!l) { hide(box); return ""; }
-    var p = E.out(l.p), o = p * l.q, s = 1.24 - .24 * p;
+    var l = bigLife(L, b, t); if (!l) { hide(box); return ""; }
+    var p = E.out(l.p), o = l.o, s = 1.24 - .24 * p;
     show(box, r3(o));
     box.style.transform = "translateY(" + r3((1 - l.q) * -26 * U) + "px) scale(" + r3(s) + ")";
     box.style.letterSpacing = r3(.07 * (1 - p) - .01) + "em";
@@ -449,6 +494,96 @@ function giant(b) {
     return r3(o) + ":" + r3(s);
   };
 }
+/* A font's measures in ems, as Chrome lays it out here: its ascent and descent, and the height of its capitals. */
+var METRICS = {};
+function metrics(family, weight) {
+  var k = family + " " + weight;
+  if (METRICS[k]) return METRICS[k];
+  var c = document.createElement("canvas").getContext("2d");
+  c.font = weight + " 100px '" + family + "'";
+  var m = c.measureText("HXE");
+  return (METRICS[k] = { asc: m.fontBoundingBoxAscent / 100, desc: m.fontBoundingBoxDescent / 100, cap: m.actualBoundingBoxAscent / 100 });
+}
+/* Where a line's capitals start below the top of its box, in ems, at line height lh. */
+function capTop(f, lh) { return (lh - f.asc - f.desc) / 2 + f.asc - f.cap; }
+
+/* Headline: a giant word behind the head on every phrase, and the phrase's other words in thin type over it, sliding in
+   one at a time as they're said. The giant words take turns coming in: settling from a little larger, rising from
+   behind the head, their letters closing in. */
+function headline(b) {
+  var v = (b.variant || 0) % 4, way = (b.tone || 0) % 3, g = G.head;
+  var A = metrics("Anton", 400), I = metrics("Inter", 300);
+  var box = el("div", "hl-big v" + v), span = el("span", "", box); span.textContent = b.text;
+  var line = null, inner = null, ws = [], rows = 1;
+  if (b.items && b.items.length) {
+    line = el("div", "hl-thin"); inner = el("span", "", line);
+    b.items.forEach(function (it, i) {
+      if (i) inner.appendChild(document.createTextNode(" "));
+      var w = el("span", it.key ? "w k" : "w", inner); w.textContent = it.text; ws.push({ e: w, at: it.at });
+    });
+  }
+  // The thin line on one line while it reads at a good size, its letters spaced tighter if that's what keeps it on one;
+  // else on two rows, balanced (a whole phrase over its giant word, the giant word marked in it). Every row of thin type
+  // is room the giant word loses above the head, so two rows are kept smaller.
+  var thin = 0;
+  if (line) {
+    thin = fit(line, D.W * .84, D.W * .05, D.W * .032, inner);
+    if (thin < D.W * .04) {
+      line.style.letterSpacing = inner.style.paddingLeft = ".16em";
+      thin = fit(line, D.W * .84, D.W * .05, D.W * .032, inner);
+    }
+    if (thin < D.W * .035) {
+      line.style.letterSpacing = inner.style.paddingLeft = "";
+      line.classList.add("two");
+      thin = fitLines(line, inner, 2, D.W * .88, D.W * .04, D.W * .032);
+      rows = Math.max(1, Math.round(inner.getBoundingClientRect().height / (thin * 1.2)));
+    }
+  }
+  var lead = (rows - 1) * thin * 1.2;
+  var thinCap = thin * I.cap, gap = thin ? Math.max(10 * U, thin * .55) : 0, floor = D.H * .03;
+  var above = thin ? thinCap + gap + lead : 0;
+  // The head covers the giant word's lower third: its capitals start two thirds of their height above the head's top,
+  // as big as the room above the head allows (the thin line over them), never too small to read.
+  var room = g.top - floor - above;
+  var size = fit(box, D.W * .94, Math.min(D.W * .46, Math.max(D.W * .14, room / (A.cap * 2 / 3))), D.W * .11, span);
+  var capH = size * A.cap;
+  var letters = Math.max(floor + above, g.top - capH * 2 / 3);
+  box.style.top = r3(letters - size * capTop(A, .9)) + "px";
+  if (line) line.style.top = r3(letters - gap - lead - thinCap - thin * capTop(I, 1.2)) + "px";
+  var rise = Math.min(capH * .3, 110 * U);
+  // An export draws the giant word and the thin line apart (D.only): the line changes with every word said, the giant
+  // word only as it comes and goes, so its big frames are captured a few times a phrase instead of with every word.
+  var big = D.only !== "thin";
+  if (!big) box.remove();
+  if (line && D.only === "big") { line.remove(); line = null; }
+  return function (t) {
+    var l = bigLife("headline", b, t); if (!l) { if (big) hide(box); if (line) hide(line); return ""; }
+    var key = "";
+    if (big) {
+      var p = E.out5(l.p), o = l.o, ls = -.005, tf;
+      if (way === 0) tf = "scale(" + r3(1.16 - .16 * p) + ")";
+      else if (way === 1) tf = "translateY(" + r3((1 - p) * rise) + "px)";
+      else { tf = "scale(" + r3(1.04 - .04 * p) + ")"; ls = r3(.3 * (1 - p) - .005); }
+      show(box, r3(o));
+      box.style.transform = "translateY(" + r3((1 - l.q) * -14 * U) + "px) " + tf;
+      box.style.letterSpacing = ls + "em";
+      key = r3(o) + ":" + r3(p);
+    }
+    if (line) {
+      show(line, r3(l.q));
+      key += ":" + r3(l.q);
+      ws.forEach(function (w) {
+        var a = E.out(clamp((t - w.at) / .3));
+        w.e.style.opacity = r3(a);
+        w.e.style.transform = "translateX(" + r3((1 - a) * -28 * U) + "px)";
+        key += ":" + r3(a);
+      });
+    }
+    G.shadeO = Math.max(G.shadeO, l.o);
+    return key;
+  };
+}
+
 /* halo: the hook rises word by word (above the head when there's room, else on the chest) */
 function haloTitle(b) {
   var P = pal(b);
@@ -961,13 +1096,8 @@ window.__init = function (data) {
   G.head = headGeo();
   if (D.part === "set") return buildSet();
   if (D.part === "loop" || D.part === "glow") return buildLoop();
-  var shade = null;
-  if (D.look === "depth" || D.look === "slam" || D.look === "gold") {
-    // A soft shadow around the head while a word is up, so the word reads against any background.
-    shade = el("div", "shade");
-    shade.style.background = "radial-gradient(ellipse 88% 36% at " + (D.head.x * 100) + "% " + (D.head.y * 100) + "%, rgba(0,0,0,.45) 0%, rgba(0,0,0,0) 72%)";
-    hide(shade);
-  }
+  if (D.part === "shade") return buildShade();
+  var shade = D.shade ? shadeEl(D.head) : null;
   (D.beats || []).forEach(function (b) { var f = build(b); if (f) items.push(f); });
   if (shade) items.push(function () { var o = r3(G.shadeO * .9); if (o <= 0) { hide(shade); return ""; } show(shade, o); return "sh" + o; });
 };
@@ -989,7 +1119,8 @@ window.__bounds = function () {
     y0 = Math.min(y0, r.top); y1 = Math.max(y1, r.bottom);
   }
   if (!isFinite(y0)) return null;
-  var m = 150 * U;
+  // Room for movement and shadows. A thin line on its own (Headline, D.only) only slides sideways.
+  var m = (D.only === "thin" ? 48 : 150) * U;
   y0 = Math.max(0, Math.floor((y0 - m) / 2) * 2); y1 = Math.min(D.H, Math.ceil((y1 + m) / 2) * 2);
   return y1 - y0 > D.H * .85 ? null : { y: y0, h: y1 - y0 };
 };
@@ -1004,8 +1135,9 @@ window.__frame = function (t) {
 `;
 
 /** Bundled fonts each look uses (the Devanagari face backs every family up, for Hindi text). */
-const FACES: Array<[family: string, file: string, weight: number]> = [
+const FACES: Array<[family: string, file: string, weight: number | string]> = [
   ["Anton", "Anton-Regular.ttf", 400],
+  ["Inter", "Inter-Variable.ttf", "100 900"],
   ["Poppins", "Poppins-SemiBold.ttf", 600],
   ["Poppins", "Poppins-Bold.ttf", 700],
   ["Poppins", "Poppins-ExtraBold.ttf", 800],
@@ -1016,6 +1148,7 @@ const FACES: Array<[family: string, file: string, weight: number]> = [
   ["Bebas Neue", "BebasNeue-Regular.ttf", 400],
 ];
 const LOOK_FAMILIES: Record<string, string[]> = {
+  headline: ["Anton", "Inter"],
   depth: ["Anton"],
   slam: ["Anton"],
   gold: ["Anton"],

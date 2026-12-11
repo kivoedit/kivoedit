@@ -161,6 +161,30 @@ const RENDER_SHARES: Record<RenderPart, number> = { shots: 20, intro: 8, graphic
 /** Whose words the status shows when parts run side by side: the drawings run alongside the look and the effects. */
 const SAY_FIRST: RenderPart[] = ["look", "cutfx", "intro", "final", "shots", "graphics"];
 
+/** One shot's sound cut to its picture's frames (it runs past them), from input `i`, as [s{i}a]. */
+const shotSound = (i: number, frames: number, fps: number) => `[${i}:a]atrim=end=${(frames / fps).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`;
+
+/**
+ * The final pass's shots (inputs 0..n-1) joined: each cut to its exact frame count (engine/timeline.ts: shotFrames), so
+ * every cut stays on its beat, the picture as [cv0] and the sound as [ca]. The sound joins alongside the picture
+ * (faster than on its own), which also times each shot by the sound's exact length: the picture's alone is rounded to
+ * the microsecond, and joined without the sound, those roundings add up. The joined picture then goes onto the frame
+ * clock: its frame times are still in microseconds, and after a cut their rounding can put a frame a microsecond early,
+ * pairing it with the cut-out's previous frame (1 frame in 6 in that shot: a cut-out a fifteenth of a second old).
+ */
+export function joinShots(frames: readonly number[], fps: number): string[] {
+  return [
+    ...frames.flatMap((f, i) => [`[${i}:v]trim=end_frame=${f},setpts=PTS-STARTPTS[s${i}v]`, shotSound(i, f, fps)]),
+    `${frames.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=${frames.length}:v=1:a=1[cvj][ca]`,
+    `[cvj]settb=1/${fps}[cv0]`,
+  ];
+}
+
+/** The shots' sound alone as [ca], sample for sample as joinShots joins it (a pass from a kept picture). */
+export function joinShotsSound(frames: readonly number[], fps: number): string[] {
+  return [...frames.map((f, i) => shotSound(i, f, fps)), `${frames.map((_, i) => `[s${i}a]`).join("")}concat=n=${frames.length}:v=0:a=1[ca]`];
+}
+
 /**
  * Render an EDL: every shot in parallel, then one final pass for concat + captions + music mix. `report`: the render's
  * steps (shots, intro, graphics, look.*, cutfx.*, sfx, translate, final) and how far along it is, with a few words on
@@ -240,9 +264,15 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   // What each shot's render depends on: the same inputs give the same frames, so its key names cached work made from it.
   // Beats only shape a shot with beat bumps or shakes on: otherwise a trim further up, which moves the beats inside
   // every later shot, leaves those shots as they were.
-  const inputs = edl.shots.map((shot, i) => {
+  // A look that locks the camera to the head (Headline) is the camera: its shots keep their cuts, flashes and speed but
+  // none of the moves that would change the head's size or place under the words (punch-ins, zooms, pans, shakes, beat
+  // bumps).
+  const lockCam = Boolean(edl.design && isDesign(edl.design) && DESIGN_INFO[edl.design].lock);
+  const shots = lockCam ? edl.shots.map((s) => ({ ...s, effect: "none" as const })) : edl.shots;
+  const inputs = shots.map((shot, i) => {
     const asset = byId.get(shot.assetId)!;
-    const { pulses, zooms, beatFx } = shotBeats(edl, starts, i);
+    const beats = shotBeats(edl, starts, i);
+    const { pulses, zooms, beatFx } = lockCam ? { pulses: [], zooms: [], beatFx: { flashes: beats.beatFx.flashes } } : beats;
     const key = keyOf({ v: RENDER_VERSION, clip: asset.sha256, hdr: asset.hdr, audio: asset.hasAudio, size: [asset.width, asset.height], shot, out: [edl.width, edl.height, edl.fps], pulse: edl.beatPulse ?? 0, pulses, zooms, beatFx });
     return { asset, pulses, zooms, beatFx, key };
   });
@@ -255,7 +285,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   const kept: Array<ShotMeta | undefined> = [];
   const fresh: boolean[] = [];
   const segFiles = await Promise.all(
-    edl.shots.map((shot, i) =>
+    shots.map((shot, i) =>
       run(async () => {
         const { asset, pulses, zooms, beatFx, key } = inputs[i]!;
         const hit = caching ? await fromCache(cacheDir, [`shot-${key}.json`, `shot-${key}.mp4`]) : null;
@@ -411,14 +441,9 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   const hasFonts = existsSync(fontsDir) && readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
   const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
 
-  // The picture: the shots joined (with their sound, which joins faster alongside the picture than on its own), the
-  // cutaways, the grade, the look and the outline or trail.
-  const picture: string[] = [];
-  // Each shot cut to its exact frame count (engine/timeline.ts: shotFrames), so every cut stays on its beat.
+  // The picture: the shots joined, the cutaways, the grade, the look and the outline or trail.
   const frames = shotFrames(edl.shots, edl.fps);
-  const shotSound = (i: number) => `[${i}:a]atrim=end=${(frames[i]! / edl.fps).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`;
-  segFiles.forEach((_, i) => picture.push(`[${i}:v]trim=end_frame=${frames[i]},setpts=PTS-STARTPTS[s${i}v]`, shotSound(i)));
-  picture.push(`${segFiles.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=${n}:v=1:a=1[cv0][ca]`);
+  const picture: string[] = joinShots(frames, edl.fps);
   // B-roll cutaways over the speaker (graded with everything else, captions still on top).
   let cv = "[cv0]";
   brollInputs.forEach((c, i) => {
@@ -436,7 +461,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   picture.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
   let pic = "[graded]";
   if (look && lookInputs) {
-    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     picture.push(...lk.graph);
     pic = lk.out;
     // Slam word: the picture jolts as each word lands (text drawn after stays steady).
@@ -526,7 +551,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   /** From a kept picture: the shots for their sound only, the picture, then the rest as in the full pass. */
   const picturePass = (file: string): Pass => {
     const f = finish(`[${n}:v]`, n + 1);
-    const sound = [...segFiles.map((_, i) => shotSound(i)), `${segFiles.map((_, i) => `[s${i}a]`).join("")}concat=n=${n}:v=0:a=1[ca]`];
+    const sound = joinShotsSound(frames, edl.fps);
     return { args: [...shotArgs, "-i", rel(file), ...f.args], graph: [...sound, ...f.graph], vo: f.vo };
   };
 
