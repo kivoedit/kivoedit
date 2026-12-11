@@ -72,6 +72,8 @@ export interface ComposerPlan {
 
 /** What the composer makes: a new edit from raw clips, captions on the user's own cut, or Shorts from one long video. */
 export type ComposerMode = "edit" | "enhance" | "shorts";
+/** What the composer is doing, for the mascot on Home: nothing yet, files dragged over it, footage in, a problem to fix, sending. */
+export type ComposerStage = "empty" | "drag" | "ready" | "error" | "sending";
 
 export interface ComposerHandle {
   pickFormat: (id: string) => void;
@@ -138,8 +140,9 @@ export const Composer = forwardRef<
     onCaptionChange?: (id: CaptionStyleId | "auto") => void;
     /** The reference video's name while one is chosen (null when none). */
     onReferenceChange?: (name: string | null) => void;
+    onStageChange?: (stage: ComposerStage) => void;
   }
->(function Composer({ plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange, onFormatChange, onCaptionChange, onReferenceChange }, ref) {
+>(function Composer({ plan, initialPrompt = "", initialStyle = "auto", initialLink, initialCaption, initialMode = "edit", initialFormat, onModeChange, onFormatChange, onCaptionChange, onReferenceChange, onStageChange }, ref) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const refInput = useRef<HTMLInputElement>(null);
@@ -322,6 +325,8 @@ export const Composer = forwardRef<
   const tooMany = clips.length + links.length > plan.maxClips;
   const busy = phase !== "idle";
   const hasMedia = clips.length + links.length > 0;
+  const stage: ComposerStage = busy ? "sending" : error ? "error" : dragging ? "drag" : hasMedia ? "ready" : "empty";
+  useEffect(() => onStageChange?.(stage), [stage, onStageChange]);
   const outOfVideos = plan.remaining < takes;
   const canSubmit = hasMedia && !busy && !tooMuch && !tooMany && !outOfVideos && (links.length === 0 || rights);
   // Add captions keeps the user's own cut, so a style reference sits out there (and comes back on the other tabs).

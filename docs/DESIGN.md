@@ -73,6 +73,10 @@ robot). `KIVO_KIND` in `Kivo.tsx` is the one drawn by default.
 
 - **Moods** (`mood`): idle, wave, listen, think, snip, paint, render, cheer, oops, sleep. An edit's status picks the
   mood (listening while transcribing, rendering while rendering, cheer when done, oops on errors).
+- **The app's home** (`components/app/Home.tsx`): Kivo waves hello next to a speech bubble ("Good afternoon, Sam!"),
+  then follows the composer (`onStageChange`): it listens while files are dragged over, cheers for a moment when
+  footage lands, works while it sends and frowns at a problem. The bubble's second line says what to do next, or how
+  many of your edits are running, with a link to them.
 - **Reactions** (`components/brand/kivo-rig.ts`, one driver for the whole page): a blink every second or two, eyes
   that follow a mouse pointer, a hop and sparkles when tapped, and a nap after 30 s without input (idle only; `nap`).
 - **Cost:** only transform and opacity animate. Mascots off screen pause, the lite tier keeps just the blink and the

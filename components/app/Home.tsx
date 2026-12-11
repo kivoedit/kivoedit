@@ -2,9 +2,11 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { CaptionStyleId, Vibe } from "@/engine/types";
+import { Kivo } from "../brand/Kivo";
+import type { KivoMood } from "../brand/kivo-art";
 import { IconArrowRight, IconFilm } from "../icons";
 import { cx } from "../ui";
-import { Composer, type ComposerHandle, type ComposerMode, type ComposerPlan } from "./Composer";
+import { Composer, type ComposerHandle, type ComposerMode, type ComposerPlan, type ComposerStage } from "./Composer";
 import type { ProjectCardData } from "./Projects";
 import { CaptionGrid, ShortsSteps, StyleGrid } from "./StartGallery";
 
@@ -19,6 +21,13 @@ const STATUS: Record<string, { label: string; cls: string }> = {
 };
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
+/** What Kivo says under the greeting once footage is in, by the composer's way in. */
+const READY_LINE: Record<ComposerMode, string> = {
+  edit: "Got it. Tell me what you want, or pick a template.",
+  enhance: "Got it. Pick a caption look, then Create.",
+  shorts: "Got it. Press Create and I'll find the best moments.",
+};
+
 const GALLERY: Record<ComposerMode, { title: string; sub: string }> = {
   edit: { title: "Start from a template", sub: "Every card is a real KivoEdit edit. Viral edits need no one talking: cars, sport, gym, parties. Or show KivoEdit a video you love and it edits yours the same way." },
   enhance: { title: "Pick your captions", sub: "Word-by-word captions with the spoken word lit up. Key words, emojis and zooms come with them." },
@@ -26,8 +35,8 @@ const GALLERY: Record<ComposerMode, { title: string; sub: string }> = {
 };
 
 /**
- * The app home: one composer with three ways in (AI edit, Add captions, Long video → Shorts), the gallery that goes
- * with the chosen way (edit styles, caption looks, or how Shorts work), and the recent videos.
+ * The app home: Kivo's greeting, one composer with three ways in (AI edit, Add captions, Long video → Shorts), the
+ * gallery that goes with the chosen way (edit styles, caption looks, or how Shorts work), and the recent videos.
  */
 export function Home({
   name,
@@ -54,6 +63,50 @@ export function Home({
   const running = recent.filter((p) => p.status === "processing" || p.status === "queued").length;
   const composerTop = useRef<HTMLDivElement>(null);
 
+  // Kivo waves hello, then follows the composer: perks up while files are dragged over, cheers when footage lands,
+  // works while it sends, and frowns at a problem. Between those it idles (blinks, watches the pointer, naps).
+  const [stage, setStage] = useState<ComposerStage>("empty");
+  const [waving, setWaving] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => setWaving(false), 2600);
+    return () => window.clearTimeout(t);
+  }, []);
+  const [cheer, setCheer] = useState(false);
+  const lastStage = useRef<ComposerStage>("empty");
+  useEffect(() => {
+    const was = lastStage.current;
+    lastStage.current = stage;
+    if (stage !== "ready" || (was !== "empty" && was !== "drag")) return;
+    setCheer(true);
+    const t = window.setTimeout(() => setCheer(false), 1400);
+    return () => {
+      window.clearTimeout(t);
+      setCheer(false);
+    };
+  }, [stage]);
+  const mood: KivoMood = stage === "sending" ? "render" : stage === "error" ? "oops" : stage === "drag" ? "listen" : cheer ? "cheer" : waving ? "wave" : running > 0 ? "render" : "idle";
+  const line =
+    stage === "sending" ? (
+      "On it! Sending your footage."
+    ) : stage === "error" ? (
+      "Something needs a fix. The note under the box says what."
+    ) : stage === "drag" ? (
+      "Drop them in the box."
+    ) : stage === "ready" ? (
+      READY_LINE[mode]
+    ) : running > 0 ? (
+      <>
+        I&apos;m editing {running} {running === 1 ? "video" : "videos"} for you.{" "}
+        <Link href="/app/projects" className="font-medium text-snow underline underline-offset-2">
+          See {running === 1 ? "it" : "them"}
+        </Link>
+      </>
+    ) : recent.length === 0 ? (
+      "Drop a clip below and I'll edit it."
+    ) : (
+      "Ready when you are."
+    );
+
   // Picking from the gallery scrolls the composer back into view on phones, where it's off screen.
   const toComposer = useCallback(() => {
     const el = composerTop.current;
@@ -64,11 +117,19 @@ export function Home({
     <div className="relative isolate min-h-[calc(100dvh-4rem)] overflow-hidden">
       <div className="mx-auto max-w-[1120px] px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
-          <p className="anim text-[15px] text-faint" style={d(120)} suppressHydrationWarning>
-            {hello}
-            {first ? `, ${first}` : ""}
-          </p>
-          <Link href="/app/projects" className="chip-glass anim-tile inline-flex h-10 items-center gap-2.5 rounded-full pl-3.5 pr-1.5 text-[13.5px] text-fog transition hover:text-snow" style={d(200)}>
+          <div className="flex min-w-0 items-end gap-2.5">
+            <span className="kivo-enter shrink-0" style={d(80)}>
+              <Kivo mood={mood} size={54} />
+            </span>
+            <div className="anim mb-2 min-w-0 rounded-[18px] rounded-bl-[6px] border border-edge bg-white px-3.5 py-2 shadow-[0_8px_22px_-14px_rgb(12_12_12/0.3)]" style={d(220)}>
+              <p className="text-[14.5px] font-semibold text-snow" suppressHydrationWarning>
+                {hello}
+                {first ? `, ${first}` : ""}!
+              </p>
+              <p className="text-[13px] leading-snug text-fog">{line}</p>
+            </div>
+          </div>
+          <Link href="/app/projects" className="chip-glass anim-tile hidden h-10 items-center gap-2.5 rounded-full pl-3.5 pr-1.5 text-[13.5px] text-fog transition hover:text-snow sm:inline-flex" style={d(200)}>
             <span aria-hidden className={cx("size-2 rounded-full", running > 0 ? "animate-blink bg-snow" : "bg-edge-2")} />
             {running > 0 ? "Edits running" : "No edits running"}
             <span className="min-w-7 rounded-full bg-night-4 px-2 py-0.5 text-center text-[12px] font-semibold tabular-nums text-snow">{running}</span>
@@ -112,6 +173,7 @@ export function Home({
               onFormatChange={setFormatId}
               onCaptionChange={setCaption}
               onReferenceChange={setReference}
+              onStageChange={setStage}
             />
           </div>
         </div>
