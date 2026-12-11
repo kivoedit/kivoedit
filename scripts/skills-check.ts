@@ -17,7 +17,8 @@ import { graphicsEvents, sanitizeGraphics } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
-import { applyPatch, parseInstruction, quickTweaks } from "../engine/plan-revise";
+import { applyPatch, parseInstruction, quickTweaks, settingsLabel } from "../engine/plan-revise";
+import { settingsPatch, SettingsInput } from "../lib/actions";
 import { composeEdits, cutOnBeats } from "../engine/derive";
 import { instantEdit } from "../engine/instant";
 import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } from "../engine/qc";
@@ -321,6 +322,29 @@ await test("status.eta", async () => {
   const failed = phasesOf([...planned, { k: "render.shots", s: T + 3000 }], { ...f, status: "failed" });
   assert(failed.find((p) => p.id === "shots")?.state === "stopped" && mascotOf("failed", failed).mood === "oops", `failed: ${shape(failed)}`);
   return `left: planning ${planning.s} s, rendering ${rendering.s} s, Halo ${halo.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
+});
+
+await test("style.settings", async () => {
+  // The editor's Style tab and kivoedit_restyle send settings (lib/actions.ts SettingsInput): a grade by name turns
+  // grading on, "auto" goes back to the style's own (null survives the job's JSON), "none" turns grading off, effects
+  // switch on and off, and nothing else in the options changes.
+  const film = settingsPatch(SettingsInput.parse({ grade: "film", fx: { letterbox: true } }));
+  assert(JSON.stringify(film) === JSON.stringify({ colorGrade: true, fx: { letterbox: true, grade: "film" } }), `film: ${JSON.stringify(film)}`);
+  const auto = JSON.parse(JSON.stringify(settingsPatch(SettingsInput.parse({ grade: "auto" }))));
+  assert(auto.colorGrade === true && auto.fx?.grade === null, `auto: ${JSON.stringify(auto)}`);
+  const none = settingsPatch(SettingsInput.parse({ grade: "none", fx: { flash: false } }));
+  assert(none.colorGrade === false && none.fx?.grade === undefined && none.fx?.flash === false, `none: ${JSON.stringify(none)}`);
+  for (const bad of [{ fx: { sparkles: true } }, { grade: "sepia" }, {}, { fx: {} }]) assert(!SettingsInput.safeParse(bad).success, `accepted ${JSON.stringify(bad)}`);
+  const base = EditOptionsSchema.parse({ vibe: "cinematic", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", fx: { letterbox: true, grade: "teal" } });
+  const graded = EditOptionsSchema.parse(applyPatch(base, film));
+  const back = EditOptionsSchema.parse(applyPatch(graded, auto));
+  const off = EditOptionsSchema.parse(applyPatch(graded, none));
+  assert(graded.fx.grade === "film" && graded.fx.letterbox && graded.colorGrade, `graded: ${JSON.stringify(graded.fx)}`);
+  assert(back.fx.grade === undefined && back.fx.letterbox && back.colorGrade, `back: ${JSON.stringify(back.fx)}`);
+  assert(off.colorGrade === false && off.fx.grade === "film" && !off.fx.flash && off.vibe === "cinematic" && off.captions.style === "bold", `off: ${JSON.stringify({ colorGrade: off.colorGrade, fx: off.fx })}`);
+  const labels = [film, auto, none].map((p) => settingsLabel(p));
+  assert(labels.join(" | ") === "Film grade · cinema bars | The style's own grade | No colour grade · no beat flashes", `labels: ${labels.join(" | ")}`);
+  return labels.join(" | ");
 });
 
 await test("edit.history", async () => {

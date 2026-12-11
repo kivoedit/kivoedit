@@ -13,6 +13,7 @@ import {
   CAPTION_LANGUAGES,
   DESIGNS,
   FxSchema,
+  GRADE_IDS,
   NO_FX,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
@@ -548,8 +549,9 @@ const FIX_LABELS: Record<Fix, string> = {
 };
 
 /**
- * Direct setting changes that need the edit planned again (an agent's kivoedit_restyle): the designed look, the style,
- * the length, the motion graphics, the caption style or language, and the music. A new look brings its own captions
+ * Direct setting changes that need the edit planned again (the editor's Style tab, an agent's kivoedit_restyle): the
+ * designed look, the style, the length, the motion graphics, the caption style or language, the music, the colour grade
+ * and the template effects. A new look brings its own captions
  * (engine/plan-revise.ts: withLook). Formats and caption or music switches that keep the cut are hand edits instead.
  */
 export const SettingsInput = z
@@ -560,16 +562,38 @@ export const SettingsInput = z
     graphics: z.enum(GRAPHICS_LEVELS).optional(),
     music: z.enum(MUSIC_MODES).optional(),
     captions: z.object({ enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), language: z.enum(CAPTION_LANGUAGES).optional() }).strict().optional(),
+    /** A colour grade by name: auto = the style's own, none = no grade. */
+    grade: z.enum(["auto", ...GRADE_IDS, "none"]).optional(),
+    /** Template effects to switch on (true) or off (false). */
+    fx: z
+      .object({
+        velocity: z.boolean().optional(),
+        flash: z.boolean().optional(),
+        shake: z.boolean().optional(),
+        letterbox: z.boolean().optional(),
+        intro: z.boolean().optional(),
+        outline: z.boolean().optional(),
+        clones: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
   .refine((v) => Object.values(v).some((x) => x !== undefined && (typeof x !== "object" || Object.keys(x).length > 0)), "Choose at least one setting to change.");
 
 /** The settings that were given, as an options patch (keys left undefined are dropped, captions included). */
-function settingsPatch(v: z.infer<typeof SettingsInput>): OptionsPatch {
+export function settingsPatch(v: z.infer<typeof SettingsInput>): OptionsPatch {
   const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as Partial<T>;
-  const { captions, ...rest } = v;
+  const { captions, grade, fx, ...rest } = v;
   const caps = captions ? defined(captions) : {};
-  return { ...defined(rest), ...(Object.keys(caps).length ? { captions: caps } : {}) };
+  // A grade by name turns grading on; "auto" goes back to the style's own (null survives the job's JSON).
+  const effects = { ...(fx ? defined(fx) : {}), ...(grade && grade !== "none" ? { grade: grade === "auto" ? null : grade } : {}) };
+  return {
+    ...defined(rest),
+    ...(Object.keys(caps).length ? { captions: caps } : {}),
+    ...(grade ? { colorGrade: grade !== "none" } : {}),
+    ...(Object.keys(effects).length ? { fx: effects } : {}),
+  };
 }
 
 export const ReviseInput = z

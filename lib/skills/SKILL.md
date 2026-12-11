@@ -36,7 +36,7 @@ Never print, log or commit the API key.
 | `kivoedit_get_transcript` | Read what is said, with times: the edit's words (pauses and fillers marked) or each clip's full transcript |
 | `kivoedit_get_timeline` | Read the exact edit: its settings, numbered shots, graphics with their fields, captions and caption words |
 | `kivoedit_edit_timeline` | Exact edits, free and rendered as asked: cut or keep ranges, tighten pauses, shots, captions, graphics, audio, format |
-| `kivoedit_restyle` | Re-edit with exact settings: look, style, length, motion graphics, caption style or language, music |
+| `kivoedit_restyle` | Re-edit with exact settings: look, style, length, motion graphics, caption style or language, music, colour grade, effects |
 | `kivoedit_edit_video` | Change a video in plain words (the AI re-edits) |
 | `kivoedit_list_videos` | List the user's recent videos |
 
@@ -99,8 +99,9 @@ Pick the most exact tool for the request:
   `kivoedit_edit_timeline` with `operations`. Best for "cut 12 to 15 seconds", "tighten the pauses", "remove the ums",
   "fix the word 'bolt' to 'KivoEdit'", "put a number card at 6 s", "square version", "different song".
 - **Exact settings**: `kivoedit_restyle` with `look`, `style`, `length_seconds`, `motion_graphics`, `caption_style`,
-  `caption_language` or `music`. KivoEdit plans the edit again with them. Best for "make it the Studio look",
-  "cinematic style", "make it 20 seconds".
+  `caption_language`, `music`, `color_grade` or `effects` (e.g. `{ "letterbox": true, "flash": false }`). KivoEdit plans
+  the edit again with them. Best for "make it the Studio look", "cinematic style", "film grade with cinema bars",
+  "make it 20 seconds".
 - **Plain words**: `kivoedit_edit_video`, for anything else: "start with the beach shot", "more energy in the middle",
   "try a different take". The AI re-edits.
 

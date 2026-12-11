@@ -60,6 +60,27 @@ export const FxSchema = z.object({
 });
 export type Fx = z.infer<typeof FxSchema>;
 export const NO_FX: Fx = { velocity: false, flash: false, shake: false, letterbox: false, intro: false, outline: false, clones: false };
+/** The template effects a person can switch on and off (the editor's Style tab, an agent's kivoedit_restyle). */
+export const FX_KEYS = ["velocity", "flash", "shake", "letterbox", "intro", "outline", "clones"] as const satisfies ReadonlyArray<keyof Fx>;
+export type FxKey = (typeof FX_KEYS)[number];
+/** Each effect in a few words. `beats`: it follows the music's beats, so it needs library music. */
+export const FX_INFO: Record<FxKey, { label: string; blurb: string; beats?: boolean }> = {
+  velocity: { label: "Speed ramps", blurb: "Shots race in, then slow down" },
+  flash: { label: "Beat flashes", blurb: "A white flash on every bar of the music", beats: true },
+  shake: { label: "Beat shake", blurb: "The camera shakes on every beat", beats: true },
+  letterbox: { label: "Cinema bars", blurb: "Black bars at the top and bottom" },
+  intro: { label: "Character intro", blurb: "The first shot freezes, you're cut out and the title slams in" },
+  outline: { label: "Beat outline", blurb: "A glowing outline around you that flashes on the beat" },
+  clones: { label: "Clone trail", blurb: "Copies of you trail behind on the drop" },
+};
+/** Colour grades by name, with a swatch (shadows, highlights) for pickers. */
+export const GRADE_INFO: Record<GradeId, { label: string; swatch: [string, string] }> = {
+  teal: { label: "Teal & orange", swatch: ["#0f4c5c", "#f4a259"] },
+  film: { label: "Film", swatch: ["#3d3a32", "#e8d9b5"] },
+  punch: { label: "Punchy", swatch: ["#b5179e", "#ffd60a"] },
+  mono: { label: "Black & white", swatch: ["#111111", "#eeeeee"] },
+  neon: { label: "Neon", swatch: ["#3a0ca3", "#4cc9f0"] },
+};
 
 /** A caption word the user corrected (or removed with text ""), keyed by where it is spoken in the source clip. */
 export const CaptionEditSchema = z.object({ assetId: z.string().max(16), start: z.number().min(0), text: z.string().max(60) });

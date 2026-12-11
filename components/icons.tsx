@@ -17,6 +17,7 @@ export const IconLink = (p: P) => base(<path d="M10 14a4 4 0 0 0 5.66 0l3-3a4 4 
 export const IconSliders = (p: P) => base(<path d="M4 7h10M18 7h2M4 17h4M12 17h8M14 4v6M8 14v6" />, p);
 export const IconArrowUp = (p: P) => base(<path d="M12 19V5M6 11l6-6 6 6" />, p);
 export const IconArrowRight = (p: P) => base(<path d="M5 12h14M13 6l6 6-6 6" />, p);
+export const IconPalette = (p: P) => base(<><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1 0 1.7-.8 1.7-1.7 0-.4-.2-.8-.4-1.1a1.7 1.7 0 0 1 1.3-2.8h2a4.1 4.1 0 0 0 4.1-4.1c0-4.1-3.8-7.3-8.7-7.3Z" /><circle cx="7.6" cy="11.6" r="1.1" /><circle cx="10.2" cy="7.5" r="1.1" /><circle cx="14.8" cy="7.7" r="1.1" /></>, p);
 export const IconUndo = (p: P) => base(<path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />, p);
 export const IconRedo = (p: P) => base(<path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />, p);
 export const IconDownload = (p: P) => base(<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14" />, p);

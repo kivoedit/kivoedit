@@ -13,18 +13,23 @@ import {
   GRAPHICS_LEVELS,
   GraphicSchema,
   VIBES,
+  FX_INFO,
+  FX_KEYS,
+  GRADE_INFO,
   type AnimationLevel,
   type EDL,
   type EditOptions,
+  type GradeId,
   type Segment,
   type Shot,
   type Usage,
 } from "./types";
 import { clamp, overlap } from "./util";
 
-export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx" | "design">> & {
+export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx" | "design" | "colorGrade">> & {
   captions?: Partial<EditOptions["captions"]>;
-  fx?: Partial<EditOptions["fx"]>;
+  /** Effects to switch on or off, and a colour grade (null: back to the style's own). */
+  fx?: Partial<Omit<EditOptions["fx"], "grade">> & { grade?: GradeId | null };
 };
 
 /**
@@ -123,6 +128,13 @@ export function settingsLabel(patch: OptionsPatch): string {
     if (patch.captions?.style) parts.push(`${patch.captions.style} captions`);
     if (patch.captions?.language) parts.push(`captions in ${LANGUAGE_NAMES[patch.captions.language]}`);
   }
+  if (patch.colorGrade === false) parts.push("no colour grade");
+  else if (patch.fx?.grade) parts.push(`${GRADE_INFO[patch.fx.grade].label} grade`);
+  else if (patch.fx?.grade === null) parts.push("the style's own grade");
+  const on = FX_KEYS.filter((k) => patch.fx?.[k] === true).map((k) => FX_INFO[k].label.toLowerCase());
+  const off = FX_KEYS.filter((k) => patch.fx?.[k] === false).map((k) => FX_INFO[k].label.toLowerCase());
+  if (on.length) parts.push(on.join(", "));
+  if (off.length) parts.push(`no ${off.join(", ")}`);
   if (!parts.length) return "New settings";
   const text = parts.join(" · ");
   return text.charAt(0).toUpperCase() + text.slice(1);
@@ -145,7 +157,10 @@ const LENGTH_STEPS = [10, 15, 20, 30, 45, 60, 90];
 
 export function applyPatch(options: EditOptions, patch: OptionsPatch): EditOptions {
   const { captions, fx, ...rest } = patch;
-  const next: EditOptions = { ...options, ...rest, captions: { ...options.captions, ...captions }, fx: { ...options.fx, ...fx } };
+  const { grade, ...switches } = fx ?? {};
+  const next: EditOptions = { ...options, ...rest, captions: { ...options.captions, ...captions }, fx: { ...options.fx, ...switches } };
+  if (grade === null) delete next.fx.grade;
+  else if (grade) next.fx.grade = grade;
   // A new style brings its own pacing and transitions: a reference video's no longer apply.
   if (patch.vibe && patch.vibe !== options.vibe) {
     delete next.pace;

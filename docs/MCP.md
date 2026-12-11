@@ -24,7 +24,7 @@ styles filled in (`lib/skills.ts`).
 | `kivoedit_get_transcript` | read | The edit's words in timeline seconds (numbered like `fix_caption`), lines, pauses of 0.5 s or more and filler words; or, with `source: true`, each clip's full transcript in its own seconds |
 | `kivoedit_get_timeline` | read | The version's settings, numbered shots, graphics with their fields, captions, caption words, audio and finishing |
 | `kivoedit_edit_timeline` | write | Exact operations rendered as one hand edit: no AI, free |
-| `kivoedit_restyle` | write | Re-plans the edit with exact settings: look, style, length, motion graphics, caption style or language, music |
+| `kivoedit_restyle` | write | Re-plans the edit with exact settings: look, style, length, motion graphics, caption style or language, music, colour grade, effects |
 | `kivoedit_edit_video` | write | A change in plain words; the AI re-edits |
 | `kivoedit_list_videos` | read | The user's videos, newest first, in pages |
 
@@ -79,8 +79,10 @@ exist, a graphic missing a field, a cut that would remove every shot.
 
 ## Restyle
 
-`kivoedit_restyle` sends `ReviseInput.settings` (`lib/actions.ts`): only the settings given become the options patch,
-so a setting left out never clears the current one. The worker re-plans the edit with them (`engine/pipeline.ts`); a new
+`kivoedit_restyle` sends `ReviseInput.settings` (`lib/actions.ts`), the same settings as the editor's Style tab: only
+the settings given become the options patch, so a setting left out never clears the current one. `color_grade` names a
+grade (`auto` goes back to the style's own, `none` turns grading off) and `effects` switches template effects on or off
+(speed ramps, beat flashes, beat shake, cinema bars, character intro, beat outline, clone trail). The worker re-plans the edit with them (`engine/pipeline.ts`); a new
 look brings its own caption style and at least subtle graphics unless the request set them (`engine/plan-revise.ts`,
 `withLook`), as asking for the look in words does. Like a plain-words change it uses one of the video's free changes,
 then 1 video from the plan. Changes that keep the cut (format, captions on or off, a new track, cuts) are cheaper as

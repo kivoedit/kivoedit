@@ -8,7 +8,7 @@ import { VIBE_PRESETS } from "@/engine/presets";
 import { settingsLabel } from "@/engine/plan-revise";
 import { SKILLS } from "@/engine/skills/registry";
 import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
-import { ASPECTS, CAPTION_LANGUAGES, CAPTION_POSITIONS, CAPTION_STYLE_IDS, DESIGNS, EFFECTS, GRAPHICS_LEVELS, MUSIC_MODES, TRANSITIONS, VIBES, type EditOptions } from "@/engine/types";
+import { ASPECTS, CAPTION_LANGUAGES, CAPTION_POSITIONS, CAPTION_STYLE_IDS, DESIGNS, EFFECTS, FX_INFO, FX_KEYS, GRADE_IDS, GRADE_INFO, GRAPHICS_LEVELS, MUSIC_MODES, TRANSITIONS, VIBES, type EditOptions } from "@/engine/types";
 import { FORMATS } from "@/lib/formats";
 import { addLinks, addUploads, completeUploads, createProject, FileSpec, SettingsInput, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
 import { editTranscript, FRAMES_MAX, GRAPHICS_CATALOG, lookCatalog, sourceTranscript, templateCatalog, versionFrames } from "@/lib/agent-tools";
@@ -326,7 +326,7 @@ const TOOLS = [
   {
     name: "kivoedit_restyle",
     title: "Change the look or style",
-    description: `Re-edit the latest version with new settings, set exactly (no words to interpret): the designed look, the editing style, the length, motion graphics, caption style or language, and the music source. KivoEdit plans the edit again with them, so it counts as a change like kivoedit_edit_video (each video includes a few free changes; after that a change uses 1 video). A new look brings its own caption style unless you set one. ${TIMING} For changes that keep the cut (format, captions on or off, a new music track, cuts and trims) use kivoedit_edit_timeline instead: it is free and exact.`,
+    description: `Re-edit the latest version with new settings, set exactly (no words to interpret): the designed look, the editing style, the length, motion graphics, caption style or language, the music source, the colour grade and the template effects. KivoEdit plans the edit again with them, so it counts as a change like kivoedit_edit_video (each video includes a few free changes; after that a change uses 1 video). A new look brings its own caption style unless you set one. ${TIMING} For changes that keep the cut (format, captions on or off, a new music track, cuts and trims) use kivoedit_edit_timeline instead: it is free and exact.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -338,6 +338,17 @@ const TOOLS = [
         caption_style: { type: "string", enum: [...CAPTION_STYLE_IDS] },
         caption_language: { type: "string", enum: [...CAPTION_LANGUAGES], description: "Translate the captions into this language." },
         music: { type: "string", enum: [...MUSIC_MODES], description: "auto = a library track, original = the clips' own sound, none." },
+        color_grade: {
+          type: "string",
+          enum: ["auto", ...GRADE_IDS, "none"],
+          description: `Colour grade: auto = the style's own, none = no grade, or ${GRADE_IDS.map((g) => `${g} (${GRADE_INFO[g].label})`).join(", ")}.`,
+        },
+        effects: {
+          type: "object",
+          description: `Template effects to switch on (true) or off (false): ${FX_KEYS.map((k) => `${k} (${FX_INFO[k].label}: ${FX_INFO[k].blurb.toLowerCase()})`).join("; ")}. Beat flashes and shake need library music.`,
+          properties: Object.fromEntries(FX_KEYS.map((k) => [k, { type: "boolean" }])),
+          additionalProperties: false,
+        },
       },
       required: ["project_id"],
     },
@@ -677,6 +688,8 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           graphics: a.motion_graphics,
           music: a.music,
           captions: Object.keys(captions).length ? captions : undefined,
+          grade: a.color_grade,
+          fx: a.effects,
         }),
       );
       const { charged } = await startRevision(user.id, id, { settings }, "agent");

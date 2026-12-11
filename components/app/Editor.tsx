@@ -23,6 +23,7 @@ import {
   IconPause,
   IconPlay,
   IconPlus,
+  IconPalette,
   IconSliders,
   IconSpark,
   IconType,
@@ -33,6 +34,7 @@ import { Button, Spinner, cx } from "../ui";
 import { Popover, Seg } from "../ui-client";
 import { MicButton } from "../MicButton";
 import { EditPanel } from "./edit/EditPanel";
+import { StylePanel } from "./StylePanel";
 import { fmt, TimelineEditor, TRACK } from "./edit/TimelineEditor";
 import { useDraft } from "./edit/useDraft";
 import { PreviewPlayer, type PlayerHandle } from "./preview/PreviewPlayer";
@@ -75,7 +77,7 @@ export function Editor({ initial }: { initial: Detail }) {
   const [askReview, setAskReview] = useState(false);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
   const [time, setTime] = useState(0);
-  const [panel, setPanel] = useState<"chat" | "edit">("chat");
+  const [panel, setPanel] = useState<"chat" | "style" | "edit">("chat");
   const [selShot, setSelShot] = useState<number | null>(null);
   const [selGfx, setSelGfx] = useState<string | null>(null);
   const voiceBase = useRef<string | null>(null);
@@ -569,6 +571,7 @@ export function Editor({ initial }: { initial: Detail }) {
               {(
                 [
                   ["chat", "Chat", IconChat],
+                  ["style", "Style", IconPalette],
                   ["edit", "Edit", IconSliders],
                 ] as const
               ).map(([id, label, Icon]) => (
@@ -618,6 +621,30 @@ export function Editor({ initial }: { initial: Detail }) {
               </>
             ) : (
               <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can trim shots, fix captions, add text and change the audio here.</p>
+            )
+          ) : panel === "style" ? (
+            version ? (
+              <>
+                {error && (
+                  <p role="alert" className="mx-3 mt-3 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
+                    {error.message}
+                  </p>
+                )}
+                <StylePanel
+                  key={version.id}
+                  options={version.options as EditOptions}
+                  busy={disabled}
+                  freeLeft={freeLeft}
+                  onApply={async (settings) => {
+                    const ok = await revise({ settings });
+                    // The change's status shows in the chat.
+                    if (ok) setPanel("chat");
+                    return ok;
+                  }}
+                />
+              </>
+            ) : (
+              <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can change its look and style here.</p>
             )
           ) : (
             <>

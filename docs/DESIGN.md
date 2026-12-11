@@ -58,6 +58,7 @@ it made old GPUs filter every playing video behind a chip on every frame.)
 | StartGallery / `lib/formats.ts` | `components/app/StartGallery.tsx` | Template cards with real edits; each template sets style, length, pacing, captions, graphics and a brief for the AI |
 | PaywallHost / `openPaywall()` | `components/app/Paywall.tsx` | Upgrade dialog → Whop checkout |
 | MicButton | `components/MicButton.tsx` | Voice input: browser speech recognition, else a short recording transcribed by `/api/transcribe` (Groq) |
+| StylePanel | `components/app/StylePanel.tsx` | The editor's Style tab: look cards (showcase posters; the picked one plays its clip unless lite, reduced motion or Save-Data), editing style, colour grade swatches, effect switches and motion graphics. "Re-edit with this style" sends only what changed as one settings change (an AI change), then shows its status in Chat |
 | TimelineEditor, EditPanel, useDraft, history | `components/app/edit/*` | The editor's Edit mode: thumbnails per shot, drag to reorder, inspectors for clips, captions (transcript fixes), text and audio; undo and redo (100 steps, Discard included). Sends one hand edit on "Save changes" |
 | Kivo | `components/brand/Kivo.tsx` | The mascot and its crew (Mascots, below) |
 
