@@ -3,7 +3,7 @@ import path from "node:path";
 import { and, asc, eq, inArray, sql as dsql } from "drizzle-orm";
 import { downloadLink, ImportError, parseVideoLink } from "@/lib/importer";
 import { db } from "@/db";
-import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
+import { assets, jobs, messages, projects, user, versions, type Job } from "@/db/schema";
 import { settingsLabel } from "@/engine/plan-revise";
 import { abortReason, withJobSignal } from "@/engine/abort";
 import { config as engineConfig } from "@/engine/config";
@@ -14,6 +14,7 @@ import { analyzeReference, applyReference } from "@/engine/reference";
 import { EditOptionsSchema, handEditMaxSeconds, newUsage, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
 import { errorMessage, limiter } from "@/engine/util";
 import { alert, reportError } from "@/lib/alert";
+import { sendReadyEmail } from "@/lib/email";
 import { newId } from "@/lib/id";
 import { BACKGROUND_JOBS, BACKGROUND_PRIORITY, enqueueJob, finishJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
 import { rememberClips } from "./clip-facts";
@@ -497,6 +498,7 @@ export async function processJob(job: Job) {
     await rec.close();
     await finishJob(job.id, "done");
     console.log(`[job ${job.id}] done in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+    await emailIfAway(job, started).catch((e) => console.error(`[job ${job.id}] ready email failed: ${e instanceof Error ? e.message : e}`));
   } catch (e) {
     const stopped = deadline.signal.aborted;
     const internal = (stopped ? `stopped: ${abortReason(deadline.signal)}; ` : "") + (e instanceof Error ? e.message : String(e));
@@ -520,6 +522,26 @@ export async function processJob(job: Job) {
     await clearProjectScratch(job.projectId).catch((e) => console.error(`[job ${job.id}] cleanup failed: ${e instanceof Error ? e.message : e}`));
     await trimRenderCaches().catch((e) => console.error(`[job ${job.id}] render cache trim failed: ${e instanceof Error ? e.message : e}`));
   }
+}
+
+/** Edits this long email when they're ready, if nobody had the editor open at the end. */
+const READY_EMAIL_AFTER_MS = 3 * 60_000;
+/** The editor asks every 1.5 s and notes it every 20 s (lib/job-live.ts): a minute without means the page was left. */
+const AWAY_AFTER_MS = 60_000;
+
+/** A long edit finished while its owner was away from the editor: tell them by email (lib/email.ts limits how often). */
+async function emailIfAway(job: Job, started: number): Promise<void> {
+  if (Date.now() - started < READY_EMAIL_AFTER_MS) return;
+  const [row] = await db.select({ watchedAt: jobs.watchedAt }).from(jobs).where(eq(jobs.id, job.id));
+  if (row?.watchedAt && Date.now() - row.watchedAt.getTime() < AWAY_AFTER_MS) return;
+  const [[owner], [project]] = await Promise.all([
+    db.select({ email: user.email }).from(user).where(eq(user.id, job.userId)),
+    db.select({ title: projects.title }).from(projects).where(eq(projects.id, job.projectId)),
+  ]);
+  if (!owner?.email) return;
+  const base = (process.env.APP_URL || "http://localhost:3100").replace(/\/$/, "");
+  const sent = await sendReadyEmail(owner.email, project?.title ?? "Your video", `${base}/app/p/${job.projectId}`);
+  if (sent) console.log(`[job ${job.id}] emailed that it's ready (took ${Math.round((Date.now() - started) / 60_000)} min, editor closed)`);
 }
 
 /**

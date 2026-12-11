@@ -12,7 +12,6 @@ import type { ProjectDetail } from "@/lib/projects";
 import {
   IconArrowUp,
   IconChat,
-  IconCheck,
   IconChevronDown,
   IconChevronLeft,
   IconDownload,
@@ -30,7 +29,7 @@ import {
   IconVolume,
 } from "../icons";
 import { QualityChip } from "./QualityChip";
-import { Button, Progress, Spinner, cx } from "../ui";
+import { Button, Spinner, cx } from "../ui";
 import { Popover, Seg } from "../ui-client";
 import { MicButton } from "../MicButton";
 import { EditPanel } from "./edit/EditPanel";
@@ -40,6 +39,7 @@ import { PreviewPlayer, type PlayerHandle } from "./preview/PreviewPlayer";
 import { composeEdits } from "@/engine/derive";
 import { deriveSteps, useDraftEdl, usePreviewData } from "./preview/usePreview";
 import { ReviewPrompt } from "./ReviewPrompt";
+import { EditFailed, EditStatus, etaShort, runningLabel, useJobStatus } from "./EditStatus";
 
 type Detail = ProjectDetail;
 type Version = Detail["versions"][number];
@@ -58,12 +58,6 @@ const FIXES: Array<{ fix: string; label: string; when?: (o: EditOptions | null) 
 ];
 const SUGGESTIONS = ["Add a hook at the start", "Make it 20 seconds", "Captions in Spanish", "Start with the best shot", "Bigger captions", "Switch to square", "Remove the motion graphics"];
 
-const STAGES = [
-  { key: "ingest", label: "Reading your clips" },
-  { key: "analyze", label: "Watching every moment" },
-  { key: "plan", label: "Planning the edit" },
-  { key: "render", label: "Rendering" },
-];
 const KIND: Record<string, string> = { generate: "First edit", variation: "Variation", prompt: "Chat edit", fix: "Quick fix" };
 const CLIP_COLORS = ["#8fb8ef", "#e9a0bd", "#8fd3b8", "#f0c48a", "#b6a6ec", "#88c6e8", "#efa98f", "#a9b8cc"];
 const GFX_LABEL: Record<string, string> = { hook: "Hook", callout: "Callout", number: "Number", list: "List", emphasis: "Impact", cta: "End card", progress: "Progress" };
@@ -148,10 +142,31 @@ export function Editor({ initial }: { initial: Detail }) {
   useEffect(() => {
     api<Me>("/api/me").then(setMe).catch(() => undefined);
   }, []);
+  // While it edits, only the job's status is asked for (useJobStatus: light, every 1.5 s) and the whole project once
+  // it's over. Otherwise a quiet look every 10 s while the tab is in view, for changes made elsewhere (an AI agent,
+  // another tab), and at once on coming back to it.
   useEffect(() => {
-    const t = setInterval(refresh, active ? 1500 : 10000);
-    return () => clearInterval(t);
+    if (active) return;
+    const t = setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 10_000);
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refresh, active]);
+  const jobStatus = useJobStatus(active ? (d.job?.id ?? null) : null, { end: () => void refresh(), planned: () => void refresh(), name: d.title });
+  // Over, but the project hasn't caught up yet (that refresh failed): keep asking until it has.
+  const jobOver = jobStatus?.s.status === "done" || jobStatus?.s.status === "failed";
+  useEffect(() => {
+    if (!active || !jobOver) return;
+    const t = setInterval(() => void refresh(), 3000);
+    return () => clearInterval(t);
+  }, [active, jobOver, refresh]);
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: "smooth" });
   }, [d.messages.length, active]);
@@ -430,7 +445,13 @@ export function Editor({ initial }: { initial: Detail }) {
                   )}
                   {active ? (
                     <div role="status" className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
-                      <Spinner className="size-3" /> {live ? "Rendering the final video. This is a live preview." : draftApi.saving ? "Saving your changes…" : "Making your change…"}
+                      <Spinner className="size-3 shrink-0" />{" "}
+                      {/* Short: the player can be narrow (a 9:16 video in the middle column). */}
+                      {live
+                        ? `Live preview · ${etaShort(jobStatus) ?? "rendering"}`
+                        : draftApi.saving
+                          ? "Saving your changes…"
+                          : `${runningLabel(jobStatus) ?? "Making your change"}${etaShort(jobStatus) ? ` · ${etaShort(jobStatus)}` : "…"}`}
                     </div>
                   ) : (
                     editing &&
@@ -463,7 +484,7 @@ export function Editor({ initial }: { initial: Detail }) {
                   )}
                 </div>
               ) : active && d.job ? (
-                <FirstEdit job={d.job} />
+                <EditStatus status={jobStatus} variant="full" />
               ) : d.status === "draft" ? (
                 <div className="max-w-sm text-center text-snow">
                   <p className="text-[24px] font-bold tracking-[-0.02em]">This upload didn&apos;t finish</p>
@@ -473,13 +494,7 @@ export function Editor({ initial }: { initial: Detail }) {
                   </Link>
                 </div>
               ) : (
-                <div className="max-w-md text-center text-snow">
-                  <p className="text-[24px] font-bold tracking-[-0.02em]">The edit didn&apos;t work</p>
-                  <p className="mt-2 whitespace-pre-line text-[15px] text-fog">{d.error ?? "Something went wrong."} You weren&apos;t charged.</p>
-                  <Button className="mt-6 rounded-full" onClick={retry} disabled={sending || !d.options}>
-                    {sending && <Spinner />} Try again
-                  </Button>
-                </div>
+                <EditFailed message={d.error} onRetry={retry} busy={sending} canRetry={Boolean(d.options)} />
               )}
             </div>
 
@@ -619,18 +634,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     </div>
                   </div>
                 ))}
-                {active && d.job && (
-                  <div role="status" className="mr-8 rounded-[18px] border border-edge bg-surface p-3.5">
-                    <div className="mb-2 flex items-center justify-between text-[12.5px]">
-                      <span className="inline-flex items-center gap-2 font-medium text-snow">
-                        <Spinner className="size-3 text-snow" />
-                        {d.job.status === "queued" ? "Waiting for a free editor…" : (d.job.message ?? "Working")}
-                      </span>
-                      <span className="font-mono tabular-nums text-fog">{Math.round((d.job.progress ?? 0) * 100)}%</span>
-                    </div>
-                    <Progress dark value={d.job.progress ?? 0} />
-                  </div>
-                )}
+                {active && d.job && <EditStatus status={jobStatus} variant="card" />}
                 {/* Changes made while one renders: already in the preview, rendered next. */}
                 {chain && active && chain.edits.slice(chain.sent ? 1 : 0).map((e, i) => (
                   <div key={`next-${i}`} className="ml-10 flex justify-end">
@@ -910,36 +914,6 @@ function TimelineView({ tl, time, onSeek }: { tl: Timeline; time: number; onSeek
       <div aria-hidden className="pointer-events-none absolute -top-0.5 bottom-0 w-0.5 -translate-x-1/2 rounded-full bg-snow" style={{ left: `${Math.min(100, (time / D) * 100)}%` }}>
         <span className="absolute -left-[3px] -top-0.5 size-2 rounded-full bg-snow" />
       </div>
-    </div>
-  );
-}
-
-function FirstEdit({ job }: { job: NonNullable<Detail["job"]> }) {
-  const stage = job.stage === "transcribe" ? "analyze" : (job.stage ?? "ingest");
-  const current = Math.max(0, STAGES.findIndex((s) => s.key === stage));
-  const pct = Math.round((job.progress ?? 0) * 100);
-  return (
-    <div role="status" className="w-full max-w-sm text-snow">
-      <p className="text-center text-[24px] font-bold tracking-[-0.02em]">{job.status === "queued" ? "Waiting for a free editor" : "Editing your video"}</p>
-      <p className="mt-1.5 min-h-5 text-center text-[14.5px] text-fog">{job.message ?? ""}</p>
-      <div className="mt-6 flex items-center gap-3">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-night-4" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-          <div className="h-full origin-left rounded-full bg-snow transition-transform duration-700 ease-out" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, job.progress ?? 0))})` }} />
-        </div>
-        <span className="w-9 text-right font-mono text-[12px] tabular-nums text-faint">{pct}%</span>
-      </div>
-      <ol className="mt-7 space-y-3 text-[14.5px]">
-        {STAGES.map((s, i) => (
-          <li key={s.key} className={cx("flex items-center gap-3", i < current ? "text-faint" : i === current ? "font-medium text-snow" : "text-faint/60")}>
-            <span className={cx("flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold", i < current ? "bg-snow text-white" : i === current ? "border border-snow text-snow" : "border border-edge-2 text-faint")}>
-              {i < current ? <IconCheck className="size-3.5" /> : i + 1}
-            </span>
-            {s.label}
-            {i === current && <Spinner className="ml-auto size-3.5 text-snow" />}
-          </li>
-        ))}
-      </ol>
-      <p className="mt-7 text-center text-[13px] text-faint">Usually 1 to 3 minutes. You can leave; it keeps editing.</p>
     </div>
   );
 }

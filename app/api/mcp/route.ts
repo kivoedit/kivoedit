@@ -16,6 +16,8 @@ import { HttpError } from "@/lib/api";
 import { userFromApiKey } from "@/lib/apikeys";
 import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { editableTimeline, projectDetail } from "@/lib/projects";
+import { jobStatusFor } from "@/lib/job-live";
+import { etaLabel, stepText } from "@/lib/job-status";
 import { applyOps, describeTimeline, shotSpans, TIMELINE_OPS, TimelineOpsSchema } from "@/lib/timeline-ops";
 
 /**
@@ -175,6 +177,18 @@ const TOOLS = [
         project_id: { type: "string" },
         status: { type: "string", description: "queued, running, ready, failed or draft." },
         progress: { type: "number", description: "0-1." },
+        step: { anyOf: [{ type: "string" }, { type: "null" }], description: "What it is doing right now while it works, e.g. \"Designing the look · Cutting you out · 42%\"." },
+        seconds_left: {
+          anyOf: [
+            {
+              type: "object",
+              description: "Estimated time left while it works, a range in seconds, learned from recent edits (the wait for a free editor included).",
+              properties: { low: { type: "number" }, high: { type: "number" } },
+              required: ["low", "high"],
+            },
+            { type: "null" },
+          ],
+        },
         download_url: { anyOf: [{ type: "string" }, { type: "null" }] },
         duration: { anyOf: [{ type: "number" }, { type: "null" }] },
         versions: { type: "integer" },
@@ -512,8 +526,12 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
       const latest = d.versions.find((v) => v.id === d.currentVersionId) ?? d.versions[0];
       const job = d.job && (d.job.status === "queued" || d.job.status === "running") ? d.job : null;
       const lastReply = [...d.messages].reverse().find((m) => m.role === "assistant")?.text;
+      // What it's doing and the time left, as the editor shows them (an agent's polling doesn't count as watching).
+      const live = job ? await jobStatusFor(job.id, user.id, { watch: false }).catch(() => null) : null;
+      const step = live ? stepText(live) : null;
+      const left = live?.eta ? etaLabel(live.eta.low, live.eta.high).toLowerCase() : null;
       const lines = [
-        `Video "${d.title}" — status: ${job ? `${job.status} (${Math.round((job.progress ?? 0) * 100)}%: ${job.message ?? ""})` : d.status}`,
+        `Video "${d.title}" — status: ${job ? `${job.status} (${Math.round((job.progress ?? 0) * 100)}%: ${step ?? job.message ?? ""})${left ? `, ${left}` : ""}` : d.status}`,
         latest ? `Latest version v${latest.number}: ${latest.duration.toFixed(1)}s. Download (link valid ~6h): ${latest.videoUrl}` : "No finished version yet.",
         latest?.quality
           ? `Quality check: ${latest.quality.status === "pass" ? "passed" : latest.quality.checks.filter((c) => c.status !== "pass").map((c) => `${c.label}: ${c.detail}`).join("; ")}.${latest.quality.fits.length ? ` Ready for ${latest.quality.fits.join(", ")}.` : ""}`
@@ -527,6 +545,8 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
         project_id: id,
         status: job ? job.status : d.status,
         progress: job?.progress ?? (d.status === "ready" ? 1 : 0),
+        step,
+        seconds_left: live?.eta ? { low: live.eta.low, high: live.eta.high } : null,
         download_url: latest?.videoUrl ?? null,
         duration: latest?.duration ?? null,
         versions: d.versions.length,

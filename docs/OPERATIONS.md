@@ -96,6 +96,22 @@ applies to containers created after it, which `deploy.sh` does).
 - A job whose worker crashed goes back to the queue after 10 minutes without a heartbeat (after 3 attempts it fails,
   and the user is told).
 
+## The status screen and its time estimate
+
+While an edit runs, the editor asks `GET /api/jobs/:id` every 1.5 s (every 15 s from a hidden tab). It answers with the
+job's steps grouped into phases (watching the clips, listening, planning, cutting the shots, the look, final polish),
+each with what it is doing and how long it took, and the time left (`lib/job-status.ts`, `lib/job-live.ts`).
+
+The time left is learned from the last 200 finished edits (`lib/eta.ts`): each step's time per second of footage
+(before planning) or per second of finished video (the render), the middle half of its recent figures, per kind of job
+(first edit, chat change, settings change, hand edit) and, in the render, per look. Bench figures fill in until a kind
+of job has history, and the range shown is wider then. A queued job's estimate includes everything ahead of it.
+
+A hidden tab shows the progress in its title, then "✓ Ready" and a browser notification (if the person allowed them).
+An edit that took more than 3 minutes while nobody had the editor open emails "Your video is ready"
+(`READY_EMAILS_PER_DAY`, 20): at most one per person per half hour, and none once the day's emails pass 60% of
+`RESEND_DAILY_QUOTA`, so sign-in links keep room. An AI agent polling the job doesn't count as watching it.
+
 ## Slow edits
 
 Every edit records its steps as it runs, in `jobs.steps`: each step's key, its start and end (epoch ms) and how far
@@ -223,6 +239,7 @@ All optional; the defaults suit the 2 vCPU server.
 |---|---|---|
 | `ALERT_EMAIL` | first `ADMIN_EMAILS` / `FOUNDER_EMAILS` | Who gets alert emails |
 | `ALERT_EMAILS_PER_DAY` | 10 | Most alert emails a day (app and server scripts each) |
+| `READY_EMAILS_PER_DAY` | 20 | Most "your video is ready" emails a day, all people together |
 | `ALERT_WEBHOOK_URL` | (none) | Discord or Slack webhook for alerts |
 | `ALERT_THROTTLE_MIN` | 15 | Minutes between repeats of the same alert from the app |
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | (none) | Bot check on sign-in; off while either is unset |

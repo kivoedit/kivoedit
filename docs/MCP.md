@@ -19,7 +19,7 @@ styles filled in (`lib/skills.ts`).
 | `kivoedit_create_video` | write | A new video from 1–10 links, with the brief and options (template, look, style, length, format, captions, music, variations, mode, reference video) |
 | `kivoedit_upload_files` | write | A project with one signed upload URL per local file |
 | `kivoedit_start_video` | write | Starts the edit once the uploads are in |
-| `kivoedit_get_video` | read | Status and progress; when ready, the download link, versions and the quality check |
+| `kivoedit_get_video` | read | Status and progress, and while it works what it's doing (`step`) and the time left (`seconds_left`, learned from recent edits); when ready, the download link, versions and the quality check |
 | `kivoedit_get_frames` | read | Up to 9 JPEG frames of a version (640 px on the long side) at given times or spread evenly, each with its shot, the graphics on screen and the caption words there |
 | `kivoedit_get_transcript` | read | The edit's words in timeline seconds (numbered like `fix_caption`), lines, pauses of 0.5 s or more and filler words; or, with `source: true`, each clip's full transcript in its own seconds |
 | `kivoedit_get_timeline` | read | The version's settings, numbered shots, graphics with their fields, captions, caption words, audio and finishing |
@@ -90,7 +90,8 @@ timeline operations.
 
 Tool descriptions, replies and the skill all say the same thing, measured on the server: a plain edit takes a few
 minutes; a designed look often 5 to 15 minutes for a 30-second video, because the person is cut out of every frame and
-the look is drawn behind them. Agents poll `kivoedit_get_video` about every 20 seconds, for up to about 20 minutes. A
+the look is drawn behind them. Agents poll `kivoedit_get_video` about every 20 seconds, for up to about 20 minutes, and
+while it works it says what it's doing and about how long is left (the same estimate the editor shows). A
 timeline edit renders in a minute or two without a look, longer with one.
 
 ## Privacy and safety

@@ -52,6 +52,8 @@ import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl } from "../engine/render";
 import { mergeStep, Shares, stepTimer, within, type JobFacts, type JobStep } from "../engine/steps";
+import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
+import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
 import { ffExpr } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
@@ -230,6 +232,94 @@ await test("steps.record", async () => {
   const want = [0.125, 0.125, 0.875, 0.875, 1];
   assert(seen.every((v, i) => Math.abs(v - want[i]!) < 1e-9), `the shares went ${seen.join(", ")}, expected ${want.join(", ")}`);
   return `2 steps from ${reports} reports, the failed one marked, takes kept apart; shares ${seen.map((v) => v.toFixed(2)).join(" → ")}`;
+});
+
+await test("status.eta", async () => {
+  // The status screen (lib/eta.ts, lib/job-status.ts): time left from finished jobs' rates, scaled by each job's footage
+  // or video length; a running step timed by its own pace; a look's own history; skipped steps; later takes; bench
+  // figures with a wider range when nothing is learned; and the steps grouped into the phases a person follows.
+  assert(iqm([100, 1, 2, 3, 4]) === 3 && iqm([5, 1]) === 3, `iqm: ${iqm([100, 1, 2, 3, 4])}, ${iqm([5, 1])}`);
+  const T = 1_000_000;
+  // A finished first edit: 60 s of footage, a 30 s video rendered at `perSecond` s per second of video.
+  const past = (look: string | null, perSecond: number): PastJob => {
+    const steps: JobStep[] = [];
+    let t = T;
+    const add = (k: string, sec: number, extra: Partial<JobStep> = {}) => {
+      steps.push({ k, s: t, e: t + sec * 1000, ...extra });
+      t += sec * 1000;
+    };
+    add("ingest", 1.8);
+    add("voice", 1.2);
+    add("analyze", 15, { done: 3, total: 3 });
+    add("transcribe", 6);
+    add("plan", 8);
+    steps.push({ k: "enhance", s: t, e: t + 4000 }, { k: "track", s: t, e: t + 6000 });
+    t += 6000;
+    const r0 = t;
+    add("render.shots", 15);
+    add("render.graphics", 6);
+    add("render.sfx", 0.5);
+    add("render.final", 30 * perSecond - 21.5);
+    steps.push({ k: "render", s: r0, e: t });
+    add("qc", 1.5);
+    add("save", 1.5);
+    return { kind: "generate", steps, inputSeconds: 60, outputSeconds: 30, look, took: t - T };
+  };
+  const L = learn([past(null, 1), past(null, 1), past(null, 1), past(null, 1), past("halo", 10), past("halo", 10)]);
+  const now = T + 100_000;
+  const done = (k: string, extra: Partial<JobStep> = {}): JobStep => ({ k, s: T, e: T + 1000, ...extra });
+  const readAndWatched = ["ingest", "voice", "analyze", "transcribe"].map((k) => done(k));
+  const planned = [...readAndWatched, done("plan"), done("enhance"), done("track")];
+  const base: LiveJob = { kind: "generate", status: "running", steps: [], inputSeconds: 60, outputSeconds: 30, look: null, cutfx: false, intro: false, takes: 1, reference: false };
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+
+  // Planning 3 s into its usual 8: 5 s, the side-by-side steps (the longer: 6 s), the render (30 s), qc and save.
+  // Fetching the clips never ran before the steps that did, so it was skipped.
+  const planning = secondsLeft(L, { ...base, steps: [...readAndWatched, { k: "plan", s: now - 3000 }] }, now);
+  assert(planning.sure && near(planning.s, 44), `planning: ${planning.s} s left, expected 44`);
+  // Rendering: the shots half done in 10 s (their pace says 10 s more, their history 5: half each), then graphics,
+  // sound and the final pass from history (6 + 0.5 + 8.5), qc and save.
+  const rendering = secondsLeft(L, { ...base, steps: [...planned, { k: "render", s: now - 10_000 }, { k: "render.shots", s: now - 10_000, done: 5, total: 10 }] }, now);
+  assert(near(rendering.s, 25.5), `rendering: ${rendering.s} s left, expected 25.5`);
+  // A look renders by its own history: Halo at 10 s per second of video, not the 1 s of plain edits.
+  const halo = secondsLeft(L, { ...base, look: "halo", steps: planned }, now);
+  assert(near(halo.s, 303), `Halo: ${halo.s} s left, expected 303`);
+  // Three takes: the next two follow, each a cached read (bench), planning, the render, qc and save.
+  const takes = secondsLeft(L, { ...base, takes: 3, steps: [...readAndWatched, { k: "plan", s: now - 3000 }] }, now);
+  assert(near(takes.s, 44 + 2 * 46.14), `three takes: ${takes.s} s left, expected ${44 + 2 * 46.14}`);
+  // A first edit not measured yet (still fetching its clips): the typical whole job (71 s) less the 5 s it has run.
+  const early = secondsLeft(L, { ...base, inputSeconds: null, steps: [{ k: "fetch", s: now - 5000 }] }, now, now - 5000);
+  assert(early.sure && near(early.s, 66), `fetching: ${early.s} s left, expected 66`);
+  // Nothing learned: bench figures, a wider range.
+  const fresh = secondsLeft(learn([]), { ...base, status: "queued" }, now);
+  const wide = rangeOf(fresh);
+  const tight = rangeOf({ s: 100, sure: true });
+  assert(!fresh.sure && wide.high / fresh.s >= 1.59 && tight.low === 85 && tight.high === 125, `ranges: ${JSON.stringify(wide)} for ${fresh.s}, ${JSON.stringify(tight)}`);
+  const labels = [etaLabel(100, 160), etaLabel(10, 30), etaLabel(50, 80), etaLabel(170, 190)];
+  assert(labels.join("|") === "About 2–3 min left|Less than a minute left|About a minute left|About 3 min left", `labels: ${labels.join(" | ")}`);
+
+  // Phases: a first edit with a look, cutting the person out.
+  const f: PhaseFacts = { kind: "generate", status: "running", take: 0, look: true, graphics: true, reference: false, planned: { shots: 8, seconds: 31 } };
+  const ph = phasesOf(
+    [...readAndWatched.map((s) => (s.k === "analyze" ? { ...s, done: 3, total: 3 } : s)), done("plan"), done("enhance"), done("track"), { k: "render", s: T }, done("render.shots", { done: 8, total: 8 }), { k: "render.look", s: T + 2000 }, { k: "render.look.matte", s: T + 2000, done: 40, total: 100 }],
+    f,
+  );
+  const shape = (ps: ReturnType<typeof phasesOf>) => ps.map((p) => `${p.id}:${p.state}`).join(" ");
+  const by = (id: string) => ph.find((p) => p.id === id);
+  assert(shape(ph) === "watch:done listen:done plan:done shots:done look:running polish:pending", `phases: ${shape(ph)}`);
+  assert(by("watch")?.detail === "3 clips" && by("plan")?.detail === "Kept 8 moments · 31 s" && by("look")?.detail === "Cutting you out · 40%" && by("look")?.label === "Designing the look", `details: ${ph.map((p) => p.detail).join(" | ")}`);
+  const m = mascotOf("running", ph);
+  assert(m.character === "hue" && m.mood === "paint", `on screen: ${JSON.stringify(m)}`);
+  // A chat change: the cached reading isn't worth a line; the change starts with reading the request.
+  const chat = phasesOf([...readAndWatched, { k: "revise", s: T + 1000 }], { ...f, kind: "chat", look: false, graphics: false, planned: null });
+  assert(shape(chat) === "plan:running shots:pending polish:pending" && chat[0]!.label === "Planning the change" && chat[0]!.detail === "Reading your request", `chat: ${shape(chat)} ${chat[0]?.label} / ${chat[0]?.detail}`);
+  // No graphics after all: the final pass started, so the graphics phase is dropped, not left waiting.
+  const plain = phasesOf([...planned, done("render.shots"), { k: "render.final", s: T + 3000 }], { ...f, look: false });
+  assert(shape(plain) === "watch:done listen:done plan:done shots:done polish:running", `skipped: ${shape(plain)}`);
+  // Failed mid-step: that phase is stopped, and Kivo says oops.
+  const failed = phasesOf([...planned, { k: "render.shots", s: T + 3000 }], { ...f, status: "failed" });
+  assert(failed.find((p) => p.id === "shots")?.state === "stopped" && mascotOf("failed", failed).mood === "oops", `failed: ${shape(failed)}`);
+  return `left: planning ${planning.s} s, rendering ${rendering.s} s, Halo ${halo.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
 });
 
 await test("e2e.edit", async () => {

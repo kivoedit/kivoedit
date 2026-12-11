@@ -143,6 +143,52 @@ export async function sendMagicLinkEmail(email: string, url: string): Promise<vo
   await countEmailSent().catch((e) => console.error(`[email] couldn't count the send: ${e instanceof Error ? e.message : e}`));
 }
 
+/* ---------------- "your video is ready" ---------------- */
+
+/**
+ * Email that a long edit is ready (the worker sends it when an edit took over 3 minutes and nobody had the editor open
+ * at the end). Never more than one per person per half hour, READY_EMAILS_PER_DAY (default 20) a day, and none once
+ * today's emails pass 60% of the provider's daily quota, so sign-in links always have room. Counts live in Postgres
+ * (email_counters), keyed by a hash of the address, never the address itself. In development without email the email
+ * is printed instead.
+ */
+export async function sendReadyEmail(email: string, title: string, url: string): Promise<boolean> {
+  const key = process.env.RESEND_API_KEY;
+  const subject = "Your video is ready";
+  const text = `"${title}" is ready to watch and download:\n\n${url}\n\nYou get this email when an edit takes more than 3 minutes and you've left the page.`;
+  if (!key) {
+    if (process.env.NODE_ENV !== "production") console.log(`\n┌─ KivoEdit email to ${email}: ${subject}\n│  ${text.split("\n").join("\n│  ")}\n└─ (set RESEND_API_KEY to send real emails)\n`);
+    return false;
+  }
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  const halfHour = Math.floor((now.getUTCHours() * 60 + now.getUTCMinutes()) / 30);
+  const [today] = await db.select({ sent: emailCounters.sent }).from(emailCounters).where(eq(emailCounters.period, day));
+  if ((today?.sent ?? 0) >= quota("RESEND_DAILY_QUOTA", 100) * 0.6) return false;
+  if ((await bump(`ready/${day}/${halfHour}/${emailKey(email)}`)) !== 1) return false;
+  if ((await bump(`ready/${day}/day`)) > quota("READY_EMAILS_PER_DAY", 20)) return false;
+  const safe = title.replace(/[<>&"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]!);
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: process.env.EMAIL_FROM || "KivoEdit <login@example.com>",
+      to: [email],
+      subject,
+      text,
+      html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+        <h2 style="margin:0 0 12px">Your video is ready</h2>
+        <p style="color:#555">&ldquo;${safe}&rdquo; is ready to watch and download.</p>
+        <p><a href="${url}" style="display:inline-block;background:#0075FD;color:#ffffff;padding:12px 20px;border-radius:999px;text-decoration:none;font-weight:600">Open it</a></p>
+        <p style="color:#999;font-size:13px">You get this email when an edit takes more than 3 minutes and you've left the page.</p></div>`,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Resend answered ${res.status}`);
+  await countEmailSent().catch(() => undefined);
+  return true;
+}
+
 /* ---------------- alert emails ---------------- */
 
 /** Who gets alert emails: ALERT_EMAIL, else the first address in ADMIN_EMAILS, else in FOUNDER_EMAILS. */

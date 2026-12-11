@@ -230,6 +230,8 @@ export const jobs = pgTable(
     inputSeconds: real("input_seconds"),
     outputSeconds: real("output_seconds"),
     profile: jsonb("profile").$type<JobProfile>(),
+    /** The last time the editor asked for this job's status (at most every 20 s): someone was watching it. */
+    watchedAt: timestamp("watched_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
     lockedBy: text("locked_by"),

@@ -239,7 +239,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   report("analyze", "Watching your clips", 0.08);
   let analyzed = 0;
   let quotaHit = false;
-  const analyses = await timed("analyze", () =>
+  const analyses = await timed("analyze", (tick) =>
     Promise.all(
       assets.map((asset) =>
         run(async () => {
@@ -272,6 +272,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
             }
           }
           report("analyze", `Watched ${++analyzed}/${assets.length} clips`, 0.08 + 0.37 * (analyzed / assets.length));
+          tick(analyzed, assets.length);
           return result;
         }),
       ),
