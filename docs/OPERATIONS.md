@@ -112,6 +112,14 @@ An edit that took more than 3 minutes while nobody had the editor open emails "Y
 (`READY_EMAILS_PER_DAY`, 20): at most one per person per half hour, and none once the day's emails pass 60% of
 `RESEND_DAILY_QUOTA`, so sign-in links keep room. An AI agent polling the job doesn't count as watching it.
 
+## Stop
+
+The status card and the first-edit screen have a Stop button (`POST /api/jobs/:id/stop`, `lib/job-stop.ts`). An edit
+still in the queue ends at once; a running one gets `jobs.stop_requested_at`, which the worker checks every second and
+stops everything the job started, the way a deadline does (the cut-out checks before each frame). Either way it is
+refunded, the project goes back to its last version and the chat says "You stopped this change. You weren't charged."
+Requests typed while an AI change renders wait in the page and send themselves, in order, once it's done.
+
 ## Slow edits
 
 Every edit records its steps as it runs, in `jobs.steps`: each step's key, its start and end (epoch ms) and how far

@@ -120,6 +120,9 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
   to Whop. `billing_disabled` shows an inline alert; in development the buttons switch plans directly.
 - **Editor**: queued / editing (progress + stage) / ready / failed (retry keeps the same settings, including
   enhance mode). Free exports show "Remove watermark".
+- **Chat while an edit renders**: the status card has Stop. Requests typed meanwhile show as waiting bubbles ("Sends when
+  the change on screen is done (keep this page open)", Remove) and go in order once it's done, each read against the
+  version it made; Stop clears them.
 - **Edit mode**: loading timeline → clean → "Unsaved changes" (a status badge in the editor; "Save changes" and
   Discard enabled) → saving and rendering → the new version loads clean. Undo and redo sit left of "Save changes"
   (Ctrl/⌘+Z, Shift+Ctrl/⌘+Z, Ctrl+Y; a text field keeps its own undo). A burst of the same change (typing, a drag, a

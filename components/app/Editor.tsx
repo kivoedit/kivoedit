@@ -312,6 +312,48 @@ export function Editor({ initial }: { initial: Detail }) {
   };
   const chainRef = useRef(chain);
   chainRef.current = chain;
+
+  /**
+   * What you type while an AI change renders waits here (in this page) and goes, in order, once it's done: each request
+   * is read against the version that change makes. Stop clears it.
+   */
+  const [waiting, setWaiting] = useState<string[]>([]);
+  /** A request in words: a hand edit when plain words settle it (free, at once), otherwise the AI. */
+  const sendText = async (text: string): Promise<boolean> => {
+    // Read against the edit as it is on screen, changes waiting to render included.
+    const head = chained ?? (preview.data && preview.data.versionId === version?.id ? preview.data : null);
+    const quick = head ? instantEdit(text, { options: head.options, edl: head.edl }) : null;
+    if (quick) {
+      const summary = quick.done.join(" · ");
+      handEdit({ ...quick.edit, summary: summary.charAt(0).toUpperCase() + summary.slice(1) });
+      return true;
+    }
+    return revise({ instruction: text });
+  };
+  const sendTextRef = useRef(sendText);
+  sendTextRef.current = sendText;
+  useEffect(() => {
+    if (!waiting.length || active || sending || chain || !version) return;
+    const [next, ...rest] = waiting;
+    setWaiting(rest);
+    void sendTextRef.current(next!).then((ok) => {
+      // Refused (no changes left, say): the request goes back to the box, and the rest stay out of the way.
+      if (!ok) {
+        setInput(next!);
+        setWaiting([]);
+      }
+    });
+  }, [waiting, active, sending, chain, version]);
+  const stopEdit = async () => {
+    if (!d.job) return;
+    setWaiting([]);
+    try {
+      await api(`/api/jobs/${d.job.id}/stop`, { method: "POST" });
+    } catch (e) {
+      setError({ message: e instanceof Error ? e.message : "Couldn't stop it." });
+      throw e;
+    }
+  };
   useEffect(() => {
     // The change that was rendering is done (a new version) or stopped (the same one): the ones waiting go next.
     const c = chainRef.current;
@@ -526,7 +568,7 @@ export function Editor({ initial }: { initial: Detail }) {
                   )}
                 </div>
               ) : active && d.job ? (
-                <EditStatus status={jobStatus} variant="full" />
+                <EditStatus status={jobStatus} variant="full" onStop={stopEdit} />
               ) : d.status === "draft" ? (
                 <div className="max-w-sm text-center text-snow">
                   <p className="text-[24px] font-bold tracking-[-0.02em]">This upload didn&apos;t finish</p>
@@ -703,7 +745,20 @@ export function Editor({ initial }: { initial: Detail }) {
                     </div>
                   </div>
                 ))}
-                {active && d.job && <EditStatus status={jobStatus} variant="card" />}
+                {active && d.job && <EditStatus status={jobStatus} variant="card" onStop={stopEdit} />}
+                {waiting.map((w, i) => (
+                  <div key={`wait-${i}-${w}`} className="ml-10 flex justify-end">
+                    <div className="rounded-[18px] rounded-br-md bg-deep/75 px-3.5 py-2.5 text-[14px] leading-relaxed text-white">
+                      {w}
+                      <span className="font-label mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-white/65">
+                        Sends when the change on screen is done (keep this page open)
+                        <button type="button" onClick={() => setWaiting((q) => q.filter((_, k) => k !== i))} className="font-semibold underline underline-offset-2 hover:text-white">
+                          Remove
+                        </button>
+                      </span>
+                    </div>
+                  </div>
+                ))}
                 {/* Changes made while one renders: already in the preview, rendered next. */}
                 {chain && active && chain.edits.slice(chain.sent ? 1 : 0).map((e, i) => (
                   <div key={`next-${i}`} className="ml-10 flex justify-end">
@@ -755,22 +810,21 @@ export function Editor({ initial }: { initial: Detail }) {
                   onSubmit={async (e) => {
                     e.preventDefault();
                     const text = input.trim();
-                    if (!text) return;
-                    // Plain-words changes a hand edit can make happen at once, free; the rest goes to the AI. Read
-                    // against the edit as it is on screen, changes waiting to render included.
-                    const head = chained ?? (preview.data && preview.data.versionId === version?.id ? preview.data : null);
-                    const quick = head ? instantEdit(text, { options: head.options, edl: head.edl }) : null;
-                    if (quick) {
-                      const summary = quick.done.join(" · ");
-                      handEdit({ ...quick.edit, summary: summary.charAt(0).toUpperCase() + summary.slice(1) });
+                    if (!text || !version) return;
+                    // An AI change is rendering: everything waits for it (it makes a new version to read against).
+                    if (active && !chain?.sent) {
+                      setWaiting((w) => [...w, text]);
                       setInput("");
                       return;
                     }
-                    if (active) {
-                      setError({ message: "That one needs the AI. Send it once the change on screen has finished rendering." });
+                    // A hand edit is rendering: plain-words changes join it; ones that need the AI wait.
+                    const head = chained ?? (preview.data && preview.data.versionId === version.id ? preview.data : null);
+                    if (active && !(head && instantEdit(text, { options: head.options, edl: head.edl }))) {
+                      setWaiting((w) => [...w, text]);
+                      setInput("");
                       return;
                     }
-                    if (await revise({ instruction: text })) setInput("");
+                    if (await sendText(text)) setInput("");
                   }}
                   className="hairline flex items-end gap-1.5 rounded-[16px] p-1.5 transition focus-within:shadow-[0_0_0_4px_rgb(12_12_12/0.05)]"
                 >
@@ -795,7 +849,7 @@ export function Editor({ initial }: { initial: Detail }) {
                       if (final) voiceBase.current = null;
                     }}
                   />
-                  <button type="submit" disabled={handBusy || !input.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-full btn-glow text-white transition active:scale-95 disabled:bg-night-4 disabled:text-faint disabled:shadow-none" aria-label="Send">
+                  <button type="submit" disabled={sending || !version || !input.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-full btn-glow text-white transition active:scale-95 disabled:bg-night-4 disabled:text-faint disabled:shadow-none" aria-label="Send">
                     {sending ? <Spinner className="size-3.5" /> : <IconArrowUp className="size-4" />}
                   </button>
                 </form>

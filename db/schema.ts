@@ -232,6 +232,8 @@ export const jobs = pgTable(
     profile: jsonb("profile").$type<JobProfile>(),
     /** The last time the editor asked for this job's status (at most every 20 s): someone was watching it. */
     watchedAt: timestamp("watched_at", { withTimezone: true }),
+    /** The person pressed Stop (POST /api/jobs/:id/stop): the worker stops the job within a few seconds and refunds it. */
+    stopRequestedAt: timestamp("stop_requested_at", { withTimezone: true }),
     attempts: integer("attempts").notNull().default(0),
     error: text("error"),
     lockedBy: text("locked_by"),

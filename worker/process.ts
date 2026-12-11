@@ -15,6 +15,7 @@ import { EditOptionsSchema, handEditMaxSeconds, newUsage, type EDL, type EditOpt
 import { errorMessage, limiter } from "@/engine/util";
 import { alert, reportError } from "@/lib/alert";
 import { sendReadyEmail } from "@/lib/email";
+import { stoppedMessage } from "@/lib/job-stop";
 import { newId } from "@/lib/id";
 import { BACKGROUND_JOBS, BACKGROUND_PRIORITY, enqueueJob, finishJob, type GeneratePayload, type RevisePayload } from "@/lib/jobs";
 import { rememberClips } from "./clip-facts";
@@ -477,6 +478,10 @@ async function runRevise(job: Job, rec: JobRecord) {
 
 /** The job ran past its deadline (or the worker is shutting down) and was stopped. */
 class JobStopped extends Error {}
+/** The person pressed Stop in the editor (lib/job-stop.ts). */
+class JobCanceled extends Error {}
+/** How often a running job checks whether its owner pressed Stop. */
+const STOP_POLL_MS = 1000;
 
 export async function processJob(job: Job) {
   const started = Date.now();
@@ -487,6 +492,17 @@ export async function processJob(job: Job) {
   // Everything the job starts (FFmpeg, AI calls, downloads, uploads) stops at the deadline (engine/abort.ts).
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(new JobStopped(`ran past its ${Math.round(jobDeadlineMs() / 60_000)} min deadline`)), jobDeadlineMs());
+  // Stop, when its owner asks: everything the job started stops the same way, within a few seconds.
+  const stopPoll = setInterval(() => {
+    void db
+      .select({ at: jobs.stopRequestedAt })
+      .from(jobs)
+      .where(eq(jobs.id, job.id))
+      .then(([r]) => {
+        if (r?.at && !deadline.signal.aborted) deadline.abort(new JobCanceled("stopped by the user"));
+      })
+      .catch(() => undefined);
+  }, STOP_POLL_MS);
   // Its steps and progress for the status screen, written as it goes; the last of them before it is marked done or failed.
   const rec = new JobRecord(job.id);
   try {
@@ -501,23 +517,27 @@ export async function processJob(job: Job) {
     await emailIfAway(job, started).catch((e) => console.error(`[job ${job.id}] ready email failed: ${e instanceof Error ? e.message : e}`));
   } catch (e) {
     const stopped = deadline.signal.aborted;
+    const canceled = stopped && deadline.signal.reason instanceof JobCanceled;
     const internal = (stopped ? `stopped: ${abortReason(deadline.signal)}; ` : "") + (e instanceof Error ? e.message : String(e));
-    console.error(`[job ${job.id}] failed: ${internal}`);
+    console.error(`[job ${job.id}] ${canceled ? "stopped by its owner" : "failed"}: ${internal}`);
     const userFacing = e instanceof UserError || e instanceof TimelineTooLong;
-    // A failure the user can fix themselves is not an incident; anything else is worth a look.
-    if (!userFacing) reportError(stopped ? "job-deadline" : "job-failed", e, `job ${job.id} (${job.type}, attempt ${job.attempts})${stopped ? `, ${abortReason(deadline.signal)}` : ""}`);
+    // A failure the user can fix themselves, or a Stop, is not an incident; anything else is worth a look.
+    if (!userFacing && !canceled) reportError(stopped ? "job-deadline" : "job-failed", e, `job ${job.id} (${job.type}, attempt ${job.attempts})${stopped ? `, ${abortReason(deadline.signal)}` : ""}`);
     await rec.close();
     await failAndRefund(
       job,
-      userFacing
-        ? (e as Error).message
-        : stopped
-          ? "This edit took too long and was stopped. You weren't charged — please try again."
-          : "Something went wrong while editing. You weren't charged — please try again.",
+      canceled
+        ? stoppedMessage(job.type)
+        : userFacing
+          ? (e as Error).message
+          : stopped
+            ? "This edit took too long and was stopped. You weren't charged — please try again."
+            : "Something went wrong while editing. You weren't charged — please try again.",
       internal,
     );
   } finally {
     clearTimeout(timer);
+    clearInterval(stopPoll);
     // The job's scratch files go; the downloaded clips stay a while for the next change (lib/retention.ts).
     await clearProjectScratch(job.projectId).catch((e) => console.error(`[job ${job.id}] cleanup failed: ${e instanceof Error ? e.message : e}`));
     await trimRenderCaches().catch((e) => console.error(`[job ${job.id}] render cache trim failed: ${e instanceof Error ? e.message : e}`));

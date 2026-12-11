@@ -265,8 +265,22 @@ function Waiting({ small }: { small?: boolean }) {
   );
 }
 
-export function EditStatus({ status: l, variant }: { status: LiveStatus | null; variant: "full" | "card" }) {
+export function EditStatus({ status: l, variant, onStop }: { status: LiveStatus | null; variant: "full" | "card"; onStop?: () => Promise<void> }) {
   const over = l?.s.status === "done" || l?.s.status === "failed";
+  const [stopping, setStopping] = useState(false);
+  const stop = onStop
+    ? async () => {
+        setStopping(true);
+        try {
+          await onStop();
+        } catch {
+          setStopping(false);
+        }
+      }
+    : null;
+  // A new job on screen: its own Stop.
+  const jobId = l?.s.id;
+  useEffect(() => setStopping(false), [jobId]);
   useSecond(Boolean(l) && !over);
   const p = running(l);
   // Announced to screen readers when the phase changes, not every second.
@@ -294,6 +308,11 @@ export function EditStatus({ status: l, variant }: { status: LiveStatus | null; 
             {l.s.phases.length > 0 && (
               <div className="mt-3">
                 <Phases l={l} small />
+              </div>
+            )}
+            {stop && !over && (
+              <div className="mt-3 flex justify-end">
+                <StopButton stopping={stopping} onClick={stop} />
               </div>
             )}
           </>
@@ -327,11 +346,27 @@ export function EditStatus({ status: l, variant }: { status: LiveStatus | null; 
             <div className="mt-7 flex flex-col items-center gap-2 text-center">
               {(l.s.eta?.high ?? 0) > 60 && <NotifyMe />}
               <p className="text-[13px] text-faint">You can leave this page. Kivo keeps editing.</p>
+              {stop && <StopButton stopping={stopping} onClick={stop} />}
             </div>
           )}
         </>
       )}
     </div>
+  );
+}
+
+/** Stop the edit: it ends within a few seconds and is refunded (lib/job-stop.ts). */
+function StopButton({ stopping, onClick }: { stopping: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={stopping}
+      className="font-label inline-flex h-8 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[12.5px] font-semibold text-fog transition hover:border-edge-2 hover:text-snow disabled:opacity-60"
+    >
+      {stopping ? <Spinner className="size-3" /> : <span aria-hidden className="size-2.5 rounded-[3px] bg-current" />}
+      {stopping ? "Stopping…" : "Stop"}
+    </button>
   );
 }
 

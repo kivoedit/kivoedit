@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readSync, writeSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { throwIfJobAborted } from "./abort";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 
@@ -709,6 +710,8 @@ export async function personMatte(
             put(empty, null);
             pictures.push(null);
           } else {
+            // Stop (or a deadline) lands within one frame, not at the end of the chunk.
+            throwIfJobAborted();
             put(await infer(frame, times[k]!), frame);
             pictures.push(picture);
           }
