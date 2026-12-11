@@ -19,6 +19,8 @@ const num = (v: string | undefined, fallback: number) => {
 
 /** Claude's list prices, $ per 1M tokens [input, output], by model family (CLAUDE_<FAMILY>_INPUT_PRICE / _OUTPUT_PRICE override). */
 const CLAUDE_PRICES = { haiku: [0.1, 0.5], sonnet: [2, 10], opus: [4, 20], fable: [8, 40] } as const;
+/** A cached prompt read back, as a share of the input price: Haiku 5.5 0.1×, Sonnet and Opus 5.5 0.05×, Fable 5.2 0.025×. */
+const CLAUDE_CACHE_READ = { haiku: 0.1, sonnet: 0.05, opus: 0.05, fable: 0.025 } as const;
 
 /** All engine settings come from env vars so the same code runs locally, in the worker and in Docker. */
 export const config = {
@@ -37,6 +39,13 @@ export const config = {
   /** Plans edits on Pro and makes every chat change, on every plan. off = these use CLAUDE_PLANNER_MODEL. */
   get claudeProModel() {
     return process.env.CLAUDE_PRO_MODEL || "claude-sonnet-5-5";
+  },
+  /**
+   * KivoEdit's AI editor (engine/agent-tools.ts): Claude makes chat changes step by step with editing tools, on the
+   * planner model (the Pro model on Pro). off = the one-shot chat planner makes them, as before.
+   */
+  get aiEditor() {
+    return process.env.AI_EDITOR !== "off";
   },
   /** Groq: captions (Whisper) always; viewing and planning when Claude isn't set up or can't answer. */
   get groqKey() {
@@ -107,12 +116,16 @@ export const config = {
     get groqOutput() {
       return num(process.env.GROQ_LLM_OUTPUT_PRICE, 0.6);
     },
-    /** A Claude model's $ per 1M tokens, by family; an unknown model is priced like Opus (an estimate on the high side). */
-    claude(model: string): { input: number; output: number } {
+    /**
+     * A Claude model's $ per 1M tokens, by family; an unknown model is priced like Opus (an estimate on the high side).
+     * cacheRead: a cached prompt read back; writing one to the cache costs 1.25× input (5-minute entries).
+     */
+    claude(model: string): { input: number; output: number; cacheRead: number } {
       const family = /haiku/.test(model) ? "haiku" : /sonnet/.test(model) ? "sonnet" : /fable|mythos/.test(model) ? "fable" : "opus";
       const [input, output] = CLAUDE_PRICES[family];
       const key = family.toUpperCase();
-      return { input: num(process.env[`CLAUDE_${key}_INPUT_PRICE`], input), output: num(process.env[`CLAUDE_${key}_OUTPUT_PRICE`], output) };
+      const inputPrice = num(process.env[`CLAUDE_${key}_INPUT_PRICE`], input);
+      return { input: inputPrice, output: num(process.env[`CLAUDE_${key}_OUTPUT_PRICE`], output), cacheRead: inputPrice * CLAUDE_CACHE_READ[family] };
     },
   },
 };

@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray, notInArray } from "drizzle-orm";
 import { db, type Exec } from "@/db";
 import { assets, jobs, messages, projects, versions, type Job } from "@/db/schema";
-import { ShotSchema, shotDuration, type EDL, type EditOptions, type Shot } from "@/engine/types";
+import { timelineFromEdl } from "@/engine/timeline-ops";
+import { shotDuration, type EDL, type EditOptions } from "@/engine/types";
 import { HttpError } from "./api";
 import { BACKGROUND_JOBS } from "./jobs";
 import { withoutServerPaths } from "./preview";
@@ -85,28 +86,8 @@ export async function editableTimeline(versionId: string, userId: string) {
   // Engine ids follow upload order (a1, a2, …); older versions don't store their sources, so names come from the uploads.
   const names = assetRows.filter((a) => a.status === "uploaded").map((a) => a.name);
   return {
-    versionId,
-    duration: edl.duration,
-    width: edl.width,
-    height: edl.height,
-    // Every field a shot has (speed ramps and the Character intro included), so a hand edit sends back exactly what it
-    // didn't change. Anything else on a stored shot is dropped.
-    shots: edl.shots.map((s): Shot => {
-      const r = ShotSchema.safeParse(s);
-      return r.success ? r.data : s;
-    }),
-    graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text ?? "", value: g.value, items: g.items })),
-    captions: { enabled: edl.captions.enabled, style: edl.captions.style, position: edl.captions.position ?? "bottom", size: edl.captions.size ?? 1 },
-    words: (edl.words ?? []).map((w) => ({ start: w.start, end: w.end, text: w.text, assetId: w.assetId, src: w.src })),
-    music: edl.music ? { trackId: edl.music.trackId, volume: edl.music.volume } : null,
-    originalAudioVolume: edl.originalAudioVolume,
-    sfx: edl.sfx !== false,
-    finish: { broll: edl.finish?.broll ?? true, emojis: edl.finish?.emojis ?? true, zooms: edl.finish?.zooms ?? true, brollCount: edl.broll?.length ?? 0, emojiCount: edl.emojis?.length ?? 0, zoomCount: edl.zooms?.length ?? 0, credits: [...new Set((edl.broll ?? []).map((b) => b.credit).filter((c): c is string => Boolean(c)))] },
-    sources: edl.sources ?? names.map((name, i) => ({ id: `a${i + 1}`, name, duration: 0, width: 0, height: 0, hasAudio: true })),
+    ...timelineFromEdl(versionId, edl, row.options as EditOptions | null, names),
     strip: edl.strip ? { url: await storage.presignGet(edl.strip.key, { expiresSec: 6 * 3600 }), count: edl.strip.count, w: edl.strip.w, h: edl.strip.h } : null,
-    transcriptAvailable: Boolean(edl.words?.length),
-    /** How the render places graphics on this video (engine/derive.ts: sanitizeGraphics). */
-    graphicRules: { talking: Boolean(edl.talking), dense: ((row.options as EditOptions | null)?.design ?? "none") !== "none" && (row.options as EditOptions | null)?.graphics !== "off" },
   };
 }
 

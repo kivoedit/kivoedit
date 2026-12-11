@@ -1,9 +1,8 @@
-import { execFile } from "node:child_process";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { assets, projects, versions } from "@/db/schema";
-import { config } from "@/engine/config";
 import { DESIGN_INFO } from "@/engine/design";
+import { grabFrame } from "@/engine/frames";
 import { isFillerWord } from "@/engine/plan-rules";
 import { DESIGNS, GRAPHIC_TYPES, type EDL, type Word } from "@/engine/types";
 import { HttpError } from "./http-error";
@@ -67,21 +66,9 @@ async function ownedVersion(versionId: string, userId: string) {
 /* ---------------- frames ---------------- */
 
 export const FRAMES_MAX = 9;
-const FRAME_SIZE = 640;
 
-/** One JPEG of `src` (a file or a link) at `t` seconds, its long side FRAME_SIZE pixels. */
-export function grabFrame(src: string, t: number): Promise<Buffer> {
-  const scale = `scale='if(gt(iw,ih),${FRAME_SIZE},-2)':'if(gt(iw,ih),-2,${FRAME_SIZE})'`;
-  // Our own render, read from disk or through a short-lived signed link: nothing else may be opened.
-  const allowed = /^https:/.test(src) ? "https,tls,tcp" : /^http:/.test(src) ? "http,tcp" : "file";
-  const args = ["-hide_banner", "-nostdin", "-loglevel", "error", "-protocol_whitelist", allowed, "-ss", t.toFixed(3), "-i", src, "-frames:v", "1", "-vf", scale, "-q:v", "5", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"];
-  return new Promise((resolve, reject) => {
-    execFile(config.ffmpeg, args, { encoding: "buffer", maxBuffer: 8 * 1024 * 1024, timeout: 20_000, windowsHide: true }, (err, stdout) => {
-      if (err || !stdout?.length) reject(err ?? new Error("no frame"));
-      else resolve(stdout);
-    });
-  });
-}
+/** One JPEG of a render or upload at a time (engine/frames.ts, which KivoEdit's own AI editor uses too). */
+export { grabFrame };
 
 /** Runs `fn` over `items`, at most `limit` at a time, keeping the order. */
 async function pool<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

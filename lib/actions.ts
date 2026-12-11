@@ -4,7 +4,7 @@ import { z } from "zod";
 import { db, withUserLock } from "@/db";
 import { assets, jobs, messages, projects, versions } from "@/db/schema";
 import { partLabel, partRequest, PartSchema } from "@/engine/part";
-import { applyPatch, parseInstruction, settingsLabel, type OptionsPatch } from "@/engine/plan-revise";
+import { applyPatch, parseInstruction, settingsLabel, settingsPatch, SettingsInput, type OptionsPatch } from "@/engine/plan-revise";
 import type { ReferenceLocks } from "@/engine/reference";
 import { VIBE_PRESETS } from "@/engine/presets";
 import {
@@ -14,7 +14,6 @@ import {
   CAPTION_LANGUAGES,
   DESIGNS,
   FxSchema,
-  GRADE_IDS,
   NO_FX,
   EditOptionsSchema,
   GRAPHICS_LEVELS,
@@ -555,47 +554,8 @@ const FIX_LABELS: Record<Fix, string> = {
  * and the template effects. A new look brings its own captions
  * (engine/plan-revise.ts: withLook). Formats and caption or music switches that keep the cut are hand edits instead.
  */
-export const SettingsInput = z
-  .object({
-    design: z.enum(["none", ...DESIGNS]).optional(),
-    vibe: z.enum(VIBES).optional(),
-    length: z.number().int().min(5).max(180).optional(),
-    graphics: z.enum(GRAPHICS_LEVELS).optional(),
-    music: z.enum(MUSIC_MODES).optional(),
-    captions: z.object({ enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), language: z.enum(CAPTION_LANGUAGES).optional() }).strict().optional(),
-    /** A colour grade by name: auto = the style's own, none = no grade. */
-    grade: z.enum(["auto", ...GRADE_IDS, "none"]).optional(),
-    /** Template effects to switch on (true) or off (false). */
-    fx: z
-      .object({
-        velocity: z.boolean().optional(),
-        flash: z.boolean().optional(),
-        shake: z.boolean().optional(),
-        letterbox: z.boolean().optional(),
-        intro: z.boolean().optional(),
-        outline: z.boolean().optional(),
-        clones: z.boolean().optional(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict()
-  .refine((v) => Object.values(v).some((x) => x !== undefined && (typeof x !== "object" || Object.keys(x).length > 0)), "Choose at least one setting to change.");
-
-/** The settings that were given, as an options patch (keys left undefined are dropped, captions included). */
-export function settingsPatch(v: z.infer<typeof SettingsInput>): OptionsPatch {
-  const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as Partial<T>;
-  const { captions, grade, fx, ...rest } = v;
-  const caps = captions ? defined(captions) : {};
-  // A grade by name turns grading on; "auto" goes back to the style's own (null survives the job's JSON).
-  const effects = { ...(fx ? defined(fx) : {}), ...(grade && grade !== "none" ? { grade: grade === "auto" ? null : grade } : {}) };
-  return {
-    ...defined(rest),
-    ...(Object.keys(caps).length ? { captions: caps } : {}),
-    ...(grade ? { colorGrade: grade !== "none" } : {}),
-    ...(Object.keys(effects).length ? { fx: effects } : {}),
-  };
-}
+/** An agent's restyle settings (engine/plan-revise.ts, which KivoEdit's own AI editor uses too). */
+export { settingsPatch, SettingsInput };
 
 export const ReviseInput = z
   .object({

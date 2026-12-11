@@ -6,7 +6,9 @@ import { analyzeVision, claudeViews, visionReady } from "./analyze-vision";
 import { timelineWords } from "./captions";
 import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
-import { aiReady, AiUnavailable } from "./ai";
+import { throwIfJobAborted } from "./abort";
+import { AiEditor } from "./agent-tools";
+import { aiReady, AiUnavailable, claudeModelFor } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
 import { chooseTrack, loadTracks, pickForEdit, type ChosenMusic } from "./music";
 import type { Part } from "./part";
@@ -20,7 +22,7 @@ import { enhanceEdl } from "./enhance";
 import { presetFor, VIBE_PRESETS, type VibePreset } from "./presets";
 import { inspectRender, stripPlan, type QcStills } from "./qc";
 import { renderEdl } from "./render";
-import { jobProfile, stepTimer, within, type JobFacts, type Report } from "./steps";
+import { jobProfile, stepTimer, within, type JobFacts, type Note, type Report } from "./steps";
 import { deriveCut, deriveEdl, heardSources, musicWanted } from "./derive";
 import { emojiAvailable } from "./emoji-files";
 import { followSpeakers, tracked } from "./track";
@@ -28,6 +30,7 @@ import { transcribe } from "./transcribe";
 import {
   addUsages,
   EditOptionsSchema,
+  handEditMaxSeconds,
   newUsage,
   type Asset,
   type ClipAnalysis,
@@ -367,6 +370,85 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   if (input.revision) {
     report("plan", "Reading your request", 0.49);
     const r = input.revision;
+    // KivoEdit's AI editor first: Claude makes the change step by step with the timeline tools, then checks the render
+    // (engine/agent-tools.ts). When it can't (not set up, an error, a limit hit), the planners below make it as before.
+    let restyled: { patch: OptionsPatch; reply: string } | null = null;
+    const editorModel = r.instruction && config.aiEditor ? claudeModelFor("plan") : null;
+    if (editorModel) {
+      // What it's doing goes on the status screen as it works ("Cutting pauses"): a note on its running step.
+      let note: Note = () => undefined;
+      let at: { stage: Stage; pct: number } = { stage: "plan", pct: 0.49 };
+      const onStatus = (m: string) => {
+        report(at.stage, m, at.pct);
+        note(m);
+      };
+      const editor = new AiEditor({ model: editorModel, instruction: r.instruction!, part: r.part, previous: r.previous, options, assets, analyses, sources: sourcesOf(assets), usage, onStatus });
+      const saveLog = () => writeFile(path.join(jobDir, "agent.json"), JSON.stringify(editor.report(), null, 2)).catch(() => undefined);
+      const out = await timed("agent", (_tick, n) => {
+        note = n;
+        return editor.edit();
+      }).catch((e: unknown) => {
+        throwIfJobAborted();
+        warnings.push(`The AI editor couldn't make the change, so the planner did: ${errorMessage(e).slice(0, 200)}`);
+        return null;
+      });
+      await saveLog();
+      if (out?.kind === "none") throw new RevisionNotUnderstood(out.reply);
+      if (out?.kind === "restyle") restyled = out;
+      if (out?.kind === "edit") {
+        const render = (edit: ManualEdit, from: number, to: number) =>
+          runManualEdit({
+            files: input.files,
+            assets,
+            previous: r.previous,
+            options,
+            edit,
+            output: input.output,
+            jobDir,
+            renderCache: input.renderCache,
+            // Done once it's checked: a render's own "Done" is left out.
+            onProgress: (p) => p.stage !== "done" && input.onProgress?.({ ...p, pct: from + (to - from) * p.pct }),
+            onStep: input.onStep,
+            onFacts: input.onFacts,
+            onPlanned: input.onPlanned,
+            maxSeconds: handEditMaxSeconds(r.previous.duration),
+          });
+        report("plan", "Applying your change", 0.5);
+        let done = await render(out.edit, 0.5, 0.92);
+        let reply = out.reply;
+        // It looks at frames of the render and fixes what it sees, once.
+        at = { stage: "render", pct: 0.92 };
+        const fix = await timed("agent.review", (_tick, n) => {
+          note = n;
+          return editor.review(done.output);
+        }).catch((e: unknown) => {
+          throwIfJobAborted();
+          warnings.push(`The AI editor couldn't check the render: ${errorMessage(e).slice(0, 200)}`);
+          return null;
+        });
+        await saveLog();
+        if (fix) {
+          report("render", "Fixing what it saw", 0.93);
+          const first = done;
+          done = await render(fix.edit, 0.93, 1);
+          reply = fix.reply;
+          const firstTimes = Object.fromEntries(Object.entries(first.timingsMs).map(([k, v]) => [`first.${k}`, v]));
+          done = { ...done, usage: addUsages(first.usage, done.usage), warnings: [...first.warnings, ...done.warnings], timingsMs: { ...firstTimes, ...done.timingsMs } };
+        }
+        report("done", "Done", 1);
+        const all: Usage = addUsages(usage, done.usage);
+        return {
+          ...done,
+          analyses,
+          usage: all,
+          costUsd: estimateCost(all),
+          timingsMs: { ...timingsMs, ...done.timingsMs },
+          warnings: [...warnings, ...done.warnings],
+          notices: [...new Set([...notices, ...done.notices])],
+          reply,
+        };
+      }
+    }
     if (r.part) {
       // One part of the edit: the AI re-plans those shots and their text, and the rest renders exactly as it was
       // (the hand-edit path), so nothing outside the part moves.
@@ -405,13 +487,18 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       };
     }
     // A direct look change (an agent's kivoedit_restyle) brings that look's captions, as asking for it in words does.
-    let patch: OptionsPatch = r.patch?.design && r.patch.design !== options.design ? withLook(r.patch, r.patch.design, options) : { ...(r.patch ?? {}) };
+    const asked = restyled ? mergePatch(r.patch ?? {}, restyled.patch) : r.patch;
+    let patch: OptionsPatch = asked?.design && asked.design !== options.design ? withLook(asked, asked.design, options) : { ...(asked ?? {}) };
     if (r.fix) {
       const f = patchForFix(r.fix, options);
       patch = mergePatch(patch, f.patch);
       reply = f.reply;
     }
-    if (r.instruction) {
+    if (restyled) {
+      // The AI editor chose the settings; caption size and place and the finishing switches still come from the words.
+      patch = mergePatch(quickTweaks(r.instruction!, options).patch, patch);
+      reply = restyled.reply;
+    } else if (r.instruction) {
       // Caption language, size and place and the finishing switches are set straight from the words ("captions in
       // Spanish", "bigger captions", "no emojis"), whichever editor answers the rest.
       patch = mergePatch(patch, quickTweaks(r.instruction, options).patch);

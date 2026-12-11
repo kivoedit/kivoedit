@@ -19,12 +19,14 @@ import { estimateCost, runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
 import { applyPatch, parseInstruction, quickTweaks, settingsLabel } from "../engine/plan-revise";
 import { settingsPatch, SettingsInput } from "../lib/actions";
-import { composeEdits, cutOnBeats } from "../engine/derive";
+import { composeEdits, cutOnBeats, deriveCut } from "../engine/derive";
 import { instantEdit } from "../engine/instant";
 import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } from "../engine/qc";
 import { askVision, contactSheets, frameTimes, visionReady } from "../engine/analyze-vision";
 import { aiReady, claudeModelFor, generate, ThinkingLevel, withAiTier } from "../engine/ai";
 import { claudeCost, jsonOnly, strictSchema } from "../engine/claude";
+import { AgentStopped, runAgent, type AgentLimits, type Message as AgentMessage, type Tool as AgentTool } from "../engine/agent";
+import { AiEditor } from "../engine/agent-tools";
 import { fillBeats } from "../engine/beats";
 import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
 import { joltFilter, layerInputArgs, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
@@ -71,7 +73,7 @@ import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
 import { applyOps, type TimelineOp } from "../lib/timeline-ops";
-import { addUsages, CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { addUsages, CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -1783,6 +1785,305 @@ await test("mcp.frames", async () => {
   }
   assert(!frames[0]!.equals(frames[2]!), "frames at different times should differ");
   return `3 frames at 360x640, ${Math.round(frames.reduce((n, f) => n + f.length, 0) / frames.length / 1024)} KB each on average`;
+});
+
+/* ------------------------------ KivoEdit's AI editor (offline: stand-in Claude answers, nothing is billed) ------------------------------ */
+let toolIds = 0;
+/** A Claude answer that calls these tools, in order. */
+const toolTurn = (...calls: Array<[name: string, input?: Record<string, unknown>]>) =>
+  claudeReply("", { stop_reason: "tool_use", content: calls.map(([name, input = {}]) => ({ type: "tool_use", id: `toolu_offline_${++toolIds}`, name, input })) });
+/** The AI editor's requests (they carry its finish tool) get these answers in order, the last one again after that; any other request to Claude fails. */
+function scriptClaude(fake: ReturnType<typeof fakeAiApis>, turns: unknown[]) {
+  let i = 0;
+  fake.answer((api, body) => {
+    const editor = api === "claude" && Array.isArray(body.tools) && (body.tools as Array<{ name?: string }>).some((t) => t.name === "finish");
+    return editor ? { json: turns[Math.min(i++, turns.length - 1)] } : { status: 500, json: { type: "error", error: { type: "api_error", message: "offline" } } };
+  });
+}
+/** The AI editor's requests among those recorded. */
+const editorCalls = (fake: ReturnType<typeof fakeAiApis>) => fake.calls.filter((c) => JSON.stringify(c.body.tools ?? []).includes('"finish"'));
+type SentBlock = { type?: string; text?: string; is_error?: boolean; content?: string | SentBlock[] };
+/** A request's last message (what it sent back) as blocks. */
+function lastBlocks(body: Record<string, unknown>): SentBlock[] {
+  const c = (body.messages as Array<{ content: string | SentBlock[] }>).at(-1)?.content;
+  return typeof c === "string" ? [{ type: "text", text: c }] : (c ?? []);
+}
+/** A request's last message as JSON, image data left out. */
+const lastText = (body: Record<string, unknown>) => JSON.stringify(lastBlocks(body)).replace(/"data":"[^"]*"/g, '"data":"…"');
+/** The tool results a request sent back, in order: their text (an image as [image]) and whether each was refused. */
+const resultsSent = (body: Record<string, unknown>) =>
+  lastBlocks(body)
+    .filter((b) => b.type === "tool_result")
+    .map((b) => ({ error: Boolean(b.is_error), text: typeof b.content === "string" ? b.content : (b.content ?? []).map((x) => (x.type === "text" ? (x.text ?? "") : `[${x.type}]`)).join("\n") }));
+
+await test("agent.loop", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-agent-loop" }, async () => {
+    // Cached prompt tokens: written at 1.25 times the input price, read at a tenth on Haiku and a twentieth on Sonnet.
+    const near = (a: number, b: number) => Math.abs(a - b) < 1e-12;
+    assert(near(claudeCost("claude-haiku-5-5", 1000, 0, { write: 10_000, read: 50_000 }), (1000 * 0.1 + 10_000 * 0.125 + 50_000 * 0.01) / 1e6), "Haiku: the cache is written at 1.25 times and read at a tenth of the input price");
+    assert(near(claudeCost("claude-sonnet-5-5", 0, 0, { read: 1e6 }), 0.1), "Sonnet should read 1M cached tokens for $0.10");
+    assert(near(claudeCost("claude-haiku-5-5", 1000, 0, { read: 100_000 }), ((1000 * 0.1 + 100_000 * 0.01) * 5) / 1e6), "a Haiku prompt over 100K tokens, cached ones counted, bills at five times");
+    const fake = fakeAiApis();
+    try {
+      const tools: AgentTool[] = ["look", "finish"].map((name) => ({ name, description: `${name}.`, input_schema: { type: "object", properties: {} } }));
+      const go = (turns: unknown[], limits: Partial<AgentLimits> = {}) => {
+        scriptClaude(fake, turns);
+        const messages: AgentMessage[] = [{ role: "user", content: "Make the change." }];
+        const ran: string[] = [];
+        const usage = newUsage();
+        const run = runAgent<string>(
+          {
+            model: "claude-haiku-5-5",
+            system: "You edit videos.",
+            tools,
+            effort: "low",
+            limits: { steps: 4, ms: 60_000, usd: 1, ...limits },
+            usage,
+            act: async (calls) => {
+              ran.push(...calls.map((c) => c.name));
+              return { results: calls.map((c) => ({ type: "tool_result" as const, tool_use_id: c.id, content: `${c.name} ok` })), done: calls.some((c) => c.name === "finish") ? "finished" : undefined };
+            },
+          },
+          messages,
+        );
+        return { run, messages, ran, usage };
+      };
+      const stop = (p: Promise<unknown>) => p.then(() => "finished", (e: unknown) => (e instanceof AgentStopped ? e.why : `error: ${e instanceof Error ? e.message : String(e)}`));
+
+      // 1. Look, then finish: each answer goes back exactly as it came, with its tools' results; the prompt and the
+      // conversation are cached, and cache writes and reads are priced as such.
+      const turns = [{ ...toolTurn(["look"]), usage: { input_tokens: 200, output_tokens: 100, cache_creation_input_tokens: 2000, cache_read_input_tokens: 10_000 } }, toolTurn(["finish"])];
+      const a = go(turns);
+      const done = await a.run;
+      assert(done.done === "finished" && done.steps === 2 && a.ran.join() === "look,finish" && fake.calls.length === 2, `ran ${a.ran.join()} in ${done.steps} steps and ${fake.calls.length} requests`);
+      const body = fake.calls[1]!.body;
+      assert(at(body, "cache_control", "type") === "ephemeral" && at(body, "system", "0", "cache_control", "type") === "ephemeral", "the system prompt and the conversation should be cached");
+      assert(at(body, "tool_choice", "type") === "auto" && at(body, "thinking", "type") === "adaptive" && at(body, "output_config", "effort") === "low", `settings sent: ${JSON.stringify([body.tool_choice, body.thinking, body.output_config])}`);
+      assert(!("temperature" in body) && !("top_p" in body), "no sampling settings: this API version rejects them");
+      const sent = body.messages as Array<{ role: string; content: unknown }>;
+      assert(sent.length === 3 && sent[1]!.role === "assistant" && JSON.stringify(sent[1]!.content) === JSON.stringify(turns[0]!.content), "Claude's answer should go back exactly as it came");
+      assert(resultsSent(body).map((x) => x.text).join() === "look ok", `results sent: ${JSON.stringify(resultsSent(body))}`);
+      const usd = (200 * 0.1 + 2000 * 0.125 + 10_000 * 0.01 + 100 * 0.5 + 1200 * 0.1 + 80 * 0.5) / 1e6;
+      assert(a.usage.claudeInputTokens === 12_200 + 1200 && near(a.usage.claudeUsd, usd), `counted ${a.usage.claudeInputTokens} tokens and $${a.usage.claudeUsd}, not 13400 and $${usd}`);
+
+      // 2. Out of steps: the last one says so, then it stops.
+      const many = go([toolTurn(["look"])], { steps: 3 });
+      assert((await stop(many.run)) === "steps" && fake.calls.length === 3, `out of steps after ${fake.calls.length} requests`);
+      assert(lastText(fake.calls[2]!.body).includes("This is your last step") && !lastText(fake.calls[1]!.body).includes("last step"), "only the last step should say it's the last");
+      // 3. Over its cost limit: no more requests. Out of time: none at all.
+      const costly = go([toolTurn(["look"])], { usd: 0.0001 });
+      assert((await stop(costly.run)) === "cost" && fake.calls.length === 1, `over its cost limit after ${fake.calls.length} requests`);
+      const late = go([toolTurn(["look"])], { ms: 0 });
+      assert((await stop(late.run)) === "time" && fake.calls.length === 0, "out of time before it starts: no request");
+      // 4. Claude declines, or its answer is cut off: the tools it asked for don't run.
+      const declined = go([claudeReply("", { stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber" } })]);
+      assert((await stop(declined.run)) === "refusal" && !declined.ran.length, "a refusal should stop it");
+      const cutOff = go([{ ...toolTurn(["look"]), stop_reason: "max_tokens" }]);
+      assert((await stop(cutOff.run)) === "cut_off" && !cutOff.ran.length, "a cut-off answer's tools shouldn't run");
+      // 5. An answer in words: one nudge to use the tools, then it stops.
+      const idle = go([claudeReply("I would cut the intro.")]);
+      assert((await stop(idle.run)) === "idle" && fake.calls.length === 2 && lastText(fake.calls[1]!.body).includes("Use your tools"), `answered in words: ${fake.calls.length} requests`);
+      // 6. Another model took over mid-answer: only what came after the hand-over runs; the call before it is answered.
+      const handed = go([
+        claudeReply("", {
+          stop_reason: "tool_use",
+          content: [
+            { type: "tool_use", id: "toolu_before", name: "look", input: {} },
+            { type: "fallback", from: { model: "claude-haiku-5-5" }, to: { model: "claude-haiku-4-5" } },
+            { type: "tool_use", id: "toolu_after", name: "finish", input: {} },
+          ],
+        }),
+      ]);
+      const h = await handed.run;
+      const back = JSON.stringify(handed.messages.at(-1)!.content);
+      assert(h.done === "finished" && handed.ran.join() === "finish" && back.includes("toolu_before") && back.includes("Not run"), `after a hand-over it ran ${handed.ran.join()} and sent ${back.slice(0, 200)}`);
+      return "tools in a loop with the prompt cached; stops on steps, cost, time, a refusal, a cut-off answer or words alone; after a hand-over only the new model's calls run";
+    } finally {
+      fake.restore();
+    }
+  }),
+);
+
+await test("agent.editor", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-agent-editor" }, async () => {
+    // A 12 s talking clip cut in three shots of 4 s, with a long pause and an "um" after the first sentence.
+    const file = await clip("editor-talk", PATTERN, VOICE_LIKE, undefined, 12);
+    const said: Array<[string, number]> = [
+      ["So", 0.3], ["here", 0.7], ["is", 1.1], ["the", 1.5], ["thing.", 1.9],
+      ["Um,", 3.6], ["most", 4.1], ["people", 4.5], ["quit", 4.9], ["too", 5.3], ["early.", 5.7],
+      ["They", 6.4], ["stop", 6.8], ["right", 7.2], ["before", 7.6], ["it", 8.0], ["works.", 8.4],
+      ["Keep", 9.2], ["going", 9.6], ["for", 10.0], ["one", 10.4], ["more", 10.8], ["week.", 11.2],
+    ];
+    const words = said.map(([text, start]) => ({ text, start, end: Number((start + 0.35).toFixed(2)) }));
+    const previous = {
+      version: 1,
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      duration: 12,
+      shots: [[0, 4], [4, 8], [8, 12]].map(([a, b]) => ShotSchema.parse({ assetId: "a1", in: a, out: b, keepAudio: true })),
+      graphics: [{ type: "hook", start: 0, end: 2, text: "Don't quit yet" }] as Graphic[],
+      accent: "#FFD400",
+      sfx: false,
+      music: null,
+      originalAudioVolume: 1,
+      captions: { enabled: true, style: "bold", position: "bottom" },
+      watermark: false,
+      planner: "ai",
+      title: "Keep going",
+      talking: true,
+      words: words.map((w) => ({ ...w, assetId: "a1", src: w.start })),
+      sources: [{ id: "a1", name: "talk.mp4", duration: 12, width: 1080, height: 1920, hasAudio: true }],
+    } as EDL;
+    const options = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "original" });
+    const asset = { id: "a1", path: file, name: "talk.mp4", duration: 12, width: 1080, height: 1920, fps: 30, hasAudio: true, hdr: false } as Asset;
+    const analysis = {
+      assetId: "a1",
+      sha256: "offline",
+      source: "heuristic",
+      summary: "Someone talking to camera about not giving up.",
+      hasSpeech: true,
+      segments: [{ id: "a1-1", assetId: "a1", start: 0, end: 12, description: "Talking to camera", tags: ["talking"], interest: 0.6, quality: 0.8, motion: 0.2, hasSpeech: true, bestMoment: 1 }],
+      words,
+    } as unknown as ClipAnalysis;
+    const statuses: string[] = [];
+    const editor = (instruction: string, part?: { from: number; to: number }, prev: EDL = previous, opts: EditOptions = options) =>
+      new AiEditor({ model: "claude-haiku-5-5", instruction, part, previous: prev, options: opts, assets: [asset], analyses: [analysis], sources: previous.sources!, usage: newUsage(), onStatus: (m) => statuses.push(m) });
+    const span = (o: { kind: string; edit?: { shots?: Shot[] } } | null) => (o?.edit?.shots ?? []).map((s) => `${s.in}-${s.out}`).join(", ");
+    const brief = (c: { body: Record<string, unknown> }) => String(at(c.body, "messages", "0", "content", "0", "text") ?? "");
+    const fake = fakeAiApis();
+    try {
+      // 1. It reads what's said and looks at the footage, cuts the pause and the "um" on word boundaries, and finishes.
+      scriptClaude(fake, [toolTurn(["get_transcript"], ["get_frames", { times: [1, 5] }], ["cut_range", { start: 2.25, end: 4.1 }]), toolTurn(["finish", { reply: "Cut the pause and the um." }])]);
+      const cut = editor("cut the pause and the um after the first line");
+      const out = await cut.edit();
+      assert(out.kind === "edit" && out.reply === "Cut the pause and the um.", `outcome ${JSON.stringify(out).slice(0, 200)}`);
+      assert(span(out) === "0-2.25, 4.1-8, 8-12", `the cut should land on the word boundaries, got ${span(out)}`);
+      const first = brief(fake.calls[0]!);
+      assert(first.includes('The creator asks: "cut the pause') && first.includes("(Um,)") && first.includes("Uploaded clips:") && first.includes("Timeline:"), `the first message: ${first.slice(0, 300)}`);
+      const r1 = resultsSent(fake.calls[1]!.body);
+      assert(r1.length === 3 && !r1.some((x) => x.error), `results: ${JSON.stringify(r1).slice(0, 300)}`);
+      assert(r1[0]!.text.includes("(Um,)") && r1[0]!.text.includes("2.25–3.60"), `the transcript should mark the filler and the pause: ${r1[0]!.text.slice(0, 300)}`);
+      assert((r1[1]!.text.match(/\[image\]/g) ?? []).length === 2 && r1[1]!.text.includes("footage only"), `two frames of the footage: ${r1[1]!.text.slice(0, 200)}`);
+      assert(r1[2]!.text.startsWith("Applied") && r1[2]!.text.includes("The timeline now:"), `the cut's result: ${r1[2]!.text.slice(0, 200)}`);
+      assert(["Reading what's said", "Looking at the video", "Wrapping up"].every((s) => statuses.includes(s)) && statuses.some((s) => s.startsWith("Cutting")), `statuses: ${statuses.join(" | ")}`);
+
+      // 2. The check after the render sees frames of it, with what's on screen there; all right, so nothing renders again.
+      scriptClaude(fake, [toolTurn(["finish", { reply: "Cut the pause and the um." }])]);
+      const same = await cut.review(file);
+      const shown = lastText(fake.calls[0]!.body);
+      assert(same === null, "nothing changed in the check, so nothing should render again");
+      assert((shown.match(/"type":"image"/g) ?? []).length >= 3 && shown.includes("Check it like an editor") && shown.includes("(hook) on screen") && !shown.includes("footage only"), `the check: ${shown.slice(0, 400)}`);
+      const log = cut.report();
+      assert(log.steps.length === 3 && log.usd > 0 && log.outcome?.kind === "edit", `the log: ${JSON.stringify(log).slice(0, 200)}`);
+
+      // 3. A check that fixes something: the fix renders again, with its reply.
+      scriptClaude(fake, [
+        toolTurn(["cut_range", { start: 2.25, end: 4.1 }]),
+        toolTurn(["finish", { reply: "Cut the pause." }]),
+        toolTurn(["edit_text", { text_index: 1, text: "Don't quit" }]),
+        toolTurn(["finish", { reply: "Cut the pause and shortened the title." }]),
+      ]);
+      const fixer = editor("cut the pause");
+      await fixer.edit();
+      const fixed = await fixer.review(file);
+      assert(fixed?.reply === "Cut the pause and shortened the title." && fixed.edit.graphics?.some((g) => g.text === "Don't quit") && span({ kind: "edit", edit: fixed.edit }) === "0-2.25, 4.1-8, 8-12", `the fix: ${JSON.stringify(fixed)?.slice(0, 300)}`);
+
+      // 4. A refused edit: nothing from its step applies, it can't finish that step, and a call missing a field is refused too.
+      scriptClaude(fake, [
+        toolTurn(["delete_shot", { shot: 9 }], ["add_text", { type: "callout", text: "Keep going", start: 9.5, end: 11 }], ["finish", { reply: "Done." }]),
+        toolTurn(["cut_range", { start: 5 }]),
+        toolTurn(["delete_shot", { shot: 3 }]),
+        toolTurn(["finish", { reply: "Removed the last shot." }]),
+      ]);
+      const del = await editor("remove the last shot").edit();
+      const refused = resultsSent(fake.calls[1]!.body);
+      assert(refused[0]?.error && refused[0].text.includes("Nothing from this step was applied") && refused[1]?.error && refused[1].text.startsWith("Not applied") && refused[2]?.error && refused[2].text.startsWith("Not finished"), `a refused step: ${JSON.stringify(refused)}`);
+      const missing = resultsSent(fake.calls[2]!.body);
+      assert(missing[0]?.error && missing[0].text.startsWith("Invalid cut_range"), `a call missing a field: ${JSON.stringify(missing)}`);
+      assert(del.kind === "edit" && span(del) === "0-4, 4-8" && !del.edit.graphics?.some((g) => g.text === "Keep going"), `only the fixed step applies: ${JSON.stringify(del).slice(0, 300)}`);
+
+      // 5. A selected part: shots or text outside it, whole-video settings and a restyle are refused; a change inside it is made.
+      scriptClaude(fake, [
+        toolTurn(["delete_shot", { shot: 1 }]),
+        toolTurn(["set_captions", { enabled: false }]),
+        toolTurn(["restyle", { look: "depth", reply: "New look." }]),
+        toolTurn(["add_text", { type: "callout", text: "Outside", start: 9, end: 10.5 }]),
+        toolTurn(["trim_shot", { shot: 2, end: 7 }]),
+        toolTurn(["finish", { reply: "Trimmed the end of shot 2." }]),
+      ]);
+      const part = await editor("trim the end of this shot", { from: 2, to: 2 }).edit();
+      const why = [1, 2, 3, 4].map((k) => resultsSent(fake.calls[k]!.body)[0]);
+      assert(why[0]?.error && why[0].text.includes("outside the selected part"), `deleting shot 1: ${why[0]?.text}`);
+      assert(why[1]?.error && why[1].text.includes("set_captions changes the whole video"), `captions off: ${why[1]?.text}`);
+      assert(why[2]?.error && why[2].text.includes("restyle changes the whole video"), `a restyle: ${why[2]?.text}`);
+      assert(why[3]?.error && why[3].text.includes('text outside the selected part (it adds callout "Outside")'), `text after the part: ${why[3]?.text}`);
+      assert(part.kind === "edit" && span(part) === "0-4, 4-7, 8-12", `the part: ${span(part)}`);
+      assert(brief(fake.calls[0]!).includes("They selected shot 2 (4.0–8.0 s)"), "the first message should name the part");
+
+      // 6. A request for another look: the settings go to the planners. One that can't be done: an answer, nothing to render.
+      scriptClaude(fake, [toolTurn(["restyle", { look: "depth", color_grade: "teal", reply: "Switched to the Depth look with a teal grade." }])]);
+      const re = await editor("make it look premium").edit();
+      assert(re.kind === "restyle" && re.patch.design === "depth" && re.patch.colorGrade === true && re.patch.fx?.grade === "teal", `restyle: ${JSON.stringify(re)}`);
+      scriptClaude(fake, [toolTurn(["finish", { reply: "There's no dog in this video, so I left it as it is." }])]);
+      const none = await editor("remove the dog").edit();
+      assert(none.kind === "none" && none.reply.startsWith("There's no dog"), `nothing to do: ${JSON.stringify(none)}`);
+
+      // 7. A cut, then the music off: the edit that renders, made in one go, plays the clips' own sound, as the editor saw.
+      const scored = { ...previous, music: { trackId: "offline", title: "Offline", file: "offline.mp3", start: 0, volume: 1 }, shots: previous.shots.map((s) => ({ ...s, keepAudio: false })) } as unknown as EDL;
+      const scoredOptions = { ...options, music: "auto" as const };
+      scriptClaude(fake, [toolTurn(["delete_shot", { shot: 1 }]), toolTurn(["set_audio", { music: false }]), toolTurn(["finish", { reply: "Cut the first shot and turned the music off." }])]);
+      const quiet = await editor("cut the first shot and turn the music off", undefined, scored, scoredOptions).edit();
+      const rendered = quiet.kind === "edit" ? deriveCut(scored, scoredOptions, quiet.edit, [{ id: "a1", duration: 12, hasAudio: true }]) : null;
+      assert(rendered && rendered.music === null && rendered.shots.length === 2 && rendered.shots.every((s) => s.keepAudio), `music off after a cut: ${JSON.stringify(rendered?.shots.map((s) => [s.in, s.keepAudio]))}`);
+      return `a cut on word boundaries after reading and looking; the check sees the render; refused steps apply nothing; a selected part is kept to; restyles and answers; ${log.steps.length} steps for $${log.usd}`;
+    } finally {
+      fake.restore();
+    }
+  }),
+);
+
+await test("agent.revise", async () => {
+  if (!edl) return "skip: needs e2e.edit's video (run that test too)";
+  const previous = edl;
+  const files = ["src-a", "src-b", "src-c"].map((n) => path.join(dir, `${n}.mp4`));
+  const options = { vibe: "hype", length: 8, animation: "medium", captions: { enabled: false, style: "bold" }, music: "auto", resolution: "720p" } as const;
+  // Clips are read by FFmpeg alone here (no Claude viewing), as in the first edit.
+  return withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-agent-revise", CLAUDE_VISION_MODEL: "off" }, async () => {
+    const fake = fakeAiApis();
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      // 1. A chat change made by the AI editor: rendered as a hand edit, checked on frames of the render, its steps on
+      // the status screen with what it's doing, the progress only moving forward.
+      scriptClaude(fake, [toolTurn(["delete_shot", { shot: 1 }]), toolTurn(["finish", { reply: "Removed the first shot." }]), toolTurn(["finish", { reply: "Removed the first shot." }])]);
+      const steps: JobStep[] = [];
+      const pcts: number[] = [];
+      const jobDir = path.join(dir, "job-agent");
+      const r = await runEdit({ files, jobDir, options, revision: { previous, instruction: "remove the first shot" }, onStep: (s) => mergeStep(steps, s), onProgress: (p) => pcts.push(p.pct) });
+      assert(r.reply === "Removed the first shot." && r.edl.shots.length === previous.shots.length - 1 && existsSync(r.output), `reply "${r.reply}", ${r.edl.shots.length} shots from ${previous.shots.length}`);
+      assert(r.edl.qc?.status !== "fail", `quality check failed: ${r.edl.qc?.checks.filter((c) => c.status === "fail").map((c) => c.id).join(", ")}`);
+      const asks = editorCalls(fake);
+      assert(asks.length === 3 && lastText(asks[2]!.body).includes('"type":"image"'), `${asks.length} requests from the AI editor; its check should see frames`);
+      const log = JSON.parse(readFileSync(path.join(jobDir, "agent.json"), "utf8")) as { outcome?: { kind: string }; steps: unknown[] };
+      assert(log.outcome?.kind === "edit" && log.steps.length === 3, `agent.json: ${JSON.stringify(log).slice(0, 200)}`);
+      const agent = steps.find((s) => s.k === "agent");
+      const review = steps.find((s) => s.k === "agent.review");
+      assert(agent?.e && agent.note && review?.e && review.note, `its steps: ${JSON.stringify(steps.filter((s) => s.k.startsWith("agent")))}`);
+      assert(!steps.some((s) => s.k === "revise"), "the planner shouldn't run when the AI editor made the change");
+      assert(pcts.every((p, i) => i === 0 || p >= pcts[i - 1]! - 1e-9) && pcts.at(-1) === 1, `the progress went ${pcts.map((p) => p.toFixed(2)).join(" ")}`);
+
+      // 2. The safety net: Claude can't be reached, so the planner makes the change, with a note why.
+      fake.answer(() => ({ status: 500, json: { type: "error", error: { type: "api_error", message: "offline" } } }));
+      const safe = await runEdit({ files, jobDir: path.join(dir, "job-agent-down"), options, revision: { previous, instruction: "make it 6 seconds" } });
+      assert(safe.warnings.some((w) => w.startsWith("The AI editor couldn't make the change")), `warnings: ${safe.warnings.join(" | ")}`);
+      assert(Math.abs(safe.edl.duration - 6) < 1.5 && existsSync(safe.output), `the planner's change: ${safe.edl.duration.toFixed(1)} s`);
+      return `the AI editor removed a shot (${previous.shots.length} → ${r.edl.shots.length}), checked ${asks.length - 2} time, QC ${r.edl.qc?.status}; with Claude down the planner made it ${safe.edl.duration.toFixed(1)} s`;
+    } finally {
+      console.warn = warn;
+      fake.restore();
+    }
+  });
 });
 
 await test("edit.instant", () => {

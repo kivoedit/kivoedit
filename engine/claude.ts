@@ -79,20 +79,38 @@ export async function askClaude(a: ClaudeAsk, usage: Usage): Promise<string> {
   return text;
 }
 
-/** Count a call's tokens and their price (every Claude model has its own rate, so each call is priced as it's made). */
-export function countClaude(usage: Usage, model: string, u: { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }) {
-  // No request sets cache_control, so the cache fields stay empty; if one ever does, they're priced as plain input.
-  const input = u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
-  usage.claudeInputTokens += input;
-  usage.claudeOutputTokens += u.output_tokens;
-  usage.claudeUsd += claudeCost(model, input, u.output_tokens);
+/**
+ * One request of a conversation with tools (engine/agent.ts runs the loop), counted like askClaude's. The caller reads
+ * stop_reason: a refusal or a cut-off answer is theirs to handle.
+ */
+export async function claudeTurn(params: Anthropic.Beta.MessageCreateParamsNonStreaming, usage: Usage, signal?: AbortSignal): Promise<Anthropic.Beta.BetaMessage> {
+  const msg = await client().beta.messages.create(
+    { ...params, ...(SERVER_FALLBACK.test(params.model) ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } : {}) },
+    { signal },
+  );
+  countClaude(usage, params.model, msg.usage);
+  return msg;
 }
 
-/** Dollars for one call. Haiku bills a prompt over 100K tokens at five times its rate, both ways. */
-export function claudeCost(model: string, inputTokens: number, outputTokens: number): number {
+/** Count a call's tokens and their price (every Claude model has its own rate, so each call is priced as it's made). */
+export function countClaude(usage: Usage, model: string, u: { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null }) {
+  const write = u.cache_creation_input_tokens ?? 0;
+  const read = u.cache_read_input_tokens ?? 0;
+  usage.claudeInputTokens += u.input_tokens + write + read;
+  usage.claudeOutputTokens += u.output_tokens;
+  usage.claudeUsd += claudeCost(model, u.input_tokens, u.output_tokens, { write, read });
+}
+
+/**
+ * Dollars for one call: `inputTokens` are the uncached ones; `cache` the prompt tokens written to the cache (1.25× input)
+ * and read from it. Haiku bills a prompt over 100K tokens (all of it, cached or not) at five times its rate, both ways.
+ */
+export function claudeCost(model: string, inputTokens: number, outputTokens: number, cache: { write?: number; read?: number } = {}): number {
   const p = config.prices.claude(model);
-  const long = /haiku/.test(model) && inputTokens > 100_000 ? 5 : 1;
-  return ((inputTokens * p.input + outputTokens * p.output) * long) / 1e6;
+  const write = cache.write ?? 0;
+  const read = cache.read ?? 0;
+  const long = /haiku/.test(model) && inputTokens + write + read > 100_000 ? 5 : 1;
+  return ((inputTokens * p.input + write * p.input * 1.25 + read * p.cacheRead + outputTokens * p.output) * long) / 1e6;
 }
 
 /** Keywords structured outputs reject: number, string and array bounds (minItems is allowed at 0 or 1). */

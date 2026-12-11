@@ -16,6 +16,8 @@ export interface JobStep {
   e?: number;
   done?: number;
   total?: number;
+  /** What it's doing right now, in a few words (the AI editor's current action: "Cutting pauses"). */
+  note?: string;
   /** Ended with an error (the edit may have gone on without it). */
   failed?: true;
   /** Which take it belongs to, after the first (Generate can make several, one after another). */
@@ -32,14 +34,22 @@ export interface Report {
 /** Moves a step along: `done` of `total` (shots, frames, seconds of video). */
 export type Tick = (done: number, total: number) => void;
 
+/** Says what a running step is doing right now, for the status screen ("Adding a title"). */
+export type Note = (text: string) => void;
+
 /** A step timed by hand, for work that isn't one call: reported now, then moved along and ended. */
-export function startStep(name: string, onStep?: Report["onStep"]): { tick: Tick; end: (failed?: boolean) => void } {
+export function startStep(name: string, onStep?: Report["onStep"]): { tick: Tick; note: Note; end: (failed?: boolean) => void } {
   const step: JobStep = { k: name, s: Date.now() };
   onStep?.({ ...step });
   return {
     tick: (done, total) => {
       step.done = done;
       step.total = total;
+      onStep?.({ ...step });
+    },
+    note: (text) => {
+      if (step.note === text) return;
+      step.note = text;
       onStep?.({ ...step });
     },
     end: (failed = false) => {
@@ -52,15 +62,15 @@ export function startStep(name: string, onStep?: Report["onStep"]): { tick: Tick
 
 /**
  * Times named steps: each one's milliseconds land in `timings` under its name (as before, for the logs), and the step
- * is reported as it starts, moves (the Tick handed to it) and ends.
+ * is reported as it starts, moves (the Tick handed to it, and the Note) and ends.
  */
 export function stepTimer(timings: Record<string, number>, onStep?: Report["onStep"]) {
-  return async <T>(name: string, fn: (tick: Tick) => Promise<T>): Promise<T> => {
+  return async <T>(name: string, fn: (tick: Tick, note: Note) => Promise<T>): Promise<T> => {
     const step = startStep(name, onStep);
     const t0 = performance.now();
     let ok = false;
     try {
-      const out = await fn(step.tick);
+      const out = await fn(step.tick, step.note);
       ok = true;
       return out;
     } finally {

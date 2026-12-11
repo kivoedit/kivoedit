@@ -61,7 +61,7 @@ const DEFS: Def[] = [
   { id: "reference", has: (k) => k === "reference", character: "kivo", mood: "think" },
   { id: "watch", has: (k) => k === "ingest" || k === "voice" || k === "analyze", character: "kivo", mood: "think" },
   { id: "listen", has: (k) => k === "transcribe", character: "cap", mood: "listen" },
-  { id: "plan", has: (k) => k === "revise" || k === "plan" || k === "enhance" || k === "track", character: "snip", mood: "think" },
+  { id: "plan", has: (k) => k === "agent" || k === "revise" || k === "plan" || k === "enhance" || k === "track", character: "snip", mood: "think" },
   { id: "shots", has: (k) => k === "render.shots", character: "snip", mood: "snip" },
   {
     id: "look",
@@ -69,7 +69,12 @@ const DEFS: Def[] = [
     character: "hue",
     mood: "paint",
   },
-  { id: "polish", has: (k) => k === "render.translate" || k === "render.sfx" || k === "render.final" || k === "qc" || k === "save", character: "beat", mood: "render" },
+  {
+    id: "polish",
+    has: (k) => k === "render.translate" || k === "render.sfx" || k === "render.final" || k === "qc" || k === "agent.review" || k === "save",
+    character: "beat",
+    mood: "render",
+  },
 ];
 
 export interface PhaseFacts {
@@ -159,6 +164,9 @@ function detailOf(id: PhaseId, ss: JobStep[], live: boolean, f: PhaseFacts): str
     }
     case "plan": {
       if (live) {
+        // The AI editor says what it's doing as it goes ("Cutting pauses", "Adding a title").
+        const agent = running(ss, "agent");
+        if (agent) return agent.note ?? "Reading your request";
         if (running(ss, "revise")) return "Reading your request";
         if (running(ss, "plan")) return "Choosing the best moments";
         return "Adding zooms, emojis and B-roll";
@@ -189,6 +197,8 @@ function detailOf(id: PhaseId, ss: JobStep[], live: boolean, f: PhaseFacts): str
       const fin = running(ss, "render.final");
       if (fin) return `Putting it all together${fin.total ? ` · ${pct(fin)}` : ""}`;
       if (running(ss, "qc")) return "Checking the video";
+      const review = running(ss, "agent.review");
+      if (review) return review.note ?? "Checking the result";
       if (running(ss, "save")) return "Saving your video";
       if (running(ss, "render.translate")) return "Translating the captions";
       if (running(ss, "render.sfx")) return "Adding the sound";

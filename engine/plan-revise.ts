@@ -13,6 +13,9 @@ import {
   GRAPHICS_LEVELS,
   GraphicSchema,
   VIBES,
+  CAPTION_LANGUAGES,
+  GRADE_IDS,
+  MUSIC_MODES,
   FX_INFO,
   FX_KEYS,
   GRADE_INFO,
@@ -31,6 +34,49 @@ export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animat
   /** Effects to switch on or off, and a colour grade (null: back to the style's own). */
   fx?: Partial<Omit<EditOptions["fx"], "grade">> & { grade?: GradeId | null };
 };
+
+/** Settings set exactly, for a restyle (an agent's kivoedit_restyle, or the AI editor's restyle tool). */
+export const SettingsInput = z
+  .object({
+    design: z.enum(["none", ...DESIGNS]).optional(),
+    vibe: z.enum(VIBES).optional(),
+    length: z.number().int().min(5).max(180).optional(),
+    graphics: z.enum(GRAPHICS_LEVELS).optional(),
+    music: z.enum(MUSIC_MODES).optional(),
+    captions: z.object({ enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), language: z.enum(CAPTION_LANGUAGES).optional() }).strict().optional(),
+    /** A colour grade by name: auto = the style's own, none = no grade. */
+    grade: z.enum(["auto", ...GRADE_IDS, "none"]).optional(),
+    /** Template effects to switch on (true) or off (false). */
+    fx: z
+      .object({
+        velocity: z.boolean().optional(),
+        flash: z.boolean().optional(),
+        shake: z.boolean().optional(),
+        letterbox: z.boolean().optional(),
+        intro: z.boolean().optional(),
+        outline: z.boolean().optional(),
+        clones: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict()
+  .refine((v) => Object.values(v).some((x) => x !== undefined && (typeof x !== "object" || Object.keys(x).length > 0)), "Choose at least one setting to change.");
+
+/** The settings that were given, as an options patch (keys left undefined are dropped, captions included). */
+export function settingsPatch(v: z.infer<typeof SettingsInput>): OptionsPatch {
+  const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined)) as Partial<T>;
+  const { captions, grade, fx, ...rest } = v;
+  const caps = captions ? defined(captions) : {};
+  // A grade by name turns grading on; "auto" goes back to the style's own (null survives the job's JSON).
+  const effects = { ...(fx ? defined(fx) : {}), ...(grade && grade !== "none" ? { grade: grade === "auto" ? null : grade } : {}) };
+  return {
+    ...defined(rest),
+    ...(Object.keys(caps).length ? { captions: caps } : {}),
+    ...(grade ? { colorGrade: grade !== "none" } : {}),
+    ...(Object.keys(effects).length ? { fx: effects } : {}),
+  };
+}
 
 /**
  * Requests about the captions and the finishing switches that plain words settle on their own: the captions' language,

@@ -1,0 +1,756 @@
+import type Anthropic from "@anthropic-ai/sdk";
+import { addToLast, runAgent, type AgentLimits, type AgentSpec, type Message, type Tool, type ToolCall, type ToolResult } from "./agent";
+import { config } from "./config";
+import { composeEdits, deriveCut, deriveEdl, musicWanted, type Cut, type SourceInfo } from "./derive";
+import { lookMenu } from "./design";
+import { emojiAvailable } from "./emoji-files";
+import { grabFrame } from "./frames";
+import { footageAt } from "./motion";
+import { loadTracks, pickForEdit, type Track } from "./music";
+import { inPart, partSpan, type Part } from "./part";
+import { isFillerWord } from "./plan-rules";
+import { settingsPatch, SettingsInput, type OptionsPatch } from "./plan-revise";
+import { applyOps, describeTimeline, shotSpans, timelineFromEdl, TimelineOpError, TimelineOpSchema, type TimelineOp } from "./timeline-ops";
+import {
+  ASPECTS,
+  CAPTION_LANGUAGES,
+  CAPTION_POSITIONS,
+  CAPTION_STYLE_IDS,
+  DESIGNS,
+  EFFECTS,
+  FX_INFO,
+  FX_KEYS,
+  GRADE_IDS,
+  GRADE_INFO,
+  GRAPHIC_TYPES,
+  GRAPHICS_LEVELS,
+  MUSIC_MODES,
+  TRANSITIONS,
+  VIBES,
+  handEditMaxSeconds,
+  shotDuration,
+  type Asset,
+  type ClipAnalysis,
+  type EDL,
+  type EditOptions,
+  type ManualEdit,
+  type Shot,
+  type Usage,
+} from "./types";
+import { errorMessage } from "./util";
+
+/**
+ * KivoEdit's AI editor: Claude makes a change asked for in the chat step by step, with the same exact timeline tools an
+ * agent gets over MCP (engine/timeline-ops.ts), looking at the transcript, the clips and frames as it goes. Each step's
+ * edits are applied and derived like a hand edit in the timeline editor (engine/derive.ts), so Claude always sees the
+ * timeline that will render, and the change renders as one hand edit (runManualEdit). After the render it looks at
+ * frames of the result and may fix what it sees, once (review).
+ *
+ * A request that needs the whole video planned again (another look, style, grade, music source or a longer video)
+ * comes back as a restyle, for the planners; a request that can't be done comes back with the reason (nothing renders).
+ */
+
+/** Limits for making the change, and for the check after the render (on top). */
+const EDIT_LIMITS = { steps: 15, ms: 180_000 };
+const REVIEW_LIMITS = { steps: 4, ms: 75_000 };
+/** Most a change may spend on Claude, both passes together: Haiku is cheap enough for 5¢ to be a lot. */
+const usdCap = (model: string) => (/haiku/.test(model) ? 0.05 : 0.5);
+/** Frames shown at a time. */
+const MAX_FRAMES = 6;
+
+export type AiEditorOutcome =
+  /** Render this hand edit. */
+  | { kind: "edit"; edit: ManualEdit; reply: string }
+  /** Plan the video again with these settings. */
+  | { kind: "restyle"; patch: OptionsPatch; reply: string }
+  /** Nothing to change: the reply says why (nothing renders, nothing is charged). */
+  | { kind: "none"; reply: string };
+
+export interface AiEditorInput {
+  model: string;
+  instruction: string;
+  /** Change only these shots. */
+  part?: Part;
+  /** The version being changed. */
+  previous: EDL;
+  options: EditOptions;
+  assets: Asset[];
+  analyses: ClipAnalysis[];
+  sources: NonNullable<EDL["sources"]>;
+  /** Where Claude's tokens and dollars are counted. */
+  usage: Usage;
+  /** What the editor is doing now, for the live status ("Cutting pauses"). */
+  onStatus?: (message: string) => void;
+}
+
+/* ---------------- tools ---------------- */
+
+const obj = (properties: Record<string, unknown>, required: string[] = []): Tool["input_schema"] => ({ type: "object", properties, required, additionalProperties: false });
+const num = (description: string) => ({ type: "number", description });
+const int = (description: string) => ({ type: "integer", description });
+const str = (description: string) => ({ type: "string", description });
+const bool = (description: string) => ({ type: "boolean", description });
+const oneOf = (values: readonly string[], description: string) => ({ type: "string", enum: [...values], description });
+const SHOT = int("The shot's number, as last listed.");
+const TEXT_INDEX = int("The text graphic's number, as last listed.");
+const REPLY = str("Your message to the creator: one or two friendly sentences in plain words saying what you changed, or why you didn't.");
+const GRAPHICS_GUIDE =
+  "hook: a big title, at the start (the first 2 to 3 seconds). callout: a short label pointing something out. number: a figure that counts up when it's said (value), with a label (text). list: a title (text) and 1 to 5 items that build one by one. emphasis: one impact word or short phrase, big. cta: a call to action at the end (follow, comment, link in bio). progress: a thin bar along the whole video (its times are ignored). The hook owns the opening, and only one number, list or emphasis shows at a time.";
+
+const LOOK_TOOLS: Tool[] = [
+  {
+    name: "get_transcript",
+    description:
+      "What's said, with times. Without clip: the edit as it is now, line by line in timeline seconds, with each line's caption-word numbers (fix_caption uses them), filler words in (brackets), and the pauses. With clip: everything said in that uploaded clip, in seconds of the clip (for add_shot).",
+    input_schema: obj({ clip: str("An uploaded clip's id (a1, a2, …).") }),
+  },
+  {
+    name: "get_clips",
+    description: "The uploaded clips: what each one shows, moment by moment, in seconds of the clip, and which moments have speech. Use it to find footage to add (add_shot) or swap in.",
+    input_schema: obj({}),
+  },
+  {
+    name: "get_frames",
+    description: `Look at the video: still frames at up to ${MAX_FRAMES} times. Without clip, times are on the timeline as it is now: before the change is rendered they show the footage only (captions, text and looks are added when it renders); after, the render itself. With clip, times are seconds in that uploaded clip.`,
+    input_schema: obj({ times: { type: "array", items: { type: "number" }, description: `Up to ${MAX_FRAMES} times, in seconds.` }, clip: str("An uploaded clip's id, to look at its footage.") }, ["times"]),
+  },
+  { name: "get_timeline", description: "The timeline as it is now: shots, text graphics, captions and audio.", input_schema: obj({}) },
+];
+
+const EDIT_TOOLS: Tool[] = [
+  {
+    name: "cut_range",
+    description: "Cut a stretch out of the timeline, across shots (timeline seconds). To cut what's said, start where the last word you keep ends and end where the next word you keep starts.",
+    input_schema: obj({ start: num("Timeline seconds."), end: num("Timeline seconds.") }, ["start", "end"]),
+  },
+  {
+    name: "keep_ranges",
+    description: "Keep only these stretches of the timeline, in order (timeline seconds), and cut everything else.",
+    input_schema: obj({ ranges: { type: "array", items: obj({ start: num("Timeline seconds."), end: num("Timeline seconds.") }, ["start", "end"]), description: "1 to 50 stretches." } }, ["ranges"]),
+  },
+  {
+    name: "tighten",
+    description: "Cut pauses longer than max_pause, and filler words (um, uh), in shots that play their own sound.",
+    input_schema: obj({
+      max_pause: num("The longest pause to leave, in seconds: 0.15 to 2 (default 0.3)."),
+      fillers: bool("Cut filler words too (default true)."),
+      shots: { type: "array", items: { type: "integer" }, description: "Only these shots (default: all)." },
+    }),
+  },
+  { name: "delete_shot", description: "Remove a shot.", input_schema: obj({ shot: SHOT }, ["shot"]) },
+  { name: "move_shot", description: "Move a shot to a new place.", input_schema: obj({ shot: SHOT, to: int("Its new position: 1 = first.") }, ["shot", "to"]) },
+  {
+    name: "trim_shot",
+    description: "Change where a shot starts or ends in its clip (seconds in the clip, as listed after the clip id).",
+    input_schema: obj({ shot: SHOT, start: num("New start, in seconds of the clip."), end: num("New end, in seconds of the clip.") }, ["shot"]),
+  },
+  { name: "split_shot", description: "Split a shot in two.", input_schema: obj({ shot: SHOT, at: num("Seconds into the shot where the second part starts (at least 0.2).") }, ["shot", "at"]) },
+  {
+    name: "add_shot",
+    description: "Add footage from an uploaded clip as a new shot.",
+    input_schema: obj({ clip: str("The clip's id (a1, a2, …)."), start: num("Start, in seconds of the clip."), end: num("End, in seconds of the clip."), after: int("The shot it follows: 0 = at the very start; leave out = at the end.") }, ["clip", "start", "end"]),
+  },
+  {
+    name: "set_shot",
+    description: "Change a shot's motion, transition, speed, sound or framing.",
+    input_schema: obj(
+      {
+        shot: SHOT,
+        effect: oneOf(EFFECTS, "Camera motion: zoom_in or zoom_out (slow), punch_in (a quick punch), shake, pan_left or pan_right, none."),
+        transition: oneOf(TRANSITIONS, "The transition into this shot."),
+        speed: num("0.5 to 2 (1 = normal)."),
+        ramp: bool("Speed ramp: races in, then slow motion. Mutes the shot's own sound."),
+        sound: bool("Play the shot's own sound."),
+        fit: oneOf(["crop", "blur"], "crop fills the frame; blur shows the whole picture over a blurred copy (footage filmed in another shape)."),
+        stabilize: bool("Steady a shaky shot."),
+        framing: num("Where the crop sits: 0 = left edge, 0.5 = centre, 1 = right edge."),
+      },
+      ["shot"],
+    ),
+  },
+  {
+    name: "set_captions",
+    description: "Captions for the whole video: on or off, style, position and size.",
+    input_schema: obj({ enabled: bool("Captions on (true) or off (false)."), style: oneOf(CAPTION_STYLE_IDS, "Caption style."), position: oneOf(CAPTION_POSITIONS, "Where they sit."), size: num("0.6 to 1.6 (1 = normal).") }),
+  },
+  { name: "fix_caption", description: "Correct a misheard caption word.", input_schema: obj({ word: int("The word's number (from the timeline or get_transcript)."), text: str("The right text, up to 60 characters.") }, ["word", "text"]) },
+  {
+    name: "add_text",
+    description: `Add a text graphic, start and end in timeline seconds. ${GRAPHICS_GUIDE}`,
+    input_schema: obj(
+      {
+        type: oneOf(GRAPHIC_TYPES, "The graphic."),
+        text: str("Its text, up to 80 characters (a number's label, a list's title)."),
+        start: num("Timeline seconds."),
+        end: num("Timeline seconds."),
+        value: str('number only: the figure, up to 16 characters, e.g. "10K", "$5,000", "73%".'),
+        items: { type: "array", items: { type: "string" }, description: "list only: 1 to 5 items of up to 42 characters." },
+      },
+      ["type", "text", "start", "end"],
+    ),
+  },
+  {
+    name: "edit_text",
+    description: "Change a text graphic: its type, text, times, value or items.",
+    input_schema: obj({
+      text_index: TEXT_INDEX,
+      type: oneOf(GRAPHIC_TYPES, "New type."),
+      text: str("New text."),
+      start: num("Timeline seconds."),
+      end: num("Timeline seconds."),
+      value: str("number only: the figure."),
+      items: { type: "array", items: { type: "string" }, description: "list only: 1 to 5 items." },
+    }, ["text_index"]),
+  },
+  { name: "remove_text", description: "Remove a text graphic.", input_schema: obj({ text_index: TEXT_INDEX }, ["text_index"]) },
+  {
+    name: "set_audio",
+    description: "The video's sound: music on or off, its volume, a different track, the clips' own sound level, sound effects on or off.",
+    input_schema: obj({
+      music: bool("Music on (true) or off (false)."),
+      music_volume: num("0 to 1.5 (1 = as mixed)."),
+      new_track: bool("Swap to a different music track."),
+      clip_volume: num("The clips' own sound: 0 to 2 (1 = normal)."),
+      sfx: bool("Sound effects on (true) or off (false)."),
+    }),
+  },
+  {
+    name: "set_finish",
+    description: "Finishing touches for the whole video, on or off: B-roll cutaways (stock footage over the speaker), emojis on the captions, automatic zooms on key words.",
+    input_schema: obj({ broll: bool("B-roll cutaways."), emojis: bool("Emojis on the captions."), zooms: bool("Automatic zooms.") }),
+  },
+  { name: "set_format", description: "Re-frame the same cut: 9:16 vertical, 1:1 square or 16:9 wide.", input_schema: obj({ format: oneOf(ASPECTS, "The new format.") }, ["format"]) },
+];
+
+const FINAL_TOOLS: Tool[] = [
+  {
+    name: "restyle",
+    description:
+      "Plan the whole video again with new settings, when the request needs that: a different designed look, editing style, colour grade, template effects, music source, motion-graphics amount or caption language, or a length that cuts can't reach (a longer video, or a montage re-cut to a new length). It ends your turn: KivoEdit plans and renders the video again, and timeline edits you made are dropped. Set only what should change.",
+    input_schema: obj(
+      {
+        reply: REPLY,
+        look: oneOf(["none", ...DESIGNS], `A designed look for someone talking to camera (they're cut out so graphics sit behind them): ${lookMenu()}. none removes the look.`),
+        style: oneOf(VIBES, "Editing style: pacing, motion and transitions."),
+        length_seconds: int("Target length: 5 to 180 seconds."),
+        motion_graphics: oneOf(GRAPHICS_LEVELS, "How much motion graphics."),
+        caption_style: oneOf(CAPTION_STYLE_IDS, "Caption style."),
+        caption_language: oneOf(CAPTION_LANGUAGES, "Translate the captions into this language."),
+        music: oneOf(MUSIC_MODES, "auto = a library track, original = the clips' own sound, none = silence."),
+        color_grade: oneOf(["auto", ...GRADE_IDS, "none"], `Colour grade: auto = the style's own, none = no grade, or ${GRADE_IDS.map((g) => `${g} (${GRADE_INFO[g].label})`).join(", ")}.`),
+        effects: obj(Object.fromEntries(FX_KEYS.map((k) => [k, bool(`${FX_INFO[k].label}: ${FX_INFO[k].blurb}`)]))),
+      },
+      ["reply"],
+    ),
+  },
+  {
+    name: "finish",
+    description: "End your turn with your reply to the creator. If you changed nothing (it can't be done with this footage and these tools, or it's already so), say why: nothing is rendered or charged then.",
+    input_schema: obj({ reply: REPLY }, ["reply"]),
+  },
+];
+
+const TOOLS: Tool[] = [...LOOK_TOOLS, ...EDIT_TOOLS, ...FINAL_TOOLS];
+const LOOK_NAMES = new Set(LOOK_TOOLS.map((t) => t.name));
+const EDIT_NAMES = new Set(EDIT_TOOLS.map((t) => t.name));
+const FINAL_NAMES = new Set(FINAL_TOOLS.map((t) => t.name));
+/** Edits that change the whole video, refused while a part is selected. */
+const WHOLE_VIDEO = new Set<TimelineOp["op"]>(["set_captions", "set_audio", "set_finish", "set_format"]);
+
+const SYSTEM = `You are KivoEdit's AI video editor. A creator asked, in the chat, for a change to their short video. You make exactly that change on the timeline with your tools, then call finish with a short reply to them. KivoEdit renders the timeline as you leave it.
+
+The timeline
+- The first message has the request, the video's settings, its uploaded clips and the timeline: numbered shots (their time on the timeline, then the clip and the seconds used from it), numbered text graphics, the caption words (numbered) and the audio.
+- Times are seconds on the timeline, except where a tool says seconds in the clip (trim_shot, add_shot, and get_frames or get_transcript with a clip).
+- All the edits you send in one turn apply together, in order, to the timeline as it was last shown: shot, text and word numbers and times all refer to that listing. Then you get the new timeline, renumbered: use its numbers from then on.
+- If an edit is refused, nothing from that turn was applied: read the reason, fix it, and send that turn's edits again.
+
+Working
+- Read before you cut: get_transcript gives what's said with times and the pauses; get_frames shows the footage; get_clips describes every moment of every clip.
+- Cut speech on word boundaries: a cut starts where the last kept word ends and stops where the next kept word starts. Never cut through a word.
+- To remove something said, cut_range. To keep only some parts, keep_ranges. Pauses and "um"s, tighten. A shot's start or end, trim_shot.
+- To shorten a talking video, cut the weakest sentences (repeats, false starts, tangents, slow openings) rather than the end, and keep the strongest opening line and the ending.
+- Text must stay readable: the hook owns the opening, one centre graphic (number, list, emphasis) shows at a time, and text and captions must not cover the speaker's face. A refused graphic's message says where it can go.
+- Use restyle only when the request needs the whole video planned again; it ends your turn and drops your timeline edits, so don't edit first.
+- Change only what was asked. Don't add, remove or restyle anything else, even to improve it.
+- Be quick: most requests take one to three edit steps.
+
+Finishing
+- When the change is made, call finish with your reply. If the request can't be done with this footage and these tools, or is already so, call finish without editing and say why: nothing is rendered or charged then.
+- The reply: one or two friendly sentences to the creator in plain words, saying what you changed, e.g. "Cut the part about your dog and tightened the pauses, so it's 8 seconds shorter." Call shots "shot 3". No tool names, ids or technical terms.`;
+
+const REVIEW_PROMPT = `Above is your change, rendered: frames at those times, with captions, text and looks. Check it like an editor before the creator sees it: text or captions covering the speaker's face, cut off at an edge or hard to read; a cut that lands mid-word; anything the request asked for that isn't done. If something is wrong, fix it with the edit tools (the timeline is as you left it) and call finish again with your reply. If it all looks right, call finish with the same reply.`;
+
+/* ---------------- the editor ---------------- */
+
+const f1 = (t: number) => t.toFixed(1);
+const f2 = (t: number) => t.toFixed(2);
+const ok = (c: ToolCall, content: ToolResult["content"]): ToolResult => ({ type: "tool_result", tool_use_id: c.id, content });
+const fail = (c: ToolCall, text: string): ToolResult => ({ type: "tool_result", tool_use_id: c.id, content: text, is_error: true });
+/** What makes a shot itself, for checking the shots around a selected part didn't change. */
+const shotKey = (s: Shot) => [s.assetId, s.in.toFixed(2), s.out.toFixed(2), s.speed || 1, s.effect, s.fit ?? "crop", s.velocity ? "ramp" : ""].join("|");
+
+/** One step of the conversation, for the job's agent.json (what the editor did, to judge it by). */
+interface StepLog {
+  calls: Array<{ tool: string; input: unknown }>;
+  results: Array<{ tool: string; error?: true; text: string }>;
+}
+
+export class AiEditor {
+  private edl: EDL;
+  private options: EditOptions;
+  /** Every edit so far, as one hand edit on the version being changed. */
+  private change: ManualEdit = {};
+  private readonly messages: Message[] = [];
+  private readonly srcInfo: SourceInfo[];
+  private readonly maxSeconds: number;
+  private readonly emojis = emojiAvailable();
+  private readonly spentBefore: number;
+  private readonly started = Date.now();
+  private trackList: Promise<Track[]> | null = null;
+  /** The render being checked, and the edit it was made from (frames come from it while the edit is unchanged). */
+  private rendered: { file: string; edit: string } | null = null;
+  private outcome: AiEditorOutcome | null = null;
+  private readonly steps: StepLog[] = [];
+
+  constructor(private readonly input: AiEditorInput) {
+    this.edl = input.previous;
+    this.options = input.options;
+    this.srcInfo = input.assets.map((a) => ({ id: a.id, duration: a.duration, hasAudio: a.hasAudio }));
+    this.maxSeconds = handEditMaxSeconds(input.previous.duration);
+    this.spentBefore = input.usage.claudeUsd;
+  }
+
+  /** Make the change. Throws when the editor fails or stops at a limit (AgentStopped): the planners take over then. */
+  async edit(): Promise<AiEditorOutcome> {
+    this.messages.push({ role: "user", content: [{ type: "text", text: this.brief() }] });
+    const run = await runAgent(this.spec(EDIT_LIMITS), this.messages);
+    this.outcome = run.done;
+    return run.done;
+  }
+
+  /**
+   * Look at frames of the rendered change and fix what's wrong, once. The new edit to render, or null when it's right
+   * (or only the sound changed, so there's nothing to see).
+   */
+  async review(file: string): Promise<{ edit: ManualEdit; reply: string } | null> {
+    const e = this.change;
+    if (this.outcome?.kind !== "edit" || !(e.shots || e.graphics || e.captions || e.captionEdits || e.aspect || e.finish)) return null;
+    this.status("Checking the result");
+    const before = JSON.stringify(e);
+    this.rendered = { file, edit: before };
+    const frames = await this.frames(this.reviewTimes());
+    if (!frames.some((b) => b.type === "image")) return null;
+    addToLast(this.messages, ...frames, { type: "text", text: REVIEW_PROMPT });
+    const run = await runAgent(this.spec(REVIEW_LIMITS), this.messages);
+    if (run.done.kind !== "edit" || JSON.stringify(this.change) === before) return null;
+    this.outcome = run.done;
+    return { edit: run.done.edit, reply: run.done.reply };
+  }
+
+  /** What the editor did, for the job folder. */
+  report() {
+    return {
+      model: this.input.model,
+      instruction: this.input.instruction,
+      part: this.input.part ?? null,
+      seconds: Math.round((Date.now() - this.started) / 100) / 10,
+      usd: Math.round((this.input.usage.claudeUsd - this.spentBefore) * 1e5) / 1e5,
+      outcome: this.outcome,
+      steps: this.steps,
+    };
+  }
+
+  private spec(limits: Omit<AgentLimits, "usd">): AgentSpec<AiEditorOutcome> {
+    const left = usdCap(this.input.model) - (this.input.usage.claudeUsd - this.spentBefore);
+    return { model: this.input.model, system: SYSTEM, tools: TOOLS, effort: "medium", limits: { ...limits, usd: Math.max(0, left) }, usage: this.input.usage, act: (calls) => this.act(calls) };
+  }
+
+  private status(message: string) {
+    this.input.onStatus?.(message);
+  }
+
+  private timeline() {
+    return timelineFromEdl("now", this.edl, this.options);
+  }
+
+  private tracks(): Promise<Track[]> {
+    this.trackList ??= loadTracks(config.musicDir);
+    return this.trackList;
+  }
+
+  private analysis(id: string) {
+    return this.input.analyses.find((a) => a.assetId === id);
+  }
+
+  /** The first message: the request, the video, its clips, the timeline and what's said. */
+  private brief(): string {
+    const { instruction, part } = this.input;
+    const edl = this.edl;
+    const o = this.options;
+    const out = [`The creator asks: "${instruction.replace(/\s+/g, " ").trim()}"`];
+    if (part) {
+      const span = partSpan(edl.shots.map(shotDuration), part);
+      out.push(
+        `They selected ${this.partLabel(part.from, part.to)} (${f1(span.start)}–${f1(span.end)} s): change only that part. Every other shot and the text outside it must stay exactly as they are, and whole-video settings (captions, music and sound, format) can't change. Tools that work across the timeline must stay inside it: give tighten the part's shots, and cut or keep only times inside the part. If the request is about the whole video, finish without editing and ask them to clear the selection first.`,
+      );
+    }
+    const grade = o.colorGrade ? (o.fx.grade ?? "the style's own") : "none";
+    out.push("", `The video: ${edl.talking ? "someone talking, cut on their words" : "clips cut to music"}; ${f1(edl.duration)} s now (target ${o.length} s); style ${o.vibe}; look ${o.design}; format ${o.aspect}; motion graphics ${o.graphics}; colour grade ${grade}.`);
+    out.push("", "Uploaded clips:");
+    for (const a of this.input.assets) {
+      const an = this.analysis(a.id);
+      out.push(`${a.id} "${a.name}" (${f1(a.duration)} s${an?.hasSpeech ? ", speech" : ""}): ${an?.summary || "no description"}`);
+    }
+    out.push("", "Timeline:", describeTimeline(this.timeline(), "get_transcript"));
+    const said = speechLines(edl.words ?? [], true);
+    if (said.length) out.push("", "What's said (timeline seconds, [caption word numbers]):", ...said.slice(0, 300), ...(said.length > 300 ? ["(more in get_transcript)"] : []));
+    out.push("", "Make the change: look first if you need to, edit, then call finish.");
+    return out.join("\n");
+  }
+
+  private partLabel(from: number, to: number) {
+    return from === to ? `shot ${from}` : `shots ${from}–${to}`;
+  }
+
+  /** Where the selected part is on the timeline now (its shots move as shots before them change). */
+  private partNow(count: number) {
+    const part = this.input.part!;
+    const before = part.from - 1;
+    const after = this.input.previous.shots.length - part.to;
+    const last = count - after;
+    return last < before + 1 ? "empty (its shots were removed)" : this.partLabel(before + 1, last);
+  }
+
+  /** A change to shots outside the selected part, in words, or null. */
+  private outsidePart(shots: Shot[] | undefined): string | null {
+    const part = this.input.part;
+    if (!part || !shots) return null;
+    const orig = this.input.previous.shots;
+    const before = orig.slice(0, part.from - 1).map(shotKey);
+    const after = orig.slice(part.to).map(shotKey);
+    const now = shots.map(shotKey);
+    const kept = now.length >= before.length + after.length && before.every((k, i) => now[i] === k) && after.every((k, i) => now[now.length - after.length + i] === k);
+    return kept ? null : `That changes shots outside the selected part (${this.partNow(this.edl.shots.length)} before this step). Keep every other shot exactly as it is: change, add or remove only shots inside the part.`;
+  }
+
+  /** Where the selected part is in this timeline, in seconds. */
+  private partSpanIn(edl: Pick<EDL, "shots">) {
+    const part = this.input.part!;
+    const after = this.input.previous.shots.length - part.to;
+    return partSpan(edl.shots.map(shotDuration), { from: part.from, to: Math.max(part.from - 1, edl.shots.length - after) });
+  }
+
+  /** The text outside the selected part, by what it says (text after the part moves when the part's length changes). */
+  private textOutside(edl: Pick<EDL, "shots" | "graphics">): string[] {
+    const span = this.partSpanIn(edl);
+    return (edl.graphics ?? [])
+      .filter((g) => g.type !== "progress" && !inPart(g, span))
+      .map((g) => `${g.type} "${[g.value, g.text, ...(g.items ?? [])].filter(Boolean).join(" ")}"`)
+      .sort();
+  }
+
+  /** A change to text outside the selected part, in words, or null. */
+  private textOutsideChanged(next: EDL): string | null {
+    if (!this.input.part) return null;
+    const was = this.textOutside(this.edl);
+    const now = this.textOutside(next);
+    const gone = was.filter((t, i) => was.indexOf(t) === i && was.filter((x) => x === t).length > now.filter((x) => x === t).length);
+    const added = now.filter((t, i) => now.indexOf(t) === i && now.filter((x) => x === t).length > was.filter((x) => x === t).length);
+    if (!gone.length && !added.length) return null;
+    const span = this.partSpanIn(next);
+    const what = [...(gone.length ? [`removes ${gone.slice(0, 3).join(", ")}`] : []), ...(added.length ? [`adds ${added.slice(0, 3).join(", ")}`] : [])].join(" and ");
+    return `That changes text outside the selected part (it ${what}). Add, change or remove only text that starts inside the part (${f1(span.start)}–${f1(span.end)} s after this step).`;
+  }
+
+  /** One turn: looks first, then the edits as one batch, then finish or restyle. */
+  private async act(calls: ToolCall[]): Promise<{ results: ToolResult[]; done?: AiEditorOutcome }> {
+    const results = new Map<string, ToolResult>();
+    for (const c of calls) {
+      if (!LOOK_NAMES.has(c.name)) continue;
+      this.status(lookStatus(c.name));
+      results.set(c.id, await this.look(c).catch((e: unknown) => fail(c, `Couldn't do that: ${errorMessage(e).slice(0, 200)}`)));
+    }
+    const edits = calls.filter((c) => EDIT_NAMES.has(c.name));
+    let applied = true;
+    if (edits.length) {
+      this.status([...new Set(edits.map(editStatus))].slice(0, 3).join(" · "));
+      const r = await this.applyEdits(edits);
+      for (const [id, res] of r.results) results.set(id, res);
+      applied = r.ok;
+    }
+    let done: AiEditorOutcome | undefined;
+    for (const c of calls) {
+      if (!FINAL_NAMES.has(c.name)) continue;
+      if (done) results.set(c.id, fail(c, "You already ended your turn."));
+      else if (!applied) results.set(c.id, fail(c, "Not finished: an edit in this step was refused. Fix it first, then finish."));
+      else {
+        this.status(c.name === "restyle" ? "Choosing the new style" : "Wrapping up");
+        const r = this.final(c);
+        results.set(c.id, r.result);
+        done = r.done;
+      }
+    }
+    for (const c of calls) if (!results.has(c.id)) results.set(c.id, fail(c, `There's no tool called ${c.name}.`));
+    const ordered = calls.map((c) => results.get(c.id)!);
+    this.steps.push({
+      calls: calls.map((c) => ({ tool: c.name, input: c.input })),
+      results: calls.map((c, i) => {
+        const r = ordered[i]!;
+        const text = typeof r.content === "string" ? r.content : (r.content ?? []).flatMap((b) => (b.type === "text" ? [b.text] : ["[image]"])).join(" ");
+        return { tool: c.name, ...(r.is_error ? { error: true as const } : {}), text: text.slice(0, 600) };
+      }),
+    });
+    return { results: ordered, done };
+  }
+
+  private async look(c: ToolCall): Promise<ToolResult> {
+    const input = (c.input ?? {}) as { clip?: unknown; times?: unknown };
+    const clip = typeof input.clip === "string" && input.clip ? input.clip : null;
+    if (clip && !this.input.assets.some((a) => a.id === clip)) return fail(c, `There's no clip ${clip}: the clips are ${this.input.assets.map((a) => a.id).join(", ")}.`);
+    switch (c.name) {
+      case "get_timeline":
+        return ok(c, describeTimeline(this.timeline(), "get_transcript"));
+      case "get_transcript": {
+        if (clip) {
+          const words = this.analysis(clip)?.words ?? [];
+          return ok(c, words.length ? `What's said in ${clip} (seconds in the clip):\n${speechLines(words.slice(0, 6000), false).join("\n")}` : `Nothing is said in ${clip} (no speech recognised).`);
+        }
+        const words = this.edl.words ?? [];
+        if (!words.length) return ok(c, "Nothing is said in the edit (no caption words).");
+        const pauses = words.flatMap((w, i) => {
+          const next = words[i + 1];
+          return next && next.start - w.end >= 0.5 ? [`${f2(w.end)}–${f2(next.start)} (${f1(next.start - w.end)} s) after word ${i + 1}`] : [];
+        });
+        return ok(c, `What's said (timeline seconds, [caption word numbers], fillers in brackets):\n${speechLines(words.slice(0, 6000), true).join("\n")}\n\nPauses of 0.5 s or more: ${pauses.length ? pauses.slice(0, 80).join("; ") : "none"}`);
+      }
+      case "get_clips":
+        return ok(
+          c,
+          this.input.assets
+            .map((a) => {
+              const an = this.analysis(a.id);
+              const moments = (an?.segments ?? []).slice(0, 60).map((s) => `  ${f1(s.start)}–${f1(s.end)} s${s.hasSpeech ? " (speech)" : ""}: ${s.description}`);
+              return [`${a.id} "${a.name}" (${f1(a.duration)} s${an?.hasSpeech ? ", speech" : ""}): ${an?.summary || "no description"}`, ...moments].join("\n");
+            })
+            .join("\n\n"),
+        );
+      case "get_frames": {
+        const times = (Array.isArray(input.times) ? input.times : []).filter((t): t is number => typeof t === "number" && Number.isFinite(t)).slice(0, MAX_FRAMES);
+        if (!times.length) return fail(c, "Give 1 to 6 times, in seconds.");
+        const blocks = await this.frames(times, clip);
+        return blocks.some((b) => b.type === "image") ? ok(c, blocks) : fail(c, "Couldn't read frames there.");
+      }
+    }
+    return fail(c, `There's no tool called ${c.name}.`);
+  }
+
+  /**
+   * Frames with what's on the timeline there: from the render being checked (while the edit is as rendered), else the
+   * footage under the timeline, or a clip's own footage at seconds in the clip.
+   */
+  private async frames(times: number[], clip: string | null = null): Promise<Array<Anthropic.Beta.BetaTextBlockParam | Anthropic.Beta.BetaImageBlockParam>> {
+    const out: Array<Anthropic.Beta.BetaTextBlockParam | Anthropic.Beta.BetaImageBlockParam> = [];
+    const spans = shotSpans(this.edl.shots);
+    const render = this.rendered && this.rendered.edit === JSON.stringify(this.change) ? this.rendered.file : null;
+    for (const t0 of times) {
+      let src: string;
+      let at: number;
+      let label: string;
+      if (clip) {
+        const a = this.input.assets.find((x) => x.id === clip)!;
+        at = Math.min(Math.max(0, t0), Math.max(0, a.duration - 0.05));
+        src = a.path;
+        label = `${clip} at ${f1(at)} s`;
+      } else {
+        const t = Math.min(Math.max(0, t0), Math.max(0, this.edl.duration - 0.05));
+        let k = spans.findIndex((s) => t >= s.t0 && t < s.t1);
+        if (k === -1) k = spans.length - 1;
+        const s = this.edl.shots[k]!;
+        const sp = spans[k]!;
+        const texts = (this.edl.graphics ?? []).flatMap((g, i) => (t >= g.start && t < g.end ? [`text ${i + 1} (${g.type})`] : []));
+        const said = (this.edl.words ?? []).filter((w) => w.end > t - 1 && w.start < t + 1).map((w) => w.text).join(" ");
+        label = `${f1(t)} s, shot ${k + 1}${texts.length ? `, ${texts.join(", ")} on screen` : ""}${said ? `, words around it: "${said}"` : ""}${render ? "" : " (footage only)"}`;
+        if (render) {
+          src = render;
+          at = t;
+        } else {
+          src = this.input.assets.find((a) => a.id === s.assetId)?.path ?? "";
+          at = s.in + footageAt(s, sp.t1 - sp.t0, t - sp.t0);
+        }
+      }
+      const jpeg = src ? await grabFrame(src, at).catch(() => null) : null;
+      if (!jpeg) continue;
+      out.push({ type: "text", text: label }, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") } });
+    }
+    return out;
+  }
+
+  /** Where to look after the render: the opening, the text it added or moved, the captions, and a spread over the rest. */
+  private reviewTimes(): number[] {
+    const d = this.edl.duration;
+    const times = [Math.min(0.6, d / 2)];
+    const key = (g: { type: string; text?: string; start: number }) => `${g.type}|${g.text ?? ""}|${g.start.toFixed(1)}`;
+    const before = new Set((this.input.previous.graphics ?? []).map(key));
+    for (const g of this.edl.graphics ?? []) if (g.type !== "progress" && !before.has(key(g))) times.push(g.start + Math.min(0.6, (g.end - g.start) / 2));
+    const words = this.edl.words ?? [];
+    if ((this.change.captions || this.change.aspect || this.change.captionEdits) && words.length) {
+      const w = words[Math.floor(words.length / 2)]!;
+      times.push((w.start + w.end) / 2);
+    }
+    for (let i = 1; times.length < 5 && i <= 4; i++) times.push((d * i) / 5);
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.4;
+    return times
+      .map((t) => Math.min(Math.max(0, t), Math.max(0, d - 0.05)))
+      .filter((t, i, all) => all.findIndex((u) => near(u, t)) === i)
+      .slice(0, MAX_FRAMES)
+      .sort((a, b) => a - b);
+  }
+
+  /** This turn's edits, applied together to the timeline as last shown (as one listing numbers them). */
+  private async applyEdits(calls: ToolCall[]): Promise<{ ok: boolean; results: Map<string, ToolResult> }> {
+    const results = new Map<string, ToolResult>();
+    const refuse = (culprit: ToolCall, why: string) => {
+      for (const c of calls) results.set(c.id, c === culprit ? fail(c, `${why} Nothing from this step was applied: fix it and send this step's edits again.`) : fail(c, "Not applied: another edit in this step was refused."));
+      return { ok: false, results };
+    };
+    const ops: TimelineOp[] = [];
+    for (const c of calls) {
+      const parsed = TimelineOpSchema.safeParse({ ...((c.input ?? {}) as Record<string, unknown>), op: c.name });
+      if (!parsed.success) return refuse(c, `Invalid ${c.name}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}.`);
+      if (this.input.part && WHOLE_VIDEO.has(parsed.data.op)) return refuse(c, `A part is selected (${this.partNow(this.edl.shots.length)}), and ${c.name} changes the whole video. If the request is about the whole video, finish without editing and ask the creator to clear the selection.`);
+      ops.push(parsed.data);
+    }
+    const tl = this.timeline();
+    const notes: string[] = [];
+    let edit: ManualEdit;
+    try {
+      edit = applyOps(tl, ops, notes);
+    } catch (e) {
+      if (!(e instanceof TimelineOpError)) throw e;
+      // The edit that was refused: the first one that fails with those before it.
+      const k = ops.findIndex((_, i) => {
+        try {
+          applyOps(tl, ops.slice(0, i + 1));
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      return refuse(calls[Math.max(0, k)]!, e.message);
+    }
+    let cut: Cut;
+    let next: EDL;
+    try {
+      const picked = musicWanted(this.edl, edit) ? pickForEdit(await this.tracks(), this.edl, this.options, edit) : undefined;
+      cut = deriveCut(this.edl, this.options, edit, this.srcInfo, picked);
+      next = deriveEdl(this.edl, cut, edit, { sources: this.input.sources, analyses: this.input.analyses, emojis: this.emojis });
+    } catch (e) {
+      return refuse(calls[0]!, errorMessage(e));
+    }
+    if (cut.duration > this.maxSeconds + 0.5) return refuse(calls[0]!, `That makes the video ${Math.round(cut.duration)} s long; it can be up to ${this.maxSeconds} s.`);
+    const outside = this.outsidePart(edit.shots) ?? this.textOutsideChanged(next);
+    if (outside) return refuse(calls[0]!, outside);
+    // What a music change did to the shots is written down, so the steps add up to the same edit when it renders as
+    // one (composeEdits): with the music off every clip plays its own sound again; a new track moves a montage's cuts
+    // onto its beats, and the text with them.
+    const musicOff = edit.music?.enabled === false && Boolean(this.edl.music);
+    if ((musicOff || cut.graphics) && !edit.shots) edit = { ...edit, shots: cut.shots, ...(cut.graphics && !edit.graphics ? { graphics: cut.graphics } : {}) };
+    // So is text that followed its footage through a change of shots.
+    if (edit.shots && !edit.graphics) edit = { ...edit, graphics: next.graphics };
+    const combined = composeEdits(this.change, edit);
+    if (!combined) return refuse(calls.find((c) => c.name === "set_audio") ?? calls[0]!, "The music already changed in this request: one new track, or music off or back on, per change.");
+    this.change = combined;
+    this.edl = next;
+    this.options = cut.options;
+    const now = this.timeline();
+    const where = this.input.part ? `\nThe selected part is now ${this.partNow(now.shots.length)}.` : "";
+    const text = `Applied${notes.length ? `: ${notes.join("; ")}` : "."}${where}\n\nThe timeline now:\n${describeTimeline(now, "get_transcript")}`;
+    calls.forEach((c, i) => results.set(c.id, ok(c, i === calls.length - 1 ? text : "Applied (the new timeline is in this step's last result).")));
+    return { ok: true, results };
+  }
+
+  /** finish or restyle: the turn's answer, or why it can't end yet. */
+  private final(c: ToolCall): { result: ToolResult; done?: AiEditorOutcome } {
+    const input = (c.input ?? {}) as Record<string, unknown>;
+    const reply = typeof input.reply === "string" ? input.reply.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+    if (!reply) return { result: fail(c, "Give your reply to the creator.") };
+    if (c.name === "finish") {
+      const changed = Object.keys(this.change).length > 0;
+      return { result: ok(c, changed ? "Rendering your change." : "Nothing to render."), done: changed ? { kind: "edit", edit: this.change, reply } : { kind: "none", reply } };
+    }
+    if (this.rendered) return { result: fail(c, "Too late to restyle: your change is rendered. Fix what's wrong with the edit tools, or finish.") };
+    if (this.input.part) return { result: fail(c, `A part is selected (${this.partNow(this.edl.shots.length)}), and restyle changes the whole video. Change the part with the edit tools, or finish without editing and ask the creator to clear the selection.`) };
+    const caption = input.caption_style !== undefined || input.caption_language !== undefined ? { style: input.caption_style, language: input.caption_language } : undefined;
+    const settings = SettingsInput.safeParse({ design: input.look, vibe: input.style, length: input.length_seconds, graphics: input.motion_graphics, music: input.music, captions: caption, grade: input.color_grade, fx: input.effects });
+    if (!settings.success) return { result: fail(c, `Invalid settings: ${settings.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}.`) };
+    return { result: ok(c, "KivoEdit is planning the video again with these settings."), done: { kind: "restyle", patch: settingsPatch(settings.data), reply } };
+  }
+}
+
+/** What's said, in lines: broken at pauses of `gap` seconds, at the end of a sentence, or every 16 words. */
+function speechLines(words: ReadonlyArray<{ text: string; start: number; end: number }>, numbered: boolean, gap = 0.5): string[] {
+  const out: string[] = [];
+  let cur: Array<{ text: string; start: number; end: number }> = [];
+  let first = 1;
+  const flush = () => {
+    if (!cur.length) return;
+    const nums = numbered ? ` [${first}–${first + cur.length - 1}]` : "";
+    out.push(`${f2(cur[0]!.start)}–${f2(cur.at(-1)!.end)}${nums} ${cur.map((w) => (isFillerWord(w.text) ? `(${w.text})` : w.text)).join(" ")}`);
+    first += cur.length;
+    cur = [];
+  };
+  for (const w of words) {
+    const prev = cur.at(-1);
+    if (prev && (w.start - prev.end >= gap || /[.?!]$/.test(prev.text) || cur.length >= 16)) flush();
+    cur.push(w);
+  }
+  flush();
+  return out;
+}
+
+function lookStatus(tool: string): string {
+  return tool === "get_transcript" ? "Reading what's said" : tool === "get_clips" ? "Looking through your clips" : tool === "get_frames" ? "Looking at the video" : "Reading the timeline";
+}
+
+function editStatus(c: ToolCall): string {
+  const i = (c.input ?? {}) as Record<string, unknown>;
+  const t = (k: string) => (typeof i[k] === "number" ? f1(i[k] as number) : "?");
+  switch (c.name) {
+    case "cut_range":
+      return `Cutting ${t("start")}–${t("end")} s`;
+    case "keep_ranges":
+      return "Keeping the best parts";
+    case "tighten":
+      return "Cutting pauses";
+    case "delete_shot":
+      return "Removing a shot";
+    case "move_shot":
+      return "Moving a shot";
+    case "trim_shot":
+      return "Trimming a shot";
+    case "split_shot":
+      return "Splitting a shot";
+    case "add_shot":
+      return "Adding a shot";
+    case "set_shot":
+      return "Changing a shot";
+    case "set_captions":
+      return "Styling the captions";
+    case "fix_caption":
+      return "Fixing a caption";
+    case "add_text":
+      return i.type === "hook" ? "Adding a title" : i.type === "cta" ? "Adding a call to action" : i.type === "number" ? "Adding a number" : i.type === "list" ? "Adding a list" : "Adding text";
+    case "edit_text":
+      return "Changing text";
+    case "remove_text":
+      return "Removing text";
+    case "set_audio":
+      return "Changing the sound";
+    case "set_finish":
+      return "Changing the finishing touches";
+    case "set_format":
+      return "Changing the format";
+  }
+  return "Editing";
+}
