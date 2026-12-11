@@ -100,6 +100,8 @@ export interface EditJobInput {
   onFacts?: (facts: JobFacts) => void;
   /** The edit is planned and about to render: the editor plays it live meanwhile. Errors are ignored. */
   onPlanned?: (edl: EDL, options: EditOptions) => Promise<void> | void;
+  /** KivoEdit's director on this first edit (directFirstEdit): true or false; unset = AI_DIRECTOR (config.aiDirector). */
+  director?: boolean;
 }
 
 /** All the footage, seconds (one decimal). */
@@ -621,6 +623,15 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   await writeFile(path.join(jobDir, "edl.json"), JSON.stringify(edl, null, 2));
   await writeFile(path.join(jobDir, "analysis.json"), JSON.stringify(analyses, null, 2));
 
+  // 6b. The director: on a first edit of someone talking, Claude makes the draft a finished edit in the template's
+  //     style with the editing skills, then checks frames of the render and fixes what it sees. Off, unable or failed:
+  //     the draft renders as planned.
+  const directorModel = !input.revision && (input.director ?? config.aiDirector) && edl.talking && edl.words?.length ? claudeModelFor("plan") : null;
+  if (directorModel) {
+    const directed = await directFirstEdit({ input, model: directorModel, draft: edl, options, assets, analyses, usage, warnings, notices, timingsMs, timed, report, jobDir });
+    if (directed) return directed;
+  }
+
   // 7. Render (the editor plays the planned edit live meanwhile)
   await Promise.resolve(input.onPlanned?.(edl, options)).catch((e) => console.warn(`[plan] couldn't share the planned edit: ${errorMessage(e)}`));
   const output = path.resolve(input.output ?? path.join(jobDir, "final.mp4"));
@@ -649,6 +660,137 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   await writeFile(
     path.join(jobDir, "report.json"),
     JSON.stringify({ output, options, timingsMs, usage, costUsd, warnings, planner: edl.planner, shots: edl.shots.length }, null, 2),
+  );
+  report("done", "Done", 1);
+  return result;
+}
+
+/**
+ * KivoEdit's director on a first edit (engine/agent-tools.ts, mode "direct"). Claude edits the planners' draft in the
+ * template's style with the editing skills (engine/editor-skills), and the edit renders as a hand edit on the draft.
+ * Claude then checks frames of the render and may fix what it sees, which takes one more render. Null when it makes
+ * no change or fails: the draft renders then, as without it.
+ */
+async function directFirstEdit(c: {
+  input: EditJobInput;
+  model: string;
+  draft: EDL;
+  options: EditOptions;
+  assets: Asset[];
+  analyses: ClipAnalysis[];
+  usage: Usage;
+  warnings: string[];
+  notices: Set<Notice>;
+  timingsMs: Record<string, number>;
+  timed: ReturnType<typeof stepTimer>;
+  report: (stage: Stage, message: string, pct: number) => void;
+  jobDir: string;
+}): Promise<EditJobResult | null> {
+  const { input, model, draft, options, assets, analyses, usage, warnings, notices, timingsMs, timed, report, jobDir } = c;
+  // What it's doing goes on the status screen as it works ("Studying the style"): a note on its running step.
+  let note: Note = () => undefined;
+  let at: { stage: Stage; pct: number } = { stage: "plan", pct: 0.54 };
+  const onStatus = (m: string) => {
+    report(at.stage, m, at.pct);
+    note(m);
+  };
+  const ask = [options.brief, options.note ? `The creator's note: ${options.note}` : ""].filter(Boolean).join(" ");
+  const editor = new AiEditor({ mode: "direct", model, instruction: ask, previous: draft, options, assets, analyses, sources: draft.sources ?? sourcesOf(assets), usage, onStatus });
+  const saveLog = () => writeFile(path.join(jobDir, "agent.json"), JSON.stringify(editor.report(), null, 2)).catch(() => undefined);
+  report("plan", "Directing the edit", 0.54);
+  const out = await timed("agent", (_tick, n) => {
+    note = n;
+    return editor.edit();
+  }).catch((e: unknown) => {
+    throwIfJobAborted();
+    warnings.push(`The director couldn't finish the edit, so the draft was rendered: ${errorMessage(e).slice(0, 200)}`);
+    return null;
+  });
+  await saveLog();
+  if (out?.kind !== "edit") return null;
+  usage.ai.push(`direct ${model}`);
+
+  const render = (edit: ManualEdit, from: number, to: number) =>
+    runManualEdit({
+      files: input.files,
+      assets,
+      previous: draft,
+      options,
+      edit,
+      output: input.output,
+      jobDir,
+      renderCache: input.renderCache,
+      // Done once it's checked: a render's own "Done" is left out.
+      onProgress: (p) => p.stage !== "done" && input.onProgress?.({ ...p, pct: from + (to - from) * p.pct }),
+      onStep: input.onStep,
+      onFacts: input.onFacts,
+      onPlanned: input.onPlanned,
+      maxSeconds: handEditMaxSeconds(draft.duration),
+    });
+  // A render that fails leaves the job as it would be without the director: the draft renders (its edl.json is
+  // still the one on disk, as a hand edit writes its own only once it's rendered).
+  const rendered = await render(out.edit, 0.56, 0.9).catch((e: unknown) => {
+    throwIfJobAborted();
+    warnings.push(`The director's edit didn't render, so the draft was rendered: ${errorMessage(e).slice(0, 200)}`);
+    return null;
+  });
+  if (!rendered) return null;
+  let done: EditJobResult = rendered;
+  at = { stage: "render", pct: 0.9 };
+  const fix = await timed("agent.review", (_tick, n) => {
+    note = n;
+    return editor.review(done.output);
+  }).catch((e: unknown) => {
+    throwIfJobAborted();
+    warnings.push(`The director couldn't check the render: ${errorMessage(e).slice(0, 200)}`);
+    return null;
+  });
+  await saveLog();
+  let fixed = false;
+  if (fix) {
+    report("render", "Fixing what it saw", 0.91);
+    const first = done;
+    const again = await render(fix.edit, 0.91, 1).catch((e: unknown) => {
+      throwIfJobAborted();
+      warnings.push(`The director's fix didn't render, so its first edit stands: ${errorMessage(e).slice(0, 200)}`);
+      return null;
+    });
+    if (again) {
+      fixed = true;
+      const firstTimes = Object.fromEntries(Object.entries(first.timingsMs).map(([k, v]) => [`first.${k}`, v]));
+      done = { ...again, usage: addUsages(first.usage, again.usage), warnings: [...first.warnings, ...again.warnings], timingsMs: { ...firstTimes, ...again.timingsMs } };
+    }
+  }
+
+  const all = addUsages(usage, done.usage);
+  const director = editor.report();
+  const result: EditJobResult = {
+    ...done,
+    analyses,
+    usage: all,
+    costUsd: estimateCost(all),
+    timingsMs: { ...timingsMs, ...done.timingsMs },
+    warnings: [...warnings, ...done.warnings],
+    notices: [...new Set([...notices, ...done.notices])],
+    reply: null,
+  };
+  await writeFile(
+    path.join(jobDir, "report.json"),
+    JSON.stringify(
+      {
+        output: result.output,
+        options: result.options,
+        timingsMs: result.timingsMs,
+        usage: all,
+        costUsd: result.costUsd,
+        warnings: result.warnings,
+        planner: result.edl.planner,
+        director: { model, usd: director.usd, seconds: director.seconds, steps: director.steps.length, skills: director.skills ?? [], fixed, note: (fixed ? fix?.reply : null) ?? out.reply },
+        shots: result.edl.shots.length,
+      },
+      null,
+      2,
+    ),
   );
   report("done", "Done", 1);
   return result;

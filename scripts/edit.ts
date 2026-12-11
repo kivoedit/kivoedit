@@ -5,6 +5,7 @@
  *   npm run edit -- clip1.mp4 clip2.mov --vibe vlog --captions karaoke --note "start with the sunset"
  */
 import { readdirSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { withAiTier } from "../engine/ai";
@@ -37,6 +38,8 @@ Usage: npm run edit -- <folder or files...> [options]
   --seed        number; change it to get a different edit      (default: 1)
   --pro         plan like a Pro account: the CLAUDE_PRO_MODEL (Sonnet) plans, not CLAUDE_PLANNER_MODEL
   --no-claude   view and plan with Groq alone, as before Claude (default: Claude first, then Groq, as in the app)
+  --director    KivoEdit's director on: Claude finishes the draft in the template's style with the editing skills,
+                then checks the render and fixes what it sees (default: AI_DIRECTOR); --no-director turns it off
   --music-dir   folder with manifest.json + tracks             (default: assets/music)
   -o, --out     output file                                    (default: .volt/jobs/<id>/final.mp4)
 `;
@@ -78,6 +81,8 @@ async function main() {
       seed: { type: "string", default: "1" },
       pro: { type: "boolean", default: false },
       "no-claude": { type: "boolean", default: false },
+      director: { type: "boolean" },
+      "no-director": { type: "boolean" },
       graphics: { type: "string" },
       aspect: { type: "string", default: "9:16" },
       "no-sfx": { type: "boolean", default: false },
@@ -131,6 +136,7 @@ async function main() {
   const result = await withAiTier(values.pro ? "pro" : "standard", () => runEdit({
     files,
     output: values.out,
+    ...(values.director ? { director: true } : values["no-director"] ? { director: false } : {}),
     options: {
       vibe,
       autoVibe,
@@ -172,6 +178,13 @@ async function main() {
     `  AI cost:  ~$${result.costUsd.toFixed(4)} (claude ${u.claudeInputTokens}/${u.claudeOutputTokens} tokens $${u.claudeUsd.toFixed(4)}, groq ${u.groqInputTokens}/${u.groqOutputTokens} tokens, whisper ${Math.round(u.whisperSeconds)}s)`,
   );
   console.log(`  AI steps: ${u.ai.join(" · ") || "none"}`);
+  // The director's own line, from the job's report.
+  const directed = JSON.parse(await readFile(path.join(result.jobDir, "report.json"), "utf8").catch(() => "{}")) as { director?: { model: string; usd: number; seconds: number; steps: number; skills: string[]; fixed: boolean; note: string } };
+  if (directed.director) {
+    const d = directed.director;
+    console.log(`  Director: ${d.model}, $${d.usd.toFixed(4)}, ${d.seconds}s, ${d.steps} steps${d.fixed ? ", fixed after its check" : ""}; skills read: ${d.skills.join(", ") || "none"}`);
+    console.log(`            "${d.note}"`);
+  }
   if (result.warnings.length) {
     console.log("\n  Notes:");
     for (const w of result.warnings) console.log(`   - ${w}`);

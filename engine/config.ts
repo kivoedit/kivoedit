@@ -47,6 +47,24 @@ export const config = {
   get aiEditor() {
     return process.env.AI_EDITOR !== "off";
   },
+  /**
+   * KivoEdit's director: on a first edit of someone talking, Claude (the planner model) makes the planners' draft a
+   * finished edit in the template's style with the editing skills (engine/editor-skills), then checks the render and
+   * fixes what it sees. on = every such first edit; off (the default, until it's approved) = only when a job asks.
+   */
+  get aiDirector() {
+    return process.env.AI_DIRECTOR === "on";
+  },
+  /** Most the director may spend on Claude for one first edit, the check included (dollars). */
+  get directorUsd() {
+    const v = Number(process.env.AI_DIRECTOR_USD);
+    return Number.isFinite(v) && v > 0 ? v : 1;
+  },
+  /** How hard the director thinks: low, medium, high (the default) or xhigh. */
+  get directorEffort(): "low" | "medium" | "high" | "xhigh" {
+    const v = process.env.AI_DIRECTOR_EFFORT;
+    return v === "low" || v === "medium" || v === "xhigh" ? v : "high";
+  },
   /** Groq: captions (Whisper) always; viewing and planning when Claude isn't set up or can't answer. */
   get groqKey() {
     return process.env.GROQ_API_KEY ?? "";

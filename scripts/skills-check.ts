@@ -58,6 +58,7 @@ import { readWav, rng } from "../engine/dsp";
 import { ingestFiles } from "../engine/ingest";
 import { joinShots, joinShotsSound, renderEdl } from "../engine/render";
 import { mergeStep, Shares, stepTimer, within, type JobFacts, type JobStep } from "../engine/steps";
+import { sha256File } from "../engine/util";
 import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
@@ -2261,6 +2262,138 @@ await test("agent.editor", () =>
       assert(rendered && rendered.music === null && rendered.shots.length === 2 && rendered.shots.every((s) => s.keepAudio), `music off after a cut: ${JSON.stringify(rendered?.shots.map((s) => [s.in, s.keepAudio]))}`);
       return `a cut on word boundaries after reading and looking; the check sees the render; refused steps apply nothing; a selected part is kept to; restyles and answers; ${log.steps.length} steps for $${log.usd}`;
     } finally {
+      fake.restore();
+    }
+  }),
+);
+
+await test("agent.director", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-agent-director", AI_DIRECTOR_EFFORT: "", AI_DIRECTOR_USD: "" }, async () => {
+    // The director makes a first edit in the Headline look from the planners' draft, with the editing skills.
+    const file = await clip("director-talk", PATTERN, VOICE_LIKE, undefined, 12);
+    const said: Array<[string, number]> = [
+      ["Um,", 0.3], ["so", 0.8], ["most", 1.6], ["people", 2.0], ["quit", 2.4], ["too", 2.8], ["early.", 3.2],
+      ["They", 4.4], ["stop", 4.8], ["right", 5.2], ["before", 5.6], ["it", 6.0], ["works.", 6.4],
+      ["Keep", 8.2], ["going", 8.6], ["for", 9.0], ["one", 9.4], ["more", 9.8], ["week.", 10.2],
+    ];
+    const words = said.map(([text, start]) => ({ text, start, end: Number((start + 0.35).toFixed(2)) }));
+    const draft = {
+      version: 1,
+      width: 1080,
+      height: 1920,
+      fps: 30,
+      duration: 12,
+      shots: [[0, 4], [4, 8], [8, 12]].map(([a, b]) => ShotSchema.parse({ assetId: "a1", in: a, out: b, keepAudio: true })),
+      graphics: [] as Graphic[],
+      accent: "#FFD400",
+      sfx: false,
+      music: null,
+      originalAudioVolume: 1,
+      captions: { enabled: true, style: "bold", position: "bottom" },
+      watermark: false,
+      planner: "ai",
+      title: "Keep going",
+      talking: true,
+      design: "headline",
+      words: words.map((w) => ({ ...w, assetId: "a1", src: w.start })),
+      sources: [{ id: "a1", name: "talk.mp4", duration: 12, width: 1080, height: 1920, hasAudio: true }],
+    } as EDL;
+    const options = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", design: "headline", captions: { enabled: true, style: "impact" }, music: "original" });
+    const asset = { id: "a1", path: file, name: "talk.mp4", duration: 12, width: 1080, height: 1920, fps: 30, hasAudio: true, hdr: false } as Asset;
+    const analysis = {
+      assetId: "a1",
+      sha256: "offline",
+      source: "heuristic",
+      summary: "Someone talking to camera about not giving up.",
+      hasSpeech: true,
+      segments: [{ id: "a1-1", assetId: "a1", start: 0, end: 12, description: "Talking to camera", tags: ["talking"], interest: 0.6, quality: 0.8, motion: 0.2, hasSpeech: true, bestMoment: 1 }],
+      words,
+    } as unknown as ClipAnalysis;
+    const director = new AiEditor({ mode: "direct", model: "claude-opus-5-5", instruction: "Tight talking reel with a giant word behind the speaker on every phrase.", previous: draft, options, assets: [asset], analyses: [analysis], sources: draft.sources!, usage: newUsage() });
+    const fake = fakeAiApis();
+    try {
+      scriptClaude(fake, [
+        toolTurn(["read_skill", { name: "cutting" }], ["read_skill", { name: "hook" }], ["read_skill", { name: "nope" }], ["get_transcript"]),
+        toolTurn(["restyle", { look: "depth", reply: "New look." }]),
+        toolTurn(["tighten", { max_pause: 0.2 }], ["set_captions", { enabled: false }]),
+        toolTurn(["add_text", { type: "emphasis", text: "quit", start: 0.6, end: 2.4 }], ["add_text", { type: "callout", text: "Keep going", start: 6.0, end: 8.0, variant: "chip" }]),
+        toolTurn(["finish", { reply: "Cut the um and the pauses, and put the key word of each line behind you." }]),
+      ]);
+      const out = await director.edit();
+      const calls = editorCalls(fake);
+      const body = calls[0]!.body;
+      const system = JSON.stringify(body.system);
+      const tools = (body.tools as Array<{ name: string }>).map((t) => t.name);
+      // Its instructions: the grammar, the check and the Headline style in full; the general skills by name.
+      assert(system.includes('<skill name=\\"grammar\\">') && system.includes('<skill name=\\"headline\\">') && system.includes('<skill name=\\"review\\">'), "the grammar, review and headline skills should be in its instructions");
+      assert(!system.includes('<skill name=\\"chrome\\">') && !system.includes('<skill name=\\"cutting\\">') && system.includes("- cutting: ") && system.includes("- hook: "), "other skills should be listed by name only");
+      assert(tools.includes("read_skill") && tools.includes("finish") && !tools.includes("restyle"), `its tools: ${tools.join(", ")}`);
+      assert(at(body, "output_config", "effort") === "high" && body.max_tokens === 20_000, `settings: ${JSON.stringify([body.output_config, body.max_tokens])}`);
+      const first = String(at(body, "messages", "0", "content", "0", "text") ?? "");
+      assert(first.includes('Make the first edit of this video in the "headline" look') && first.includes("Tight talking reel") && first.includes("Draft timeline:") && first.includes("What the headline look will draw now"), `the first message: ${first.slice(0, 400)}`);
+      // Skills read, an unknown one refused; restyle isn't its tool; the look's new words come back after each edit.
+      const r1 = resultsSent(calls[1]!.body);
+      assert(r1[0]?.text.startsWith('<skill name="cutting">') && r1[1]?.text.startsWith('<skill name="hook">') && r1[2]?.error && r1[2].text.includes("no skill called"), `skills read: ${JSON.stringify(r1.map((r) => r.text.slice(0, 40)))}`);
+      const r2 = resultsSent(calls[2]!.body);
+      assert(r2[0]?.error && r2[0].text.includes("no tool called restyle"), `restyle: ${JSON.stringify(r2)}`);
+      const r4 = resultsSent(calls[4]!.body);
+      assert(r4.at(-1)?.text.includes("What the headline look will draw now") && r4.at(-1)?.text.includes('"QUIT"'), `the look after the edits: ${r4.at(-1)?.text.slice(-500)}`);
+      assert(out.kind === "edit" && out.edit.captions?.enabled === false && out.edit.graphics?.some((g) => g.type === "emphasis" && g.text === "quit") && out.edit.graphics?.some((g) => g.variant === "chip"), `outcome: ${JSON.stringify(out).slice(0, 400)}`);
+      const log = director.report();
+      assert(log.mode === "direct" && JSON.stringify(log.skills) === '["cutting","hook"]' && log.usd > 0, `the log: ${JSON.stringify({ mode: log.mode, skills: log.skills, usd: log.usd })}`);
+      return `reads its skills, cuts, steers the look's words and keeps variants; ${log.steps.length} steps for $${log.usd}`;
+    } finally {
+      fake.restore();
+    }
+  }),
+);
+
+await test("agent.direct-run", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-director-run", CLAUDE_VISION_MODEL: "off", AI_DIRECTOR: "", AI_DIRECTOR_USD: "", AI_DIRECTOR_EFFORT: "" }, async () => {
+    // A talking clip whose speech and words are already known (in the cache, as after a first upload), so the first
+    // edit goes to the director: no transcription, no network.
+    const file = await clip("director-run", PATTERN, VOICE_LIKE, undefined, 12);
+    const sha = await sha256File(file);
+    const cache = path.join(config.workDir, "cache");
+    await mkdir(cache, { recursive: true });
+    const said: Array<[string, number]> = [
+      ["Most", 0.3], ["people", 0.7], ["quit", 1.1], ["too", 1.5], ["early.", 1.9],
+      ["They", 3.4], ["stop", 3.8], ["right", 4.2], ["before", 4.6], ["it", 5.0], ["works.", 5.4],
+      ["Keep", 7.2], ["going", 7.6], ["for", 8.0], ["one", 8.4], ["more", 8.8], ["week.", 9.2],
+    ];
+    const words = said.map(([text, start]) => ({ text, start, end: Number((start + 0.35).toFixed(2)) }));
+    writeFileSync(path.join(cache, `words-${sha}.json`), JSON.stringify(words));
+    writeFileSync(path.join(cache, `voice-v2-${sha}.json`), JSON.stringify({ phrases: [{ start: 0.3, end: 2.3 }, { start: 3.4, end: 5.8 }, { start: 7.2, end: 9.6 }], ratio: 0.6, speechLike: true }));
+    const options = { vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "original", resolution: "720p" } as const;
+    const fake = fakeAiApis();
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      // 1. The director edits the draft, its edit renders, its check fixes one thing and that renders: report.json says so.
+      scriptClaude(fake, [
+        toolTurn(["get_transcript"]),
+        toolTurn(["add_text", { type: "emphasis", text: "quit", start: 1.0, end: 2.6 }]),
+        toolTurn(["finish", { reply: "Put the key word up." }]),
+        toolTurn(["set_captions", { enabled: false }]),
+        toolTurn(["finish", { reply: "Put the key word up, and took the captions off so it reads." }]),
+      ]);
+      const jobDir = path.join(dir, "job-director");
+      const pcts: number[] = [];
+      const r = await runEdit({ files: [file], jobDir, options, director: true, onProgress: (p) => pcts.push(p.pct) });
+      assert(existsSync(path.join(jobDir, "agent.json")), `the director didn't run (talking ${r.edl.talking}, ${r.edl.words?.length ?? 0} words; ${r.warnings.join(" | ")})`);
+      assert(existsSync(r.output) && r.edl.graphics?.some((g) => g.type === "emphasis" && g.text === "quit") && r.edl.captions.enabled === false, `the rendered edit: ${JSON.stringify({ graphics: r.edl.graphics, captions: r.edl.captions })}`);
+      const rep = JSON.parse(readFileSync(path.join(jobDir, "report.json"), "utf8")) as { director?: { fixed: boolean; steps: number; note: string; usd: number } };
+      assert(rep.director?.fixed === true && rep.director.steps === 5 && rep.director.note.startsWith("Put the key word up, and took") && rep.director.usd > 0, `report.json: ${JSON.stringify(rep.director)}`);
+      assert(r.timingsMs["agent"] !== undefined && r.timingsMs["agent.review"] !== undefined && r.timingsMs["first.render"] !== undefined && r.usage.ai.some((a) => a.startsWith("direct ")), `timings ${Object.keys(r.timingsMs).join(", ")}; AI ${r.usage.ai.join(", ")}`);
+      assert(pcts.every((p, i) => i === 0 || p >= pcts[i - 1]! - 1e-9) && pcts.at(-1) === 1, `the progress went ${pcts.map((p) => p.toFixed(2)).join(" ")}`);
+
+      // 2. Claude down: the draft renders as it would without the director, with a note why.
+      fake.answer(() => ({ status: 500, json: { type: "error", error: { type: "api_error", message: "offline" } } }));
+      const down = await runEdit({ files: [file], jobDir: path.join(dir, "job-director-down"), options, director: true });
+      assert(existsSync(down.output) && down.warnings.some((w) => w.startsWith("The director couldn't finish the edit")) && down.edl.captions.enabled, `with Claude down: ${down.warnings.join(" | ")}`);
+      return `the director's edit rendered, its check fixed it and rendered again (${rep.director?.steps} steps); with Claude down the draft rendered`;
+    } finally {
+      console.warn = warn;
       fake.restore();
     }
   }),

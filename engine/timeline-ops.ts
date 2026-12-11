@@ -4,7 +4,7 @@ import { sanitizeGraphics } from "./graphics";
 import { footageAt } from "./motion";
 import { isFillerWord } from "./plan-rules";
 import { followShots } from "./timeline";
-import { ASPECTS, CAPTION_POSITIONS, CAPTION_STYLE_IDS, EFFECTS, GRAPHIC_TYPES, ShotSchema, TRANSITIONS, footageRate, shotDuration, type EDL, type EditOptions, type Graphic, type ManualEdit, type Shot } from "./types";
+import { ASPECTS, CAPTION_POSITIONS, CAPTION_STYLE_IDS, EFFECTS, GRAPHIC_TYPES, GRAPHIC_VARIANTS, ShotSchema, TRANSITIONS, footageRate, shotDuration, type EDL, type EditOptions, type Graphic, type ManualEdit, type Shot } from "./types";
 
 /**
  * Precise timeline operations, for agents: the MCP server's (lib/timeline-ops.ts) and KivoEdit's own AI editor
@@ -39,7 +39,7 @@ export function timelineFromEdl(versionId: string, edl: EDL, options: Pick<EditO
       const r = ShotSchema.safeParse(s);
       return r.success ? r.data : s;
     }),
-    graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text ?? "", value: g.value, items: g.items })),
+    graphics: (edl.graphics ?? []).map((g) => ({ type: g.type, start: g.start, end: g.end, text: g.text ?? "", value: g.value, items: g.items, ...(g.variant ? { variant: g.variant } : {}) })),
     captions: { enabled: edl.captions.enabled, style: edl.captions.style, position: edl.captions.position ?? "bottom", size: edl.captions.size ?? 1 },
     words: (edl.words ?? []).map((w) => ({ start: w.start, end: w.end, text: w.text, assetId: w.assetId, src: w.src })),
     music: edl.music ? { trackId: edl.music.trackId, volume: edl.music.volume } : null,
@@ -72,8 +72,8 @@ export const TimelineOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("tighten"), max_pause: z.number().min(0.15).max(2).optional(), fillers: z.boolean().optional(), shots: z.array(n).min(1).max(300).optional() }),
   z.object({ op: z.literal("set_captions"), enabled: z.boolean().optional(), style: z.enum(CAPTION_STYLE_IDS).optional(), position: z.enum(CAPTION_POSITIONS).optional(), size: z.number().min(0.6).max(1.6).optional() }),
   z.object({ op: z.literal("fix_caption"), word: n, text: z.string().max(60) }),
-  z.object({ op: z.literal("add_text"), type: z.enum(GRAPHIC_TYPES), text: z.string().max(80).default(""), start: sec, end: sec, value: z.string().max(16).optional(), items: z.array(z.string().max(42)).max(5).optional() }),
-  z.object({ op: z.literal("edit_text"), text_index: n, type: z.enum(GRAPHIC_TYPES).optional(), text: z.string().max(80).optional(), start: sec.optional(), end: sec.optional(), value: z.string().max(16).optional(), items: z.array(z.string().max(42)).max(5).optional() }),
+  z.object({ op: z.literal("add_text"), type: z.enum(GRAPHIC_TYPES), text: z.string().max(80).default(""), start: sec, end: sec, value: z.string().max(16).optional(), items: z.array(z.string().max(42)).max(5).optional(), variant: z.enum(GRAPHIC_VARIANTS).optional() }),
+  z.object({ op: z.literal("edit_text"), text_index: n, type: z.enum(GRAPHIC_TYPES).optional(), text: z.string().max(80).optional(), start: sec.optional(), end: sec.optional(), value: z.string().max(16).optional(), items: z.array(z.string().max(42)).max(5).optional(), variant: z.enum(GRAPHIC_VARIANTS).optional() }),
   z.object({ op: z.literal("remove_text"), text_index: n }),
   z.object({ op: z.literal("set_audio"), music: z.boolean().optional(), music_volume: z.number().min(0).max(1.5).optional(), new_track: z.boolean().optional(), clip_volume: z.number().min(0).max(2).optional(), sfx: z.boolean().optional() }),
   z.object({ op: z.literal("set_finish"), broll: z.boolean().optional(), emojis: z.boolean().optional(), zooms: z.boolean().optional() }),
@@ -363,7 +363,7 @@ export function applyOps(tl: Timeline, ops: TimelineOp[], notes: string[] = []):
         const t = op.type === "progress" ? { start: 0, end: listedEnd } : { start: op.start, end: Math.max(op.end, op.start + 0.5) };
         checkText({ ...op, ...t }, `New ${op.type}`);
         const ref = nextRef++;
-        texts.push({ type: op.type, text: op.text, ...t, value: op.value, items: op.items?.filter((x) => x.trim()), ref });
+        texts.push({ type: op.type, text: op.text, ...t, value: op.value, items: op.items?.filter((x) => x.trim()), ...(op.variant ? { variant: op.variant } : {}), ref });
         mine.add(ref);
         touched.texts = true;
         break;
@@ -376,6 +376,7 @@ export function applyOps(tl: Timeline, ops: TimelineOp[], notes: string[] = []):
         if (op.end !== undefined) t.end = op.end;
         if (op.value !== undefined) t.value = op.value;
         if (op.items !== undefined) t.items = op.items.filter((x) => x.trim());
+        if (op.variant !== undefined) t.variant = op.variant;
         if (t.end <= t.start) t.end = t.start + 0.5;
         checkText(t, `Text ${op.text_index}`);
         mine.add(t.ref);
@@ -463,7 +464,10 @@ export function describeTimeline(tl: Timeline, transcriptTool = "kivoedit_get_tr
     t += d;
     return line;
   });
-  const texts = tl.graphics.map((g, i) => `${i + 1}. ${g.type} ${g.start.toFixed(1)}–${g.end.toFixed(1)}s "${g.text || ""}"${g.value ? ` value ${g.value}` : ""}${g.items?.length ? ` items: ${g.items.join(" / ")}` : ""}`);
+  const texts = tl.graphics.map(
+    (g, i) =>
+      `${i + 1}. ${g.type}${g.variant ? ` (${g.variant})` : ""} ${g.start.toFixed(1)}–${g.end.toFixed(1)}s "${g.text || ""}"${g.value ? ` value ${g.value}` : ""}${g.items?.length ? ` items: ${g.items.join(" / ")}` : ""}`,
+  );
   const words = tl.words.slice(0, 400).map((w, i) => `${i + 1}:${w.text}`);
   return [
     `Version ${tl.versionId}: ${tl.duration.toFixed(1)}s, ${tl.width}×${tl.height}`,

@@ -2,7 +2,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { addToLast, runAgent, type AgentLimits, type AgentSpec, type Message, type Tool, type ToolCall, type ToolResult } from "./agent";
 import { config } from "./config";
 import { composeEdits, deriveCut, deriveEdl, musicWanted, type Cut, type SourceInfo } from "./derive";
-import { lookMenu } from "./design";
+import { designBeats, isDesign, lookMenu } from "./design";
+import { allSkills, findSkill, readableSkills, skillText, styleSkillFor } from "./editor-skills";
 import { emojiAvailable } from "./emoji-files";
 import { grabFrame } from "./frames";
 import { footageAt } from "./motion";
@@ -23,6 +24,7 @@ import {
   GRADE_IDS,
   GRADE_INFO,
   GRAPHIC_TYPES,
+  GRAPHIC_VARIANTS,
   GRAPHICS_LEVELS,
   MUSIC_MODES,
   TRANSITIONS,
@@ -57,6 +59,11 @@ const REVIEW_LIMITS = { steps: 4, ms: 75_000 };
 const usdCap = (model: string) => (/haiku/.test(model) ? 0.05 : 0.5);
 /** Frames shown at a time. */
 const MAX_FRAMES = 6;
+/** The director (a first edit in the template's style): more room to work, its own budget (config.directorUsd). */
+const DIRECT_LIMITS = { steps: 24, ms: 480_000 };
+const DIRECT_REVIEW_LIMITS = { steps: 8, ms: 200_000 };
+/** Frames of its render the director checks. */
+const DIRECT_REVIEW_FRAMES = 8;
 
 export type AiEditorOutcome =
   /** Render this hand edit. */
@@ -68,6 +75,12 @@ export type AiEditorOutcome =
 
 export interface AiEditorInput {
   model: string;
+  /**
+   * chat (the default): a change asked for in the chat, on the version being changed. direct: KivoEdit's director makes
+   * the first edit from the planners' draft (`previous`), in the template's style, with the editing skills
+   * (engine/editor-skills); `instruction` is then what the template and the creator ask for.
+   */
+  mode?: "chat" | "direct";
   instruction: string;
   /** Change only these shots. */
   part?: Part;
@@ -94,6 +107,10 @@ const oneOf = (values: readonly string[], description: string) => ({ type: "stri
 const SHOT = int("The shot's number, as last listed.");
 const TEXT_INDEX = int("The text graphic's number, as last listed.");
 const REPLY = str("Your message to the creator: one or two friendly sentences in plain words saying what you changed, or why you didn't.");
+const VARIANT = oneOf(
+  GRAPHIC_VARIANTS,
+  'How the look draws it, in looks that offer more than one way (the style skill lists them): scene = a full-screen cutaway with the text as a headline, chip = a small glass card, crowd = a group of people with one lit up, steps = a step slider through the items, chart = a line rising to the value (falling when it starts with "-"). Leave it out elsewhere.',
+);
 const GRAPHICS_GUIDE =
   "hook: a big title, at the start (the first 2 to 3 seconds). callout: a short label pointing something out. number: a figure that counts up when it's said (value), with a label (text). list: a title (text) and 1 to 5 items that build one by one. emphasis: one impact word or short phrase, big. cta: a call to action at the end (follow, comment, link in bio). progress: a thin bar along the whole video (its times are ignored). The hook owns the opening, and only one number, list or emphasis shows at a time.";
 
@@ -185,6 +202,7 @@ const EDIT_TOOLS: Tool[] = [
         end: num("Timeline seconds."),
         value: str('number only: the figure, up to 16 characters, e.g. "10K", "$5,000", "73%".'),
         items: { type: "array", items: { type: "string" }, description: "list only: 1 to 5 items of up to 42 characters." },
+        variant: VARIANT,
       },
       ["type", "text", "start", "end"],
     ),
@@ -200,6 +218,7 @@ const EDIT_TOOLS: Tool[] = [
       end: num("Timeline seconds."),
       value: str("number only: the figure."),
       items: { type: "array", items: { type: "string" }, description: "list only: 1 to 5 items." },
+      variant: VARIANT,
     }, ["text_index"]),
   },
   { name: "remove_text", description: "Remove a text graphic.", input_schema: obj({ text_index: TEXT_INDEX }, ["text_index"]) },
@@ -250,8 +269,17 @@ const FINAL_TOOLS: Tool[] = [
   },
 ];
 
+/** The director's: a playbook of how to edit, by name (engine/editor-skills). */
+const SKILL_TOOL: Tool = {
+  name: "read_skill",
+  description: "Read one of your editing skills, by name: a playbook of how to do one part of the edit well. The skills you can read are listed in your instructions.",
+  input_schema: obj({ name: str("The skill's name, e.g. cutting.") }, ["name"]),
+};
+
 const TOOLS: Tool[] = [...LOOK_TOOLS, ...EDIT_TOOLS, ...FINAL_TOOLS];
-const LOOK_NAMES = new Set(LOOK_TOOLS.map((t) => t.name));
+/** The director's tools: no restyle (the creator picked the style), and the skills. */
+const DIRECT_TOOLS: Tool[] = [...LOOK_TOOLS, SKILL_TOOL, ...EDIT_TOOLS, ...FINAL_TOOLS.filter((t) => t.name === "finish")];
+const LOOK_NAMES = new Set([...LOOK_TOOLS.map((t) => t.name), SKILL_TOOL.name]);
 const EDIT_NAMES = new Set(EDIT_TOOLS.map((t) => t.name));
 const FINAL_NAMES = new Set(FINAL_TOOLS.map((t) => t.name));
 /** Edits that change the whole video, refused while a part is selected. */
@@ -280,6 +308,45 @@ Finishing
 - The reply: one or two friendly sentences to the creator in plain words, saying what you changed, e.g. "Cut the part about your dog and tightened the pauses, so it's 8 seconds shorter." Call shots "shot 3". No tool names, ids or technical terms.`;
 
 const REVIEW_PROMPT = `Above is your change, rendered: frames at those times, with captions, text and looks. Check it like an editor before the creator sees it: text or captions covering the speaker's face, cut off at an edge or hard to read; a cut that lands mid-word; anything the request asked for that isn't done. If something is wrong, fix it with the edit tools (the timeline is as you left it) and call finish again with your reply. If it all looks right, call finish with the same reply.`;
+
+const DIRECTOR_BASE = `You are KivoEdit's director: a senior short-form video editor. A creator uploaded footage of someone talking and picked a style; KivoEdit's planners made a first draft. You make it a finished, top-level edit in that style with your tools, then call finish. KivoEdit renders the timeline as you leave it and shows you frames of the render, and you fix what's wrong, once.
+
+The timeline
+- The first message has the style and what the creator asked for, the video's settings, the uploaded clips, the draft timeline (numbered shots with their time on the timeline and the clip seconds they use, numbered text graphics, the caption words and the audio), what's said with times, and what the look will draw.
+- Times are seconds on the timeline, except where a tool says seconds in the clip (trim_shot, add_shot, and get_frames or get_transcript with a clip).
+- All the edits you send in one turn apply together, in order, to the timeline as it was last shown: shot, text and word numbers and times all refer to that listing. Then you get the new timeline, renumbered, and what the look will draw now: use those numbers and times from then on.
+- If an edit is refused, nothing from that turn was applied: read the reason, fix it, and send that turn's edits again.
+
+Working
+- Follow your skills: the editing grammar, the style skill for this look, and the general skills you read. Before you edit, read the general skills that apply with read_skill, several in one turn: cutting for every talking video, hook for the opening, motion-graphics before adding graphics in a look that draws them, captions or sound when they need a decision.
+- Work in this order: read; cut (pauses, fillers, false starts, retakes, the warm-up, weak lines); get_transcript again; place the hero words and graphics on the new times; then captions, motion and sound; then finish.
+- The draft is a starting point: keep what's good, change or remove what isn't (its text graphics included), and add what the style needs.
+- Text uses the speaker's own words. Never invent a fact, a name or a number.
+- Text stays readable and off the face; a refused graphic's message says where it can go.
+- Work in few steps: send many edits in one turn. Most first edits take 4 to 8 steps.
+
+Finishing
+- When the edit is done, call finish with a note for the creator: one or two plain sentences on what you did, e.g. "Cut the pauses and the second take, and put the key word of each line behind you." No tool names or technical terms.`;
+
+/** The director's instructions for a look: the core skills and the look's style skill in full, the others by name. */
+function directorSystem(look: string): string {
+  const core = allSkills().filter((s) => s.kind === "core");
+  const style = styleSkillFor(look);
+  const inPrompt = [...core, ...(style ? [style] : [])];
+  const readable = readableSkills(inPrompt.map((s) => s.name));
+  return [
+    DIRECTOR_BASE,
+    "",
+    "# Your skills",
+    ...inPrompt.map(skillText),
+    ...(style ? [] : [`No style skill is written for the "${look}" look yet: follow the grammar.`]),
+    "",
+    "Skills you can read with read_skill:",
+    ...readable.map((s) => `- ${s.name}: ${s.description}`),
+  ].join("\n\n");
+}
+
+const DIRECT_REVIEW_PROMPT = `Above is your edit, rendered: frames at those times, with captions, text and the look. Check it as your review skill says, and against the style skill's check list. If something is really wrong, fix it with the edit tools (the timeline is as you left it; get_frames shows more of the render) and call finish again. If it all looks right, call finish with the same note.`;
 
 /* ---------------- the editor ---------------- */
 
@@ -312,6 +379,12 @@ export class AiEditor {
   private rendered: { file: string; edit: string } | null = null;
   private outcome: AiEditorOutcome | null = null;
   private readonly steps: StepLog[] = [];
+  private readonly mode: "chat" | "direct";
+  private readonly system: string;
+  private readonly tools: Tool[];
+  private readonly allowed: Set<string>;
+  /** The skills the director read, in order. */
+  private readonly skillsRead: string[] = [];
 
   constructor(private readonly input: AiEditorInput) {
     this.edl = input.previous;
@@ -319,12 +392,16 @@ export class AiEditor {
     this.srcInfo = input.assets.map((a) => ({ id: a.id, duration: a.duration, hasAudio: a.hasAudio }));
     this.maxSeconds = handEditMaxSeconds(input.previous.duration);
     this.spentBefore = input.usage.claudeUsd;
+    this.mode = input.mode ?? "chat";
+    this.system = this.mode === "direct" ? directorSystem(input.options.design) : SYSTEM;
+    this.tools = this.mode === "direct" ? DIRECT_TOOLS : TOOLS;
+    this.allowed = new Set(this.tools.map((t) => t.name));
   }
 
   /** Make the change. Throws when the editor fails or stops at a limit (AgentStopped): the planners take over then. */
   async edit(): Promise<AiEditorOutcome> {
-    this.messages.push({ role: "user", content: [{ type: "text", text: this.brief() }] });
-    const run = await runAgent(this.spec(EDIT_LIMITS), this.messages);
+    this.messages.push({ role: "user", content: [{ type: "text", text: this.mode === "direct" ? this.directBrief() : this.brief() }] });
+    const run = await runAgent(this.spec(this.mode === "direct" ? DIRECT_LIMITS : EDIT_LIMITS), this.messages);
     this.outcome = run.done;
     return run.done;
   }
@@ -339,10 +416,11 @@ export class AiEditor {
     this.status("Checking the result");
     const before = JSON.stringify(e);
     this.rendered = { file, edit: before };
-    const frames = await this.frames(this.reviewTimes());
+    const direct = this.mode === "direct";
+    const frames = await this.frames(direct ? this.directReviewTimes() : this.reviewTimes());
     if (!frames.some((b) => b.type === "image")) return null;
-    addToLast(this.messages, ...frames, { type: "text", text: REVIEW_PROMPT });
-    const run = await runAgent(this.spec(REVIEW_LIMITS), this.messages);
+    addToLast(this.messages, ...frames, { type: "text", text: direct ? DIRECT_REVIEW_PROMPT : REVIEW_PROMPT });
+    const run = await runAgent(this.spec(direct ? DIRECT_REVIEW_LIMITS : REVIEW_LIMITS), this.messages);
     if (run.done.kind !== "edit" || JSON.stringify(this.change) === before) return null;
     this.outcome = run.done;
     return { edit: run.done.edit, reply: run.done.reply };
@@ -352,6 +430,8 @@ export class AiEditor {
   report() {
     return {
       model: this.input.model,
+      mode: this.mode,
+      ...(this.mode === "direct" ? { look: this.input.options.design, skills: this.skillsRead } : {}),
       instruction: this.input.instruction,
       part: this.input.part ?? null,
       seconds: Math.round((Date.now() - this.started) / 100) / 10,
@@ -362,8 +442,19 @@ export class AiEditor {
   }
 
   private spec(limits: Omit<AgentLimits, "usd">): AgentSpec<AiEditorOutcome> {
-    const left = usdCap(this.input.model) - (this.input.usage.claudeUsd - this.spentBefore);
-    return { model: this.input.model, system: SYSTEM, tools: TOOLS, effort: "medium", limits: { ...limits, usd: Math.max(0, left) }, usage: this.input.usage, act: (calls) => this.act(calls) };
+    const direct = this.mode === "direct";
+    const cap = direct ? config.directorUsd : usdCap(this.input.model);
+    const left = cap - (this.input.usage.claudeUsd - this.spentBefore);
+    return {
+      model: this.input.model,
+      system: this.system,
+      tools: this.tools,
+      effort: direct ? config.directorEffort : "medium",
+      ...(direct ? { maxTokens: 20_000 } : {}),
+      limits: { ...limits, usd: Math.max(0, left) },
+      usage: this.input.usage,
+      act: (calls) => this.act(calls),
+    };
   }
 
   private status(message: string) {
@@ -407,6 +498,76 @@ export class AiEditor {
     if (said.length) out.push("", "What's said (timeline seconds, [caption word numbers]):", ...said.slice(0, 300), ...(said.length > 300 ? ["(more in get_transcript)"] : []));
     out.push("", "Make the change: look first if you need to, edit, then call finish.");
     return out.join("\n");
+  }
+
+  /** The director's first message: the style, the draft, what's said, and what the look will draw on it. */
+  private directBrief(): string {
+    const edl = this.edl;
+    const o = this.options;
+    const ask = this.input.instruction.replace(/\s+/g, " ").trim();
+    const out = [`Make the first edit of this video in the ${isDesign(o.design) ? `"${o.design}" look` : `"${o.vibe}" style`}.`];
+    if (ask) out.push(`The template and the creator ask for: "${ask}"`);
+    const grade = o.colorGrade ? (o.fx.grade ?? "the style's own") : "none";
+    out.push(
+      "",
+      `The video: someone talking, cut on their words; the draft is ${f1(edl.duration)} s (target ${o.length} s); style ${o.vibe}; look ${o.design}; format ${o.aspect}; motion graphics ${o.graphics}; captions ${edl.captions.enabled ? edl.captions.style : "off"}; music ${edl.music ? "on" : "off"}; colour grade ${grade}.`,
+    );
+    out.push("", "Uploaded clips:");
+    for (const a of this.input.assets) {
+      const an = this.analysis(a.id);
+      out.push(`${a.id} "${a.name}" (${f1(a.duration)} s${an?.hasSpeech ? ", speech" : ""}): ${an?.summary || "no description"}`);
+    }
+    out.push("", "Draft timeline:", describeTimeline(this.timeline(), "get_transcript"));
+    const words = edl.words ?? [];
+    const said = speechLines(words, true);
+    if (said.length) out.push("", "What's said (timeline seconds, [caption word numbers], fillers in brackets):", ...said.slice(0, 300), ...(said.length > 300 ? ["(more in get_transcript)"] : []));
+    const pauses = words.flatMap((w, i) => {
+      const next = words[i + 1];
+      return next && next.start - w.end >= 0.35 ? [`${f2(w.end)}–${f2(next.start)} after word ${i + 1}`] : [];
+    });
+    if (words.length) out.push("", `Pauses of 0.35 s or more: ${pauses.length ? pauses.slice(0, 60).join("; ") : "none"}`);
+    const look = this.lookLines();
+    if (look) out.push("", look);
+    out.push("", "Make the edit: read the skills you need, look if you need to, edit, then call finish.");
+    return out.join("\n");
+  }
+
+  /** What the look will draw on the timeline as it is now, in words (empty without a look). */
+  private lookLines(): string {
+    const look = this.options.design;
+    if (!isDesign(look)) return "";
+    let beats: ReturnType<typeof designBeats>;
+    try {
+      beats = designBeats(this.edl, look);
+    } catch {
+      return "";
+    }
+    if (!beats.length) return `What the ${look} look will draw: nothing yet.`;
+    const lines = beats
+      .slice(0, 80)
+      .map(
+        (b) =>
+          `${f2(b.start)}–${f2(b.end)} ${b.kind}${b.z === "behind" ? " (behind the speaker)" : ""}: "${b.text}"${b.value ? ` ${b.value}` : ""}${b.items?.length ? ` [${b.items.map((i) => i.text).join(" / ")}]` : ""}`,
+      );
+    return [`What the ${look} look will draw now (timeline seconds):`, ...lines, ...(beats.length > 80 ? [`(and ${beats.length - 80} more)`] : [])].join("\n");
+  }
+
+  /** Where the director looks at its render: the opening, a share of the text and the look's moments, and a spread. */
+  private directReviewTimes(): number[] {
+    const d = this.edl.duration;
+    const clamp = (t: number) => Math.min(Math.max(0, t), Math.max(0, d - 0.05));
+    const graphics = (this.edl.graphics ?? []).filter((g) => g.type !== "progress").map((g) => g.start + Math.min(0.7, (g.end - g.start) / 2));
+    // Up to half the frames on the text, picked evenly through it.
+    const take = Math.min(graphics.length, Math.floor(DIRECT_REVIEW_FRAMES / 2));
+    const picked = Array.from({ length: take }, (_, i) => graphics[Math.floor(((i + 0.5) * graphics.length) / take)]!);
+    const spread = Array.from({ length: DIRECT_REVIEW_FRAMES }, (_, i) => (d * (i + 1)) / (DIRECT_REVIEW_FRAMES + 1));
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.6;
+    const out: number[] = [];
+    for (const t of [Math.min(0.5, d / 2), ...picked, ...spread].map(clamp)) {
+      if (out.length >= DIRECT_REVIEW_FRAMES) break;
+      if (!out.some((u) => near(u, t))) out.push(t);
+    }
+    return out.sort((a, b) => a - b);
   }
 
   private partLabel(from: number, to: number) {
@@ -466,8 +627,10 @@ export class AiEditor {
   /** One turn: looks first, then the edits as one batch, then finish or restyle. */
   private async act(calls: ToolCall[]): Promise<{ results: ToolResult[]; done?: AiEditorOutcome }> {
     const results = new Map<string, ToolResult>();
+    // A tool this editor doesn't have (restyle for the director) is answered as unknown, below.
+    for (const c of calls) if (!this.allowed.has(c.name)) results.set(c.id, fail(c, `There's no tool called ${c.name}.`));
     for (const c of calls) {
-      if (!LOOK_NAMES.has(c.name)) continue;
+      if (!LOOK_NAMES.has(c.name) || results.has(c.id)) continue;
       this.status(lookStatus(c.name));
       results.set(c.id, await this.look(c).catch((e: unknown) => fail(c, `Couldn't do that: ${errorMessage(e).slice(0, 200)}`)));
     }
@@ -481,7 +644,7 @@ export class AiEditor {
     }
     let done: AiEditorOutcome | undefined;
     for (const c of calls) {
-      if (!FINAL_NAMES.has(c.name)) continue;
+      if (!FINAL_NAMES.has(c.name) || !this.allowed.has(c.name)) continue;
       if (done) results.set(c.id, fail(c, "You already ended your turn."));
       else if (!applied) results.set(c.id, fail(c, "Not finished: an edit in this step was refused. Fix it first, then finish."));
       else {
@@ -509,8 +672,17 @@ export class AiEditor {
     const clip = typeof input.clip === "string" && input.clip ? input.clip : null;
     if (clip && !this.input.assets.some((a) => a.id === clip)) return fail(c, `There's no clip ${clip}: the clips are ${this.input.assets.map((a) => a.id).join(", ")}.`);
     switch (c.name) {
-      case "get_timeline":
-        return ok(c, describeTimeline(this.timeline(), "get_transcript"));
+      case "read_skill": {
+        const name = typeof (c.input as { name?: unknown })?.name === "string" ? (c.input as { name: string }).name : "";
+        const s = name ? findSkill(name) : undefined;
+        if (!s) return fail(c, `There's no skill called "${name}". The skills: ${allSkills().map((x) => x.name).join(", ")}.`);
+        if (!this.skillsRead.includes(s.name)) this.skillsRead.push(s.name);
+        return ok(c, skillText(s));
+      }
+      case "get_timeline": {
+        const look = this.mode === "direct" ? this.lookLines() : "";
+        return ok(c, `${describeTimeline(this.timeline(), "get_transcript")}${look ? `\n\n${look}` : ""}`);
+      }
       case "get_transcript": {
         if (clip) {
           const words = this.analysis(clip)?.words ?? [];
@@ -665,7 +837,8 @@ export class AiEditor {
     this.options = cut.options;
     const now = this.timeline();
     const where = this.input.part ? `\nThe selected part is now ${this.partNow(now.shots.length)}.` : "";
-    const text = `Applied${notes.length ? `: ${notes.join("; ")}` : "."}${where}\n\nThe timeline now:\n${describeTimeline(now, "get_transcript")}`;
+    const look = this.mode === "direct" ? this.lookLines() : "";
+    const text = `Applied${notes.length ? `: ${notes.join("; ")}` : "."}${where}\n\nThe timeline now:\n${describeTimeline(now, "get_transcript")}${look ? `\n\n${look}` : ""}`;
     calls.forEach((c, i) => results.set(c.id, ok(c, i === calls.length - 1 ? text : "Applied (the new timeline is in this step's last result).")));
     return { ok: true, results };
   }
@@ -710,7 +883,15 @@ function speechLines(words: ReadonlyArray<{ text: string; start: number; end: nu
 }
 
 function lookStatus(tool: string): string {
-  return tool === "get_transcript" ? "Reading what's said" : tool === "get_clips" ? "Looking through your clips" : tool === "get_frames" ? "Looking at the video" : "Reading the timeline";
+  return tool === "get_transcript"
+    ? "Reading what's said"
+    : tool === "get_clips"
+      ? "Looking through your clips"
+      : tool === "get_frames"
+        ? "Looking at the video"
+        : tool === "read_skill"
+          ? "Studying the style"
+          : "Reading the timeline";
 }
 
 function editStatus(c: ToolCall): string {

@@ -17,6 +17,14 @@ export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "bl
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
 export const GRAPHICS_LEVELS = ["off", "subtle", "rich"] as const;
 export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"] as const;
+/**
+ * How a look may draw a graphic when it has more than one way (engine/design.ts); a look without that way, and the
+ * classic graphics layer, draw the type as usual. scene: a full-screen cutaway, the text as a stacked headline (value: a
+ * big number). chip: a small glass notification card. crowd: a group of people, one lit up, joined by lines (one among
+ * many, an audience, a network; value: a count). steps: a step slider moving through the items as they're said. chart:
+ * a line rising to the value (falling when the value starts with "-").
+ */
+export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
 /** Languages captions can be translated into (engine/translate.ts): the ones the caption fonts can draw. */
 export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"] as const;
@@ -280,8 +288,11 @@ export const GraphicSchema = z.object({
   value: z.string().max(24).optional(),
   /** list: up to 5 short items. */
   items: z.array(z.string().max(48)).max(5).optional(),
+  /** How the look draws it, if it can (GRAPHIC_VARIANTS); unset, the look picks. */
+  variant: z.enum(GRAPHIC_VARIANTS).optional(),
 });
 export type Graphic = z.infer<typeof GraphicSchema>;
+export type GraphicVariant = (typeof GRAPHIC_VARIANTS)[number];
 
 /** A speech-driven zoom inside a shot (output seconds): it eases or snaps in, holds, and eases back out. */
 export const ZoomSchema = z.object({

@@ -31,7 +31,9 @@ export interface AgentSpec<T> {
   model: string;
   system: string;
   tools: Tool[];
-  effort: "low" | "medium";
+  effort: "low" | "medium" | "high" | "xhigh";
+  /** Room for one step's thinking and tool calls (default 16,000; requests aren't streamed, so at most about 20,000). */
+  maxTokens?: number;
   limits: AgentLimits;
   usage: Usage;
   /**
@@ -79,7 +81,7 @@ export async function runAgent<T>(spec: AgentSpec<T>, messages: Message[]): Prom
       msg = await claudeTurn(
         {
           model: spec.model,
-          max_tokens: MAX_TOKENS,
+          max_tokens: Math.min(spec.maxTokens ?? MAX_TOKENS, 20_000),
           system: [{ type: "text", text: spec.system, cache_control: { type: "ephemeral" } }],
           tools: spec.tools,
           tool_choice: { type: "auto" },
