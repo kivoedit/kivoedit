@@ -1,5 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { ffSum } from "./ffexpr";
 import { expr, ffmpeg } from "./ffmpeg";
 import { introWindow } from "./intro";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
@@ -312,7 +313,7 @@ export function cutFxGraph(o: { video: string; matte: string; width: number; hei
   // frame, the outline or a copy never lands on the first frame of the next shot.
   const f = 1 / fps;
   const span = (a: number, b: number, v = "t") => `between(${v},${n3(a + 0.5 * f)},${n3(b - f)})`;
-  const anyOf = (rs: Array<[number, number]>, v = "t") => rs.map(([a, b]) => span(a, b, v)).join("+") || "0";
+  const anyOf = (rs: Array<[number, number]>, v = "t") => ffSum(rs.map(([a, b]) => span(a, b, v)));
   const graph: string[] = [];
   const both = Boolean(fx.outline && fx.clones);
   // The matte at half size, soft-edged, on the edit's clock.
@@ -349,11 +350,7 @@ export function cutFxGraph(o: { video: string; matte: string; width: number; hei
     const tint = (a: number) => `lutyuv=y='val*${n3(gy)}':u='(val-128)*${n3(1 - k)}+${n3(128 + (n.u - 128) * k)}':v='(val-128)*${n3(1 - k)}+${n3(128 + (n.v - 128) * k)}':a='val*${n3(a)}'`;
     // A copy shows once its delay has passed inside a window (each window starts inside its shot), so the trail grows
     // out of the person instead of reaching back into the shot before.
-    const on = (d: number) =>
-      fx.clones!
-        .filter(([a, b]) => b - (a + d) > 0.05)
-        .map(([a, b]) => span(a + d, b))
-        .join("+") || "0";
+    const on = (d: number) => ffSum(fx.clones!.filter(([a, b]) => b - (a + d) > 0.05).map(([a, b]) => span(a + d, b)));
     graph.push(
       `[cf_mc]scale=${W}:${H}:flags=bilinear[cf_mf]`,
       `${v}split=2[cf_bg][cf_pv]`,

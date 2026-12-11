@@ -240,9 +240,15 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   // What each shot's render depends on: the same inputs give the same frames, so its key names cached work made from it.
   // Beats only shape a shot with beat bumps or shakes on: otherwise a trim further up, which moves the beats inside
   // every later shot, leaves those shots as they were.
-  const inputs = edl.shots.map((shot, i) => {
+  // A look that locks the camera to the head (Headline) is the camera: its shots keep their cuts, flashes and speed but
+  // none of the moves that would change the head's size or place under the words (punch-ins, zooms, pans, shakes, beat
+  // bumps).
+  const lockCam = Boolean(edl.design && isDesign(edl.design) && DESIGN_INFO[edl.design].lock);
+  const shots = lockCam ? edl.shots.map((s) => ({ ...s, effect: "none" as const })) : edl.shots;
+  const inputs = shots.map((shot, i) => {
     const asset = byId.get(shot.assetId)!;
-    const { pulses, zooms, beatFx } = shotBeats(edl, starts, i);
+    const beats = shotBeats(edl, starts, i);
+    const { pulses, zooms, beatFx } = lockCam ? { pulses: [], zooms: [], beatFx: { flashes: beats.beatFx.flashes } } : beats;
     const key = keyOf({ v: RENDER_VERSION, clip: asset.sha256, hdr: asset.hdr, audio: asset.hasAudio, size: [asset.width, asset.height], shot, out: [edl.width, edl.height, edl.fps], pulse: edl.beatPulse ?? 0, pulses, zooms, beatFx });
     return { asset, pulses, zooms, beatFx, key };
   });
@@ -255,7 +261,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   const kept: Array<ShotMeta | undefined> = [];
   const fresh: boolean[] = [];
   const segFiles = await Promise.all(
-    edl.shots.map((shot, i) =>
+    shots.map((shot, i) =>
       run(async () => {
         const { asset, pulses, zooms, beatFx, key } = inputs[i]!;
         const hit = caching ? await fromCache(cacheDir, [`shot-${key}.json`, `shot-${key}.mp4`]) : null;
@@ -412,7 +418,9 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
 
   // The picture: the shots joined (with their sound, which joins faster alongside the picture than on its own), the
-  // cutaways, the grade, the look and the outline or trail.
+  // cutaways, the grade, the look and the outline or trail. Joined with the sound, each shot is also timed by the
+  // sound's exact length: the picture's alone is rounded (to the microsecond, its time base), and joined without the
+  // sound, those roundings add up until a later shot's frames land a microsecond early.
   const picture: string[] = [];
   // Each shot cut to its exact frame count (engine/timeline.ts: shotFrames), so every cut stays on its beat.
   const frames = shotFrames(edl.shots, edl.fps);
@@ -436,7 +444,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   picture.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
   let pic = "[graded]";
   if (look && lookInputs) {
-    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     picture.push(...lk.graph);
     pic = lk.out;
     // Slam word: the picture jolts as each word lands (text drawn after stays steady).

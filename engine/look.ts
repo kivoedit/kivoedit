@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { throwIfJobAborted } from "./abort";
 import { BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
 import { designPage } from "./design-page";
+import { ffSum, quote } from "./ffexpr";
 import { ffmpeg } from "./ffmpeg";
+import { headLock, type HeadLock } from "./head-lock";
 import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { renderLayers, type LayerJob } from "./html-layer";
@@ -17,8 +19,9 @@ import type { EDL, Graphic } from "./types";
 
 /**
  * Everything a designed look needs before the final render pass: the person's matte (the whole video, or only while a
- * word is behind them), and the look's drawings: each beat on its own, each section's background and loop. renderEdl
- * calls this once the shots are rendered; if anything here fails, the edit renders without the look.
+ * word is behind them), and the look's drawings: each beat on its own (Headline's giant word and thin line apart), the
+ * shade under the words (one small drawing for the whole edit), each section's background and loop. renderEdl calls
+ * this once the shots are rendered; if anything here fails, the edit renders without the look.
  *
  * Drawings and mattes are kept in the project's render cache, named by what they're drawn from: a new version that
  * only changes text redraws just the beats that changed, and one that changes music or sounds redraws nothing.
@@ -30,9 +33,9 @@ const ALWAYS_SIDE = 256;
 export interface LookLayer {
   /**
    * set = a section's background (opaque), glow = a section's still glow under its loop, loop = a cycle repeated behind
-   * the person, beat = one beat's drawing.
+   * the person, shade = the shade under the words (drawn at a quarter of the size), beat = one beat's drawing.
    */
-  kind: "set" | "glow" | "loop" | "beat";
+  kind: "set" | "glow" | "loop" | "shade" | "beat";
   z: "bg" | "behind" | "front";
   /** The drawing (in the render folder or the project's cache). */
   file: string;
@@ -60,6 +63,8 @@ export interface PreparedLook {
   always: boolean;
   /** Slam word: when the camera jolts (seconds). */
   jolts: number[];
+  /** Headline: the camera locked to the head (the crop lookGraph applies to the picture and the cut-out together). */
+  lock?: HeadLock;
   timings: Record<string, number>;
   /** Frames actually captured (the rest repeated the frame before or came from the cache). */
   captured: number;
@@ -105,14 +110,72 @@ export function headIn(raw: Uint8Array, w: number, h: number): HeadBox | null {
   return { x: sumX / n / w, y: (top + band * 0.55) / h, w: Math.min(0.6, (maxX - minX + 1) / w), top: top / h };
 }
 
+/**
+ * The head as headIn finds it, measured finer for the camera that locks onto it: the top between rows (where the share
+ * of the row the cut-out covers crosses headIn's line), the centre weighted by the cut-out's soft edge. A head drifting
+ * slowly then moves the camera smoothly, not a whole matte pixel (five of the picture's) at a time. On average the same
+ * place headIn measures, so it holds the head where the words were laid out around it.
+ */
+export function lockPoint(raw: Uint8Array, w: number, h: number): HeadBox | null {
+  const { alpha, largest } = cleanMatte(raw, w, h);
+  if (largest < 0.015) return null;
+  const line = Math.max(2, w * 0.02);
+  const cover = (y: number) => {
+    let s = 0;
+    for (let x = 0; x < w; x++) s += alpha[y * w + x]!;
+    return s / 255;
+  };
+  let top = -1;
+  let before = 0;
+  for (let y = 0; y < h && top < 0; y++) {
+    const c = cover(y);
+    // headIn's top is the first whole row past the line: on average half a row below where the line is crossed.
+    if (c >= line) top = y === 0 ? 0 : y - 0.5 + (line - before) / Math.max(1e-6, c - before);
+    before = c;
+  }
+  if (top < 0) return null;
+  const band = Math.max(4, Math.round(h * 0.16));
+  let sx = 0;
+  let sw = 0;
+  let minX = w;
+  let maxX = 0;
+  for (let y = Math.max(0, Math.round(top)); y < Math.min(h, Math.round(top) + band); y++) {
+    for (let x = 0; x < w; x++) {
+      const a = alpha[y * w + x]!;
+      if (!a) continue;
+      sx += a * x;
+      sw += a;
+      if (a > 128) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+      }
+    }
+  }
+  if (!sw) return null;
+  return { x: sx / sw / w, y: (top + band * 0.55) / h, w: Math.min(0.6, Math.max(1, maxX - minX + 1) / w), top: top / h };
+}
+
+/** The head in every frame of a cut-out, null where nobody is in it (for the camera that locks onto the head). */
+async function matteHeads(m: Matte, dir: string): Promise<Array<HeadBox | null>> {
+  const raw = path.join(dir, "look-matte-heads.gray");
+  await ffmpeg(["-v", "error", "-y", "-i", m.file, "-f", "rawvideo", "-pix_fmt", "gray", raw]);
+  const buf = await readFile(raw);
+  await rm(raw, { force: true });
+  const plane = m.width * m.height;
+  const out: Array<HeadBox | null> = [];
+  for (let i = 0; i + plane <= buf.length; i += plane) out.push(lockPoint(buf.subarray(i, i + plane), m.width, m.height));
+  return out;
+}
+
 /** One beat on its own, its times moved to start at 0 (a beat that only moved reuses its drawing). */
 function beatData(d: DesignData, b: Beat): { data: DesignData; len: number } {
   const s = b.start;
   const len = Math.min(d.duration - s + BEAT_TAIL, b.end - s + BEAT_TAIL);
-  const beat: Beat = { ...b, id: b.id, start: 0, end: r3(b.end - s), ...(b.items ? { items: b.items.map((it) => ({ text: it.text, at: r3(it.at - s) })) } : {}) };
+  const beat: Beat = { ...b, id: b.id, start: 0, end: r3(b.end - s), ...(b.items ? { items: b.items.map((it) => ({ text: it.text, at: r3(it.at - s), ...(it.key ? { key: true } : {}) })) } : {}) };
   const icons: Record<string, string> = {};
   for (const k of ["check", "arrow", ...(b.icon ? [b.icon] : [])]) if (d.icons[k]) icons[k] = d.icons[k]!;
-  return { data: { ...d, part: "beats", duration: r3(Math.max(0.2, len)), head: b.head ?? d.head, beats: [beat], scenes: [], icons }, len: Math.max(0.2, len) };
+  // The shade is drawn on its own (lookDrawings), not in every frame of every word.
+  return { data: { ...d, part: "beats", duration: r3(Math.max(0.2, len)), head: b.head ?? d.head, beats: [beat], scenes: [], icons, shade: false }, len: Math.max(0.2, len) };
 }
 
 export interface LookDrawing {
@@ -211,12 +274,27 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
   const add = (d: LookDrawing) => {
     if (!drawings.some((x) => x.name === d.name)) drawings.push(d);
   };
-  const beats = plan.beats.map((b) => {
+  const beats = plan.beats.flatMap((b) => {
     const { data, len } = beatData(plan, b);
-    const name = `look-beat-${keyOf({ v, data, fps })}`;
-    add({ name, ext: "mov", job: { content: content(data), width: W, height: H, fps, duration: data.duration, band: true } });
-    return { beat: b, name, len };
+    // Headline's giant word and thin line are drawn apart (DesignData.only), the line stacked over the word.
+    const parts: Array<DesignData["only"]> = look === "headline" && b.items?.length ? ["big", "thin"] : [undefined];
+    return parts.map((only) => {
+      const part = only ? { ...data, only } : data;
+      const name = `look-beat-${keyOf({ v, data: part, fps })}`;
+      add({ name, ext: "mov", job: { content: content(part), width: W, height: H, fps, duration: part.duration, band: true } });
+      return { beat: b, name, len };
+    });
   });
+  // The shade under the words, for the whole edit: a soft gradient, so a quarter of the size scaled back up loses
+  // nothing, and only the frames where it fades are captured. In the words' own drawings it made every frame big (a
+  // soft shadow over most of the picture) and nearly halved how fast they were drawn.
+  let shade: string | null = null;
+  if (plan.shade && plan.beats.length) {
+    const q = { width: Math.max(2, Math.round(W / SHADE_SCALE)), height: Math.max(2, Math.round(H / SHADE_SCALE)) };
+    const data: DesignData = { ...plan, part: "shade", W: q.width, H: q.height, scenes: [], captions: null, icons: {} };
+    shade = `look-shade-${keyOf({ v, data, fps })}`;
+    add({ name: shade, ext: "mov", job: { content: content(data), ...q, fps, duration: data.duration } });
+  }
   const setName = (variant: number) => `look-set-${keyOf({ v, look, variant, W, H, head: plan.head })}`;
   if (info.set) {
     for (const variant of [...new Set(plan.scenes.map((s) => s.variant))]) {
@@ -242,8 +320,11 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
       }
     });
   }
-  return { drawings, beats, setName, loops, glows };
+  return { drawings, beats, shade, setName, loops, glows };
 }
+
+/** How much smaller the shade is drawn than the frame. */
+const SHADE_SCALE = 4;
 
 /**
  * `cache`: where mattes and drawings are kept between versions, and the key of the cut they were made from
@@ -379,7 +460,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   void matteP.then(() => moved("matte", 1, drawing ? "Drawing the look" : undefined), () => undefined);
 
   // 4. The drawings, in Chrome on a transparent background while the cut-out runs. Any already in the cache are reused.
-  const { drawings, beats: beatAt, setName, loops: loopNames, glows: glowNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
+  const { drawings, beats: beatAt, shade: shadeName, setName, loops: loopNames, glows: glowNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
   const scenes = plan.scenes;
 
   const found = new Map<string, { file: string; y: number }>();
@@ -415,7 +496,16 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   );
   if (matte.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
 
-  // 5. Where each drawing goes on the timeline.
+  // 5. Headline's camera, locked to the head in every frame of the cut-out. The words were laid out around where the
+  //    head usually is (the probe's median head, at the zoom's size): the lock holds it there.
+  let lock: HeadLock | undefined;
+  if (info.lock && probe.head) {
+    const at = Date.now();
+    lock = headLock(await matteHeads(matte, dir), { fps: matte.fps, width: edl.width, height: edl.height, zoom: info.lock.zoom, head: probe.head, cuts });
+    timings.lock = Date.now() - at;
+  }
+
+  // 6. Where each drawing goes on the timeline.
   const D = edl.duration;
   const F = SCENE_FADE;
   const layers: LookLayer[] = [];
@@ -437,6 +527,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
       layers.push({ kind: "loop", file: d.file, y: d.y, ...shown });
     });
   }
+  if (shadeName) layers.push({ kind: "shade", z: "behind", file: found.get(shadeName)!.file, y: 0, start: 0, end: D });
   for (const { beat, name, len } of beatAt) {
     const d = found.get(name)!;
     layers.push({ kind: "beat", z: beat.z, file: d.file, y: d.y, start: beat.start, end: Math.min(D, beat.start + len) });
@@ -451,6 +542,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     bgGrade: info.bgGrade,
     always,
     jolts: joltTimes(look, plan.beats),
+    ...(lock ? { lock } : {}),
     timings,
     captured: stats.reduce((s, x) => s + x.captured, 0),
     drawn: missing.length,
@@ -490,6 +582,8 @@ export function lookGraph(o: {
   person?: { shadow?: boolean; outline?: boolean };
   bgGrade?: string;
   always?: boolean;
+  /** The camera locked to the head: this crop of the picture, scaled back up to the frame (no sets, shadow or outline). */
+  lock?: HeadLock;
   width: number;
   height: number;
   fps: number;
@@ -511,8 +605,12 @@ export function lookGraph(o: {
   // picture still ends with the edit.
   const until = (end: number) => (end >= D - 0.5 / fps ? end + 1 : end);
 
-  // The person, and the background: the edit itself (graded down for looks that glow), unless sets replace it.
-  if (sets.length) g.push(`${o.video}format=yuva420p[lk_fg]`);
+  const lock = o.lock && !sets.length && !person.shadow && !person.outline ? o.lock : null;
+
+  // The person, and the background: the edit itself (graded down for looks that glow), unless sets replace it. With the
+  // camera locked to the head, the background is the person's picture (below) with the cut-out dropped.
+  if (lock?.pad) g.push(`${o.video}format=yuv420p[lk_fg]`);
+  else if (lock || sets.length) g.push(`${o.video}format=yuva420p[lk_fg]`);
   else if (o.bgGrade) g.push(`${o.video}split=2[lk_bg0][lk_fg0]`, `[lk_bg0]${o.bgGrade}[lk_bg]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   else g.push(`${o.video}split=2[lk_bg][lk_fg0]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   // The matte, split for the shadow and the outline (cut from it at its own small size, which is cheap).
@@ -523,7 +621,50 @@ export function lookGraph(o: {
   // background). Tightened after scaling: the curve follows the smooth upscaled edge instead of the matte's pixels.
   const tighten = o.always ? "lut=y='clip((val-46)*1.3,0,255)'" : "lut=y='clip((val-28)*1.14,0,255)'";
   g.push(`[lk_m0]gblur=sigma=${o.always ? 0.7 : 0.6},scale=${W}:${H}:flags=bicubic,${tighten},fps=${fps}[lk_m]`);
-  g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
+  if (lock) {
+    // The cut-out goes into the picture's alpha first, so the crop that follows the head moves both as one. The alpha
+    // is pinned before the split: a split hands every branch one format, and the background's (no alpha) would win,
+    // making the person a solid picture over everything drawn behind it.
+    const crop = `crop=w=${lock.w}:h=${lock.h}:x=${quote(lock.x)}:y=${quote(lock.y)}:exact=1,scale=${W}:${H}:flags=bicubic,format=yuva420p`;
+    const bg = `format=yuv420p${o.bgGrade ? `,${o.bgGrade}` : ""}[lk_bg]`;
+    if (!lock.pad) g.push(`[lk_fg][lk_m]alphamerge,${crop},split=2[lk_bg0][lk_person]`, `[lk_bg0]${bg}`);
+    else {
+      // Held lower than it was shot: rows of fill above the picture, the colour of its top corners (6 times a second,
+      // so it follows the light); the cut-out gets as many empty rows. Then, as without them, the cut-out goes into
+      // the alpha and one crop moves both (a crop each would scale two pictures a frame). The fill fades into the
+      // picture's top on the background alone, after the crop (placed by the crop's own expressions), so the person,
+      // drawn from the same crop, keeps a clean head where it reaches into the fade.
+      const P = lock.pad;
+      const F = Math.max(2, Math.round((H * 0.1) / 2) * 2);
+      const T = Math.max(2, Math.round((H * 0.05) / 2) * 2);
+      const sx = W / lock.w;
+      const sy = H / lock.h;
+      // The fade at the size it's shown: as wide as the whole fill (a little more, as the overlay places it on even
+      // pixels), solid for a few rows over the fill's last ones (no gap at the seam), then easing to nothing.
+      const lip = 6;
+      const FW = Math.ceil((W * sx) / 2) * 2 + 4;
+      const FH = Math.ceil((F * sy) / 2) * 2 + lip;
+      g.push(
+        `[lk_fg]split=2[lk_pa][lk_cs]`,
+        `[lk_cs]fps=6,split=2[lk_c0][lk_c1]`,
+        `[lk_c0]crop=iw/4:${T}:0:0,scale=2:2:flags=area[lk_cl]`,
+        `[lk_c1]crop=iw/4:${T}:iw*3/4:0,scale=2:2:flags=area[lk_cr]`,
+        `[lk_cl][lk_cr]hstack=2,split=3[lk_c2][lk_c3][lk_c4]`,
+        `[lk_c2]scale=${W}:${P}:flags=bilinear[lk_fill]`,
+        `[lk_c3]scale=${FW}:${FH}:flags=bilinear,format=yuva420p[lk_fc]`,
+        // The fade's alpha made from the same stream, frame for frame with it: a source of its own outlasting the
+        // picture would hold the picture's last frame past the end.
+        `[lk_c4]scale=2:${FH},format=gray,geq=lum=${quote(`255*clip((${FH}-Y)/${FH - lip},0,1)`)},scale=${FW}:${FH}:flags=bilinear[lk_ramp]`,
+        `[lk_fc][lk_ramp]alphamerge[lk_fade]`,
+        `[lk_pa]pad=${W}:${H + P}:0:${P}[lk_va]`,
+        `[lk_va][lk_fill]overlay=0:0,format=yuva420p[lk_vb]`,
+        `[lk_m]pad=${W}:${H + P}:0:${P}:color=black[lk_mp]`,
+        `[lk_vb][lk_mp]alphamerge,${crop},split=2[lk_bg0][lk_person]`,
+        `[lk_bg0]format=yuv420p[lk_bg1]`,
+        `[lk_bg1][lk_fade]overlay=x=${quote(`-(${lock.x})*${sx.toFixed(5)}`)}:y=${quote(`(${P}-(${lock.y}))*${sy.toFixed(5)}-${lip}`)}:eval=frame${o.bgGrade ? `,${o.bgGrade}` : ""}[lk_bg]`,
+      );
+    }
+  } else g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
 
   let base = "[lk_bg]";
   if (sets.length) {
@@ -583,6 +724,8 @@ export function lookGraph(o: {
       const src = l.kind === "glow" ? `format=yuva420p,${held},trim=duration=${n3(len)}` : `trim=duration=${n3(len)},setpts=PTS-STARTPTS,format=rgba`;
       return `${l.label}${src}${fin}${fout},setpts=PTS+${n3(l.start)}/TB[${tag}]`;
     }
+    // The shade, drawn small, scaled back up to the frame (in the overlay's own format, so it's converted while small).
+    if (l.kind === "shade") return `${l.label}trim=duration=${n3(Math.max(0.05, until(l.end) - l.start))},setpts=PTS-STARTPTS+${n3(l.start)}/TB,format=yuva420p,scale=${W}:${H}:flags=bilinear[${tag}]`;
     // A beat's drawing runs on past its end (BEAT_TAIL), so one cut off by the edit's end has frames past it to keep.
     return `${l.label}trim=duration=${n3(Math.max(0.05, until(l.end) - l.start))},setpts=PTS-STARTPTS+${n3(l.start)}/TB,format=rgba[${tag}]`;
   };
@@ -607,7 +750,7 @@ export function joltZoom(times: number[]): string {
   if (!times.length) return "1";
   // max(…, 0) keeps every exponent finite: exp() of a large positive number is inf, and 0 x inf would be NaN.
   const bumps = times.map((tj) => `between(t,${n3(tj)},${n3(tj + 0.5)})*(1-exp(-50*max(t-${n3(tj)},0)))*exp(-9*max(t-${n3(tj)},0))`);
-  return `1+0.06*(${bumps.join("+")})`;
+  return `1+0.06*(${ffSum(bumps)})`;
 }
 
 /** The jolt as a filter on the finished W x H picture. */

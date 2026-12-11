@@ -1,3 +1,4 @@
+import { lockedHead } from "./head-lock";
 import { ICONS, guessIcon, type IconName } from "./icons";
 import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
@@ -12,6 +13,8 @@ import type { CaptionStyleId, EDL, Graphic, Word } from "./types";
  * turns those beats into its own designs and changes colour with each section, so something new lands every few
  * seconds:
  *
+ *  headline   a giant word behind the head on every phrase, the phrase's other words in thin type sliding in above
+ *             it as they're said, and the camera locked to the head (engine/head-lock.ts)
  *  depth      giant words behind the head, one per key phrase, the fill changing with each section
  *  slam       the same giant words slammed in hard, with a hit and a tiny camera jolt
  *  gold       one gold word behind the head per key phrase, with karaoke captions
@@ -41,8 +44,20 @@ export interface DesignInfo {
    * right for words behind the head but not for a new background, so those looks play the last render instead.
    */
   live: boolean;
-  /** The giant word's style (the Depth family). */
-  word?: "depth" | "slam" | "gold";
+  /** The giant word's style (the Depth family, and Headline). */
+  word?: "depth" | "slam" | "gold" | "headline";
+  /**
+   * The camera locked to the head, `zoom` times in (engine/head-lock.ts): the head stays where the words were laid out
+   * around it, at the size the zoom shows it.
+   */
+  lock?: { zoom: number };
+  /**
+   * The look shows every word said (Headline's thin line over each giant word), so the edit's own captions aren't
+   * drawn over it (lookSays), unless they're a translation.
+   */
+  says?: boolean;
+  /** A soft shadow around the head while a word is up, so the word reads against any background. */
+  shade?: boolean;
   /** A tiny camera jolt as each word lands. */
   jolt?: boolean;
   /** A new background (the person goes over it), one still per section's colour. */
@@ -63,9 +78,10 @@ export interface DesignInfo {
 const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"];
 
 export const DESIGN_INFO: Record<Design, DesignInfo> = {
-  depth: { label: "Depth word", blurb: "Giant words behind your head on every key phrase", caption: "bold", matte: "moments", handles: ALL, variants: 4, live: true, word: "depth" },
-  slam: { label: "Slam word", blurb: "Giant words slam in behind your head with a hit and a jolt", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: true, word: "slam", jolt: true },
-  gold: { label: "Gold word", blurb: "A gold word behind your head on every key phrase, karaoke captions", caption: "karaoke", matte: "moments", handles: ALL, variants: 4, live: true, word: "gold" },
+  headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: false, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true },
+  depth: { label: "Depth word", blurb: "Giant words behind your head on every key phrase", caption: "bold", matte: "moments", handles: ALL, variants: 4, live: true, word: "depth", shade: true },
+  slam: { label: "Slam word", blurb: "Giant words slam in behind your head with a hit and a jolt", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: true, word: "slam", jolt: true, shade: true },
+  gold: { label: "Gold word", blurb: "A gold word behind your head on every key phrase, karaoke captions", caption: "karaoke", matte: "moments", handles: ALL, variants: 4, live: true, word: "gold", shade: true },
   halo: { label: "Halo", blurb: "A glowing ring behind you; chips, cards and count-ups pop as you talk", caption: "neon", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.16:saturation=0.55:contrast=1.05,vignette=angle=PI/3.2" },
   studio: { label: "Studio", blurb: "A studio set behind you that changes each section, gold headings and glass cards", caption: "karaoke", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
@@ -90,7 +106,7 @@ export interface Beat {
   text: string;
   value?: string;
   /** list: each item and when it's said. */
-  items?: Array<{ text: string; at: number }>;
+  items?: Array<{ text: string; at: number; key?: boolean }>;
   icon?: IconName;
   /** The word drawn in the accent colour (lower case). */
   accent?: string;
@@ -124,9 +140,21 @@ export interface DesignData {
   look: Design;
   /**
    * "beats" = the beats (the preview draws them all on one page), "set" = one section's background, "loop" = one cycle
-   * of a section's loop, "glow" = the still glow under a section's loop (DesignInfo.glow).
+   * of a section's loop, "glow" = the still glow under a section's loop (DesignInfo.glow), "shade" = the shade alone
+   * (below), for the beats' whole stretch.
    */
-  part: "beats" | "set" | "loop" | "glow";
+  part: "beats" | "set" | "loop" | "glow" | "shade";
+  /**
+   * Draw the look's shade with its beats (DesignInfo.shade). An export draws it once, on its own (part "shade", at a
+   * quarter of the size: a soft gradient loses nothing), and leaves it out of the beats' drawings, whose frames it made
+   * big and slow to capture.
+   */
+  shade?: boolean;
+  /**
+   * Headline, export: one beat's giant word or its thin line alone. The line changes with every word said, the giant
+   * word only as it comes and goes, so drawn apart the giant word's big frames are captured far fewer times.
+   */
+  only?: "big" | "thin";
   /** set, loop and glow parts: the colour set to draw. */
   variant?: number;
   W: number;
@@ -148,7 +176,10 @@ const STOP = new Set(
   (
     "the a an and or but to of in on for with my your i you we is are was this that it how what why when do did be so just at by from all get got me our its it's not no " +
     "everything something nothing anything everyone someone always never really actually very much many more most thing things way ways " +
-    "changes change makes make made gets goes going will can could would should about into over than then there here"
+    "changes change makes make made gets goes going will can could would should about into over than then there here " +
+    "whatever whenever wherever however whoever because although though through without within also even ever before " +
+    "here's there's that's what's let's who's i'm you're we're they're " +
+    "see saw seen say said says think thought know knew want wanted need go went come came take took give gave put feel felt look first"
   ).split(" "),
 );
 const words = (t: string) =>
@@ -206,8 +237,188 @@ function sequence(beats: Beat[]): Beat[] {
 
 type RawBeat = Omit<Beat, "id" | "scene" | "variant" | "tone"> & { tone?: number };
 
-/** Every beat a look draws, from the edit's graphics (Depth word when no look is given). */
+/** Headline's phrases: a pause of a quarter second or more ends one, and so does a clause's end; each runs 1.2 to 3 s. */
+const PHRASE = { gap: 0.25, min: 1.2, max: 3, words: 7 };
+/** A clause's last word: its punctuation, and any closing quote or bracket after it. */
+const CLAUSE_END = /[.!?;:,।…]["'”’)\]]*$/;
+/** Words that lean on the next one, so a phrase shouldn't end on them ("the", "of", "my", "will"). */
+const LEANS = new Set(
+  "a an the of to in on at for with from by about into onto over under as and or but so than that if because my your his her its our their i we they he she is are was were am be been will would can could should have has had do does did very really just not no ever".split(" "),
+);
+/** Words that carry on from the one before, so a phrase shouldn't start on them ("you | will", "more | than"). */
+const CARRIES = new Set("is are was were am will would can could should have has had do does did than of".split(" "));
+
+/**
+ * The spoken words cut into Headline's phrases: one ends at a pause (a quarter second or more) or a clause's end (its
+ * punctuation). One that would run past 3 s or 7 words breaks early, a word to three before the limit if that keeps it
+ * from ending on a word that leans on the next ("…a full glass of | water"). One too short to read (under 1.2 s) joins
+ * the neighbour it sits closer to, when the two still fit.
+ */
+export function headlinePhrases(spoken: readonly Word[]): Word[][] {
+  const low = (w: Word) => bare(w.text).toLowerCase();
+  const out: Word[][] = [];
+  let cur: Word[] = [];
+  for (const w of spoken) {
+    const prev = cur[cur.length - 1];
+    if (prev && (w.start - prev.end >= PHRASE.gap || CLAUSE_END.test(prev.text))) {
+      out.push(cur);
+      cur = [];
+    } else if (prev && (w.end - cur[0]!.start > PHRASE.max || cur.length >= PHRASE.words)) {
+      const ok = (j: number) => !LEANS.has(low(cur[j - 1]!)) && !CARRIES.has(low(cur[j] ?? w));
+      let j = cur.length;
+      while (j > Math.max(2, cur.length - 3) && !ok(j)) j--;
+      if (!ok(j)) j = cur.length;
+      out.push(cur.slice(0, j));
+      cur = cur.slice(j);
+    }
+    cur.push(w);
+  }
+  if (cur.length) out.push(cur);
+  const len = (p: Word[]) => p[p.length - 1]!.end - p[0]!.start;
+  const fits = (p: Word[]) => len(p) <= PHRASE.max + 0.3 && p.length <= PHRASE.words + 2;
+  for (let i = 0; i < out.length; i++) {
+    const p = out[i]!;
+    if (len(p) >= PHRASE.min) continue;
+    const next = out[i + 1];
+    const prev = out[i - 1];
+    const toNext = next ? next[0]!.start - p[p.length - 1]!.end : Infinity;
+    const toPrev = prev ? p[0]!.start - prev[prev.length - 1]!.end : Infinity;
+    if (next && toNext <= toPrev && toNext < 0.6 && fits([...p, ...next])) {
+      out.splice(i, 2, [...p, ...next]);
+      i--;
+    } else if (prev && toPrev < 0.6 && fits([...prev, ...p])) {
+      out.splice(i - 1, 2, [...prev, ...p]);
+      i -= 2;
+    }
+  }
+  return out;
+}
+
+/** A spoken word as it's shown: its letters, numbers and money signs, without the punctuation around it. */
+const bare = (t: string) => t.replace(/^[^\p{L}\p{M}\p{N}$₹€£]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+
+/** Words the planner marked in the edit's graphics while a phrase is said (its numbers, emphasis words, key words). */
+function phraseHints(edl: EDL, a: number, b: number): Set<string> {
+  const out = new Set<string>();
+  for (const g of edl.graphics ?? []) {
+    if (g.end <= a || g.start >= b || g.type === "progress") continue;
+    const texts = g.type === "number" ? [g.value ?? ""] : g.type === "list" ? (g.items ?? []) : [g.type === "emphasis" ? (g.text ?? "") : keyWord((g.text ?? "").replace(NUMBERED, ""))];
+    for (const t of texts) for (const w of words(t)) if (clean(w)) out.add(clean(w));
+  }
+  return out;
+}
+
+/**
+ * The word of a phrase that goes giant: one the planner marked, else a number, else its strongest word (longer, and
+ * later: a phrase's stress falls near its end), and not the word the last phrase used.
+ */
+function phraseKey(p: Word[], hints: Set<string>, last: string): number {
+  let best = 0;
+  let top = -Infinity;
+  p.forEach((w, i) => {
+    const b = bare(w.text);
+    const c = clean(b);
+    if (!c) return;
+    let v = Math.min(10, c.length) + (6 * i) / Math.max(1, p.length - 1);
+    if (STOP.has(b.toLowerCase()) || (c.length < 3 && !/\d/.test(c))) v -= 20;
+    if (/\d/.test(c)) v += 10;
+    if (hints.has(c)) v += 40;
+    if (c === last) v -= 30;
+    if (v >= top) {
+      top = v;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/**
+ * The thin line over a giant word: the words that lead into it, which it finishes (it ends its phrase); when words
+ * follow it (too few or too weak to be a phrase of their own), the whole phrase, it among them, marked.
+ */
+function thinWords(p: Word[], k: number): NonNullable<Beat["items"]> {
+  const ends = k === p.length - 1;
+  return (ends ? p.slice(0, k) : p).flatMap((w, i) => {
+    const text = bare(w.text);
+    return text ? [{ text, at: w.start, ...(!ends && i === k ? { key: true } : {}) }] : [];
+  });
+}
+
+/**
+ * Headline's beats, from the spoken words rather than the planner's graphics: a giant word on every phrase, up a moment
+ * before it's said and on until the next one, with the phrase's other words (`items`, as they're said) over it.
+ */
+/**
+ * Words after a giant word become a phrase of their own when they hold a strong word and both parts stay on screen
+ * long enough to read (seconds, from each part's first word to the next part's; a shorter beat isn't drawn at all).
+ */
+const SPLIT_MIN = 0.7;
+const strongWord = (w: Word) => {
+  const b = bare(w.text);
+  const c = clean(b);
+  return Boolean(c) && !STOP.has(b.toLowerCase()) && (c.length >= 3 || /\d/.test(c));
+};
+
+/**
+ * Where a phrase breaks so the words after its giant word (k) go on to a phrase of their own: right after it, or up to
+ * SPLIT_MORE words later when the words up to it go by too fast to stand alone (a comma first, never after a word that
+ * leads into the next, like "the" or "of"). -1: no break, the words after it can't stand alone (no strong word, or
+ * too quick).
+ */
+function splitAfter(p: Word[], k: number): number {
+  const ok = (j: number) => {
+    const tail = p.slice(j + 1);
+    return tail.some(strongWord) && tail[0]!.start - p[0]!.start >= SPLIT_MIN && tail[tail.length - 1]!.end - tail[0]!.start >= SPLIT_MIN;
+  };
+  if (k + 1 < p.length && ok(k)) return k;
+  const later = Array.from({ length: Math.min(SPLIT_MORE, p.length - k - 2) }, (_, n) => k + 1 + n).filter((j) => !LEADS.has(clean(bare(p[j]!.text))) && ok(j));
+  return later.find((j) => /[,;:]$/.test(p[j]!.text.trim())) ?? later[0] ?? -1;
+}
+const SPLIT_MORE = 2;
+const LEADS = new Set("a an the to of and or but so in on at for with from by into my your our their his her its this that these those".split(" "));
+
+function headlineBeats(edl: EDL): Beat[] {
+  const D = edl.duration;
+  const queue = headlinePhrases((edl.words ?? []).filter((w) => w.end > 0 && w.start < D && bare(w.text)));
+  // Each phrase's giant word, and what's on screen with it. The giant word finishes what the thin line says, so the
+  // words after it go on to a phrase (and a giant word) of their own when they can stand alone: "AND STEP OUTSIDE FOR
+  // 10", then "MINUTES OF SUNLIGHT". When the words up to the giant word go by too fast to stand alone, the break moves
+  // a word or two on (at a comma when there's one): "YOU WILL NOT MISS IT," then "AND IN ONE YEAR". Every word said is
+  // on screen once, in the thin line or giant.
+  const shown: Array<{ p: Word[]; k: number }> = [];
+  let last = "";
+  for (let i = 0; i < queue.length; i++) {
+    const p = queue[i]!;
+    const k = phraseKey(p, phraseHints(edl, p[0]!.start, p[p.length - 1]!.end), last);
+    const at = splitAfter(p, k);
+    if (at >= 0) queue.splice(i + 1, 0, p.slice(at + 1));
+    shown.push({ p: at >= 0 ? p.slice(0, at + 1) : p, k });
+    last = clean(bare(p[k]!.text));
+  }
+  const raw: RawBeat[] = [];
+  shown.forEach(({ p, k }, i) => {
+    const text = bare(p[k]!.text).toUpperCase();
+    if (!text) return;
+    const a = p[0]!.start;
+    const b = p[p.length - 1]!.end;
+    const next = shown[i + 1];
+    const start = Math.max(0, a - 0.08);
+    // On until just before the next phrase's word comes in, and at most 0.7 s past its own last word.
+    const end = Math.min(D, b + 0.7, next ? next.p[0]!.start - 0.14 : Infinity);
+    raw.push({ kind: "big", z: "behind", slot: "behind", text, start, end, items: thinWords(p, k), tone: raw.length });
+  });
+  return sequence(raw.map((b, i) => ({ ...b, id: 0, scene: 0, variant: 0, tone: b.tone ?? i }) as Beat)).map((b, id) => ({ ...b, id }));
+}
+
+/**
+ * Every beat a look draws, from the edit's graphics (Depth word when no look is given). Headline's come from the words
+ * said; with nothing said, from the graphics like the other word looks.
+ */
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
+  if (look === "headline") {
+    const phrases = headlineBeats(edl);
+    if (phrases.length) return phrases;
+  }
   const spoken: Word[] = edl.words ?? [];
   const D = edl.duration;
   const raw: RawBeat[] = [];
@@ -335,9 +546,17 @@ export function sceneAt(scenes: Scene[], t: number): number {
   return k;
 }
 
+/**
+ * The look on the edit shows every word said itself (Headline), so its captions aren't drawn: unless they're a
+ * translation, which the look's words (as said) don't replace.
+ */
+export function lookSays(edl: Pick<EDL, "design" | "captions" | "words">): boolean {
+  return Boolean(edl.design && isDesign(edl.design) && DESIGN_INFO[edl.design].says && edl.words?.length && !edl.captions?.language);
+}
+
 /** Where the captions sit, as fractions of the height (engine/captions.ts places them), or null when they're off. */
 export function captionBand(edl: EDL): { top: number; bottom: number } | null {
-  if (!edl.captions?.enabled) return null;
+  if (!edl.captions?.enabled || lookSays(edl)) return null;
   const pos = edl.captions.position ?? "bottom";
   const wide = edl.width > edl.height;
   if (pos === "top") return { top: 0.1, bottom: 0.3 };
@@ -421,10 +640,14 @@ function fitHead(beats: Beat[], look: Design, tight: (b: Beat) => boolean): Beat
  * while it's up.
  */
 export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: HeadSample[] = [], step?: number): DesignData {
-  const h = head ?? DEFAULT_HEAD;
-  const during = (b: Beat) => headDuring(heads, b.start, b.end, step) ?? h;
+  // A camera locked to the head keeps it where lockFrame holds it the whole time, at the zoom's size (look.ts locks it
+  // only when a head was found).
+  const lock = head ? DESIGN_INFO[look].lock : undefined;
+  const h = lock && head ? lockedHead(head, lock.zoom, edl.width, edl.height) : (head ?? DEFAULT_HEAD);
+  const during = (b: Beat) => (lock ? h : (headDuring(heads, b.start, b.end, step) ?? h));
   const all = designBeats(edl, look);
   const scenes = designScenes(edl.words ?? [], edl.duration, look, all).map((s) => {
+    if (lock) return s;
     const inside = heads.filter((x) => x.t >= s.start && x.t < s.end);
     return inside.length ? { ...s, head: medianHead(inside) } : s;
   });
@@ -434,7 +657,7 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
   });
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
-  return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions: captionBand(edl), icons };
+  return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions: captionBand(edl), icons, shade: Boolean(DESIGN_INFO[look].shade) };
 }
 
 /** Where the person needs cutting out (seconds): while a beat is behind them, gaps under a second merged. */
@@ -492,6 +715,12 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"
         if (look === "slam") ev.push({ t: b.start + SLAM_LAND - 0.04, kind: "impact", intensity: "hard", priority: 3, why: `slammed word ${b.text}` });
         else if (look === "gold") ev.push({ t: b.start, kind: "shine", intensity: "medium", why: `gold word ${b.text}` });
         else if (look === "depth") ev.push({ t: b.start, kind: "impact", intensity: "medium", why: `giant word ${b.text}` });
+        else if (look === "headline") {
+          // A soft whoosh as each word comes in, and a low hit under the first word of each section.
+          const first = !beats.some((o) => o.scene === b.scene && o.start < b.start - 1e-6);
+          ev.push({ t: b.start, kind: "whoosh", intensity: "soft", gain: first ? 0.85 : 0.32, why: `giant word ${b.text}` });
+          if (first) ev.push({ t: b.start + 0.03, kind: "boom", intensity: "soft", priority: 3, why: `new section: ${b.text}` });
+        }
         else ev.push({ t: b.start, kind: look === "ribbon" ? "impact" : "boom", intensity: look === "ribbon" ? "medium" : "soft", why: `giant word ${b.text}` });
         break;
       case "number":
@@ -535,7 +764,8 @@ export function lookMenu(): string {
  * "text behind me", "no look"), or null. Word looks go first, so "gold words behind me" is Gold word.
  */
 const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
-  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|(slam|gold|depth) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
+  ["headline", /\bheadline (look|style|edit|template|design)\b/],
   ["slam", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
   ["gold", /\bgold(en)? (words?|text|titles?)\b|\bgold (word |words )?(look|style)\b/],
   ["depth", /\b(text|words?|titles?) behind (me|my head|the (speaker|person|head)|you|your head|him|her|them)\b|\bdepth (words?|look|text|effect|style)\b/],

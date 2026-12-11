@@ -1,5 +1,6 @@
 import { canvasFor, dialogue, escapeText, EVENT_FORMAT, inlineColor, STYLE_FORMAT, styleLine } from "./ass";
 import { CAPTION_STYLES } from "./captionStyles";
+import { lookSays } from "./design";
 import { assSizeFactor, fontName, hasBundledFont, styleFont } from "./fonts";
 import type { SubjectBox } from "./cutout";
 import { graphicsEvents, graphicsStyles } from "./graphics";
@@ -110,7 +111,8 @@ export function buildAss(edl: EDL, words: Word[], extras: { introBox?: SubjectBo
     EVENT_FORMAT,
   ];
 
-  if (edl.captions.enabled && words.length) {
+  // A look that shows every word itself (Headline) has no captions over it.
+  if (edl.captions.enabled && words.length && !lookSays(edl)) {
     const highlight = cap.highlight.toUpperCase() !== cap.color.toUpperCase();
     const glow = cap.glow ? `\\blur${cap.glow}` : "";
     // Key words (numbers, names, the point of the sentence) stay in the style's second colour, a touch bigger.

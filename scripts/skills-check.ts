@@ -24,8 +24,9 @@ import { instantEdit } from "../engine/instant";
 import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } from "../engine/qc";
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
-import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
-import { joltFilter, layerInputArgs, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
+import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design, type DesignData } from "../engine/design";
+import { headLock, lockedHead, softLimit } from "../engine/head-lock";
+import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { FORMATS } from "../lib/formats";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
@@ -58,7 +59,7 @@ import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
-import { ffExpr } from "../engine/ffexpr";
+import { ffExpr, ffSum, quote } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
 import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
@@ -1161,6 +1162,104 @@ await test("looks.html", async () => {
   return `drew ${stats!.captured} of ${stats!.frames} frames of a giant word (${w}x${h}, rows from y ${stats!.y})`;
 });
 
+/** A look's layers stacked by the final pass's graph over grey (no one cut out), as grey frames. */
+async function stackGray(layers: LookLayer[], name: string, W: number, H: number, fps: number, D: number): Promise<Buffer> {
+  const { graph, out } = lookGraph({ video: "[0:v]", matte: "[1:v]", layers: layers.map((l, i) => ({ ...l, label: `[${i + 2}:v]` })), width: W, height: H, fps, duration: D });
+  const raw = path.join(dir, `${name}.gray`);
+  await ffmpeg([
+    "-v", "error", "-y",
+    "-f", "lavfi", "-i", `color=c=0x8a8a8a:s=${W}x${H}:r=${fps}:d=${D}`,
+    "-f", "lavfi", "-i", `color=c=black:s=${Math.round(W / 4)}x${Math.round(H / 4)}:r=${fps}:d=${D}`,
+    ...layers.flatMap((l) => layerInputArgs(l, dir)),
+    "-filter_complex", `${graph.join(";")};${out}format=gray[v]`, "-map", "[v]", "-frames:v", String(Math.round(D * fps)), "-f", "rawvideo", raw,
+  ], { cwd: dir });
+  return readFileSync(raw);
+}
+
+/** How far apart frame f of two stacks is: the share of pixels more than 3 levels apart, and the largest gap. */
+function grayApart(a: Buffer, b: Buffer, size: number, f: number): { off: number; most: number } {
+  const x = a.subarray(f * size, (f + 1) * size), y = b.subarray(f * size, (f + 1) * size);
+  let off = 0, most = 0;
+  for (let i = 0; i < x.length; i++) {
+    const d = Math.abs(x[i]! - y[i]!);
+    if (d > 3) off++;
+    if (d > most) most = d;
+  }
+  return { off: off / x.length, most };
+}
+
+await test("looks.shade", async () => {
+  // The shade under the words is drawn once, at a quarter of the size, and left out of the words' drawings (where it
+  // made every frame big and slow to capture). Stacked by the final pass's graph, it has to look as it did when every
+  // word drew its own: the same picture within a level or two, the shade there while the word is up and gone after.
+  const W = 540, H = 960, fps = 10, D = 2;
+  const tiny = { ...(edl as EDL), width: W, height: H, duration: D, graphics: [{ type: "callout", start: 0, end: 1.2, text: "Morning light" }] as Graphic[] };
+  const plan = designData(tiny, "depth", null);
+  const { drawings, beats, shade } = lookDrawings(plan, "depth", { width: W, height: H, fps });
+  const shadeJob = drawings.find((d) => d.name === shade)?.job;
+  assert(shade && shadeJob && shadeJob.width === W / 4 && shadeJob.height === H / 4, `expected the shade drawn at a quarter of the size, got ${shadeJob?.width}x${shadeJob?.height}`);
+  const beatJobs = drawings.filter((d) => d.name.startsWith("look-beat-"));
+  assert(beatJobs.length === beats.length && beatJobs.every((d) => d.job.content.comp === "design" && d.job.content.data.shade === false), "the words' drawings should leave the shade out");
+  const drawn = [...beatJobs, drawings.find((d) => d.name === shade)!].map((d) => ({ ...d.job, out: path.join(dir, `shade-${d.name}.mov`) }));
+  // The way it was: the word drawing its own shade.
+  const old = beatJobs.map((d) => ({ ...d.job, content: { ...d.job.content, data: { ...(d.job.content as { data: typeof plan }).data, shade: true } }, out: path.join(dir, `shade-old-${d.name}.mov`) }));
+  const stats = await renderLayers([...drawn, ...old]);
+  const beatLayer = (i: number, file: string): LookLayer => ({ kind: "beat", z: "behind", file, y: stats[i]!.y, start: beats[i % beats.length]!.beat.start, end: Math.min(D, beats[i % beats.length]!.beat.start + beats[i % beats.length]!.len) });
+  const now: LookLayer[] = [{ kind: "shade", z: "behind", file: drawn[drawn.length - 1]!.out, y: 0, start: 0, end: D }, ...beatJobs.map((_, i) => beatLayer(i, drawn[i]!.out))];
+  const was: LookLayer[] = old.map((j, i) => beatLayer(drawn.length + i, j.out));
+  const [a, b] = [await stackGray(now, "shade-now", W, H, fps, D), await stackGray(was, "shade-was", W, H, fps, D)];
+  assert(a.length === D * fps * W * H && b.length === a.length, `expected ${D * fps} frames, got ${a.length / (W * H)} and ${b.length / (W * H)}`);
+  const frame = (px: Buffer, f: number) => px.subarray(f * W * H, (f + 1) * W * H);
+  const hx = Math.round(plan.head.x * W), hy = Math.round(Math.min(0.95, plan.head.y + 0.12) * H);
+  const under = (px: Buffer, f: number) => frame(px, f)[hy * W + hx]!;
+  const grey = 0x8a;
+  for (const f of [2, 4, 8, 13, 19]) {
+    const g = grayApart(a, b, W * H, f);
+    assert(g.off < 0.004, `frame ${f}: ${(g.off * 100).toFixed(2)}% of the picture differs by more than 3 levels from a word drawing its own shade (at most ${g.most})`);
+  }
+  const held = grey - under(a, 8);
+  assert(held > 12, `the shade should darken the picture under the head while the word is up: ${under(a, 8)} against ${grey}`);
+  assert(Math.abs(under(a, 19) - grey) <= 1, `the shade should be gone once the word is: ${under(a, 19)} against ${grey}`);
+  const sizes = (jobs: Array<{ out: string }>) => jobs.reduce((s, j) => s + statSync(j.out).size, 0);
+  const smaller = sizes(old) / sizes(drawn.slice(0, -1));
+  return `the shade drawn at ${shadeJob!.width}x${shadeJob!.height} (${stats[drawn.length - 1]!.captured} of ${stats[drawn.length - 1]!.frames} frames captured), ${held} levels deep under the head while the word is up, within 3 levels of the old way; the word's drawing ${smaller.toFixed(1)}x smaller without it`;
+});
+
+await test("looks.thin", async () => {
+  // Headline draws each phrase's giant word and its thin line apart: the line changes with every word said, the giant
+  // word only as it comes and goes, so its big frames are captured far fewer times. Stacked, the two must look as they
+  // did drawn together.
+  const W = 540, H = 960, fps = 10, D = 4.6;
+  const said = (text: string, from: number) => text.split(" ").map((w, i) => ({ text: w, start: from + i * 0.3, end: from + i * 0.3 + 0.24, assetId: "a1", src: from + i * 0.3 }));
+  const talk = { ...lookTalk(W, H), words: [...said("Most people quit way too early.", 0.2), ...said("So keep posting every single day.", 2.5)], duration: D, graphics: [] as Graphic[] };
+  const plan = designData(talk, "headline", null);
+  const { drawings, beats } = lookDrawings(plan, "headline", { width: W, height: H, fps });
+  const jobOf = new Map(drawings.map((d) => [d.name, d.job]));
+  const only = (name: string) => { const j = jobOf.get(name)!; return j.content.comp === "design" ? j.content.data.only : undefined; };
+  assert(plan.beats.length === 2 && beats.length === 4 && beats.map((b) => only(b.name)).join(",") === "big,thin,big,thin", `each phrase drawn as its giant word, then its thin line: ${beats.map((b) => only(b.name)).join(",")}`);
+  const apart = beats.map((b) => ({ ...jobOf.get(b.name)!, out: path.join(dir, `thin-${b.name}.mov`) }));
+  const together = beats.filter((b) => only(b.name) === "big").map((b) => {
+    const j = jobOf.get(b.name)!;
+    const data: DesignData = { ...(j.content as { data: DesignData }).data, only: undefined };
+    return { ...j, content: { comp: "design" as const, look: "headline", data }, out: path.join(dir, `thin-both-${b.name}.mov`) };
+  });
+  const stats = await renderLayers([...apart, ...together]);
+  const layer = (b: (typeof beats)[number], file: string, y: number): LookLayer => ({ kind: "beat", z: "behind", file, y, start: b.beat.start, end: Math.min(D, b.beat.start + b.len) });
+  const a = await stackGray(beats.map((b, i) => layer(b, apart[i]!.out, stats[i]!.y)), "thin-apart", W, H, fps, D);
+  const bigs = beats.filter((b) => only(b.name) === "big");
+  const b = await stackGray(bigs.map((x, i) => layer(x, together[i]!.out, stats[apart.length + i]!.y)), "thin-together", W, H, fps, D);
+  for (let f = 0; f < D * fps; f += 3) {
+    const g = grayApart(a, b, W * H, f);
+    assert(g.off < 0.002, `frame ${f}: ${(g.off * 100).toFixed(2)}% of the picture differs by more than 3 levels from the two drawn together (at most ${g.most})`);
+  }
+  const captured = (k: "big" | "thin") => beats.reduce((s, x, i) => s + (only(x.name) === k ? stats[i]!.captured : 0), 0);
+  const both = stats.slice(apart.length).reduce((s, x) => s + x.captured, 0);
+  const rows = (k: "big" | "thin") => Math.max(...beats.map((x, i) => (only(x.name) === k ? Number(execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", apart[i]!.out], { encoding: "utf8" }).trim()) : 0)));
+  assert(captured("big") < both * 0.7, `the giant words alone should be captured far fewer times than with their lines: ${captured("big")} against ${both}`);
+  assert(rows("thin") < H * 0.2, `a thin line alone should be a short strip, got ${rows("thin")} rows`);
+  return `stacked like the two drawn together; giant words captured ${captured("big")} times (${both} with their lines), thin lines ${captured("thin")} times in strips of ${rows("thin")} rows`;
+});
+
 await test("looks.stack", async () => {
   // The look's layers stacked by FFmpeg as the final pass does: a section's still glow (one picture, held) and its loop
   // (repeated) over the footage, each only in its section and faded at its edges, the person (no one, here) on top.
@@ -1230,12 +1329,116 @@ await test("looks.timing", async () => {
   return `${frames} frames, the person one frame of footage per frame (shades ${shade[0]} to ${shade[frames - 1]}); the loop on the last frame (${square(frames - 1)})`;
 });
 
+await test("looks.lock", async () => {
+  // Headline's phrases come from what's said: a pause or a clause's end closes one, none runs past 3 s, and the giant
+  // word is the one the planner marked, else a number, else the strongest word late in the phrase.
+  const said = (text: string, from: number) => text.split(" ").map((w, i) => ({ text: w, start: from + i * 0.32, end: from + i * 0.32 + 0.26, assetId: "a1", src: from + i * 0.32 }));
+  const words = [...said("So, here's the thing.", 0.2), ...said("Most people quit way too early", 1.9), ...said("I made $10,000 last month by", 4.2), ...said("posting every single day for ninety days straight", 6.12)];
+  const phrases = headlinePhrases(words).map((p) => p.map((w) => w.text).join(" "));
+  // A long run breaks before the 7-word limit where it doesn't leave a word leaning on the next ("…month by | posting").
+  const want = ["So, here's the thing.", "Most people quit way too early", "I made $10,000 last month by posting", "every single day for ninety days straight"];
+  assert(phrases.join(" | ") === want.join(" | "), `phrases: ${phrases.join(" | ")}`);
+  const talk = { ...lookTalk(1080, 1920), words, duration: 9, graphics: [{ type: "emphasis", start: 6.5, end: 8, text: "ninety" }] as Graphic[] };
+  const beats = designBeats(talk, "headline");
+  const shown = beats.map((b) => `${(b.items ?? []).map((i) => (i.key ? `[${i.text}]` : i.text)).join(" ")} / ${b.text}`);
+  // The giant word finishes its thin line: words after it that can stand alone (a strong word, long enough to read)
+  // become the next phrase; a short tail stays, the whole phrase in the thin line with the giant word marked.
+  assert(beats.length === 5 && beats.every((b) => b.kind === "big" && b.z === "behind"), `one giant word a phrase: ${shown.join(", ")}`);
+  assert(shown[2] === "I made / $10,000" && shown[3] === "last month by / POSTING", `the number, then the words after it on their own: ${shown.join(", ")}`);
+  assert(shown[4] === "every single day for [ninety] days straight / NINETY", `the planner's word, its short tail kept: ${shown.join(", ")}`);
+  assert(beats.every((b, i) => i === 0 || b.start >= beats[i - 1]!.end), "two giant words overlap");
+  // Every word said is on screen once (so Headline needs no captions), and the captions step leaves them off.
+  const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}$']/gu, "");
+  const onScreen = beats.flatMap((b) => (b.items?.some((i) => i.key) ? b.items.map((i) => i.text) : [...(b.items ?? []).map((i) => i.text), b.text]));
+  assert(onScreen.map(norm).join(" ") === words.map((w) => norm(w.text)).join(" "), `every word once: ${onScreen.join(" ")}`);
+  // When the words up to the giant word go by too fast to stand alone, the break moves on a word, to the comma.
+  const quick = ([["You", 0.2, 0.25], ["will", 0.25, 0.42], ["not", 0.42, 0.62], ["miss", 0.62, 0.84], ["it,", 0.84, 1.2], ["and", 1.2, 1.6], ["in", 1.6, 1.78], ["one", 1.78, 1.94], ["year", 1.94, 2.16]] as const).map(([text, start, end]) => ({ text, start, end, assetId: "a1", src: start }));
+  const moved = designBeats({ ...talk, words: quick, duration: 3, graphics: [{ type: "emphasis", start: 0.6, end: 0.9, text: "miss" }] as Graphic[] }, "headline");
+  const movedShown = moved.map((b) => `${(b.items ?? []).map((i) => (i.key ? `[${i.text}]` : i.text)).join(" ")} / ${b.text}`).join(", ");
+  assert(movedShown === "You will not [miss] it / MISS, and in one / YEAR", `the break moved on to the comma: ${movedShown}`);
+  const capped = { ...talk, design: "headline" as const, captions: { ...talk.captions, enabled: true } };
+  assert(lookSays(capped) && !lookSays({ ...capped, design: "depth" }) && !lookSays({ ...capped, captions: { ...capped.captions, language: "es" } }), "Headline should replace the captions (but not a translation)");
+
+  // Then the camera locked to the head, on a 3 s shot cut halfway (to a framing 8 px to the right), the head drifting
+  // 10 px across. The cut-out is the same picture at 15 frames a second and half the size, its edges soft, as a real
+  // one is.
+  const W = 96, H = 160, fps = 30, secs = 3;
+  const left = "if(lt(t,1.5),30,38)+10*t/3";
+  const square = (bg: string, fmt: string, top: number) =>
+    `color=c=${bg}:s=${W}x${H}:r=${fps}:d=${secs}[bg];color=c=white:s=16x16:r=${fps}:d=${secs}[sq];[bg][sq]overlay=x='${left}':y=${top},format=${fmt}`;
+  const shoot = async (top: number, name: string) => {
+    const person = square("gray", "yuv420p", top);
+    const cutout = `${square("black", "gray", top)},fps=15,scale=48:80:flags=area`;
+    const matteRaw = path.join(dir, `${name}-matte.gray`);
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", cutout, "-f", "rawvideo", "-pix_fmt", "gray", matteRaw]);
+    const mb = readFileSync(matteRaw);
+    const heads = Array.from({ length: mb.length / (48 * 80) }, (_, k) => lockPoint(mb.subarray(k * 48 * 80, (k + 1) * 48 * 80), 48, 80));
+    assert(heads.length === 15 * secs && heads.every(Boolean), `the head in every frame of the cut-out (${heads.filter(Boolean).length} of ${heads.length})`);
+    // Where it usually is: across, a spot this test picks; up and down, where it was found.
+    const head = { ...heads[0]!, x: 32 / 68 };
+    const lock = headLock(heads, { fps: 15, width: W, height: H, zoom: 1.4, head, cuts: [1.5] });
+    const { graph, out } = lookGraph({ video: "[0:v]", matte: "[1:v]", layers: [], lock, width: W, height: H, fps, duration: secs });
+    const raw = path.join(dir, `${name}.rgb`);
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", person, "-f", "lavfi", "-i", cutout, "-filter_complex", `${graph.join(";")};${out}format=rgb24[v]`, "-map", "[v]", "-f", "rawvideo", raw], { cwd: dir });
+    const px = readFileSync(raw);
+    const frames = px.length / (W * H * 3);
+    assert(frames === fps * secs, `expected ${fps * secs} frames, got ${frames}`);
+    // The white square on screen each frame: its centre across, and its top.
+    const spots = Array.from({ length: frames }, (_, f) => {
+      let sx = 0, n = 0, top = H;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (px[(f * W * H + y * W + x) * 3]! > 200) (sx += x), n++, (top = Math.min(top, y));
+      return { x: n ? sx / n : NaN, top };
+    });
+    // The person is drawn with the cut-out as its alpha, so what a look draws behind it shows around it (a solid
+    // person would cover every word behind it).
+    const alphaRaw = path.join(dir, `${name}-alpha.gray`);
+    const parts = `${graph.filter((l) => !l.includes("[lk_comp]")).join(";")};[lk_person]alphaextract[a];[lk_bg]nullsink`;
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", person, "-f", "lavfi", "-i", cutout, "-filter_complex", parts, "-map", "[a]", "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", alphaRaw], { cwd: dir });
+    const al = readFileSync(alphaRaw);
+    const inside = al[Math.round(spots[0]!.top + 10) * W + Math.round(spots[0]!.x)]!;
+    const around = Math.max(al[2 * W + 2]!, al[(H - 3) * W + W - 3]!, al[(H >> 1) * W + 2]!);
+    assert(inside > 200 && around < 30, `the person should carry the cut-out as its alpha (${inside} on the head, ${around} around it)`);
+    return { lock, head, px, spots, shown: lockedHead(head, 1.4, W, H) };
+  };
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+
+  const held = await shoot(40, "lock");
+  assert(held.lock.w === 68 && held.lock.h === 114 && held.lock.pad === 0, `the crop is ${held.lock.w}x${held.lock.h} on ${held.lock.pad} rows of fill`);
+  // Held still, near where it's meant to be (most of the way: the camera takes up 90% of a drift). The crop moves in whole
+  // pixels, and so does the square drawn here: a step of 1.4 px each at this zoom (1.1 px of a 1080-wide edit at
+  // Headline's).
+  const xs = held.spots.map((p) => p.x);
+  const swing = Math.max(...xs) - Math.min(...xs);
+  const target = held.head.x * W;
+  assert(xs.every(Number.isFinite) && swing <= 6 && Math.abs(mean(xs) - target) <= 2.5, `the head should stay at x ${target.toFixed(1)}: ${xs.map((x) => x.toFixed(1)).join(" ")}`);
+  const tops = held.spots.map((p) => p.top);
+  assert(Math.abs(mean(tops) - held.shown.top! * H) <= 3, `the head's top should be where the words expect it (${(held.shown.top! * H).toFixed(1)}), not ${mean(tops).toFixed(1)}`);
+  // The crop jumps on the cut's first frame and glides everywhere else.
+  const X = ffExpr(held.lock.x);
+  const steps = Array.from({ length: fps * secs - 1 }, (_, f) => X({ t: (f + 1) / fps }) - X({ t: f / fps }));
+  const onCut = steps[fps * 1.5 - 1]!;
+  const elsewhere = Math.max(...steps.filter((_, f) => f !== fps * 1.5 - 1).map(Math.abs));
+  assert(onCut > 5 && elsewhere < 1, `the crop should jump on the cut (${onCut.toFixed(1)} px) and glide elsewhere (at most ${elsewhere.toFixed(2)} px a frame)`);
+
+  // A head shot near the top of the frame (a selfie held high) is held lower, on fill above the picture, so a giant
+  // word has room above it: the head's top where the words expect it, the fill the colour of the picture's top.
+  const high = await shoot(6, "lock-high");
+  assert(high.lock.pad > 0 && high.shown.top! >= 0.155, `a head near the top should be held lower (${high.lock.pad} rows of fill, its top at ${high.shown.top!.toFixed(3)})`);
+  const highTops = high.spots.map((p) => p.top);
+  assert(Math.abs(mean(highTops) - high.shown.top! * H) <= 3, `the raised head's top should be where the words expect it (${(high.shown.top! * H).toFixed(1)}), not ${mean(highTops).toFixed(1)}`);
+  const row0 = Array.from({ length: W }, (_, x) => high.px[x * 3]!);
+  assert(row0.every((v) => Math.abs(v - 128) < 14), `the fill above the picture should match its top (grey), got ${Math.min(...row0)}..${Math.max(...row0)}`);
+  assert(softLimit(50, 100) === 50 && softLimit(-80, 100) > 0 && softLimit(-80, 100) < 4 && softLimit(180, 100) < 100 && softLimit(180, 100) > 96, "the crop should ease into the picture's edges, never past them");
+  return `${beats.length} giant words (${beats.map((b) => b.text).join(" ")}), every word on screen once; through a drift and a cut the head held within ${swing.toFixed(1)} px, the crop jumping on the cut; a head near the top held ${Math.round((high.shown.top! - (high.head.top ?? 0)) * H)} px lower on ${high.lock.pad} rows of fill`;
+});
+
 /*
  * One test per designed look (Depth word is looks.layers and looks.chrome): what it makes of a 20-second talk with
  * captions, for a medium shot and for a tight close-up (pure); its format card and the chat phrase that asks for it;
  * then its first beat and its background or loop drawn in Chrome at half size, as prepareLook draws them.
  */
 const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
+  headline: ["big"],
   slam: ["big"],
   gold: ["big"],
   halo: ["title", "chip", "number", "list"],
@@ -1333,6 +1536,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");
   return `${kindsLine}; ${plan.scenes.length} sections, ${sfx.length} sounds${jolts.length ? `, ${jolts.length} jolts` : ""}; drew ${stats.reduce((t, x) => t + x.captured, 0)} frames`;
 }
+await test("looks.headline", () => lookCheck("headline"));
 await test("looks.slam", () => lookCheck("slam"));
 await test("looks.gold", () => lookCheck("gold"));
 await test("looks.halo", () => lookCheck("halo"));
@@ -1705,7 +1909,7 @@ await test("storage.links", async () => {
   }
   return "read links stay the same through each stretch (a 6-hour link lasts 6 to 12 hours), so polling never reloads the player";
 });
-await test("reframe.follow", () => {
+await test("reframe.follow", async () => {
   // The camera operator: still while the person sways, a calm move when they really go somewhere.
   const sway = Array.from({ length: 12 }, (_, k) => [k / 2, 0.5 + (k % 2 ? 0.02 : -0.02)] as [number, number | null]);
   const still = cameraPath(sway, 0.04, 0.3)!;
@@ -1749,7 +1953,18 @@ await test("reframe.follow", () => {
   assert(tracked({ in: 10, out: 12, track }) && !tracked({ in: 10, out: 14, track }), "a track covers its shot, not footage past it");
   const piece = shotPath(track, { in: 10, out: 12 })!;
   assert(piece[0]![0] <= 10 && piece[piece.length - 1]![0] >= 12, "a shot's path should cover its footage");
-  return "the crop follows the speaker like a camera operator, the same in the export and the preview";
+  // 40 s of a speaker swaying: well over a hundred pieces, still one expression FFmpeg reads (FFmpeg 9 refuses a flat
+  // sum past about a hundred terms; ffSum groups them) and the preview follows.
+  const swaying: Array<[number, number]> = Array.from({ length: 161 }, (_, k) => [10 + k / 4, 0.5 + 0.1 * Math.sin(k / 5)]);
+  const long = shotFraming({ ...shot, out: 50, track: swaying }, wide, 1080, 1920).move!.expr;
+  const longEdge = (t: number) => Math.min(Math.max(trackAt(swaying, 10 + t) * 1920 - 304, 0), 1920 - 608);
+  for (const t of [3.1, 17.4, 26.3, 37.9]) assert(Math.abs(ffExpr(long)({ t }) - longEdge(t)) < 1, `a long shot's crop should follow the track at ${t} s`);
+  const pieces = (long.match(/clip\(/g) ?? []).length;
+  assert(pieces > 110, `40 s of swaying should need over a hundred pieces (got ${pieces})`);
+  await ffmpeg(["-v", "error", "-f", "lavfi", "-i", "color=s=1920x1080:r=5:d=0.4", "-vf", `crop=w=608:h=1080:x=${quote(long)}:y=0:exact=1`, "-f", "null", "-"]);
+  const flat = Array.from({ length: 300 }, (_, i) => `${i % 3 ? "+" : "-"}${(i % 7) + 1}*clip(t-${i / 10},0,0.1)`);
+  assert(ffSum([]) === "0" && Math.abs(ffExpr(ffSum(flat))({ t: 17.33 }) - ffExpr(flat.join(""))({ t: 17.33 })) < 1e-9, "a grouped sum should add up the same");
+  return `the crop follows the speaker like a camera operator, the same in the export and the preview (40 s of swaying: ${pieces} pieces, one expression)`;
 });
 await test("captions.languages", () => {
   // A Hindi talk: the planner's picks colour words and pop emojis whatever the language; without them the rules still

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { withJob } from "./abort";
 import { analyzeHeuristic } from "./analyze-heuristic";
 import { config } from "./config";
+import { ffSum } from "./ffexpr";
 import { ffmpeg } from "./ffmpeg";
 import { PROXY_FPS } from "./ingest";
 import type { Asset, ClipAnalysis, Segment, Usage } from "./types";
@@ -56,7 +57,7 @@ export async function contactSheets(asset: Asset, proxy: string, times: number[]
   // Close to the proxy's own size (640 px on the long side), so faces and small subjects stay readable.
   const [tw, th] = portrait ? [320, 568] : [480, 270];
   // Exactly one proxy frame per time (the proxy runs at a fixed rate, so frame n is at n / PROXY_FPS seconds).
-  const pick = [...new Set(times.map((t) => Math.round(t * PROXY_FPS)))].map((n) => `eq(n,${n})`).join("+");
+  const pick = ffSum([...new Set(times.map((t) => Math.round(t * PROXY_FPS)))].map((n) => `eq(n,${n})`));
   // Numbers on the tiles, when a bundled font can be reached by a relative path (no drive letter to escape).
   const font = path.join(config.fontsDir, "Poppins-Bold.ttf");
   const rel = path.relative(dir, font).replace(/\\/g, "/");

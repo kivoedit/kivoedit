@@ -1,4 +1,4 @@
-import { ffExpr, quote as expr } from "./ffexpr";
+import { ffExpr, ffSum, quote as expr } from "./ffexpr";
 import { shotDuration, VELOCITY, type Shot } from "./types";
 
 /**
@@ -87,7 +87,7 @@ const FOLLOW_TOLERANCE = 0.3;
 /**
  * The crop following the speaker: its edge along the axis the crop can move, sampled fifteen times a second through the
  * shot's own clock (footageAt: speed, velocity ramp, an intro's hold), then as few straight pieces as stay within a
- * third of a pixel, written as a sum of ramps (no nesting, so long shots stay short): edge(t) = p0 + sum of
+ * third of a pixel, written as a sum of ramps (ffSum: grouped, so FFmpeg reads any number): edge(t) = p0 + sum of
  * slope_k * clip(t - t_k, 0, d_k). Null when the shot has no track or the crop can't move; `expr` empty when the path
  * stays put (start alone).
  */
@@ -112,42 +112,55 @@ function followCrop(shot: FramedShot, crop: ShotFraming["crop"], sw: number, sh:
   const lo = Math.min(...pts.map((p) => p[1]));
   const hi = Math.max(...pts.map((p) => p[1]));
   if (hi - lo < 1) return { axis, start: Math.round((lo + hi) / 2), expr: "" };
-  // Fewest straight pieces within the tolerance: from each anchor, reach as far as the line still fits every point. A
-  // very long moving shot gets a looser fit rather than an expression too long for the command line.
-  const fit = (tolerance: number) => {
-    const anchors = [0];
-    let a = 0;
-    while (a < pts.length - 1) {
-      let b = a + 1;
-      for (let j = a + 2; j < pts.length; j++) {
-        const [t0, v0] = pts[a]!;
-        const [t1, v1] = pts[j]!;
-        let fits = true;
-        for (let m = a + 1; m < j && fits; m++) fits = Math.abs(v0 + ((v1 - v0) * (pts[m]![0] - t0)) / (t1 - t0) - pts[m]![1]) <= tolerance;
-        if (!fits) break;
-        b = j;
-      }
-      anchors.push(b);
-      a = b;
-    }
-    return anchors;
-  };
+  // A very long moving shot gets a looser fit rather than an expression too long for the command line.
   let tolerance = FOLLOW_TOLERANCE;
-  let anchors = fit(tolerance);
-  while (anchors.length > 240) anchors = fit((tolerance *= 2));
-  // Times to the millisecond, and each slope worked out from those rounded times, so every whole piece adds exactly its
-  // rise (rounding errors would otherwise add up along the shot).
-  const ms = (t: number) => Math.round(t * 1000) / 1000;
-  let expr = ms(pts[0]![1]).toString();
+  let anchors = fitAnchors(pts, tolerance);
+  while (anchors.length > 240) anchors = fitAnchors(pts, (tolerance *= 2));
+  return { axis, start, expr: ffSum([msRound(pts[0]![1]).toString(), ...rampTerms(pts, anchors)]) };
+}
+
+const msRound = (t: number) => Math.round(t * 1000) / 1000;
+
+/**
+ * The fewest straight pieces through a sampled path ([t, value] points) that stay within `tolerance` of every point:
+ * from each anchor, reach as far as the line still fits every point between. The anchors' indices, first and last
+ * included.
+ */
+export function fitAnchors(pts: ReadonlyArray<readonly [number, number]>, tolerance: number): number[] {
+  const anchors = [0];
+  let a = 0;
+  while (a < pts.length - 1) {
+    let b = a + 1;
+    for (let j = a + 2; j < pts.length; j++) {
+      const [t0, v0] = pts[a]!;
+      const [t1, v1] = pts[j]!;
+      let fits = true;
+      for (let m = a + 1; m < j && fits; m++) fits = Math.abs(v0 + ((v1 - v0) * (pts[m]![0] - t0)) / (t1 - t0) - pts[m]![1]) <= tolerance;
+      if (!fits) break;
+      b = j;
+    }
+    anchors.push(b);
+    a = b;
+  }
+  return anchors;
+}
+
+/**
+ * The pieces between anchors as FFmpeg reads them, to add to the path's first value (with ffSum): + slope_k *
+ * clip(t - t_k, 0, d_k) each. Times to the millisecond, and each slope worked out from those rounded times, so every
+ * whole piece adds exactly its rise (rounding errors would otherwise add up along the path).
+ */
+export function rampTerms(pts: ReadonlyArray<readonly [number, number]>, anchors: number[]): string[] {
+  const out: string[] = [];
   for (let k = 0; k + 1 < anchors.length; k++) {
     const [t0, v0] = pts[anchors[k]!]!;
     const [t1, v1] = pts[anchors[k + 1]!]!;
-    const d = ms(ms(t1) - ms(t0));
+    const d = msRound(msRound(t1) - msRound(t0));
     if (Math.abs(v1 - v0) < 0.01 || d <= 0) continue;
     const slope = (v1 - v0) / d;
-    expr += `${slope < 0 ? "-" : "+"}${Math.abs(slope).toFixed(6).replace(/\.?0+$/, "")}*clip(t-${ms(t0)},0,${d})`;
+    out.push(`${slope < 0 ? "-" : "+"}${Math.abs(slope).toFixed(6).replace(/\.?0+$/, "")}*clip(t-${msRound(t0)},0,${d})`);
   }
-  return { axis, start, expr };
+  return out;
 }
 
 /** A speech-driven zoom on the shot's own clock: in at s, out by e, to scale 1+k; a punch snaps in, a push eases in. */
@@ -174,7 +187,7 @@ function zoomExpr(zooms: LocalZoom[]): string | null {
     const ein = z.push ? `(${x}*${x}*(3-2*${x}))` : `(1-pow(1-${x},3))`;
     return `${n3(z.k)}*${ein}*(${y}*${y}*(3-2*${y}))`;
   });
-  return `(1+${terms.join("+")})`;
+  return `(1+${ffSum(terms)})`;
 }
 
 /** The velocity ramp's pieces: where each starts in the footage (i) and on screen (o), for a shot `D` s on screen. */
