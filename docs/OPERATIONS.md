@@ -107,6 +107,11 @@ The time left is learned from the last 200 finished edits (`lib/eta.ts`): each s
 (first edit, chat change, settings change, hand edit) and, in the render, per look. Bench figures fill in until a kind
 of job has history, and the range shown is wider then. A queued job's estimate includes everything ahead of it.
 
+The composer asks the same model before anything is made (`POST /api/estimate`, half a second after the clips or the
+settings last change): the footage's length, the template's look and effects, the number of takes and a style
+reference, plus what is running and queued at the person's priority or above. It shows "takes about 3–5 min (2 edits
+ahead of yours)" under the field.
+
 A hidden tab shows the progress in its title, then "✓ Ready" and a browser notification (if the person allowed them).
 An edit that took more than 3 minutes while nobody had the editor open emails "Your video is ready"
 (`READY_EMAILS_PER_DAY`, 20): at most one per person per half hour, and none once the day's emails pass 60% of

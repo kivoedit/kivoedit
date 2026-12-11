@@ -9,6 +9,7 @@ import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from 
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
+import { aboutLabel } from "@/lib/job-status";
 import { MicButton } from "../MicButton";
 import { IconArrowUp, IconCheck, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
@@ -332,7 +333,37 @@ export const Composer = forwardRef<
   /** What a Create sends: the same files, links and reference can pick up a Create that stopped. */
   const sendSig = [...clips.map((c) => c.key), ...links, `ref:${styleRef?.file ? fileKey(styleRef.file) : (styleRef?.url ?? "")}`].join("\n");
   const canResume = resumeSig === sendSig;
+
   const fmtCard = formatById(formatId);
+  // How long the edit will take, before it's made: the footage, the look and the edits ahead of it (lib/job-live.ts).
+  const [estimate, setEstimate] = useState<{ low: number; high: number; ahead: number } | null>(null);
+  const footage = clips.length > 0 && links.length === 0 && clips.every((c) => c.duration !== null) ? total : null;
+  const lookFmt = mode === "shorts" ? null : fmtCard;
+  const estimateBody = hasMedia
+    ? JSON.stringify({
+        seconds: footage,
+        // Add captions keeps the whole cut; Shorts are about 45 s each; an AI-decided length is at most a minute.
+        length: mode === "enhance" ? footage : length !== "auto" ? Number(length) : mode === "shorts" ? 45 : footage !== null ? Math.min(footage, 60) : null,
+        design: lookFmt?.design ?? null,
+        cutfx: Boolean(lookFmt?.fx?.outline || lookFmt?.fx?.clones),
+        intro: Boolean(lookFmt?.fx?.intro),
+        takes,
+        reference: Boolean(styleRef),
+      })
+    : null;
+  useEffect(() => {
+    if (!estimateBody) return setEstimate(null);
+    let live = true;
+    const t = setTimeout(() => {
+      api<{ eta: { low: number; high: number }; wait: { low: number; high: number } | null; ahead: number }>("/api/estimate", { body: JSON.parse(estimateBody) })
+        .then((r) => live && setEstimate({ low: r.eta.low + (r.wait?.low ?? 0), high: r.eta.high + (r.wait?.high ?? 0), ahead: r.ahead }))
+        .catch(() => live && setEstimate(null));
+    }, 500);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [estimateBody]);
 
   const flushMeter = () => {
     const m = meter.current;
@@ -967,7 +998,13 @@ export const Composer = forwardRef<
             {clips.length > 0 && links.length > 0 && " · "}
             {links.length > 0 && `${links.length} link${links.length > 1 ? "s" : ""}`}
             {mode === "shorts" && ` · ${shortsCount} Shorts use ${shortsCount} videos`}
-            {" · ⌘/Ctrl + Enter to create"}
+            {estimate && (
+              <span title="Learned from recent edits: the footage's length, the look and the edits ahead of yours">
+                {` · takes ${aboutLabel(estimate.low, estimate.high)}`}
+                {estimate.ahead > 0 && ` (${estimate.ahead} ${estimate.ahead === 1 ? "edit" : "edits"} ahead of yours)`}
+              </span>
+            )}
+            <span className="hidden sm:inline">{" · ⌘/Ctrl + Enter to create"}</span>
           </p>
         ) : null}
       </div>

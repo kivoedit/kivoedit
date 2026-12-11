@@ -120,6 +120,8 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
   tab asks first. A dropped connection retries by itself (`uploadFile`, 3 more tries, waits while offline). If a
   Create still stops part-way (an upload, or a refusal), the button says Try again and picks up there: the same
   project, files already sent stay sent (`lib/upload-meter.ts` holds the speed maths, tested as `upload.meter`).
+  Before Create, the line under the field says how long it takes ("takes about 1–2 min", plus the edits ahead of
+  yours), from `POST /api/estimate`. A stopped edit reads "Edit stopped" with Kivo calm, never "didn't work".
   Errors sit under the field; plan errors (`quota`, `plan`, `limit`, `app_editor`) also open the paywall.
 - **Paywall**: loading plan (fetches `/api/me`) → plans → opening checkout (spinner on the chosen plan) → redirect
   to Whop. `billing_disabled` shows an inline alert; in development the buttons switch plans directly.

@@ -42,6 +42,8 @@ export interface JobStatus {
   mascot: { character: KivoCharacter; mood: KivoMood };
   /** Why it failed, in words for the person (the project's error). */
   error: string | null;
+  /** Failed because its owner pressed Stop (lib/job-stop.ts): nothing went wrong. */
+  stopped: boolean;
   /** The server's clock, epoch ms: the phases' times are on it. */
   now: number;
 }
@@ -124,6 +126,15 @@ export function etaLabel(low: number, high: number): string {
   const lo = Math.max(1, Math.round(low / 60));
   const hi = Math.max(lo, Math.round(high / 60));
   return lo === hi ? `About ${lo} min left` : `About ${lo}–${hi} min left`;
+}
+
+/** How long a whole edit takes, before it starts: "under a minute", "about a minute", "about 3–5 min". */
+export function aboutLabel(low: number, high: number): string {
+  if (high <= 40) return "under a minute";
+  if (high <= 90) return "about a minute";
+  const lo = Math.max(1, Math.round(low / 60));
+  const hi = Math.max(lo, Math.round(high / 60));
+  return lo === hi ? `about ${lo} min` : `about ${lo}–${hi} min`;
 }
 
 /** Seconds as "31 s" or "1 min 5 s". */

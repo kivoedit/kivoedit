@@ -84,7 +84,8 @@ export function useJobStatus(jobId: string | null, on: { end?: (s: JobStatus) =>
 
 /** Told while the tab is hidden: "✓ Ready" in its title until you look, and a notification if you allowed them. */
 function signalEnd(s: JobStatus, base: string, name = "Your video") {
-  if (!document.hidden) return;
+  // A Stop was the person's own doing: nothing to tell them.
+  if (!document.hidden || s.stopped) return;
   const ok = s.status === "done";
   document.title = `${ok ? "✓ Ready" : "Edit failed"} · ${base}`;
   const back = () => {
@@ -156,7 +157,7 @@ export const nowText = (l: LiveStatus | null): string | null => (l ? stepText(l.
 function headline(s: JobStatus): string {
   if (s.status === "queued") return "Waiting for a free editor";
   if (s.status === "done") return s.takes > 1 ? "Your videos are ready" : "Your video is ready";
-  if (s.status === "failed") return "The edit didn't work";
+  if (s.status === "failed") return s.stopped ? "Edit stopped" : "The edit didn't work";
   if (s.takes > 1) return `Kivo is editing ${s.shorts ? "Short" : "take"} ${s.take + 1} of ${s.takes}`;
   return s.kind === "generate" ? "Kivo is editing your video" : "Kivo is making your change";
 }

@@ -1,9 +1,9 @@
-import { and, desc, eq, gt, inArray, isNotNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { jobs, projects, versions } from "@/db/schema";
 import type { JobProfile, JobStep } from "@/engine/steps";
 import type { EditOptions } from "@/engine/types";
-import { learn, rangeOf, secondsLeft, typicalTotal, type JobKind, type Learned, type LiveJob, type PastJob } from "./eta";
+import { learn, rangeOf, secondsLeft, typicalTotal, type Estimate, type JobKind, type Learned, type LiveJob, type PastJob } from "./eta";
 import { HttpError } from "./http-error";
 import { BACKGROUND_JOBS, type GeneratePayload, type RevisePayload } from "./jobs";
 import { mascotOf, phasesOf, type JobStatus } from "./job-status";
@@ -114,6 +114,7 @@ export async function jobStatusFor(jobId: string, userId: string, { watch = true
       profile: jobs.profile,
       startedAt: jobs.startedAt,
       createdAt: jobs.createdAt,
+      stopRequestedAt: jobs.stopRequestedAt,
       plannedShots: sql<number | null>`jsonb_array_length(${jobs.preview}->'edl'->'shots')`,
       plannedSeconds: sql<number | null>`(${jobs.preview}->'edl'->>'duration')::real`,
     })
@@ -122,6 +123,7 @@ export async function jobStatusFor(jobId: string, userId: string, { watch = true
   if (!j || BACKGROUND_JOBS.includes(j.type)) throw new HttpError(404, "Job not found.");
   const now = Date.now();
   const status = j.status as JobStatus["status"];
+  const stopped = status === "failed" && j.stopRequestedAt !== null;
   const steps = j.steps ?? [];
   const take = steps.reduce((m, s) => Math.max(m, s.take ?? 0), 0);
   const gen = j.type === "generate" ? (j.payload as GeneratePayload) : null;
@@ -225,8 +227,54 @@ export async function jobStatusFor(jobId: string, userId: string, { watch = true
     takes: Math.max(1, gen?.variations ?? 1),
     shorts: Boolean(gen?.options.shorts),
     planned: planned !== null,
-    mascot: mascotOf(status, phases),
+    mascot: stopped ? { character: "kivo", mood: "idle" } : mascotOf(status, phases),
     error: status === "failed" ? (project?.error ?? "Something went wrong while editing.") : null,
+    stopped,
     now,
   };
+}
+
+/** What a new edit would take, asked before it exists (the composer's "takes about 3–5 min"). */
+export interface NewEdit {
+  /** All the footage, seconds (null: links, or lengths not read yet). */
+  inputSeconds: number | null;
+  /** The finished video, seconds (null: the AI decides). */
+  outputSeconds: number | null;
+  look: string | null;
+  cutfx: boolean;
+  intro: boolean;
+  takes: number;
+  reference: boolean;
+  /** The queue priority it would get (its owner's plan). */
+  priority: number;
+}
+
+/**
+ * The edit's own time, and the wait for the edits ahead of it: one worker, so what's running goes first, then what's
+ * queued at its priority or above (it joins the back of its priority). Learned from the same history as the status
+ * screen.
+ */
+export async function estimateNew({ priority, ...e }: NewEdit): Promise<{ eta: Estimate; wait: Estimate | null; ahead: number }> {
+  const L = await learned();
+  const now = Date.now();
+  const own = secondsLeft(L, { kind: "generate", status: "queued", steps: [], ...e }, now, null);
+  const before = await db
+    .select({
+      id: jobs.id,
+      type: jobs.type,
+      kind: kindSql,
+      status: jobs.status,
+      steps: jobs.steps,
+      inputSeconds: jobs.inputSeconds,
+      outputSeconds: jobs.outputSeconds,
+      profile: jobs.profile,
+      payload: jobs.payload,
+      startedAt: jobs.startedAt,
+    })
+    .from(jobs)
+    .where(or(eq(jobs.status, "running"), and(eq(jobs.status, "queued"), gte(jobs.priority, priority))));
+  const waits = await Promise.all(before.map((a) => aheadSeconds(L, a, now)));
+  const ahead = before.filter((a) => !BACKGROUND_JOBS.includes(a.type)).length;
+  const w = waits.reduce((x, y) => x + y.s, 0);
+  return { eta: rangeOf(own), wait: ahead > 0 && w > 0 ? rangeOf({ s: w, sure: waits.every((x) => x.sure) }) : null, ahead };
 }
