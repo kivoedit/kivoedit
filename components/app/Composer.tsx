@@ -1,16 +1,17 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_LANGUAGES, LANGUAGE_NAMES, type AnimationLevel, type CaptionLanguage, type CaptionStyleId, type GraphicsLevel, type MusicMode, type Vibe } from "@/engine/types";
-import { api, ApiError, uploadFile } from "@/lib/client-api";
+import { api, ApiError, UploadError, uploadFile } from "@/lib/client-api";
+import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "@/lib/upload-meter";
 import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
 import { MicButton } from "../MicButton";
-import { IconArrowUp, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconX } from "../icons";
-import { Progress, Spinner, cx } from "../ui";
+import { IconArrowUp, IconCheck, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconX } from "../icons";
+import { Spinner, cx } from "../ui";
 import { Menu, Popover, Seg, Toggle } from "../ui-client";
 
 interface Clip {
@@ -28,6 +29,34 @@ interface Reference {
   preview: string | null;
   duration: number | null;
 }
+
+/** One file's upload: waiting its turn, going up (again, after a dropped connection), up, or given up on. */
+interface FileUp {
+  state: "waiting" | "uploading" | "retrying" | "done" | "failed";
+  /** Bytes sent so far. */
+  loaded: number;
+}
+
+type UploadSlot = { assetId: string; uploadUrl: string; contentType: string };
+type ReferenceBody = { key: string; name: string } | { url: string; name: string };
+
+/**
+ * A Create that stopped part-way (an upload that failed, or a refusal such as no videos left). Create again with the
+ * same files picks up here: the same project, and files already sent stay sent. Upload links last 3 hours.
+ */
+interface Attempt {
+  sig: string;
+  at: number;
+  projectId: string;
+  uploads: UploadSlot[] | null;
+  /** Clips (by key) that finished uploading. */
+  sent: Set<string>;
+  completed: boolean;
+  linksAdded: boolean;
+  reference: ReferenceBody | null;
+}
+const RESUME_MS = 2.5 * 3600_000;
+const fileKey = (f: File) => `${f.name}-${f.size}-${f.lastModified}`;
 
 /** Largest reference file (only its first 90 seconds are studied). */
 const MAX_REFERENCE_BYTES = 1024 ** 3;
@@ -224,8 +253,16 @@ export const Composer = forwardRef<
       return null;
     });
 
-  const [phase, setPhase] = useState<"idle" | "creating" | "uploading" | "starting">("idle");
-  const [progress, setProgress] = useState<Record<string, number>>({});
+  const [phase, setPhase] = useState<"idle" | "creating" | "uploading" | "preparing" | "starting">("idle");
+  /** Each file's upload: clips by key, the style reference as "__reference". */
+  const [up, setUp] = useState<Record<string, FileUp>>({});
+  /** Upload speed, bytes a second over the last few seconds (null until it settles). */
+  const [bps, setBps] = useState<number | null>(null);
+  // Progress events arrive many times a second per file: bytes collect here and reach the screen 4 times a second.
+  const meter = useRef<{ loaded: Record<string, number>; sent: number; samples: Sample[]; timer: number | null }>({ loaded: {}, sent: 0, samples: [], timer: null });
+  const attempt = useRef<Attempt | null>(null);
+  /** The signature of a Create that can pick up where it stopped (state, so the button can say Try again). */
+  const [resumeSig, setResumeSig] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -289,48 +326,122 @@ export const Composer = forwardRef<
   // Add captions keeps the user's own cut, so a style reference sits out there (and comes back on the other tabs).
   const styleRef = mode === "enhance" ? null : reference;
   const refFile = styleRef?.file ?? null;
-  const overall = useMemo(() => {
-    const sum = clips.reduce((s, c) => s + c.file.size, 0) + (refFile?.size ?? 0) || 1;
-    return (clips.reduce((s, c) => s + c.file.size * (progress[c.key] ?? 0), 0) + (refFile ? refFile.size * (progress.__reference ?? 0) : 0)) / sum;
-  }, [clips, progress, refFile]);
+  const totalBytes = clips.reduce((s, c) => s + c.file.size, 0) + (refFile?.size ?? 0);
+  const sentBytes = clips.reduce((s, c) => s + Math.min(c.file.size, up[c.key]?.loaded ?? 0), 0) + (refFile ? Math.min(refFile.size, up.__reference?.loaded ?? 0) : 0);
+  const overall = sentBytes / (totalBytes || 1);
+  /** What a Create sends: the same files, links and reference can pick up a Create that stopped. */
+  const sendSig = [...clips.map((c) => c.key), ...links, `ref:${styleRef?.file ? fileKey(styleRef.file) : (styleRef?.url ?? "")}`].join("\n");
+  const canResume = resumeSig === sendSig;
   const fmtCard = formatById(formatId);
+
+  const flushMeter = () => {
+    const m = meter.current;
+    m.timer = null;
+    const now = performance.now();
+    m.samples = keepSamples([...m.samples, { at: now, bytes: m.sent }], now);
+    setBps(speedOf(m.samples));
+    setUp((u) => {
+      const next = { ...u };
+      for (const [k, loaded] of Object.entries(m.loaded)) {
+        const f = next[k];
+        if (!f || f.state === "done" || f.state === "failed") continue;
+        // Bytes flowing again after a dropped connection: it's uploading, not waiting to retry.
+        const state = f.state === "retrying" && loaded > 0 ? "uploading" : f.state;
+        if (f.loaded !== loaded || state !== f.state) next[k] = { state, loaded };
+      }
+      return next;
+    });
+  };
+  const onBytes = (key: string, loaded: number) => {
+    const m = meter.current;
+    m.sent += Math.max(0, loaded - (m.loaded[key] ?? 0));
+    m.loaded[key] = loaded;
+    m.timer ??= window.setTimeout(flushMeter, 250);
+  };
+  const mark = (key: string, f: FileUp) => {
+    meter.current.loaded[key] = f.loaded;
+    setUp((u) => ({ ...u, [key]: f }));
+  };
+  /** Send one file, retrying a dropped connection (lib/client-api.ts); its state shows on its thumbnail. */
+  const send = async (key: string, url: string, file: File, contentType: string) => {
+    mark(key, { state: "uploading", loaded: 0 });
+    await uploadFile(url, file, contentType, (loaded) => onBytes(key, loaded), { onRetry: () => mark(key, { state: "retrying", loaded: 0 }) });
+    mark(key, { state: "done", loaded: file.size });
+  };
 
   const submit = async () => {
     if (!canSubmit) return;
     setError(null);
+    const fmt = mode === "shorts" ? null : fmtCard;
+    const prev = attempt.current;
+    let a = prev && prev.sig === sendSig && Date.now() - prev.at < RESUME_MS ? prev : null;
     try {
-      setPhase("creating");
-      const fmt = mode === "shorts" ? null : fmtCard;
-      const title = (prompt.trim() || (mode === "shorts" ? "Shorts" : fmt && fmt.id !== "auto" ? fmt.label : "")).slice(0, 60);
-      const { id } = await api<{ id: string }>("/api/projects", { body: { title: title || undefined } });
-      if (clips.length) {
-        const { uploads } = await api<{ uploads: Array<{ assetId: string; uploadUrl: string; contentType: string }> }>(`/api/projects/${id}/uploads`, {
-          body: { files: clips.map((c) => ({ name: c.file.name, size: c.file.size, type: c.file.type || "video/mp4" })) },
-        });
+      if (!a) {
+        setPhase("creating");
+        setUp({});
+        const title = (prompt.trim() || (mode === "shorts" ? "Shorts" : fmt && fmt.id !== "auto" ? fmt.label : "")).slice(0, 60);
+        const { id } = await api<{ id: string }>("/api/projects", { body: { title: title || undefined } });
+        a = attempt.current = { sig: sendSig, at: Date.now(), projectId: id, uploads: null, sent: new Set(), completed: false, linksAdded: false, reference: null };
+      }
+      const run = a;
+      const id = run.projectId;
+      meter.current = { loaded: {}, sent: 0, samples: [], timer: null };
+      setBps(null);
+      const failed: Error[] = [];
+      if (clips.length && !run.completed) {
+        run.uploads ??= (
+          await api<{ uploads: UploadSlot[] }>(`/api/projects/${id}/uploads`, {
+            body: { files: clips.map((c) => ({ name: c.file.name, size: c.file.size, type: c.file.type || "video/mp4" })) },
+          })
+        ).uploads;
+        const slots = run.uploads;
         setPhase("uploading");
+        setUp((u) => ({
+          ...u,
+          ...Object.fromEntries(clips.map((c) => [c.key, run.sent.has(c.key) ? { state: "done", loaded: c.file.size } : { state: "waiting", loaded: 0 }])),
+        }));
+        // Three at a time; one that fails doesn't stop the rest, so trying again sends only what's missing.
+        const todo = clips.map((_, i) => i).filter((i) => !run.sent.has(clips[i]!.key));
         let next = 0;
-        const worker = async () => {
-          while (next < uploads.length) {
-            const i = next++;
+        const lane = async () => {
+          while (next < todo.length) {
+            const i = todo[next++]!;
             const clip = clips[i]!;
-            await uploadFile(uploads[i]!.uploadUrl, clip.file, uploads[i]!.contentType, (f) => setProgress((p) => ({ ...p, [clip.key]: f })));
-            setProgress((p) => ({ ...p, [clip.key]: 1 }));
+            try {
+              await send(clip.key, slots[i]!.uploadUrl, clip.file, slots[i]!.contentType);
+              run.sent.add(clip.key);
+            } catch (e) {
+              mark(clip.key, { state: "failed", loaded: 0 });
+              failed.push(e instanceof Error ? e : new Error(String(e)));
+            }
           }
         };
-        await Promise.all(Array.from({ length: Math.min(3, uploads.length) }, worker));
-        await api(`/api/projects/${id}/uploads/complete`, { body: { assetIds: uploads.map((u) => u.assetId) } });
+        await Promise.all(Array.from({ length: Math.min(3, todo.length) }, lane));
       }
-      if (links.length) await api(`/api/projects/${id}/links`, { body: { urls: links, rightsConfirmed: rights } });
       // The reference goes up on its own: it's studied for its style, never cut into the video.
-      let referenceBody: { key: string; name: string } | { url: string; name: string } | undefined;
-      if (styleRef?.file) {
+      if (styleRef?.file && !run.reference) {
         setPhase("uploading");
         const r = await api<{ key: string; uploadUrl: string; contentType: string }>(`/api/projects/${id}/reference`, {
           body: { name: styleRef.file.name, size: styleRef.file.size, type: styleRef.file.type || "video/mp4" },
         });
-        await uploadFile(r.uploadUrl, styleRef.file, r.contentType, (f) => setProgress((p) => ({ ...p, __reference: f })));
-        referenceBody = { key: r.key, name: styleRef.name };
-      } else if (styleRef?.url) referenceBody = { url: styleRef.url, name: styleRef.name };
+        try {
+          await send("__reference", r.uploadUrl, styleRef.file, r.contentType);
+          run.reference = { key: r.key, name: styleRef.name };
+        } catch (e) {
+          mark("__reference", { state: "failed", loaded: 0 });
+          failed.push(e instanceof Error ? e : new Error(String(e)));
+        }
+      } else if (styleRef?.url) run.reference = { url: styleRef.url, name: styleRef.name };
+      if (failed.length) throw failed.length === 1 ? failed[0] : new UploadError(`${failed.length} uploads didn't finish. Check your connection`, true);
+      setPhase("preparing");
+      if (clips.length && !run.completed) {
+        await api(`/api/projects/${id}/uploads/complete`, { body: { assetIds: run.uploads!.map((u) => u.assetId) } });
+        run.completed = true;
+      }
+      if (links.length && !run.linksAdded) {
+        await api(`/api/projects/${id}/links`, { body: { urls: links, rightsConfirmed: rights } });
+        run.linksAdded = true;
+      }
       setPhase("starting");
       await api(`/api/projects/${id}/generate`, {
         body: {
@@ -355,21 +466,54 @@ export const Composer = forwardRef<
           mode,
           captionLanguage: captionsOn && language !== "original" ? language : undefined,
           captions: captionStyle === "auto" && captionsOn ? undefined : { enabled: captionsOn, style: captionStyle === "auto" ? "bold" : captionStyle },
-          reference: referenceBody,
+          reference: run.reference ?? undefined,
         },
       });
+      attempt.current = null;
+      setResumeSig(null);
       router.push(`/app/p/${id}`);
       router.refresh();
     } catch (e) {
       setPhase("idle");
-      setError({ message: e instanceof Error ? e.message : "Something went wrong.", upgrade: e instanceof ApiError && ["quota", "plan", "limit", "app_editor"].includes(e.code ?? "") });
+      const message = e instanceof Error ? e.message : "Something went wrong.";
+      // The project is gone (deleted in another tab): the next Create starts afresh.
+      if (e instanceof ApiError && e.status === 404) attempt.current = null;
+      // Storage doesn't have files this page thought it sent: they all go again (to the same links).
+      if (e instanceof ApiError && /uploads didn't finish/.test(message) && attempt.current) attempt.current.sent = new Set();
+      setResumeSig(attempt.current?.sig ?? null);
+      setError({
+        message: e instanceof UploadError && attempt.current ? `${message.replace(/[.\s]+$/, "")}. Press Try again to pick up where it stopped: files already sent won't upload again.` : message,
+        upgrade: e instanceof ApiError && ["quota", "plan", "limit", "app_editor"].includes(e.code ?? ""),
+      });
       if (isPaywallError(e)) openPaywall({ reason: e.code as PaywallReason, message: e.message });
     }
   };
 
+  // Closing the tab mid-upload loses it: the browser asks first.
+  useEffect(() => {
+    if (phase !== "uploading") return;
+    const stay = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", stay);
+    return () => window.removeEventListener("beforeunload", stay);
+  }, [phase]);
+  useEffect(() => () => void (meter.current.timer && clearTimeout(meter.current.timer)), []);
+
   const modeInfo = MODES.find((m) => m.id === mode)!;
   const createLabel =
-    phase === "creating" ? "Preparing" : phase === "uploading" ? `Uploading ${Math.round(overall * 100)}%` : phase === "starting" ? "Starting" : mode === "shorts" ? `Create ${shortsCount} Shorts` : variations > 1 ? `Create ${variations}` : "Create";
+    phase === "creating"
+      ? "Setting up"
+      : phase === "uploading"
+        ? `Uploading ${Math.round(overall * 100)}%`
+        : phase === "preparing"
+          ? "Preparing"
+          : phase === "starting"
+            ? "Starting"
+            : canResume
+              ? "Try again"
+              : mode === "shorts" ? `Create ${shortsCount} Shorts` : variations > 1 ? `Create ${variations}` : "Create";
 
   return (
     <div className="w-full">
@@ -440,11 +584,7 @@ export const Composer = forwardRef<
                   {styleRef.preview ? <video src={`${styleRef.preview}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover opacity-80" /> : <IconLink className="size-5 text-white/80" />}
                   <span className="absolute inset-x-0 top-0 bg-deep/85 py-0.5 text-center text-[9px] font-bold uppercase tracking-wide text-white">Style</span>
                   {styleRef.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(styleRef.duration)}</span>}
-                  {phase === "uploading" && styleRef.file && (
-                    <div className="absolute inset-x-1 bottom-1">
-                      <Progress value={progress.__reference ?? 0} className="h-1" />
-                    </div>
-                  )}
+                  {styleRef.file && <UploadMark f={up.__reference} size={styleRef.file.size} name={styleRef.file.name} />}
                 </div>
                 {!busy && (
                   <button
@@ -464,11 +604,7 @@ export const Composer = forwardRef<
                 <div className="relative aspect-[9/16] overflow-hidden rounded-lg bg-night-4">
                   <video src={`${c.url}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover" />
                   {c.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(c.duration)}</span>}
-                  {phase === "uploading" && (
-                    <div className="absolute inset-x-1 bottom-1">
-                      <Progress value={progress[c.key] ?? 0} className="h-1" />
-                    </div>
-                  )}
+                  <UploadMark f={up[c.key]} size={c.file.size} name={c.file.name} />
                 </div>
                 {!busy && (
                   <button
@@ -790,7 +926,19 @@ export const Composer = forwardRef<
       </div>
 
       <div className="mt-2 min-h-5 px-2 text-xs">
-        {error ? (
+        <p className="sr-only" aria-live="polite">
+          {phase === "creating" ? "Setting up your video" : phase === "uploading" ? "Uploading" : phase === "preparing" ? "Preparing your clips" : phase === "starting" ? "Starting the edit" : ""}
+        </p>
+        {busy ? (
+          <UploadLine
+            phase={phase}
+            files={[...clips.map((c) => ({ key: c.key, size: c.file.size })), ...(refFile ? [{ key: "__reference", size: refFile.size }] : [])]}
+            up={up}
+            sent={sentBytes}
+            total={totalBytes}
+            bps={bps}
+          />
+        ) : error ? (
           <p className="text-danger">
             {error.message}{" "}
             {error.upgrade && (
@@ -819,13 +967,81 @@ export const Composer = forwardRef<
             {clips.length > 0 && links.length > 0 && " · "}
             {links.length > 0 && `${links.length} link${links.length > 1 ? "s" : ""}`}
             {mode === "shorts" && ` · ${shortsCount} Shorts use ${shortsCount} videos`}
-            {phase === "uploading" ? " · keep this tab open while uploading" : " · ⌘/Ctrl + Enter to create"}
+            {" · ⌘/Ctrl + Enter to create"}
           </p>
         ) : null}
       </div>
     </div>
   );
 });
+
+/** A file's upload on its thumbnail: a veil that lifts as it goes up, then a tick (or a red mark if it failed). */
+function UploadMark({ f, size, name }: { f: FileUp | undefined; size: number; name: string }) {
+  if (!f) return null;
+  if (f.state === "done")
+    return (
+      <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-volt text-white shadow-sm" title={`${name} uploaded`}>
+        <IconCheck className="size-2.5" strokeWidth={3} />
+        <span className="sr-only">{name} uploaded</span>
+      </span>
+    );
+  if (f.state === "failed")
+    return (
+      <>
+        <span aria-hidden className="absolute inset-0 bg-danger/20" />
+        <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-danger text-[10px] font-bold text-white" title={`${name} didn't upload`}>
+          !<span className="sr-only">{name} didn&apos;t upload</span>
+        </span>
+      </>
+    );
+  const pct = Math.min(100, Math.round((f.loaded / (size || 1)) * 100));
+  return (
+    <>
+      {/* The part still to send, veiled: scaled, not resized, so it costs nothing to animate. */}
+      <span aria-hidden className="absolute inset-0 origin-top bg-white/75 transition-transform duration-300" style={{ transform: `scaleY(${1 - pct / 100})` }} />
+      <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-mono text-[10px] font-semibold text-ink">
+        {f.state === "waiting" ? "Next" : f.state === "retrying" ? "Retry" : `${pct}%`}
+      </span>
+    </>
+  );
+}
+
+/** Under the composer while it sends: files up so far, bytes, speed and time left, then what happens next. */
+function UploadLine({
+  phase,
+  files,
+  up,
+  sent,
+  total,
+  bps,
+}: {
+  phase: string;
+  files: Array<{ key: string; size: number }>;
+  up: Record<string, FileUp>;
+  sent: number;
+  total: number;
+  bps: number | null;
+}) {
+  if (phase === "creating") return <p className="text-fog">Setting up your video…</p>;
+  if (phase === "preparing") return <p className="text-fog">All sent. Preparing your clips…</p>;
+  if (phase === "starting") return <p className="text-fog">Starting the edit…</p>;
+  const done = files.filter((f) => up[f.key]?.state === "done").length;
+  const retrying = files.some((f) => up[f.key]?.state === "retrying");
+  const left = timeLeft(total - sent, bps);
+  const parts = [
+    files.length > 1 && `${done} of ${files.length} sent`,
+    `${fmtBytes(sent)} of ${fmtBytes(total)}`,
+    bps !== null && bps > 0 && fmtSpeed(bps),
+    left,
+  ].filter(Boolean);
+  return (
+    <p className="text-fog">
+      <span className="tabular-nums">{parts.join(" · ")}</span>
+      {retrying ? " · the connection dropped, trying again" : bps === 0 ? " · the connection has stalled" : ""}
+      <span className="text-faint"> · keep this tab open</span>
+    </p>
+  );
+}
 
 function Chip({ label, value, onClear }: { label: string; value: string; onClear?: () => void }) {
   return (

@@ -56,6 +56,7 @@ import { mergeStep, Shares, stepTimer, within, type JobFacts, type JobStep } fro
 import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
+import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
 import { ffExpr } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
@@ -384,6 +385,30 @@ await test("edit.history", async () => {
   for (let i = 0; i < 150; i++) big = record(big, i, "", 0);
   assert(big.past.length === HISTORY_LIMIT && big.past[0]!.state === 50, `kept ${big.past.length}, oldest ${big.past[0]?.state}`);
   return `${steps.join(" → ")}; a new change clears redo; ${HISTORY_LIMIT} steps kept`;
+});
+
+await test("upload.meter", async () => {
+  // The composer's upload line (lib/upload-meter.ts): speed over the last few seconds, held back until it settles, and
+  // a time left that never promises too soon.
+  const MB = 1024 ** 2;
+  // 2 MB/s for 10 s, sampled 4 times a second, then the connection stalls for 8 s.
+  let samples: Sample[] = [];
+  const at = (ms: number) => ({ at: ms, bytes: Math.min(ms, 10_000) * ((2 * MB) / 1000) });
+  const early = speedOf(keepSamples([at(0), at(250), at(500)], 500));
+  for (let ms = 0; ms <= 10_000; ms += 250) samples = keepSamples([...samples, at(ms)], ms);
+  const steady = speedOf(samples)!;
+  for (let ms = 10_250; ms <= 18_000; ms += 250) samples = keepSamples([...samples, at(ms)], ms);
+  const stalled = speedOf(samples);
+  assert(early === null, `speed shown after 0.5 s: ${early}`);
+  assert(Math.abs(steady - 2 * MB) < 1, `steady speed ${steady}`);
+  assert(stalled === 0, `stalled speed ${stalled}`);
+  assert(samples.length <= 26, `kept ${samples.length} samples`);
+  const shown = [fmtBytes(640 * 1024), fmtBytes(4.24 * MB), fmtBytes(38.6 * MB), fmtBytes(1.31 * 1024 * MB), fmtSpeed(steady), fmtSpeed(350 * 1024)];
+  assert(shown.join(" ") === "640 KB 4.2 MB 39 MB 1.3 GB 2.0 MB/s 350 KB/s", `formats: ${shown.join(" ")}`);
+  const left = [timeLeft(10 * MB, steady), timeLeft(41 * MB, steady), timeLeft(500 * MB, steady), timeLeft(9000 * MB, steady), timeLeft(MB, null), timeLeft(MB, 0)];
+  const want = ["a few seconds left", "about 25 s left", "about 5 min left", "about 1 h 15 min left", null, null];
+  assert(JSON.stringify(left) === JSON.stringify(want), `time left: ${JSON.stringify(left)}`);
+  return `${fmtSpeed(steady)} steady, 0 when stalled; ${left.slice(0, 4).join(", ")}`;
 });
 
 await test("e2e.edit", async () => {

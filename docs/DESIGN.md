@@ -114,8 +114,13 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
 
 ## States
 
-- **Composer**: idle → uploading (per-file progress) → starting → redirect. Errors sit under the field; plan
-  errors (`quota`, `plan`, `limit`, `app_editor`) also open the paywall.
+- **Composer**: idle → setting up → uploading → preparing → starting → redirect. While uploading, each thumbnail
+  shows its own state (Next, a veil that lifts with the percentage, Retry, a blue tick, a red mark) and the line
+  under the field says "2 of 5 sent · 38 of 120 MB · 4.2 MB/s · about 20 s left · keep this tab open"; closing the
+  tab asks first. A dropped connection retries by itself (`uploadFile`, 3 more tries, waits while offline). If a
+  Create still stops part-way (an upload, or a refusal), the button says Try again and picks up there: the same
+  project, files already sent stay sent (`lib/upload-meter.ts` holds the speed maths, tested as `upload.meter`).
+  Errors sit under the field; plan errors (`quota`, `plan`, `limit`, `app_editor`) also open the paywall.
 - **Paywall**: loading plan (fetches `/api/me`) → plans → opening checkout (spinner on the chosen plan) → redirect
   to Whop. `billing_disabled` shows an inline alert; in development the buttons switch plans directly.
 - **Editor**: queued / editing (progress + stage) / ready / failed (retry keeps the same settings, including

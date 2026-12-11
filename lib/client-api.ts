@@ -22,17 +22,72 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   return data as T;
 }
 
-/** PUT a file to a signed URL with upload progress (fetch can't report upload progress). */
-export function uploadFile(url: string, file: File, contentType: string, onProgress: (fraction: number) => void): Promise<void> {
+/** A failed upload, and whether trying again could help (a dropped connection or a busy server; not a refused file). */
+export class UploadError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+  }
+}
+
+function putOnce(url: string, file: File, contentType: string, onProgress: (loaded: number) => void): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", url);
     xhr.setRequestHeader("Content-Type", contentType);
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(`Upload of ${file.name} failed (${xhr.status})`)));
-    xhr.onerror = () => reject(new Error(`Upload of ${file.name} failed — check your connection`));
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return resolve();
+      const retryable = xhr.status === 408 || xhr.status === 429 || xhr.status >= 500;
+      reject(new UploadError(`Upload of ${file.name} failed (${xhr.status})`, retryable));
+    };
+    xhr.onerror = () => reject(new UploadError(`Upload of ${file.name} failed. Check your connection`, true));
     xhr.send(file);
   });
+}
+
+/** Wait `ms`, and while the browser is offline, until it's back (2 minutes at most). */
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof navigator === "undefined" || navigator.onLine) return void setTimeout(resolve, ms);
+    const done = () => {
+      window.removeEventListener("online", done);
+      clearTimeout(t);
+      setTimeout(resolve, 500);
+    };
+    const t = setTimeout(done, 120_000);
+    window.addEventListener("online", done);
+  });
+}
+
+/**
+ * PUT a file to a signed URL with upload progress (fetch can't report upload progress). A dropped connection or a busy
+ * server is tried again, up to `retries` more times (after 1, 3 and 9 s, or once the browser is back online), from
+ * the start: a signed link takes one whole body. `onProgress` hears the bytes sent so far (0 again on a retry),
+ * `onRetry` each new try.
+ */
+export async function uploadFile(
+  url: string,
+  file: File,
+  contentType: string,
+  onProgress: (loaded: number) => void,
+  opts: { retries?: number; onRetry?: (attempt: number) => void } = {},
+): Promise<void> {
+  const retries = opts.retries ?? 3;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await putOnce(url, file, contentType, onProgress);
+      onProgress(file.size);
+      return;
+    } catch (e) {
+      if (!(e instanceof UploadError) || !e.retryable || attempt >= retries) throw e;
+      onProgress(0);
+      opts.onRetry?.(attempt + 1);
+      await pause(1000 * 3 ** attempt);
+    }
+  }
 }
 
 export interface Me {

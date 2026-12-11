@@ -373,16 +373,18 @@ function StopButton({ stopping, onClick }: { stopping: boolean; onClick: () => v
 /** The first edit failed: what happened, in plain words, and Try again. Failed edits are always refunded. */
 export function EditFailed({ message, onRetry, busy, canRetry }: { message: string | null; onRetry: () => void; busy: boolean; canRetry: boolean }) {
   const text = message ?? "Something went wrong while editing.";
+  // Stopped on purpose (lib/job-stop.ts): nothing went wrong, so no "oops".
+  const stopped = /^You stopped/.test(text);
   return (
     <div className="flex max-w-md flex-col items-center text-center text-snow">
-      <Kivo mood="oops" size={96} nap={false} />
-      <p className="mt-3 text-[24px] font-bold tracking-[-0.02em]">The edit didn&apos;t work</p>
+      <Kivo mood={stopped ? "idle" : "oops"} size={96} nap={false} />
+      <p className="mt-3 text-[24px] font-bold tracking-[-0.02em]">{stopped ? "Edit stopped" : <>The edit didn&apos;t work</>}</p>
       <p className="mt-2 whitespace-pre-line text-[15px] text-fog">
         {text}
         {/charged/i.test(text) ? "" : " You weren't charged."}
       </p>
       <Button className="mt-6 rounded-full" onClick={onRetry} disabled={busy || !canRetry}>
-        {busy && <Spinner />} Try again
+        {busy && <Spinner />} {stopped ? "Start it again" : "Try again"}
       </Button>
     </div>
   );
