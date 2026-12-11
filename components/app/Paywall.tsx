@@ -5,6 +5,7 @@ import { api, ApiError, type Me } from "@/lib/client-api";
 import { PLAN_ORDER, PLAN_RANK, PLANS, trialTerms, yearlySavingsPct, type PlanId } from "@/lib/plans";
 import { IconCheck, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
+import { useDialog } from "./useDialog";
 
 /**
  * The upgrade dialog. Anything in the app can open it with openPaywall(); it shows the plans that would unlock what
@@ -34,53 +35,6 @@ const HIGHLIGHTS: Record<Exclude<PlanId, "free">, string[]> = {
   creator: ["Full KivoEdit editor + your AI", "1080p, no watermark", "3 takes at once"],
   pro: ["Everything in Creator", "Up to 30 min footage", "Priority rendering"],
 };
-
-const focusables = (root: HTMLElement | null) => (root ? [...root.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input, [tabindex]:not([tabindex='-1'])")] : []);
-
-/** Keeps Tab inside the dialog, closes on Escape, restores focus and scroll when it closes. */
-function useDialog(open: boolean, ready: boolean, root: React.RefObject<HTMLDivElement | null>, close: () => void) {
-  // Runs first (declaration order): remembers what had focus before the dialog takes it, so closing returns there.
-  useEffect(() => {
-    if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
-    const items = () => focusables(root.current);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-        return;
-      }
-      if (e.key !== "Tab") return;
-      const list = items();
-      if (!list.length) return;
-      const first = list[0]!;
-      const last = list[list.length - 1]!;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
-      before?.focus?.();
-    };
-  }, [open, root, close]);
-
-  // Move focus in as soon as it opens, then to the primary action once the plans have loaded.
-  useEffect(() => {
-    if (!open) return;
-    const list = focusables(root.current);
-    const target = ready ? (list.find((el) => el.dataset.primary === "true") ?? list.find((el) => el.getAttribute("aria-label") !== "Close")) : null;
-    (target ?? root.current)?.focus();
-  }, [open, ready, root]);
-}
 
 export function PaywallHost() {
   const [state, setState] = useState<{ reason: PaywallReason; message?: string } | null>(null);

@@ -164,6 +164,7 @@
 }
 @keyframes overlay-in { from { opacity: 0; } }
 @keyframes sheet-in { from { opacity: 0; transform: translateY(-10px) scale(0.98); } }
+@keyframes sheet-up { from { transform: translateY(100%); } }
 @keyframes link-in { from { opacity: 0; transform: translateY(8px); } }
 @keyframes tile-rise { from { opacity: 0; transform: translateY(10px); } }
 @keyframes fade-up-10 { from { opacity: 0; transform: translateY(10px); } }
@@ -199,9 +200,12 @@
 .anim-up-10 { animation: fade-up-10 0.5s var(--ease-out-expo) backwards; animation-delay: var(--d, 0ms); }
 .anim-up-20 { animation: fade-up-20 0.6s var(--ease-out-expo) backwards; animation-delay: var(--d, 0ms); }
 .anim-tile { animation: tile-rise 0.6s var(--ease-out-expo) backwards; animation-delay: var(--d, 0ms); }
+/* Phones: a sheet that rises from the bottom (the app's account sheet). */
+.sheet-up { animation: sheet-up 0.34s var(--ease-out-expo); }
+html[data-tier="lite"] .sheet-up { animation: none; }
 
 html[data-motion="paused"] *, html[data-motion="paused"] *::before, html[data-motion="paused"] *::after { animation-play-state: paused !important; }
-html[data-motion="paused"] :is(.animate-rise, .anim, .anim-line, .anim-header, .anim-pulse, .anim-up-10, .anim-up-20, .anim-tile, [class*="animate-[pop"], [class*="animate-[link-in"], [class*="animate-[sheet-in"], [class*="animate-[overlay-in"]) { animation-play-state: running !important; }
+html[data-motion="paused"] :is(.animate-rise, .anim, .anim-line, .anim-header, .anim-pulse, .anim-up-10, .anim-up-20, .anim-tile, [class*="animate-[pop"], [class*="animate-[link-in"], [class*="animate-[sheet-in"], [class*="animate-[overlay-in"], .sheet-up) { animation-play-state: running !important; }
 html[data-motion="paused"] .illus * { animation: none !important; }
 
 @media (prefers-reduced-motion: reduce) {

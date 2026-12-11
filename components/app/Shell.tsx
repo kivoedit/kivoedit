@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type CSSProperties } from "react";
+import { useCallback, useRef, useState, type CSSProperties } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Logo, LogoMark } from "../art";
-import { IconCard, IconChevronLeft, IconFolder, IconHome, IconLogout, IconMenu, IconPlug, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
+import { IconCard, IconChevronLeft, IconFolder, IconHome, IconLogout, IconPlug, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
 import { Progress, cx } from "../ui";
 import { openPaywall, PaywallHost } from "./Paywall";
+import { useDialog } from "./useDialog";
 
 const NAV = [
   { href: "/app", label: "Home", icon: IconHome, exact: true },
@@ -37,6 +38,20 @@ export interface ShellUser {
 type SetupGap = { key: string; what: string; fix: string; href?: string };
 
 const rise = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
+
+/** How much of the plan is used, 0 to 1. */
+const usedShare = (user: ShellUser) => (user.limit ? (user.limit - user.remaining) / user.limit : 0);
+
+/** Signs out, clears the signed-in hint that cached pages read (proxy.ts), and goes to the home page. */
+function useSignOut() {
+  const router = useRouter();
+  return async () => {
+    await authClient.signOut();
+    document.cookie = "kivo_in=; Max-Age=0; path=/";
+    router.push("/");
+    router.refresh();
+  };
+}
 
 /** Development only: says plainly which keys are missing, so a missing setup never looks like a broken editor. */
 function SetupBanner({ gaps }: { gaps: SetupGap[] }) {
@@ -148,33 +163,125 @@ function TopBar({ path, user }: { path: string; user: ShellUser }) {
 }
 
 export function Shell({ user, children, setup = [] }: { user: ShellUser; children: React.ReactNode; setup?: SetupGap[] }) {
-  const [open, setOpen] = useState(false);
+  const [account, setAccount] = useState(false);
+  const closeAccount = useCallback(() => setAccount(false), []);
   const path = usePathname();
   const editor = path.startsWith("/app/p/");
   return (
     <div className="flex min-h-dvh bg-canvas text-snow">
-      {/* Ref 02: an icon rail on desktop; on phones the same sidebar opens as a full drawer. */}
-      <aside className={cx("fixed inset-y-0 left-0 z-50 w-[252px] border-r border-edge bg-white transition-transform duration-200 ease-out lg:w-[68px] lg:translate-x-0", open ? "translate-x-0" : "-translate-x-full")}>
-        <Sidebar user={user} path={path} onNavigate={() => setOpen(false)} />
+      {/* Ref 02: an icon rail on desktop. Phones get the tab bar along the bottom instead. */}
+      <aside className="fixed inset-y-0 left-0 z-50 hidden w-[68px] border-r border-edge bg-white lg:block">
+        <Sidebar user={user} path={path} />
       </aside>
-      {open && <div className="fixed inset-0 z-40 bg-white/60 backdrop-blur-sm lg:hidden" onClick={() => setOpen(false)} />}
       <div className="flex min-w-0 flex-1 flex-col lg:pl-[68px]">
-        <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-edge bg-white/85 px-3 backdrop-blur-xl lg:hidden">
-          <button type="button" onClick={() => setOpen(true)} className="flex size-11 items-center justify-center rounded-full transition hover:bg-surface" aria-label="Open menu">
-            <IconMenu className="size-5" />
-          </button>
+        <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-edge bg-white/85 pl-4 pr-3 backdrop-blur-xl lg:hidden">
           <Logo href="/app" />
-          <Link href="/app" className="btn btn-primary flex size-11 items-center justify-center p-0" aria-label="New video">
-            <IconPlus className="size-[18px]" />
-          </Link>
+          {editor ? (
+            <Link href="/app" className="btn btn-primary flex size-11 items-center justify-center p-0" aria-label="New video">
+              <IconPlus className="size-[18px]" />
+            </Link>
+          ) : (
+            <Link href="/app/billing" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[13px] text-fog">
+              <b className="font-semibold tabular-nums text-snow">{user.remaining}</b>
+              {user.period === "month" ? "left this month" : "free left"}
+            </Link>
+          )}
         </div>
         <SetupBanner gaps={setup} />
         {!editor && <TopBar path={path} user={user} />}
-        <main id="main" tabIndex={-1} className="relative isolate min-w-0 flex-1 outline-none">
+        <main id="main" tabIndex={-1} className={cx("relative isolate min-w-0 flex-1 outline-none", !editor && "pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0")}>
           {children}
         </main>
       </div>
+      {/* The editor keeps the bottom of a phone for its chat box. */}
+      {!editor && <TabBar user={user} path={path} onAccount={() => setAccount(true)} />}
+      {account && <AccountSheet user={user} onClose={closeAccount} />}
       <PaywallHost />
+    </div>
+  );
+}
+
+const isActive = (href: string, path: string, exact?: boolean) => (exact ? path === href : path.startsWith(href) || (href === "/app/projects" && path.startsWith("/app/p/")));
+
+/**
+ * Phones: the app's places along the bottom, where a thumb reaches (Home, Projects, a big New, Connections, You).
+ * Below lg only, and not in the editor (the editor keeps the bottom of a phone for its chat box).
+ */
+function TabBar({ user, path, onAccount }: { user: ShellUser; path: string; onAccount: () => void }) {
+  const tab = "flex h-full flex-col items-center justify-center gap-1 text-[11px] font-medium transition";
+  return (
+    <nav aria-label="App" className="glass fixed inset-x-0 bottom-0 z-40 border-t border-edge bg-white/92 pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <div className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-1">
+        {[NAV[0]!, NAV[1]!].map((n) => (
+          <Link key={n.href} href={n.href} aria-current={isActive(n.href, path, n.exact) ? "page" : undefined} className={cx(tab, isActive(n.href, path, n.exact) ? "text-snow" : "text-faint")}>
+            <n.icon className="size-[22px]" />
+            {n.label}
+          </Link>
+        ))}
+        <Link href="/app" aria-label="New video" className="mx-auto flex size-12 items-center justify-center rounded-full bg-deep text-white shadow-[0_10px_24px_-10px_rgb(0_117_253/0.6)] transition active:scale-95">
+          <IconPlus className="size-[22px]" />
+        </Link>
+        <Link href={NAV[2]!.href} aria-current={isActive(NAV[2]!.href, path) ? "page" : undefined} className={cx(tab, isActive(NAV[2]!.href, path) ? "text-snow" : "text-faint")}>
+          <IconPlug className="size-[22px]" />
+          Connect
+        </Link>
+        <button type="button" onClick={onAccount} aria-haspopup="dialog" className={cx(tab, path.startsWith("/app/billing") ? "text-snow" : "text-faint")}>
+          <Avatar user={user} className="size-[26px] text-[11px] ring-1" />
+          You
+        </button>
+      </div>
+    </nav>
+  );
+}
+
+/** Phones: your plan, Upgrade and Sign out, in a sheet from the bottom (the drawer's old contents). */
+function AccountSheet({ user, onClose }: { user: ShellUser; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  const signOut = useSignOut();
+  useDialog(true, false, panel, onClose);
+  return (
+    <div className="fixed inset-0 z-[70] lg:hidden" role="dialog" aria-modal="true" aria-label="Your account">
+      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
+      <div ref={panel} tabIndex={-1} className="sheet-up absolute inset-x-0 bottom-0 rounded-t-[24px] bg-white px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-24px_60px_-24px_rgb(12_12_12/0.35)] outline-none">
+        <div aria-hidden className="mx-auto mb-3 h-1 w-10 rounded-full bg-night-4" />
+        <div className="flex items-center gap-3">
+          <Avatar user={user} className="size-11" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-semibold">{user.name || "You"}</p>
+            <p className="truncate text-[13px] text-faint">{user.email}</p>
+          </div>
+          <button type="button" onClick={onClose} className="flex size-10 items-center justify-center rounded-full text-fog transition hover:bg-surface" aria-label="Close">
+            <IconX className="size-4" />
+          </button>
+        </div>
+        <Link href="/app/billing" onClick={onClose} className="mt-4 block rounded-[16px] border border-edge bg-surface p-3.5">
+          <div className="flex items-center justify-between text-[13px]">
+            <span className="font-medium text-fog">{user.plan} plan</span>
+            <span className="font-semibold tabular-nums text-snow">
+              {user.remaining} / {user.limit} left
+            </span>
+          </div>
+          <Progress value={usedShare(user)} className="mt-2.5" />
+          <p className="mt-2 text-[12px] text-faint">{user.period === "month" ? "Videos this month" : "Free videos"} · Plan &amp; billing</p>
+        </Link>
+        <div className="mt-3 grid gap-2">
+          {user.plan !== "Pro" && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                openPaywall({ reason: "upgrade" });
+              }}
+              className="flex h-12 items-center justify-center gap-2 rounded-[14px] border border-edge bg-white text-[15px] font-semibold"
+            >
+              <IconSpark className="size-4" /> Upgrade
+            </button>
+          )}
+          <button type="button" onClick={signOut} className="flex h-12 items-center justify-center gap-2 rounded-[14px] text-[15px] font-medium text-fog transition hover:bg-surface hover:text-snow">
+            <IconLogout className="size-4" /> Sign out
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -194,46 +301,32 @@ function UsageRing({ used, remaining }: { used: number; remaining: number }) {
   );
 }
 
-/** Ref 02 rail tile (desktop, 40px) that is a labelled row in the phone drawer. */
-const tile = "anim-tile flex h-11 items-center gap-3 rounded-[12px] px-3 text-[14px] transition duration-150 lg:size-10 lg:justify-center lg:px-0";
+/** Ref 02 rail tile (desktop only: phones have the tab bar). */
+const tile = "anim-tile flex size-10 items-center justify-center rounded-[12px] text-[14px] transition duration-150";
 
-function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; onNavigate: () => void }) {
-  const router = useRouter();
-  const used = user.limit ? (user.limit - user.remaining) / user.limit : 0;
+function Sidebar({ user, path }: { user: ShellUser; path: string }) {
+  const signOut = useSignOut();
   const usageLabel = `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : "free videos left"}`;
-  const signOut = async () => {
-    await authClient.signOut();
-    document.cookie = "kivo_in=; Max-Age=0; path=/"; // the signed-in hint for cached pages (proxy.ts)
-    router.push("/");
-    router.refresh();
-  };
 
   return (
-    <div className="flex h-full flex-col p-3 lg:items-center lg:px-0 lg:py-4">
-      <div className="flex items-center justify-between px-2 py-1 lg:px-0">
-        {/* Ref 02's white logo tile in the rail; the full wordmark in the drawer. */}
-        <Link href="/app" onClick={onNavigate} aria-label="KivoEdit home" className="anim-tile hidden size-10 place-items-center rounded-[12px] bg-white shadow-nav lg:grid" style={rise(40)}>
-          <LogoMark className="size-[72%]" />
-        </Link>
-        <Logo href="/app" className="lg:hidden" />
-        <button type="button" onClick={onNavigate} className="flex size-9 items-center justify-center rounded-full transition hover:bg-surface lg:hidden" aria-label="Close menu">
-          <IconX className="size-4" />
-        </button>
-      </div>
-
-      <Link href="/app" onClick={onNavigate} title="New video" className={cx(tile, "btn-primary mt-5 justify-center rounded-[12px] font-semibold text-white lg:mt-6")} style={rise(80)}>
-        <IconPlus className="size-[18px]" />
-        <span className="lg:sr-only">New video</span>
+    <div className="flex h-full flex-col items-center py-4">
+      {/* Ref 02's white logo tile. */}
+      <Link href="/app" aria-label="KivoEdit home" className="anim-tile grid size-10 place-items-center rounded-[12px] bg-white shadow-nav" style={rise(40)}>
+        <LogoMark className="size-[72%]" />
       </Link>
 
-      <nav aria-label="App" className="mt-5 space-y-1.5 lg:flex lg:flex-col lg:items-center">
+      <Link href="/app" title="New video" className={cx(tile, "btn-primary mt-6 font-semibold text-white")} style={rise(80)}>
+        <IconPlus className="size-[18px]" />
+        <span className="sr-only">New video</span>
+      </Link>
+
+      <nav aria-label="App" className="mt-5 flex flex-col items-center space-y-1.5">
         {NAV.map((n, i) => {
-          const active = n.exact ? path === n.href : path.startsWith(n.href) || (n.href === "/app/projects" && path.startsWith("/app/p/"));
+          const active = isActive(n.href, path, n.exact);
           return (
             <Link
               key={n.href}
               href={n.href}
-              onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               title={n.label}
               style={rise(120 + i * 40)}
@@ -246,49 +339,32 @@ function Sidebar({ user, path, onNavigate }: { user: ShellUser; path: string; on
               )}
             >
               <n.icon className="size-[18px] shrink-0" />
-              <span className="lg:sr-only">{n.label}</span>
+              <span className="sr-only">{n.label}</span>
             </Link>
           );
         })}
       </nav>
 
-      <div className="mt-auto space-y-3 lg:flex lg:flex-col lg:items-center lg:space-y-2">
-        <Link href="/app/billing" onClick={onNavigate} className="block rounded-[16px] border border-edge bg-surface p-3.5 transition hover:border-edge-2 lg:hidden">
-          <div className="flex items-center justify-between text-[12px]">
-            <span className="font-medium text-fog">{user.plan} plan</span>
-            <span className="font-semibold tabular-nums text-snow">
-              {user.remaining} / {user.limit} left
-            </span>
-          </div>
-          <Progress value={used} className="mt-2.5" />
-          <p className="mt-2 text-[11.5px] text-faint">{user.period === "month" ? "Videos this month" : "Free videos"}</p>
-        </Link>
-        <Link href="/app/billing" title={usageLabel} aria-label={usageLabel} className="anim-tile hidden size-10 items-center justify-center rounded-full transition hover:bg-surface lg:flex" style={rise(320)}>
-          <UsageRing used={used} remaining={user.remaining} />
+      <div className="mt-auto flex flex-col items-center space-y-2">
+        <Link href="/app/billing" title={usageLabel} aria-label={usageLabel} className="anim-tile flex size-10 items-center justify-center rounded-full transition hover:bg-surface" style={rise(320)}>
+          <UsageRing used={usedShare(user)} remaining={user.remaining} />
         </Link>
 
         {user.plan !== "Pro" && (
           <button
             type="button"
             title="Upgrade"
-            onClick={() => {
-              onNavigate();
-              openPaywall({ reason: "upgrade" });
-            }}
+            onClick={() => openPaywall({ reason: "upgrade" })}
             style={rise(360)}
-            className={cx(tile, "w-full justify-center border border-edge bg-white font-semibold text-snow hover:bg-surface")}
+            className={cx(tile, "border border-edge bg-white font-semibold text-snow hover:bg-surface")}
           >
             <IconSpark className="size-4 text-snow" />
-            <span className="lg:sr-only">Upgrade</span>
+            <span className="sr-only">Upgrade</span>
           </button>
         )}
 
-        <div className="anim-tile flex items-center gap-2.5 rounded-[16px] px-2 py-1.5 lg:flex-col lg:gap-1.5 lg:px-0" style={rise(400)}>
+        <div className="anim-tile flex flex-col items-center gap-1.5 py-1.5" style={rise(400)}>
           <Avatar user={user} className="size-9" />
-          <div className="min-w-0 flex-1 lg:hidden">
-            <p className="truncate text-[13px] font-medium">{user.name || "You"}</p>
-            <p className="truncate text-[11.5px] text-faint">{user.email}</p>
-          </div>
           <button type="button" aria-label="Sign out" title="Sign out" onClick={signOut} className="flex size-9 shrink-0 items-center justify-center rounded-[10px] text-faint transition hover:bg-surface hover:text-snow">
             <IconLogout className="size-4" />
           </button>
