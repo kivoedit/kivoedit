@@ -103,6 +103,10 @@ export function Editor({ initial }: { initial: Detail }) {
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
   const [time, setTime] = useState(0);
   const [panel, setPanel] = useState<"chat" | "style" | "edit">("chat");
+  /** Phones: the panel is a sheet under the preview, folded down to its tabs and the chat box, or open. */
+  const [sheet, setSheet] = useState<"peek" | "open">("peek");
+  /** The sheet handle's swipe: where the press started (NaN when none), and whether it swiped (its click is skipped). */
+  const swipe = useRef({ y: Number.NaN, swiped: false });
   const [selShot, setSelShot] = useState<number | null>(null);
   const [selGfx, setSelGfx] = useState<string | null>(null);
   const voiceBase = useRef<string | null>(null);
@@ -197,6 +201,10 @@ export function Editor({ initial }: { initial: Detail }) {
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: "smooth" });
   }, [d.messages.length, active]);
+  // The chat list mounts again when its tab or the phone sheet opens: start at the newest message.
+  useEffect(() => {
+    if (panel === "chat") chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight });
+  }, [panel, sheet]);
 
   const version = d.versions.find((v) => v.id === selected) ?? d.versions[0] ?? null;
   const vOptions = (version?.options ?? d.options) as EditOptions | null;
@@ -405,7 +413,7 @@ export function Editor({ initial }: { initial: Detail }) {
   const zoomAt = ZOOMS.indexOf(zoom);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas lg:h-dvh">
+    <div className="flex h-dvh flex-col bg-canvas">
       {/* Toolbar: where you are, which version, what state it is in, and the way out (download). */}
       <header className="relative z-20 flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 border-b border-edge bg-canvas/80 px-2.5 py-2 backdrop-blur-xl sm:px-4">
         <Link href="/app/projects" aria-label="Back to projects" title="Projects" className="flex size-10 shrink-0 items-center justify-center rounded-full text-fog transition hover:bg-black/[0.04] hover:text-snow">
@@ -424,7 +432,12 @@ export function Editor({ initial }: { initial: Detail }) {
         ) : null}
         {version && (
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {version.quality && !active && <QualityChip quality={version.quality} />}
+            {/* Phones show it only when a check found something, so the header stays two rows. */}
+            {version.quality && !active && (
+              <div className={cx(version.quality.checks.every((c) => c.status === "pass") && "max-sm:hidden")}>
+                <QualityChip quality={version.quality} />
+              </div>
+            )}
             <Seg<Aspect> value={aspect} onChange={(a) => a !== aspect && !handBusy && handEdit({ aspect: a, summary: `Format ${a}` })} options={[{ value: "9:16", label: "9:16" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
             {plan?.watermark && (
               <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="font-label hidden h-9 items-center rounded-full border border-edge-2 px-3.5 text-[13px] font-semibold text-snow transition hover:bg-volt-soft sm:inline-flex">
@@ -443,11 +456,11 @@ export function Editor({ initial }: { initial: Detail }) {
       </header>
 
       {/* minmax(0, …) columns: a long row of chips must scroll inside its panel, never widen the page. */}
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_392px]">
-        {/* Viewer + timeline */}
-        <div className="flex min-h-0 min-w-0 flex-col gap-3 p-3">
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_392px]">
+        {/* Viewer + timeline (phones: scrolls on its own above the sheet) */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-2 max-lg:overflow-y-auto sm:gap-3 sm:p-3">
           {shortTakes.length > 1 && (
-            <nav aria-label="Your Shorts" className="no-scrollbar -mb-1 flex gap-2 overflow-x-auto">
+            <nav aria-label="Your Shorts" className="no-scrollbar -mb-1 flex shrink-0 gap-2 overflow-x-auto">
               {shortTakes.map((v, i) => {
                 const on = version?.id === v.id;
                 return (
@@ -476,8 +489,8 @@ export function Editor({ initial }: { initial: Detail }) {
               })}
             </nav>
           )}
-          <div ref={stageRef} className="relative flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[22px] border border-edge bg-surface">
-            <div className="relative flex min-h-0 flex-1 items-center justify-center p-4 sm:p-6">
+          <div ref={stageRef} className="relative flex min-h-[200px] flex-1 flex-col overflow-hidden rounded-[22px] border border-edge bg-surface lg:min-h-[420px]">
+            <div className="relative flex min-h-0 flex-1 items-center justify-center p-3 sm:p-6">
               <ReviewPrompt open={askReview && !active} projectId={d.id} onClose={() => setAskReview(false)} />
               {version ? (
                 <div className={cx("relative overflow-hidden rounded-2xl border-4 border-white bg-night-4 shadow-[0_30px_70px_-30px_rgb(12_12_12/0.35)] ring-1 ring-black/5", frame)}>
@@ -613,7 +626,7 @@ export function Editor({ initial }: { initial: Detail }) {
           </div>
 
           {version && (
-            <section aria-label="Timeline" className="rounded-[22px] border border-edge bg-night-2 p-3 sm:px-4">
+            <section aria-label="Timeline" className={cx("shrink-0 rounded-[22px] border border-edge bg-night-2 p-3 sm:px-4", sheet === "open" && panel !== "edit" && "max-lg:hidden")}>
               <div className="mb-1.5 flex items-center justify-between gap-3">
                 <p className="font-label truncate text-[12.5px] text-fog">
                   {editing && draftApi.draft
@@ -646,9 +659,52 @@ export function Editor({ initial }: { initial: Detail }) {
           )}
         </div>
 
-        {/* Chat and hand edits */}
-        <aside className="flex min-h-[560px] min-w-0 flex-col border-t border-edge bg-night-2 lg:min-h-0 lg:border-l lg:border-t-0">
-          <div className="flex items-center gap-2 border-b border-edge px-3 py-2.5">
+        {/* Chat and hand edits. Phones: a sheet under the preview, folded to its tabs and the chat box, or open. */}
+        <aside
+          className={cx(
+            "flex min-w-0 shrink-0 flex-col border-edge bg-night-2 max-lg:rounded-t-[22px] max-lg:border-t max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-18px_40px_-28px_rgb(12_12_12/0.35)] lg:min-h-0 lg:border-l",
+            sheet === "open" && (panel === "edit" ? "max-lg:h-[44dvh]" : "max-lg:h-[54dvh]"),
+          )}
+        >
+          {/* The sheet's handle: tap it, or swipe it up or down. */}
+          <button
+            type="button"
+            aria-expanded={sheet === "open"}
+            aria-label={sheet === "open" ? "Fold the panel down" : "Open the panel"}
+            onPointerDown={(e) => {
+              swipe.current = { y: e.clientY, swiped: false };
+              try {
+                e.currentTarget.setPointerCapture(e.pointerId); // the moves keep coming here even off the handle
+              } catch {
+                /* the pointer is already gone: a tap */
+              }
+            }}
+            onPointerMove={(e) => {
+              // Decided while the finger moves, so a browser that cancels the pointer mid-swipe still counts it.
+              const dy = e.clientY - swipe.current.y;
+              if (!(Math.abs(dy) > 24)) return;
+              swipe.current = { y: Number.NaN, swiped: true };
+              setSheet(dy < 0 ? "open" : "peek");
+            }}
+            onPointerUp={() => {
+              swipe.current.y = Number.NaN;
+            }}
+            onPointerCancel={() => {
+              swipe.current.y = Number.NaN;
+            }}
+            onClick={(e) => {
+              // A swipe's own click is skipped; a tap, Enter or Space toggles.
+              if (e.detail !== 0 && swipe.current.swiped) {
+                swipe.current.swiped = false;
+                return;
+              }
+              setSheet((s) => (s === "open" ? "peek" : "open"));
+            }}
+            className="flex h-7 w-full shrink-0 touch-none items-center justify-center lg:hidden"
+          >
+            <span aria-hidden className="h-1 w-10 rounded-full bg-edge-2" />
+          </button>
+          <div className="flex items-center gap-2 border-b border-edge px-3 pb-2.5 lg:pt-2.5">
             <div role="tablist" aria-label="Editor panel" className="flex rounded-full border border-edge bg-night-3 p-0.5">
               {(
                 [
@@ -662,7 +718,13 @@ export function Editor({ initial }: { initial: Detail }) {
                   type="button"
                   role="tab"
                   aria-selected={panel === id}
-                  onClick={() => setPanel(id)}
+                  onClick={() => {
+                    if (panel === id && sheet === "open") setSheet("peek");
+                    else {
+                      setPanel(id);
+                      setSheet("open");
+                    }
+                  }}
                   onPointerEnter={PREFETCH[id]}
                   onFocus={PREFETCH[id]}
                   className={cx("font-label inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition", panel === id ? "bg-white text-ink shadow-[0_4px_14px_rgb(0_0_0/0.35)]" : "text-fog hover:text-snow")}
@@ -678,7 +740,7 @@ export function Editor({ initial }: { initial: Detail }) {
 
           {panel === "edit" ? (
             version ? (
-              <>
+              <div className={cx("flex min-h-0 flex-1 flex-col", sheet === "peek" && "max-lg:hidden")}>
                 {error && (
                   <p role="alert" className="mx-3 mt-3 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
                     {error.message}
@@ -702,13 +764,13 @@ export function Editor({ initial }: { initial: Detail }) {
                     if (!(await revise({ edit: e.edit }))) draftApi.saveFailed();
                   }}
                 />
-              </>
+              </div>
             ) : (
               <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can trim shots, fix captions, add text and change the audio here.</p>
             )
           ) : panel === "style" ? (
             version ? (
-              <>
+              <div className={cx("flex min-h-0 flex-1 flex-col", sheet === "peek" && "max-lg:hidden")}>
                 {error && (
                   <p role="alert" className="mx-3 mt-3 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
                     {error.message}
@@ -726,13 +788,13 @@ export function Editor({ initial }: { initial: Detail }) {
                     return ok;
                   }}
                 />
-              </>
+              </div>
             ) : (
               <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can change its look and style here.</p>
             )
           ) : (
             <>
-              <div ref={chatRef} className="scroll-thin flex-1 space-y-3 overflow-y-auto p-4">
+              <div ref={chatRef} className={cx("scroll-thin flex-1 space-y-3 overflow-y-auto p-4", sheet === "peek" && "max-lg:hidden")}>
                 {d.messages.map((m) => (
                   <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-8"}>
                     <div className={cx("whitespace-pre-line rounded-[18px] px-3.5 py-2.5 text-[14px] leading-relaxed", m.role === "user" ? "rounded-br-md bg-deep text-white" : "rounded-bl-md border border-edge bg-night-3 text-snow")}>
@@ -782,8 +844,8 @@ export function Editor({ initial }: { initial: Detail }) {
                 )}
               </div>
 
-              <div className="space-y-2.5 border-t border-edge p-3">
-                <div className="no-scrollbar flex gap-1.5 overflow-x-auto">
+              <div className={cx("space-y-2.5 border-t border-edge p-3", sheet === "peek" && "max-lg:border-t-0 max-lg:pt-1")}>
+                <div className={cx("no-scrollbar flex gap-1.5 overflow-x-auto", sheet === "peek" && "max-lg:hidden")}>
                   {FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
                     <button
                       key={f.fix}
@@ -811,6 +873,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     e.preventDefault();
                     const text = input.trim();
                     if (!text || !version) return;
+                    setSheet("open");
                     // An AI change is rendering: everything waits for it (it makes a new version to read against).
                     if (active && !chain?.sent) {
                       setWaiting((w) => [...w, text]);

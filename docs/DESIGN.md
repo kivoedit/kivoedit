@@ -57,7 +57,7 @@ it made old GPUs filter every playing video behind a chip on every frame.)
 | Composer | `components/app/Composer.tsx` | Mode (AI edit, Add captions, Long video → Shorts), clips or links, prompt, quick requests, settings |
 | StartGallery / `lib/formats.ts` | `components/app/StartGallery.tsx` | Template cards with real edits; each template sets style, length, pacing, captions, graphics and a brief for the AI |
 | PaywallHost / `openPaywall()` | `components/app/Paywall.tsx` | Upgrade dialog → Whop checkout |
-| Shell, TabBar, AccountSheet | `components/app/Shell.tsx` | Desktop: the icon rail and the top bar. Phones and tablets (below `lg`): a header and a bottom tab bar (Home, Projects, a round New, Connect, You); You opens a sheet with the plan, Upgrade and Sign out. The editor has no tab bar, so its chat box keeps the bottom of the screen; the header's + starts a new video |
+| Shell, TabBar, AccountSheet | `components/app/Shell.tsx` | Desktop: the icon rail and the top bar. Phones and tablets (below `lg`): a header and a bottom tab bar (Home, Projects, a round New, Connect, You); You opens a sheet with the plan, Upgrade and Sign out. The editor shows neither: its own header (with Back) sits on top and its panel is a sheet at the bottom (States → Editor on phones) |
 | useDialog | `components/app/useDialog.ts` | The rules the paywall and the account sheet share: Tab stays inside, Escape closes, the page behind doesn't scroll, focus goes back to what opened it |
 | MicButton | `components/MicButton.tsx` | Voice input: browser speech recognition, else a short recording transcribed by `/api/transcribe` (Groq) |
 | StylePanel | `components/app/StylePanel.tsx` | The editor's Style tab: look cards (showcase posters; the picked one plays its clip unless lite, reduced motion or Save-Data), editing style, colour grade swatches, effect switches and motion graphics. "Re-edit with this style" sends only what changed as one settings change (an AI change), then shows its status in Chat |
@@ -133,6 +133,11 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
   to Whop. `billing_disabled` shows an inline alert; in development the buttons switch plans directly.
 - **Editor**: queued / editing (progress + stage) / ready / failed (retry keeps the same settings, including
   enhance mode). Free exports show "Remove watermark".
+- **Editor on phones and tablets** (below `lg`): one screen tall, the preview on top. The panel is a sheet at the
+  bottom, folded to its tabs and the chat box, or open (about half the screen; Edit opens lower so the timeline
+  stays above it). A tab opens it and the open tab, tapped again, folds it; the handle folds and opens it with a
+  tap, a swipe, Enter or Space. Sending from the folded box opens it, so the answer shows. The quality chip shows on
+  phones only when a check found something.
 - **Chat while an edit renders**: the status card has Stop. Requests typed meanwhile show as waiting bubbles ("Sends when
   the change on screen is done (keep this page open)", Remove) and go in order once it's done, each read against the
   version it made; Stop clears them.

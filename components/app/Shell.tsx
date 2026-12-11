@@ -174,19 +174,16 @@ export function Shell({ user, children, setup = [] }: { user: ShellUser; childre
         <Sidebar user={user} path={path} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col lg:pl-[68px]">
-        <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-edge bg-white/85 pl-4 pr-3 backdrop-blur-xl lg:hidden">
-          <Logo href="/app" />
-          {editor ? (
-            <Link href="/app" className="btn btn-primary flex size-11 items-center justify-center p-0" aria-label="New video">
-              <IconPlus className="size-[18px]" />
-            </Link>
-          ) : (
+        {/* Phones: the logo and what's left of the plan. The editor has its own header (with Back) and needs the room. */}
+        {!editor && (
+          <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-edge bg-white/85 pl-4 pr-3 backdrop-blur-xl lg:hidden">
+            <Logo href="/app" />
             <Link href="/app/billing" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[13px] text-fog">
               <b className="font-semibold tabular-nums text-snow">{user.remaining}</b>
               {user.period === "month" ? "left this month" : "free left"}
             </Link>
-          )}
-        </div>
+          </div>
+        )}
         <SetupBanner gaps={setup} />
         {!editor && <TopBar path={path} user={user} />}
         <main id="main" tabIndex={-1} className={cx("relative isolate min-w-0 flex-1 outline-none", !editor && "pb-[calc(4rem+env(safe-area-inset-bottom))] lg:pb-0")}>
