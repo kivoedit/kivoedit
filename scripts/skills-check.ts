@@ -25,7 +25,7 @@ import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } f
 import { contactSheets, frameTimes } from "../engine/analyze-vision";
 import { fillBeats } from "../engine/beats";
 import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
-import { joltFilter, lookDrawings } from "../engine/look";
+import { joltFilter, layerInputArgs, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { FORMATS } from "../lib/formats";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
@@ -33,7 +33,7 @@ import { usableSentences } from "../engine/plan-speech";
 import { graphicsPage } from "../engine/graphics-page";
 import { changingFrames, graphicSpecs } from "../engine/graphics-spec";
 import { closeLayerBrowser, renderLayers, type LayerJob } from "../engine/html-layer";
-import { fillHoles, frameSelect, matteAvailable, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
+import { fillHoles, frameSelect, matteAvailable, type MatteFrames, MatteMemo, matteSize, personMatte, shapeOf, SteadyMatte } from "../engine/segment";
 import { cloneWindows, cutFxGraph, evenGrid, judgeShots, outlineBeats, shotPieces, type PreparedCutFx } from "../engine/cutfx";
 import { introTitleY, introWindow, placeIntro } from "../engine/intro";
 import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
@@ -62,7 +62,8 @@ import { ffExpr } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
 import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
-import { followShots } from "../engine/timeline";
+import { followShots, SHOT_SLACK_FRAMES } from "../engine/timeline";
+import { drainSpareWork, laterInSpareTime, spareWork, stopSpareWork } from "../engine/spare-time";
 import { partLabel, partRequest, PartSchema, partSpan, replacePart } from "../engine/part";
 import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
@@ -995,7 +996,8 @@ await test("cutout.matte", async () => {
 });
 await test("cutout.memo", async () => {
   // A trim moves every later shot by an odd number of frames. The next version still finds the untouched shot's
-  // pictures in the memo (frames are taken at the same places in each shot), and its matte is a fresh run's.
+  // pictures in the memo (frames are taken at the same places in each shot), and its matte is a fresh run's. Each frame
+  // is known by its own time, so the untouched shot's are known 0.1 s earlier (the look's head samples move with it).
   if (!matteAvailable()) throw new Error("assets/models/modnet.onnx is missing");
   const W = 540;
   const H = 960;
@@ -1018,10 +1020,11 @@ await test("cutout.memo", async () => {
   const run = async (video: string, seconds: number, cut: number, from: string[], tag: string) => {
     const tmp = await mkdtemp(path.join(dir, `memo-${tag}-`));
     const memo = await MatteMemo.open(from, { ...size, tmp });
+    const keep: MatteFrames = new Map();
     try {
-      const m = await personMatte(video, path.join(dir, `memo-${tag}.mkv`), { width: W, height: H, duration: seconds, fps: 15, srcFps: 30, cuts: [cut], memo });
+      const m = await personMatte(video, path.join(dir, `memo-${tag}.mkv`), { width: W, height: H, duration: seconds, fps: 15, srcFps: 30, cuts: [cut], memo, keep });
       await memo.save(path.join(tmp, "saved"), m.pictures ?? []);
-      return { m, hits: memo.hits, saved: path.join(tmp, "saved") };
+      return { m, hits: memo.hits, saved: path.join(tmp, "saved"), keep };
     } finally {
       memo.close();
     }
@@ -1043,13 +1046,72 @@ await test("cutout.memo", async () => {
   assert(fresh.hits === 0, "a fresh memo found pictures");
   assert(vb.hits >= later, `only ${vb.hits} of ${frames} frames found in the memo after the trim (the untouched shot alone has ${later})`);
   assert(off <= xb.length * 0.001, `the matte made from the memo differs from a fresh run in ${off} pixels`);
+  // Shot two from 1 s in version A, from 0.9 s in B (its very last frame, past the end of its grid, may differ).
+  const moved = new Set([...va.keep.keys()].filter((ms) => ms >= 1000).map((ms) => ms - 100));
+  const after = [...vb.keep.keys()].filter((ms) => ms >= 900);
+  const astray = after.filter((ms) => !moved.has(ms));
+  assert(after.length >= later - 1 && astray.length <= 1, `the untouched shot's frames aren't known 0.1 s earlier after the trim (${astray.length} of ${after.length} aren't: ${astray.slice(0, 4).join(", ")} ms)`);
   // A whole 8-second chunk picks 120 frames: FFmpeg must take the selection and give back exactly those frames.
   const picks = Array.from({ length: 120 }, (_, k) => 2 * k + (k % 3 === 0 ? 1 : 0));
   const tiny = path.join(dir, "memo-select.gray");
   await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=32x32:rate=30:duration=8", "-vf", `${frameSelect(picks)},format=gray`, "-fps_mode", "passthrough", "-f", "rawvideo", tiny]);
   assert(readFileSync(tiny).length === 120 * 32 * 32, `the 120-frame selection gave ${readFileSync(tiny).length / 1024} frames`);
-  return `after a 3-frame trim, ${vb.hits} of ${frames} frames came from the memo (the untouched shot: all ${later}), and the matte matches a fresh run`;
+  // The look's head probe: each shot's first frame, then one every 2 s of it. A 0.4 s trim of the first shot moves the
+  // other shots' frames 12 frames earlier, every one of them (they're where those shots' beats move to).
+  const before = probeFrames(10, 30, [3, 6.5], 2);
+  const trimmed = probeFrames(9.6, 30, [2.6, 6.1], 2);
+  assert(before.join() === "0,60,90,150,195,255", `the probe's frames: ${before.join(", ")}`);
+  assert(trimmed.join() === [0, 60, ...before.slice(2).map((f) => f - 12)].join(), `after the trim the probe's frames are ${trimmed.join(", ")}`);
+  return `after a 3-frame trim, ${vb.hits} of ${frames} frames came from the memo (the untouched shot: all ${later}), and the matte matches a fresh run; the head probe's frames moved with their shots`;
 });
+await test("render.picture", async () => {
+  // The picture below the captions is kept in spare time (engine/render.ts, engine/spare-time.ts). The queue: the newest
+  // task first, a task under the same key replaced, a task stopped for a job back in line, everything run on a drain.
+  const ran: string[] = [];
+  const task = (key: string, ms = 0) => ({
+    key,
+    what: key,
+    run: (signal: AbortSignal) =>
+      new Promise<void>((res, rej) => {
+        const t = setTimeout(() => (ran.push(key), res()), ms);
+        signal.addEventListener("abort", () => (clearTimeout(t), rej(new Error("stopped"))), { once: true });
+      }),
+  });
+  laterInSpareTime(task("a"));
+  laterInSpareTime(task("a"));
+  laterInSpareTime(task("b", 400));
+  spareWork();
+  await new Promise((r) => setTimeout(r, 50));
+  await stopSpareWork();
+  assert(ran.length === 0, `a stopped task finished: ${ran.join(", ")}`);
+  await drainSpareWork();
+  assert(ran.join(",") === "b,a", `ran ${ran.join(",")}, expected b (the newest, stopped and first in line again) then a (once)`);
+  // The picture's pass joins the shots' sound on its own; the full pass joins it alongside the picture. Shots as
+  // renderShot makes them (spare frames at the end, sound padded past them) must give the very same samples either way.
+  const frames = [27, 31, 22];
+  const shots = await Promise.all(
+    frames.map(async (f, i) => {
+      const file = path.join(dir, `picture-shot-${i}.mp4`);
+      const len = (f + SHOT_SLACK_FRAMES) / 30;
+      await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=size=160x284:rate=30:duration=${len.toFixed(4)}`, "-f", "lavfi", "-i", `sine=frequency=${300 + 150 * i}:sample_rate=48000:duration=${(len * 0.8).toFixed(4)}`, "-af", `apad=whole_dur=${len.toFixed(4)}`, "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-t", len.toFixed(4), file]);
+      return file;
+    }),
+  );
+  const trims = frames.map((f, i) => `[${i}:a]atrim=end=${(f / 30).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`);
+  const joint = [...frames.map((f, i) => `[${i}:v]trim=end_frame=${f},setpts=PTS-STARTPTS[s${i}v]`), ...trims, `${frames.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=3:v=1:a=1[cv][ca]`, "[cv]nullsink"];
+  const alone = [...trims, `${frames.map((_, i) => `[s${i}a]`).join("")}concat=n=3:v=0:a=1[ca]`];
+  const pcm = async (graph: string[], tag: string) => {
+    const f = path.join(dir, `picture-sound-${tag}.raw`);
+    await ffmpeg(["-v", "error", "-y", ...shots.flatMap((x) => ["-i", x]), "-filter_complex", graph.join(";"), "-map", "[ca]", "-f", "s16le", "-acodec", "pcm_s16le", f]);
+    return readFileSync(f);
+  };
+  const [a, b] = await Promise.all([pcm(joint, "joint"), pcm(alone, "alone")]);
+  const want = Math.round((frames.reduce((x, y) => x + y, 0) / 30) * 48000) * 4;
+  assert(a.length === want && b.length === want, `sound lengths ${a.length} and ${b.length} bytes, expected ${want}`);
+  assert(a.equals(b), "the shots' sound joined on its own differs from the sound joined alongside the picture");
+  return `spare-time queue ok; the shots' sound joins sample for sample the same without the picture (${(want / 4 / 48000).toFixed(3)} s)`;
+});
+
 await test("looks.layers", () => {
   // A 20-second talk: the planner's beats plus the gaps filled from the transcript, then what each look makes of them.
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -1097,6 +1159,75 @@ await test("looks.html", async () => {
   const [codec, w, h] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out], { encoding: "utf8" }).trim().split(",");
   assert(codec === "png" && Number(h) < 960, `expected a PNG layer of only the rows it uses, got ${codec} ${w}x${h}`);
   return `drew ${stats!.captured} of ${stats!.frames} frames of a giant word (${w}x${h}, rows from y ${stats!.y})`;
+});
+
+await test("looks.stack", async () => {
+  // The look's layers stacked by FFmpeg as the final pass does: a section's still glow (one picture, held) and its loop
+  // (repeated) over the footage, each only in its section and faded at its edges, the person (no one, here) on top.
+  const W = 108, H = 192, fps = 10;
+  const glow = path.join(dir, "stack-glow.png");
+  const loop = path.join(dir, "stack-loop.mov");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=red@0.5:s=${W}x96,format=rgba`, "-frames:v", "1", glow]);
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black@0:s=${W}x40:r=${fps}:d=0.4,format=rgba,drawbox=x=0:y=0:w=10:h=10:color=white:t=fill:replace=1`, "-c:v", "png", loop]);
+  const shown = { z: "behind" as const, start: 0.5, end: 1.5, fadeIn: 0.2, fadeOut: 0.2 };
+  const layers: LookLayer[] = [
+    { kind: "glow", file: glow, y: 48, ...shown },
+    { kind: "loop", file: loop, y: 150, ...shown },
+  ];
+  const { graph, out } = lookGraph({ video: "[0:v]", matte: "[1:v]", layers: layers.map((l, i) => ({ ...l, label: `[${i + 2}:v]` })), always: true, width: W, height: H, fps, duration: 2 });
+  const raw = path.join(dir, "stack.rgb");
+  await ffmpeg([
+    "-v", "error", "-y",
+    "-f", "lavfi", "-i", `color=c=gray:s=${W}x${H}:r=${fps}:d=2`,
+    "-f", "lavfi", "-i", `color=c=black:s=27x48:r=${fps}:d=2`,
+    ...layers.flatMap((l) => layerInputArgs(l, dir)),
+    "-filter_complex", `${graph.join(";")};${out}format=rgb24[v]`, "-map", "[v]", "-frames:v", "20", "-f", "rawvideo", raw,
+  ], { cwd: dir });
+  const px = readFileSync(raw);
+  const at = (frame: number, x: number, y: number) => Array.from(px.subarray((frame * W * H + y * W + x) * 3, (frame * W * H + y * W + x) * 3 + 3));
+  const red = (f: number) => at(f, 54, 90)[0]! - at(f, 54, 90)[1]!; // how much redder than grey, in the glow's rows
+  const white = (f: number) => at(f, 4, 154)[1]!; // the loop's square
+  assert(px.length === 20 * W * H * 3, `expected 20 frames, got ${px.length / (W * H * 3)}`);
+  assert(red(2) < 12 && red(18) < 12, `the glow shows outside its section: ${red(2)}, ${red(18)}`);
+  assert(red(10) > 90, `the glow is missing in its section: ${at(10, 54, 90).join(",")}`);
+  assert(red(6) > 12 && red(6) < red(10) - 20, `the glow should be fading in at 0.6 s: ${red(6)} against ${red(10)}`);
+  assert(white(2) < 150 && white(10) > 220 && white(18) < 150, `the loop's square: ${white(2)}, ${white(10)}, ${white(18)}`);
+  return `glow ${red(2)} -> ${red(6)} -> ${red(10)} -> ${red(18)} (red over grey), loop ${white(2)} -> ${white(10)} -> ${white(18)}`;
+});
+
+await test("looks.timing", async () => {
+  // A set look's frame timing at 30 fps, stacked as the final pass does: the person (the left half; the footage is a
+  // new shade every frame) keeps every frame of the footage over the held sets, none twice and none skipped, and a
+  // loop that runs to the end is still there on the last frame.
+  const W = 64, H = 96, fps = 30, D = 1;
+  const set = path.join(dir, "timing-set.png");
+  const ring = path.join(dir, "timing-loop.mov");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=blue:s=${W}x${H},format=rgba`, "-frames:v", "1", set]);
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=black@0:s=${W}x16:r=12:d=0.5,format=rgba,drawbox=x=44:y=2:w=12:h=12:color=white:t=fill:replace=1`, "-c:v", "png", ring]);
+  const layers: LookLayer[] = [
+    { kind: "set", z: "bg", file: set, y: 0, start: 0, end: D },
+    { kind: "set", z: "bg", file: set, y: 0, start: 0.4, end: D, fadeIn: 0.2 },
+    { kind: "loop", z: "behind", file: ring, y: 80, start: 0.43, end: D, fadeIn: 0.1 },
+  ];
+  const { graph, out } = lookGraph({ video: "[0:v]", matte: "[1:v]", layers: layers.map((l, i) => ({ ...l, label: `[${i + 2}:v]` })), always: true, width: W, height: H, fps, duration: D });
+  const raw = path.join(dir, "timing.rgb");
+  await ffmpeg([
+    "-v", "error", "-y",
+    "-f", "lavfi", "-i", `color=c=black:s=${W}x${H}:r=${fps}:d=${D},format=yuv420p,geq=lum='16+N*7':cb=128:cr=128`,
+    "-f", "lavfi", "-i", `color=c=black:s=16x24:r=${fps}:d=${D},format=gray,geq=lum='if(lt(X,8),255,0)'`,
+    ...layers.flatMap((l) => layerInputArgs(l, dir)),
+    "-filter_complex", `${graph.join(";")};${out}format=rgb24[v]`, "-map", "[v]", "-f", "rawvideo", raw,
+  ], { cwd: dir });
+  const px = readFileSync(raw);
+  const frames = px.length / (W * H * 3);
+  const at = (frame: number, x: number, y: number) => Array.from(px.subarray((frame * W * H + y * W + x) * 3, (frame * W * H + y * W + x) * 3 + 3));
+  assert(frames === D * fps, `expected ${D * fps} frames (the edit's), got ${frames}`);
+  const shade = Array.from({ length: frames }, (_, f) => at(f, 4, 48)[1]!);
+  const steps = shade.slice(1).map((v, i) => v - shade[i]!);
+  assert(steps.every((s) => s >= 5 && s <= 12), `the person should move on one frame of footage per frame: shades ${shade.join(",")}`);
+  const square = (f: number) => at(f, 49, 87)[1]!;
+  assert(square(11) < 60 && square(frames - 1) > 200, `the loop running to the end: ${square(11)} before it starts, ${square(frames - 1)} on the last frame`);
+  return `${frames} frames, the person one frame of footage per frame (shades ${shade[0]} to ${shade[frames - 1]}); the loop on the last frame (${square(frames - 1)})`;
 });
 
 /*
@@ -1186,13 +1317,14 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const base = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", graphics: "subtle" });
   const tweak = quickTweaks(ask, base).patch;
   assert(tweak.design === look && tweak.captions?.style === info.caption, `the chat should switch to ${look} with ${info.caption} captions`);
-  // Drawn in Chrome at half size: the first beat, and the set or one second of the loop.
+  // Drawn in Chrome at half size: the first beat, and the set, or one second of the loop and its still glow.
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
-  const { drawings } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
+  const { drawings, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   const beat = drawings.find((d) => d.name.startsWith("look-beat-"))!;
-  const scene = drawings.find((d) => !d.name.startsWith("look-beat-"));
-  assert(beat && (info.word || scene), "nothing to draw");
-  const picked: LayerJob[] = [beat, ...(scene ? [scene] : [])].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`) }));
+  const scene = ["look-set-", "look-loop-", "look-glow-"].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
+  assert(beat && (info.word || scene.length), "nothing to draw");
+  assert(glows.length === (info.glow ? loops.length : 0), `${glows.length} glows for ${loops.length} loops`);
+  const picked: LayerJob[] = [beat, ...scene].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`) }));
   const stats = await renderLayers(picked);
   picked.forEach((j, i) => {
     assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);

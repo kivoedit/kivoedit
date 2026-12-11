@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { ffmpeg } from "./ffmpeg";
 import { round3 } from "./num";
-import { cleanMatte, matteAvailable, matteSize, personSession } from "./segment";
+import { cleanMatte, matteAvailable, matteSize, personAlpha } from "./segment";
 import type { Asset, EDL, Shot } from "./types";
 
 /**
@@ -189,11 +189,9 @@ async function samplesFor(asset: Asset, times: number[], cacheDir: string, tmpDi
     if (cur && t - cur[cur.length - 1]! <= 1.01 / TRACK_FPS) cur.push(t);
     else stretches.push([t]);
   }
-  const { ort, s } = await personSession();
   const { w, h } = matteSize(asset.width, asset.height);
   const plane = w * h;
   const frameBytes = plane * 3;
-  const input = new Float32Array(3 * plane);
   const frame = Buffer.alloc(frameBytes);
   await mkdir(tmpDir, { recursive: true });
   const tmp = await mkdtemp(path.join(tmpDir, "track-"));
@@ -209,17 +207,7 @@ async function samplesFor(asset: Asset, times: number[], cacheDir: string, tmpDi
             cached[msKey(t)] = null;
             continue;
           }
-          // MODNet input: RGB scaled to [-1, 1], channels first (as in engine/segment.ts).
-          for (let i = 0; i < plane; i++) {
-            input[i] = frame[i * 3]! / 127.5 - 1;
-            input[plane + i] = frame[i * 3 + 1]! / 127.5 - 1;
-            input[2 * plane + i] = frame[i * 3 + 2]! / 127.5 - 1;
-          }
-          const res = await s.run({ [s.inputNames[0]!]: new ort.Tensor("float32", input, [1, 3, h, w]) });
-          const m = res[s.outputNames[0]!]!.data as Float32Array;
-          const alpha = new Uint8Array(plane);
-          for (let i = 0; i < plane; i++) alpha[i] = m[i]! <= 0 ? 0 : m[i]! >= 1 ? 255 : Math.round(m[i]! * 255);
-          const c = cleanMatte(alpha, w, h);
+          const c = cleanMatte(await personAlpha(frame, w, h), w, h);
           cached[msKey(t)] = c.largest >= 0.015 ? subjectCentre(c.alpha, w, h) : null;
         }
       } finally {

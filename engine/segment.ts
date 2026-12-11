@@ -3,6 +3,7 @@ import { closeSync, existsSync, openSync, readSync, writeSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { throwIfJobAborted } from "./abort";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
@@ -111,24 +112,116 @@ export function matteAvailable() {
   return existsSync(modelPath());
 }
 
-type OrtModule = typeof import("onnxruntime-node");
-type Session = import("onnxruntime-node").InferenceSession;
-let session: Promise<{ ort: OrtModule; s: Session }> | null = null;
+/**
+ * The model runs in a worker thread with its own ONNX Runtime session (loaded on first use, ~0.5 s, so the web app never
+ * pays for it). The runtime's run() is synchronous in Node: on the main thread each frame (half a second on a small
+ * server) held up everything else in the process, Chrome drawing the look alongside most of all (every reply it sent
+ * waited for the frame to finish). The worker also turns the picture into the model's input and its answer into a
+ * matte, so the main thread only sends pictures and gets mattes back.
+ */
+const MODEL_WORKER = `
+const { parentPort, workerData } = require("node:worker_threads");
+const ort = require(workerData.ort);
+const ready = ort.InferenceSession.create(workerData.model, workerData.options);
+parentPort.on("message", async ({ id, rgb, w, h }) => {
+  try {
+    const s = await ready;
+    const plane = w * h;
+    // MODNet input: RGB scaled to [-1, 1], channels first.
+    const input = new Float32Array(3 * plane);
+    for (let i = 0; i < plane; i++) {
+      input[i] = rgb[i * 3] / 127.5 - 1;
+      input[plane + i] = rgb[i * 3 + 1] / 127.5 - 1;
+      input[2 * plane + i] = rgb[i * 3 + 2] / 127.5 - 1;
+    }
+    const res = await s.run({ [s.inputNames[0]]: new ort.Tensor("float32", input, [1, 3, h, w]) });
+    const m = res[s.outputNames[0]].data;
+    const alpha = new Uint8Array(plane);
+    for (let i = 0; i < plane; i++) alpha[i] = m[i] <= 0 ? 0 : m[i] >= 1 ? 255 : Math.round(m[i] * 255);
+    parentPort.postMessage({ id, alpha }, [alpha.buffer]);
+  } catch (e) {
+    parentPort.postMessage({ id, error: (e && e.stack) || String(e) });
+  }
+});
+`;
 
-/** One model session per process (loading takes ~0.5 s). Loaded lazily so the web app never pays for it. */
-export function personSession() {
-  return getSession();
+interface ModelWorker {
+  worker: Worker;
+  pending: Map<number, { resolve: (alpha: Uint8Array) => void; reject: (e: Error) => void }>;
+  next: number;
+}
+const pool: ModelWorker[] = [];
+
+/**
+ * Model workers, and threads each. MATTE_THREADS = the CPUs the model may use (default all the worker's), MATTE_WORKERS
+ * = how many workers share them (default 1). On two cores one worker's two threads ran a frame in 289 ms (496 on one
+ * thread) and two one-thread workers took 311 ms; on two hyperthreads of one core all three took the same, with Chrome
+ * drawing alongside too. More workers are for a bigger server, where one model's threads stop scaling.
+ */
+function modelLayout(): { workers: number; threads: number } {
+  const cpus = Number(process.env.MATTE_THREADS) || Math.min(8, config.cpus);
+  const workers = Math.max(1, Math.min(cpus, Number(process.env.MATTE_WORKERS) || 1));
+  return { workers, threads: Math.max(1, Math.floor(cpus / workers)) };
 }
 
-function getSession() {
-  session ??= (async () => {
-    const ort = createRequire(import.meta.url)("onnxruntime-node") as OrtModule;
-    // One thread per CPU: more only queue behind each other (on 2 CPUs: 131 ms a frame with 2 threads, 266 with 4).
-    const threads = Number(process.env.MATTE_THREADS) || Math.min(8, config.cpus);
-    const s = await ort.InferenceSession.create(modelPath(), { intraOpNumThreads: threads, executionMode: "sequential", graphOptimizationLevel: "all" });
-    return { ort, s };
-  })();
-  return session;
+/** How many frames the model can work on at once (callers that keep this many in flight use every worker). */
+export function modelWorkers(): number {
+  return modelLayout().workers;
+}
+
+function startModelWorker(threads: number): ModelWorker {
+  // Between steps the pool's threads sleep instead of spinning (no slower, and it leaves the CPU to Chrome, drawing the
+  // look at the same time). MATTE_SPIN=1 brings spinning back.
+  const spin = process.env.MATTE_SPIN === "1" ? "1" : "0";
+  const worker = new Worker(MODEL_WORKER, {
+    eval: true,
+    execArgv: [],
+    workerData: {
+      ort: createRequire(import.meta.url).resolve("onnxruntime-node"),
+      model: modelPath(),
+      options: { intraOpNumThreads: threads, executionMode: "sequential", graphOptimizationLevel: "all", extra: { "session.intra_op.allow_spinning": spin, "session.inter_op.allow_spinning": spin } },
+    },
+  });
+  const mw: ModelWorker = { worker, pending: new Map(), next: 0 };
+  // A worker that fails or stops takes its frames with it; a new one starts when needed.
+  const fail = (e: Error) => {
+    const i = pool.indexOf(mw);
+    if (i >= 0) pool.splice(i, 1);
+    for (const p of mw.pending.values()) p.reject(e);
+    mw.pending.clear();
+  };
+  worker.on("message", (m: { id: number; alpha?: Uint8Array; error?: string }) => {
+    const p = mw.pending.get(m.id);
+    if (!p) return;
+    mw.pending.delete(m.id);
+    if (m.alpha) p.resolve(m.alpha);
+    else p.reject(new Error(`the cut-out model failed: ${m.error ?? "no answer"}`));
+    // An idle worker doesn't keep the process alive.
+    if (!mw.pending.size) worker.unref();
+  });
+  worker.on("error", (e) => fail(e instanceof Error ? e : new Error(String(e))));
+  worker.on("exit", (code) => fail(new Error(`the cut-out model's worker stopped (exit code ${code})`)));
+  worker.unref();
+  pool.push(mw);
+  return mw;
+}
+
+/**
+ * The person model on one picture: `rgb` is rgb24 at w×h (both multiples of 32, see matteSize); the answer is its
+ * matte, 0–255 a pixel (white = person). It goes to an idle worker (one more starts while there's room for it), else
+ * to the one with the fewest frames waiting. The picture is copied as it's sent: the caller may reuse its buffer.
+ */
+export function personAlpha(rgb: Uint8Array, w: number, h: number): Promise<Uint8Array> {
+  const { workers, threads } = modelLayout();
+  const mw =
+    pool.find((x) => x.pending.size === 0) ??
+    (pool.length < workers ? startModelWorker(threads) : pool.reduce((a, b) => (b.pending.size < a.pending.size ? b : a)));
+  const id = mw.next++;
+  return new Promise((resolve, reject) => {
+    mw.pending.set(id, { resolve, reject });
+    mw.worker.ref();
+    mw.worker.postMessage({ id, rgb, w, h });
+  });
 }
 
 /**
@@ -560,7 +653,8 @@ export const MatteFrames = {
  * dropouts mended from the frames either side (SteadyMatte), never across `cuts` (seconds where the picture cuts).
  * `memo` = answers kept by picture across versions (MatteMemo, opened for this size and `clean`); with the video's
  * frame rate (`srcFps`, a whole multiple of `fps`) each matte frame is then taken at the same place in its shot (the
- * shot's first frame, then every few), so a shot that moved brings the same pictures. Matte.pictures lists them.
+ * shot's first frame, then every few), so a shot that moved brings the same pictures, and `keep` and `stats` know each
+ * by the time of the video frame it is. Matte.pictures lists them.
  */
 export async function personMatte(
   video: string,
@@ -586,7 +680,6 @@ export async function personMatte(
     onFrame?: (done: number, total: number) => void;
   },
 ): Promise<Matte> {
-  const { ort, s } = await getSession();
   const { w, h } = matteSize(opts.width, opts.height, opts.side);
   // Long talking videos get fewer matte frames: the cut-out is held between them and still lines up.
   const fps = Math.min(opts.fps ?? (opts.duration > 40 ? 10 : 15), 15);
@@ -599,7 +692,6 @@ export async function personMatte(
   const rgbFile = path.join(tmp, "chunk.rgb");
   const grayFile = path.join(tmp, "matte.gray");
   const out = openSync(grayFile, "w");
-  const input = new Float32Array(3 * plane);
   const empty = new Uint8Array(plane);
   const frame = Buffer.alloc(frameBytes);
   const heads: HeadBox[] = [];
@@ -607,7 +699,6 @@ export async function personMatte(
   let ran = 0;
   let reused = 0;
   let withPerson = 0;
-  let runMs = 0;
   // Every frame goes out through `put`, in order (the mending holds a few back to see what comes after them).
   const steady = opts.steady ? new SteadyMatte(plane, Math.max(1, Math.round(STEADY_SECONDS * fps)), opts.fill ? (a) => fillHoles(a, w, h) : undefined) : null;
   const cutAt = new Set((opts.cuts ?? []).map((c) => Math.round(c * fps)));
@@ -637,26 +728,12 @@ export async function personMatte(
     return Math.min(k * align, lastFrame);
   };
   const pictures: Array<string | null> = [];
-  let picture: string | null = null;
 
-  const model = async (rgb: Buffer) => {
-    // MODNet input: RGB scaled to [-1, 1], channels first.
-    for (let i = 0; i < plane; i++) {
-      input[i] = rgb[i * 3]! / 127.5 - 1;
-      input[plane + i] = rgb[i * 3 + 1]! / 127.5 - 1;
-      input[2 * plane + i] = rgb[i * 3 + 2]! / 127.5 - 1;
-    }
-    const t0 = performance.now();
-    const res = await s.run({ [s.inputNames[0]!]: new ort.Tensor("float32", input, [1, 3, h, w]) });
-    runMs += performance.now() - t0;
-    const m = res[s.outputNames[0]!]!.data as Float32Array;
-    let alpha: Uint8Array = new Uint8Array(plane);
+  type Got = { alpha: Uint8Array; on: number };
+  const model = async (rgb: Buffer): Promise<Got> => {
+    let alpha = await personAlpha(rgb, w, h);
     let on = 0;
-    for (let i = 0; i < plane; i++) {
-      const v = m[i]! <= 0 ? 0 : m[i]! >= 1 ? 255 : Math.round(m[i]! * 255);
-      alpha[i] = v;
-      if (v > 128) on++;
-    }
+    for (let i = 0; i < plane; i++) if (alpha[i]! > 128) on++;
     if (opts.clean) {
       const c = cleanMatte(alpha, w, h);
       alpha = c.largest >= 0.015 ? c.alpha : empty;
@@ -665,40 +742,77 @@ export async function personMatte(
     return { alpha, on };
   };
 
-  const infer = async (rgb: Buffer, t: number) => {
-    picture = opts.memo ? createHash("md5").update(rgb).digest("hex") : null;
+  // Frames in flight: one per model worker and one more, so no worker waits while this thread cleans and writes the
+  // frames already back. They come back out in order (null = a frame left empty), so the result is the same as one
+  // frame at a time. A picture already on its way (the same frame twice) waits for that answer instead.
+  const depth = modelWorkers() + 1;
+  const flight: Array<{ got: Promise<Got>; rgb: Buffer; t: number; picture: string | null } | null> = [];
+  const onTheWay = new Map<string, Promise<Got>>();
+  const send = (rgb: Buffer, t: number) => {
+    const picture = opts.memo ? createHash("md5").update(rgb).digest("hex") : null;
     // Frames kept by time stand for the same picture only when frames aren't picked per shot.
     const known = (align ? undefined : opts.known?.get(MatteFrames.at(t))) ?? (picture ? opts.memo!.get(picture) : undefined);
-    if (known) reused++;
-    const got = known ?? (await model(rgb));
-    if (picture) opts.memo!.add(picture, got);
-    opts.keep?.set(MatteFrames.at(t), got);
+    let got: Promise<Got>;
+    if (known) {
+      reused++;
+      got = Promise.resolve(known);
+    } else if (picture && onTheWay.has(picture)) {
+      reused++;
+      opts.memo!.hits++;
+      got = onTheWay.get(picture)!;
+    } else {
+      got = model(rgb);
+      if (picture) onTheWay.set(picture, got);
+    }
+    // Awaited in order by land(); a frame behind one that failed must not fail on its own.
+    got.catch(() => undefined);
+    flight.push({ got, rgb, t, picture });
+  };
+  const land = async () => {
+    const f = flight.shift();
+    if (!f) {
+      put(empty, null);
+      pictures.push(null);
+      return;
+    }
+    const got = await f.got;
+    if (f.picture) {
+      onTheWay.delete(f.picture);
+      opts.memo!.add(f.picture, got);
+    }
+    opts.keep?.set(MatteFrames.at(f.t), got);
     let { alpha } = got;
     const { on } = got;
     if (on > plane * 0.02) withPerson++;
-    if (opts.stats) shapes.push({ t, ...shapeOf(alpha, w, h) });
+    if (opts.stats) shapes.push({ t: f.t, ...shapeOf(alpha, w, h) });
     if (opts.fill && on) alpha = fillHoles(alpha, w, h);
     if (ran % 5 === 0) {
       const hb = headOf(alpha, w, h);
       if (hb) heads.push(hb);
     }
     ran++;
-    return alpha;
+    put(alpha, f.rgb);
+    pictures.push(f.picture);
   };
 
+  const t0 = performance.now();
   try {
     const CHUNK = Math.round(8 * fps); // frames per decode (8 s)
     for (let first = 0; first < total; first += CHUNK) {
       const count = Math.min(CHUNK, total - first);
       const times = Array.from({ length: count }, (_, k) => (first + k) / fps);
+      // A frame picked per shot is known by the time of the video frame it is (up to a stretch after its slot), so what's
+      // found in it (the head, its shape) moves with its shot when a trim moves the shot.
+      const at = (k: number) => (align ? pick(first + k) / opts.srcFps! : times[k]!);
       if (!times.some(wanted)) {
         for (let k = 0; k < count; k++) {
-          put(empty, null);
-          pictures.push(null);
+          flight.push(null);
+          while (flight.length >= depth) await land();
         }
         continue;
       }
-      // Chunks start on whole seconds (8 s each), so the seek lands exactly on a frame and `n` counts from it.
+      // Chunks start on whole seconds (8 s each), so the seek lands exactly on a frame and `n` counts from it. The
+      // frames still in flight carry their own copies, so the model keeps working while the next chunk decodes.
       const frames = align ? `${frameSelect(times.map((_, k) => pick(first + k) - first * align))},` : `fps=${fps},`;
       await ffmpeg(["-v", "error", "-y", "-ss", (first / fps).toFixed(3), "-i", video, "-frames:v", String(count), "-vf", `${frames}scale=${w}:${h}:flags=bilinear`, ...(align ? ["-fps_mode", "passthrough"] : []), "-f", "rawvideo", "-pix_fmt", "rgb24", rgbFile]);
       const fd = openSync(rgbFile, "r");
@@ -706,20 +820,19 @@ export async function personMatte(
         for (let k = 0; k < count; k++) {
           const got = readSync(fd, frame, 0, frameBytes, null);
           // Past the last decoded frame (rounding at the very end): hold an empty matte.
-          if (got !== frameBytes || !wanted(times[k]!)) {
-            put(empty, null);
-            pictures.push(null);
-          } else {
-            // Stop (or a deadline) lands within one frame, not at the end of the chunk.
+          if (got !== frameBytes || !wanted(times[k]!)) flight.push(null);
+          else {
+            // Stop (or a deadline) lands within a frame or two, not at the end of the chunk.
             throwIfJobAborted();
-            put(await infer(frame, times[k]!), frame);
-            pictures.push(picture);
+            send(Buffer.from(frame), at(k));
           }
+          while (flight.length >= depth) await land();
         }
       } finally {
         closeSync(fd);
       }
     }
+    while (flight.length) await land();
     for (const a of steady?.flush() ?? []) writeSync(out, a);
     closeSync(out);
     await ffmpeg(["-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", `${w}x${h}`, "-r", String(fps), "-i", grayFile, "-c:v", "ffv1", outFile]);
@@ -731,7 +844,7 @@ export async function personMatte(
     }
     await rm(tmp, { recursive: true, force: true }).catch(() => undefined);
   }
-  if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran - reused}/${total} frames through the model (${reused} reused), ${(runMs / Math.max(1, ran - reused)).toFixed(1)} ms each${steady ? `, ${steady.mended} mended` : ""}`);
+  if (process.env.MATTE_DEBUG) console.log(`[matte] ${ran - reused}/${total} frames through the model (${reused} reused) on ${depth - 1} worker(s), ${((performance.now() - t0) / Math.max(1, ran - reused)).toFixed(1)} ms each${steady ? `, ${steady.mended} mended` : ""}`);
 
   const head = heads.length ? { x: median(heads.map((b) => b.x)), y: median(heads.map((b) => b.y)), w: median(heads.map((b) => b.w)), top: median(heads.map((b) => b.top ?? b.y)) } : null;
   return { file: outFile, fps, width: w, height: h, head, coverage: ran ? withPerson / ran : 0, ...(opts.stats ? { frames: shapes } : {}), ...(opts.memo ? { pictures } : {}) };

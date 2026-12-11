@@ -14,6 +14,7 @@ import { and, eq } from "drizzle-orm";
 import { db, sql } from "@/db";
 import { jobs, workerHeartbeats, type Job } from "@/db/schema";
 import { alert, flushErrors, reportError } from "@/lib/alert";
+import { spareWork, stopSpareWork } from "@/engine/spare-time";
 import { checkEnv } from "@/lib/env-check";
 import { claimJob, recoverStaleJobs } from "@/lib/jobs";
 import { freeDiskBytes, minFreeDiskBytes, pruneOperationalRows, purgeExpiredSources, runCleanupTasks, sweepWorkerDisk } from "@/lib/retention";
@@ -40,7 +41,7 @@ function shutdown(signal: string) {
   if (stopping) process.exit(1);
   stopping = true;
   console.log(`\n[worker] ${signal}: ${current ? "finishing the current job, then exiting (press again to force)" : "exiting"}`);
-  if (!current) void Promise.all([sql.end(), flushErrors()]).finally(() => process.exit(0));
+  if (!current) void Promise.all([stopSpareWork(), sql.end(), flushErrors()]).finally(() => process.exit(0));
 }
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
@@ -129,14 +130,19 @@ async function main() {
         await pruneOperationalRows().catch((e) => reportError("prune", e, "pruning old rows"));
       }
       if (!(await diskHasRoom())) {
+        await stopSpareWork();
         await sleep(60_000);
         continue;
       }
       const job = await claimJob(workerId);
       if (!job) {
+        // Nothing to do: work that makes the next versions faster (engine/spare-time.ts), one task at a time.
+        if (!stopping) spareWork();
         await sleep(1500);
         continue;
       }
+      // A job stops it (it waits for the next free moment).
+      await stopSpareWork();
       current = job;
       loopAt = Date.now();
       void beat().catch(() => undefined);
@@ -150,7 +156,7 @@ async function main() {
     }
   }
   clearInterval(beatTimer);
-  await Promise.all([sql.end(), flushErrors()]);
+  await Promise.all([stopSpareWork(), sql.end(), flushErrors()]);
   process.exit(0);
 }
 

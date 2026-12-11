@@ -902,11 +902,15 @@ function buildLoop() {
   var v = (D.variant || 0) % 4, g = G.head, L = D.loopSeconds || 4;
   if (D.look === "halo") {
     var P = PAL.halo[v], R = Math.max(D.W * .2, Math.min(D.W * .36, g.w * .95)), Gr = R * 1.9;
-    var glow = el("div", "glow"); glow.style.width = glow.style.height = (2 * Gr) + "px"; glow.style.left = (g.x - Gr) + "px"; glow.style.top = (g.y - Gr) + "px";
-    glow.style.background = "radial-gradient(circle,rgba(" + P.glow + ",.5) 0%,rgba(" + P.glow + ",.2) 42%,rgba(" + P.glow + ",0) 70%)";
-    // The wide bloom is a gradient ring (cheap to draw); only a tight glow uses a blurred shadow.
-    var B = R + 110 * U, bloom = el("div", "glow"); bloom.style.width = bloom.style.height = (2 * B) + "px"; bloom.style.left = (g.x - B) + "px"; bloom.style.top = (g.y - B) + "px";
-    bloom.style.background = "radial-gradient(circle closest-side,rgba(" + P.glow + ",0) " + r3((R - 70 * U) / B * 100) + "%,rgba(" + P.glow + ",.5) " + r3(R / B * 100) + "%,rgba(" + P.glow + ",.16) " + r3((R + 50 * U) / B * 100) + "%,rgba(" + P.glow + ",0) 100%)";
+    if (D.part === "glow") {
+      // The soft glow and the bloom around the ring: a still of their own under the loop, drawn once per section.
+      var glow = el("div", "glow"); glow.style.width = glow.style.height = (2 * Gr) + "px"; glow.style.left = (g.x - Gr) + "px"; glow.style.top = (g.y - Gr) + "px";
+      glow.style.background = "radial-gradient(circle,rgba(" + P.glow + ",.5) 0%,rgba(" + P.glow + ",.2) 42%,rgba(" + P.glow + ",0) 70%)";
+      // The wide bloom is a gradient ring (cheap to draw); only a tight glow uses a blurred shadow.
+      var B = R + 110 * U, bloom = el("div", "glow"); bloom.style.width = bloom.style.height = (2 * B) + "px"; bloom.style.left = (g.x - B) + "px"; bloom.style.top = (g.y - B) + "px";
+      bloom.style.background = "radial-gradient(circle closest-side,rgba(" + P.glow + ",0) " + r3((R - 70 * U) / B * 100) + "%,rgba(" + P.glow + ",.5) " + r3(R / B * 100) + "%,rgba(" + P.glow + ",.16) " + r3((R + 50 * U) / B * 100) + "%,rgba(" + P.glow + ",0) 100%)";
+      return;
+    }
     var orbit = el("div", "orbit"), OR = R + 46 * U; orbit.style.width = orbit.style.height = (2 * OR) + "px"; orbit.style.left = (g.x - OR) + "px"; orbit.style.top = (g.y - OR) + "px";
     orbit.style.border = r3(2.5 * U) + "px dashed rgba(" + P.g + ",.55)";
     var ring = el("div", "ring"); ring.style.width = ring.style.height = (2 * R) + "px"; ring.style.left = (g.x - R) + "px"; ring.style.top = (g.y - R) + "px";
@@ -920,7 +924,7 @@ function buildLoop() {
     }
     items.push(function (t) {
       var c = t / L, s = 1 + .014 * Math.sin(c * Math.PI * 2);
-      glow.style.transform = bloom.style.transform = ring.style.transform = "scale(" + r3(s) + ")";
+      ring.style.transform = "scale(" + r3(s) + ")";
       arc.style.transform = "scale(" + r3(s) + ") rotate(" + r3((c * 360) % 360) + "deg)";
       orbit.style.transform = "rotate(" + r3((-c * 90) % 360) + "deg)";
       dots.forEach(function (o) { var a = (o.phase + c * o.turns) * Math.PI * 2; o.e.style.left = r3(g.x + Math.cos(a) * o.r - o.s / 2) + "px"; o.e.style.top = r3(g.y + Math.sin(a) * o.r - o.s / 2) + "px"; });
@@ -956,7 +960,7 @@ window.__init = function (data) {
   U = Math.min(D.W, D.H) / 1080;
   G.head = headGeo();
   if (D.part === "set") return buildSet();
-  if (D.part === "loop") return buildLoop();
+  if (D.part === "loop" || D.part === "glow") return buildLoop();
   var shade = null;
   if (D.look === "depth" || D.look === "slam" || D.look === "gold") {
     // A soft shadow around the head while a word is up, so the word reads against any background.
@@ -991,7 +995,7 @@ window.__bounds = function () {
 };
 window.__frame = function (t) {
   if (!D) return "empty";
-  if (D.part === "set") return "still";
+  if (D.part === "set" || D.part === "glow") return "still";
   G.shadeO = 0;
   var k = [];
   for (var i = 0; i < items.length; i++) { var s = items[i](t); if (s) k.push(i + ":" + s); }

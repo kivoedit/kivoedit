@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { constants, setPriority } from "node:os";
 import { abortReason, jobSignal } from "./abort";
 import { config } from "./config";
 
@@ -20,6 +21,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** Sees the command's output as it comes. */
   onStdout?: (chunk: string) => void;
+  /** Run at the lowest priority, so it takes only CPU time nothing else wants (spare-time work, engine/spare-time.ts). */
+  lowPriority?: boolean;
 }
 
 /** Run a command without a shell (no quoting/escaping problems on Windows or Linux). */
@@ -31,6 +34,14 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
       return;
     }
     const child = spawn(cmd, args, { cwd: opts.cwd, windowsHide: true });
+    // Set before the command starts its own threads, which take it on (and best effort: it runs either way).
+    if (opts.lowPriority && child.pid) {
+      try {
+        setPriority(child.pid, constants.priority.PRIORITY_LOW);
+      } catch {
+        /* not allowed here */
+      }
+    }
     let stopped: string | null = null;
     const onAbort = () => {
       stopped = abortReason(signal!);

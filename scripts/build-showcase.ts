@@ -271,7 +271,8 @@ async function main() {
   }
   const file = path.resolve("lib/showcase.json");
   const prev = JSON.parse(await readFile(file, "utf8").catch(() => "[]")) as Array<{ id: string }>;
-  const merged = [...prev.filter((p) => !out.some((o) => o.id === p.id)), ...out];
+  // Clips made again keep their place in the file (new ones go at the end), so a re-render changes only their lines.
+  const merged = [...prev.map((p) => out.find((o) => o.id === p.id) ?? p), ...out.filter((o) => !prev.some((p) => p.id === o.id))];
   await writeFile(file, `${JSON.stringify(merged, null, 2)}\n`);
   console.log(`\nWrote ${out.length} clips to public/showcase and lib/showcase.json`);
 }

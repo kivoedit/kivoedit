@@ -49,6 +49,11 @@ export interface DesignInfo {
   set?: boolean;
   /** A looping layer behind the person, one per section (the halo ring, the ribbons). */
   loop?: { fps: number; seconds: number };
+  /**
+   * The loop's soft glow drawn once per section, a still under the loop. Big soft gradients made most of what a loop
+   * frame cost to capture and to keep (Halo: 249 ms and 1.5 MB a frame with them, 109 ms and 250 KB without).
+   */
+  glow?: boolean;
   /** Around the person: a soft shadow on the new background, a white sticker outline. */
   person?: { shadow?: boolean; outline?: boolean };
   /** FFmpeg filters for the footage behind the person (darker and calmer, so the graphics glow). */
@@ -61,7 +66,7 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   depth: { label: "Depth word", blurb: "Giant words behind your head on every key phrase", caption: "bold", matte: "moments", handles: ALL, variants: 4, live: true, word: "depth" },
   slam: { label: "Slam word", blurb: "Giant words slam in behind your head with a hit and a jolt", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: true, word: "slam", jolt: true },
   gold: { label: "Gold word", blurb: "A gold word behind your head on every key phrase, karaoke captions", caption: "karaoke", matte: "moments", handles: ALL, variants: 4, live: true, word: "gold" },
-  halo: { label: "Halo", blurb: "A glowing ring behind you; chips, cards and count-ups pop as you talk", caption: "neon", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.16:saturation=0.55:contrast=1.05,vignette=angle=PI/3.2" },
+  halo: { label: "Halo", blurb: "A glowing ring behind you; chips, cards and count-ups pop as you talk", caption: "neon", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.16:saturation=0.55:contrast=1.05,vignette=angle=PI/3.2" },
   studio: { label: "Studio", blurb: "A studio set behind you that changes each section, gold headings and glass cards", caption: "karaoke", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
@@ -117,9 +122,12 @@ export interface HeadSample {
 
 export interface DesignData {
   look: Design;
-  /** "beats" = the beats (the preview draws them all on one page), "set" = one section's background, "loop" = one cycle of a section's loop. */
-  part: "beats" | "set" | "loop";
-  /** set and loop parts: the colour set to draw. */
+  /**
+   * "beats" = the beats (the preview draws them all on one page), "set" = one section's background, "loop" = one cycle
+   * of a section's loop, "glow" = the still glow under a section's loop (DesignInfo.glow).
+   */
+  part: "beats" | "set" | "loop" | "glow";
+  /** set, loop and glow parts: the colour set to draw. */
   variant?: number;
   W: number;
   H: number;
@@ -351,10 +359,12 @@ const DEFAULT_HEAD: HeadBox = { x: 0.5, y: 0.3, w: 0.3 };
 /**
  * The head over a stretch of the edit, to lay a beat out around: the box every sample from just before it to just after
  * it fits in (the nearest sample when none fall inside), so someone who leans in or moves while it's up never covers it.
+ * `step`: the seconds between samples as they were taken (else measured from them), so a trim that moves the first or
+ * last sample doesn't change what the other beats look at.
  */
-export function headDuring(samples: HeadSample[], a: number, b: number): HeadBox | null {
+export function headDuring(samples: HeadSample[], a: number, b: number, step?: number): HeadBox | null {
   if (!samples.length) return null;
-  const gap = samples.length > 1 ? (samples[samples.length - 1]!.t - samples[0]!.t) / (samples.length - 1) : 1;
+  const gap = step ?? (samples.length > 1 ? (samples[samples.length - 1]!.t - samples[0]!.t) / (samples.length - 1) : 1);
   let pick = samples.filter((s) => s.t >= a - gap * 0.6 && s.t <= b + gap * 0.6);
   if (!pick.length) {
     const mid = (a + b) / 2;
@@ -407,11 +417,12 @@ function fitHead(beats: Beat[], look: Design, tight: (b: Beat) => boolean): Beat
 /**
  * Everything a look draws, for the whole edit: the beats with their sections and colours, and the head they're placed
  * around (the preview, without a matte, uses where a head usually is). `heads`: where the head was over time (the
- * render's probe), so each beat and each section's loop is laid out around the head while it's up.
+ * render's probe, a sample every `step` seconds), so each beat and each section's loop is laid out around the head
+ * while it's up.
  */
-export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: HeadSample[] = []): DesignData {
+export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: HeadSample[] = [], step?: number): DesignData {
   const h = head ?? DEFAULT_HEAD;
-  const during = (b: Beat) => headDuring(heads, b.start, b.end) ?? h;
+  const during = (b: Beat) => headDuring(heads, b.start, b.end, step) ?? h;
   const all = designBeats(edl, look);
   const scenes = designScenes(edl.words ?? [], edl.duration, look, all).map((s) => {
     const inside = heads.filter((x) => x.t >= s.start && x.t < s.end);

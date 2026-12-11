@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
 import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
@@ -19,12 +19,20 @@ import { chain, CommandError, expr, ffmpeg, type FfmpegProgress, hdrToSdr, LIMIT
 import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type LocalZoom } from "./motion";
 import { qcGraph, type QcStills } from "./qc";
 import { modernGrade } from "./presets";
+import { laterInSpareTime } from "./spare-time";
 import { Shares, startStep, stepTimer, within, type Report } from "./steps";
 import { SHOT_SLACK_FRAMES, shotBeats, shotFrames, shotStarts } from "./timeline";
 import { shotDuration, type Asset, type Broll, type EDL, type Graphic, type Shot, type Word } from "./types";
 import { limiter } from "./util";
 
 const n3 = (v: number) => v.toFixed(3);
+
+/**
+ * For a layer laid over the edit until `end`: when that's the edit's end, its last frame is held a second past it.
+ * FFmpeg's overlay lets go of an input as soon as that input ends, so a layer whose last frame came before the edit's
+ * last frame was missing from the final frame (engine/look.ts lookGraph does the same for the look's layers).
+ */
+const holdToEnd = (end: number, edl: Pick<EDL, "duration" | "fps">) => (end >= edl.duration - 0.5 / edl.fps ? ",tpad=stop_mode=clone:stop_duration=1" : "");
 
 /** Render one shot to a normalized clip: W x H, 30 fps, yuv420p, 48 kHz stereo audio (silence if muted). */
 async function renderShot(shot: Shot, asset: Asset, edl: EDL, out: string, pulses: number[] = [], zooms: LocalZoom[] = [], beatFx: BeatFx = {}): Promise<void> {
@@ -125,6 +133,14 @@ export interface RenderResult {
 
 /** Bump when renderShot or applyIntro would draw the same shot differently: cached work made before is then remade. */
 const RENDER_VERSION = 5;
+
+/**
+ * The picture below the graphics and captions, as the render cache keeps it (see renderEdl's final pass): fast to write
+ * and to read back, and close enough to the composite that the final encode can't tell. Bump PICTURE_VERSION when the
+ * same graph would composite differently.
+ */
+const PICTURE_VERSION = 1;
+const PICTURE_ENCODE = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p"];
 
 export interface RenderOptions {
   /** The project's render cache (engine/render-cache.ts). Unset: the job's own folder, so nothing is reused. */
@@ -372,37 +388,37 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
       console.log(`[sfx] ${mixed.placed.length} effects`);
     });
   }
-  const args: string[] = [];
-  // Shots and cutaways may sit in the project's render cache, outside this folder.
-  for (const f of segFiles) args.push("-i", path.relative(dir, f));
-  if (edl.music) args.push("-stream_loop", "-1", "-ss", n3(edl.music.start), "-i", edl.music.file);
-  const sfxIndex = n + (edl.music ? 1 : 0);
-  if (hasSfx) args.push("-i", "sfx.wav");
-  let nextInput = sfxIndex + (hasSfx ? 1 : 0);
+  // The final pass's inputs: the shots, then what only the picture uses (the look's matte and drawings, the outline's
+  // matte, cutaways), then the rest (music, sound effects, Chrome graphics, emojis). The picture's inputs keep their
+  // places whatever the sound and the text, so its graph reads the same from one version to the next. Shots, drawings
+  // and mattes may sit in the project's render cache, outside this folder.
+  const rel = (f: string) => path.relative(dir, f);
+  const shotArgs = segFiles.flatMap((f) => ["-i", rel(f)]);
+  const picArgs: string[] = [];
+  let picInputs = n;
   const lookInputs = look
     ? {
-        // The matte and the drawings may sit in the project's render cache, outside this folder.
-        matte: (args.push("-i", path.relative(dir, look.matte)), `[${nextInput++}:v]`),
-        layers: look.layers.map((l) => (args.push(...layerInputArgs(l, dir)), { ...l, label: `[${nextInput++}:v]` })),
+        matte: (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`),
+        layers: look.layers.map((l) => (picArgs.push(...layerInputArgs(l, dir)), { ...l, label: `[${picInputs++}:v]` })),
       }
     : null;
-  const cutfxMatte = cutfx ? (args.push("-i", path.relative(dir, cutfx.matte)), `[${nextInput++}:v]`) : null;
-  // Graphics drawn in Chrome (they may sit in the project's render cache, outside this folder).
-  const gfxInputs = (gfx?.layers ?? []).map((l) => (args.push("-i", path.relative(dir, l.file)), { ...l, label: `[${nextInput++}:v]` }));
-  const brollInputs = cutaways.map((c) => (args.push("-i", path.relative(dir, c.file)), { ...c, label: `[${nextInput++}:v]` }));
+  const cutfxMatte = cutfx ? (picArgs.push("-i", rel(cutfx.matte)), `[${picInputs++}:v]`) : null;
+  const brollInputs = cutaways.map((c) => (picArgs.push("-i", rel(c.file)), { ...c, label: `[${picInputs++}:v]` }));
   // Emojis: each image looped for as long as it shows (absolute paths: the pass runs inside the render folder).
   const pops = (edl.emojis ?? []).filter((e) => e.end - e.start >= 0.3 && e.start < edl.duration && existsSync(emojiFile(e.emoji)));
-  const popInputs = pops.map((e) => (args.push("-loop", "1", "-framerate", String(edl.fps), "-t", n3(e.end - e.start), "-i", emojiFile(e.emoji)), { ...e, label: `[${nextInput++}:v]` }));
 
   const fontsDir = config.fontsDir;
   const hasFonts = existsSync(fontsDir) && readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
   const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
 
-  const graph: string[] = [];
+  // The picture: the shots joined (with their sound, which joins faster alongside the picture than on its own), the
+  // cutaways, the grade, the look and the outline or trail.
+  const picture: string[] = [];
   // Each shot cut to its exact frame count (engine/timeline.ts: shotFrames), so every cut stays on its beat.
   const frames = shotFrames(edl.shots, edl.fps);
-  segFiles.forEach((_, i) => graph.push(`[${i}:v]trim=end_frame=${frames[i]},setpts=PTS-STARTPTS[s${i}v]`, `[${i}:a]atrim=end=${(frames[i]! / edl.fps).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`));
-  graph.push(`${segFiles.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=${n}:v=1:a=1[cv0][ca]`);
+  const shotSound = (i: number) => `[${i}:a]atrim=end=${(frames[i]! / edl.fps).toFixed(6)},asetpts=PTS-STARTPTS[s${i}a]`;
+  segFiles.forEach((_, i) => picture.push(`[${i}:v]trim=end_frame=${frames[i]},setpts=PTS-STARTPTS[s${i}v]`, shotSound(i)));
+  picture.push(`${segFiles.map((_, i) => `[s${i}v][s${i}a]`).join("")}concat=n=${n}:v=1:a=1[cv0][ca]`);
   // B-roll cutaways over the speaker (graded with everything else, captions still on top).
   let cv = "[cv0]";
   brollInputs.forEach((c, i) => {
@@ -410,82 +426,143 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
     const card = c.b.layout === "card";
     const x = card ? Math.round((edl.width - Math.round((edl.width * 0.86) / 2) * 2) / 2) : 0;
     const y = card ? Math.round(edl.height * 0.08) : 0;
-    graph.push(`${c.label}setpts=PTS-STARTPTS+${n3(c.b.start)}/TB[brl${i}]`, `${cv}[brl${i}]overlay=${x}:${y}:eof_action=pass[cvb${i}]`);
+    picture.push(`${c.label}setpts=PTS-STARTPTS+${n3(c.b.start)}/TB${holdToEnd(c.b.end, edl)}[brl${i}]`, `${cv}[brl${i}]overlay=${x}:${y}:eof_action=pass[cvb${i}]`);
     cv = `[cvb${i}]`;
   });
   // Cinema bars (a template effect): black bands top and bottom, drawn with the grade so text still sits on top.
   const bars = edl.fx?.letterbox ? "drawbox=x=0:y=0:w=iw:h=ih*0.085:color=black:t=fill,drawbox=x=0:y=ih*0.915:w=iw:h=ih*0.09:color=black:t=fill" : "";
   // Colour grade first, then the look's layers around the person, then the outline and the trail (after the grade, so
   // the neon stays pure), then text and graphics on top (so captions stay pure white).
-  graph.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
-  let vv = "[graded]";
-  if ((look && lookInputs) || (cutfx && cutfxMatte)) {
-    if (look && lookInputs) {
-      const lk = lookGraph({ video: vv, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
-      graph.push(...lk.graph);
-      vv = lk.out;
-      // Slam word: the picture jolts as each word lands (text drawn after stays steady).
-      if (look.jolts.length) {
-        graph.push(`${vv}${joltFilter(edl.width, edl.height, look.jolts)}[lk_jolt]`);
-        vv = "[lk_jolt]";
-      }
-    }
-    if (cutfx && cutfxMatte) {
-      const cf = cutFxGraph({ video: vv, matte: cutfxMatte, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, neon: edl.fx?.neon ?? "#FFFFFF", fx: cutfx });
-      graph.push(...cf.graph);
-      vv = cf.out;
+  picture.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
+  let pic = "[graded]";
+  if (look && lookInputs) {
+    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    picture.push(...lk.graph);
+    pic = lk.out;
+    // Slam word: the picture jolts as each word lands (text drawn after stays steady).
+    if (look.jolts.length) {
+      picture.push(`${pic}${joltFilter(edl.width, edl.height, look.jolts)}[lk_jolt]`);
+      pic = "[lk_jolt]";
     }
   }
-  // Motion graphics, each from its start, under the captions (and the watermark, which the libass layer draws last).
-  gfxInputs.forEach((l, i) => {
-    graph.push(`${l.label}trim=duration=${n3(Math.max(0.05, l.end - l.start))},setpts=PTS-STARTPTS+${n3(l.start)}/TB,format=rgba[gfx${i}]`, `${vv}[gfx${i}]overlay=0:${l.y}:format=auto:eof_action=pass[gfo${i}]`);
-    vv = `[gfo${i}]`;
-  });
-  graph.push(`${vv}ass=overlay.ass${fontsOpt}[vass]`);
-  // Emojis spring up above the captions (overshoot, settle, a gentle float, shrink away).
-  let vo = "[vass]";
-  if (popInputs.length) {
-    const place = emojiPlacement(edl);
-    popInputs.forEach((e, i) => {
-      const d = e.end - e.start;
-      const P = emojiPop(d);
-      const S = expr(`max(2,trunc(${place.size}*(${P})/2)*2)`);
+  if (cutfx && cutfxMatte) {
+    const cf = cutFxGraph({ video: pic, matte: cutfxMatte, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, neon: edl.fx?.neon ?? "#FFFFFF", fx: cutfx });
+    picture.push(...cf.graph);
+    pic = cf.out;
+  }
+
+  /**
+   * The rest of the pass on top of the picture `over`: the Chrome graphics, captions and emojis; and the sound, from
+   * [ca] (the shots' sound joined) with music and effects. Its inputs are numbered from `first`.
+   */
+  const finish = (over: string, first: number) => {
+    const args: string[] = [];
+    const graph: string[] = [];
+    let next = first;
+    const musicIn = edl.music ? (args.push("-stream_loop", "-1", "-ss", n3(edl.music.start), "-i", edl.music.file), next++) : -1;
+    const sfxIn = hasSfx ? (args.push("-i", "sfx.wav"), next++) : -1;
+    const gfxInputs = (gfx?.layers ?? []).map((l) => (args.push("-i", rel(l.file)), { ...l, label: `[${next++}:v]` }));
+    const popInputs = pops.map((e) => (args.push("-loop", "1", "-framerate", String(edl.fps), "-t", n3(e.end - e.start), "-i", emojiFile(e.emoji)), { ...e, label: `[${next++}:v]` }));
+    // Motion graphics, each from its start, under the captions (and the watermark, which the libass layer draws last).
+    let vv = over;
+    gfxInputs.forEach((l, i) => {
+      graph.push(`${l.label}trim=duration=${n3(Math.max(0.05, l.end - l.start))},setpts=PTS-STARTPTS+${n3(l.start)}/TB,format=rgba${holdToEnd(l.end, edl)}[gfx${i}]`, `${vv}[gfx${i}]overlay=0:${l.y}:format=auto:eof_action=pass[gfo${i}]`);
+      vv = `[gfo${i}]`;
+    });
+    graph.push(`${vv}ass=overlay.ass${fontsOpt}[vass]`);
+    // Emojis spring up above the captions (overshoot, settle, a gentle float, shrink away).
+    let vo = "[vass]";
+    if (popInputs.length) {
+      const place = emojiPlacement(edl);
+      popInputs.forEach((e, i) => {
+        const d = e.end - e.start;
+        const P = emojiPop(d);
+        const S = expr(`max(2,trunc(${place.size}*(${P})/2)*2)`);
+        graph.push(
+          `${e.label}format=rgba,scale=w=${S}:h=${S}:eval=frame,setpts=PTS-STARTPTS+${n3(e.start)}/TB[emj${i}]`,
+          `${vo}[emj${i}]overlay=x=${expr("(W-w)/2")}:y=${expr(`${place.y}-h/2`)}:eval=frame:eof_action=pass:format=auto[vem${i}]`,
+        );
+        vo = `[vem${i}]`;
+      });
+    }
+    // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of
+    // presence), then bring it to -16 LUFS so music and effects always sit at the same distance under it.
+    const voice = edl.talking
+      ? "highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2,deesser=i=0.3,loudnorm=I=-16:TP=-3:LRA=9,aresample=48000,"
+      : "";
+    graph.push(`[ca]${voice}volume=${n3(edl.originalAudioVolume)}[base]`);
+    if (edl.music) {
+      const m = edl.music;
       graph.push(
-        `${e.label}format=rgba,scale=w=${S}:h=${S}:eval=frame,setpts=PTS-STARTPTS+${n3(e.start)}/TB[emj${i}]`,
-        `${vo}[emj${i}]overlay=x=${expr("(W-w)/2")}:y=${expr(`${place.y}-h/2`)}:eval=frame:eof_action=pass:format=auto[vem${i}]`,
+        `[${musicIn}:a]atrim=end=${n3(T)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,` +
+          `volume=${n3(m.volume)},afade=t=out:st=${n3(Math.max(0, T - 1.5))}:d=1.5[m]`,
       );
-      vo = `[vem${i}]`;
+      if (m.duck) {
+        graph.push(`[base]asplit=2[b1][b2]`);
+        graph.push(`[m][b2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[md]`);
+        graph.push(`[b1][md]amix=inputs=2:duration=first:normalize=0[mixed]`);
+      } else {
+        graph.push(`[base][m]amix=inputs=2:duration=first:normalize=0[mixed]`);
+      }
+    } else {
+      graph.push(`[base]anull[mixed]`);
+    }
+    // Every export lands at the loudness social apps play at (-14 LUFS, peaks under -2 dBTP, room for the AAC encoder), so nothing is quiet or clipped.
+    // The last limiter is a safety net: one-pass loudnorm can overshoot its peak target on sharp sounds (sound effects),
+    // and the AAC encoder adds a little more. It runs at 4x the sample rate (loudnorm already works at 192 kHz), so it
+    // also catches the peaks that form between samples, and holds them under -2 dBFS before the step down to 48 kHz.
+    const master = "alimiter=limit=0.95,loudnorm=I=-14:TP=-2:LRA=11,aresample=192000,alimiter=limit=0.79:attack=1:release=50:level=disabled,aresample=48000";
+    if (hasSfx) graph.push(`[mixed][${sfxIn}:a]amix=inputs=2:duration=first:normalize=0,${master}[aout]`);
+    else graph.push(`[mixed]${master}[aout]`);
+    return { args, graph, vo };
+  };
+
+  type Pass = { args: string[]; graph: string[]; vo: string };
+  /** Everything from the inputs. */
+  const fullPass = (): Pass => {
+    const f = finish(pic, picInputs);
+    return { args: [...shotArgs, ...picArgs, ...f.args], graph: [...picture, ...f.graph], vo: f.vo };
+  };
+  /** From a kept picture: the shots for their sound only, the picture, then the rest as in the full pass. */
+  const picturePass = (file: string): Pass => {
+    const f = finish(`[${n}:v]`, n + 1);
+    const sound = [...segFiles.map((_, i) => shotSound(i)), `${segFiles.map((_, i) => `[s${i}a]`).join("")}concat=n=${n}:v=0:a=1[ca]`];
+    return { args: [...shotArgs, "-i", rel(file), ...f.args], graph: [...sound, ...f.graph], vo: f.vo };
+  };
+
+  // The picture is kept in the project's render cache when it's slow to make (a look, an outline or a trail): a new
+  // version that keeps it (new captions, text, graphics, emojis, music or sound) starts from that file, about half the
+  // pass, instead of compositing it all again. It's named by everything it's made from, so only files the cache names
+  // by their content may go into it (a shot left out of the cache, say, means the picture isn't kept).
+  const picFiles = [...segFiles, ...(look ? [look.matte, ...look.layers.map((l) => l.file)] : []), ...(cutfx ? [cutfx.matte] : []), ...cutaways.map((c) => c.file)];
+  // About 4.4 MB a second at 1080x1920 (130 MB for 30 s): one that would take over a quarter of all projects' render
+  // caches (RENDER_CACHE_GB, lib/retention.ts) isn't kept, it would push out everything else.
+  const pictureBytes = T * 4.4e6 * ((edl.width * edl.height) / (1080 * 1920));
+  const roomy = pictureBytes <= ((Number(process.env.RENDER_CACHE_GB) || 8) * 1024 ** 3) / 4;
+  const keepable = caching && roomy && Boolean(look || cutfx) && picFiles.every((f) => path.dirname(path.resolve(f)) === path.resolve(cacheDir));
+  // Inputs by name only: the picture's own pass runs inside the cache.
+  const picInputArgs = [...shotArgs, ...picArgs].map((x, i, a) => (a[i - 1] === "-i" ? path.basename(x) : x));
+  const picName = keepable ? `picture-${keyOf({ v: RENDER_VERSION, p: PICTURE_VERSION, inputs: picInputArgs, graph: picture, out: pic, size: [edl.width, edl.height, edl.fps], T: n3(T), enc: PICTURE_ENCODE })}.mp4` : null;
+  const keptPicture = picName ? (await fromCache(cacheDir, [picName]))?.[0] : undefined;
+  if (picName && !keptPicture) {
+    // Made in the worker's spare time (engine/spare-time.ts), once this version is out: written in this pass, it would
+    // add about a fifth to it, for a next version that may never come.
+    const name = picName;
+    laterInSpareTime({
+      key: path.join(cacheDir, name),
+      what: `kept the picture below the captions (${name})`,
+      run: async (signal) => {
+        const part = `${name}.part`;
+        try {
+          const graph = [...picture, "[ca]anullsink"].join(";");
+          await ffmpeg(["-v", "error", ...picInputArgs, "-filter_complex", graph, "-map", pic, ...PICTURE_ENCODE, "-r", String(edl.fps), "-t", n3(T), "-an", "-f", "mp4", part], { cwd: cacheDir, signal, lowPriority: true });
+          await rename(path.join(cacheDir, part), path.join(cacheDir, name));
+        } finally {
+          await rm(path.join(cacheDir, part), { force: true });
+        }
+      },
     });
   }
-  // Talking videos: clean the voice like a podcast editor would (rumble out, light denoise, even level, a touch of
-  // presence), then bring it to -16 LUFS so music and effects always sit at the same distance under it.
-  const voice = edl.talking
-    ? "highpass=f=80,afftdn=nf=-25,acompressor=threshold=-20dB:ratio=3:attack=5:release=120:makeup=2,equalizer=f=3200:t=q:w=1.2:g=2,deesser=i=0.3,loudnorm=I=-16:TP=-3:LRA=9,aresample=48000,"
-    : "";
-  graph.push(`[ca]${voice}volume=${n3(edl.originalAudioVolume)}[base]`);
-  if (edl.music) {
-    const m = edl.music;
-    graph.push(
-      `[${n}:a]atrim=end=${n3(T)},asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,` +
-        `volume=${n3(m.volume)},afade=t=out:st=${n3(Math.max(0, T - 1.5))}:d=1.5[m]`,
-    );
-    if (m.duck) {
-      graph.push(`[base]asplit=2[b1][b2]`);
-      graph.push(`[m][b2]sidechaincompress=threshold=0.04:ratio=6:attack=15:release=350[md]`);
-      graph.push(`[b1][md]amix=inputs=2:duration=first:normalize=0[mixed]`);
-    } else {
-      graph.push(`[base][m]amix=inputs=2:duration=first:normalize=0[mixed]`);
-    }
-  } else {
-    graph.push(`[base]anull[mixed]`);
-  }
-  // Every export lands at the loudness social apps play at (-14 LUFS, peaks under -2 dBTP, room for the AAC encoder), so nothing is quiet or clipped.
-  // The last limiter is a safety net: one-pass loudnorm can overshoot its peak target on sharp sounds (sound effects),
-  // and the AAC encoder adds a little more. It runs at 4x the sample rate (loudnorm already works at 192 kHz), so it
-  // also catches the peaks that form between samples, and holds them under -2 dBFS before the step down to 48 kHz.
-  const master = "alimiter=limit=0.95,loudnorm=I=-14:TP=-2:LRA=11,aresample=192000,alimiter=limit=0.79:attack=1:release=50:level=disabled,aresample=48000";
-  if (hasSfx) graph.push(`[mixed][${sfxIndex}:a]amix=inputs=2:duration=first:normalize=0,${master}[aout]`);
-  else graph.push(`[mixed]${master}[aout]`);
 
   const encode = [
     "-map",
@@ -512,14 +589,17 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
     n3(T),
     path.resolve(output),
   ];
-  const plain = [...args, "-filter_complex", [...graph, `${vo}${LIMITED_RANGE}[vout]`].join(";"), ...encode];
   // The quality check's picture half and the version's stills ride along: the finished frames are measured as they are
   // encoded, instead of decoding the file again afterwards (a full-size H.264 decode, the slow part of the check).
   const tap = opts.qc ? qcGraph("[vqc]", null, opts.qc.stills, true) : null;
-  const tapped = tap && [...args, "-filter_complex", [...graph, `${vo}${LIMITED_RANGE},split=2[vout][vqc0]`, `[vqc0]trim=duration=${n3(T)}[vqc]`, ...tap.graph].join(";"), ...encode, ...tap.outputs];
+  /** A pass's FFmpeg arguments, plain or with the quality tap. */
+  const argsOf = (p: Pass, tapped: boolean): string[] =>
+    tapped && tap
+      ? [...p.args, "-filter_complex", [...p.graph, `${p.vo}${LIMITED_RANGE},split=2[vout][vqc0]`, `[vqc0]trim=duration=${n3(T)}[vqc]`, ...tap.graph].join(";"), ...encode, ...tap.outputs]
+      : [...p.args, "-filter_complex", [...p.graph, `${p.vo}${LIMITED_RANGE}[vout]`].join(";"), ...encode];
+  const stopped = (e: unknown) => !(e instanceof CommandError) || / (stopped|not started|failed to start): /.test(e.message);
+  const why = (e: unknown) => (e instanceof Error ? e.message : String(e)).trim().split(/\r?\n/).slice(-2).join(" ").slice(0, 300);
 
-  // Kept with the job's files, so a slow or broken final pass can be run again by hand.
-  await writeFile(path.join(dir, "final-args.json"), JSON.stringify(tapped ?? plain));
   part("final", 0, "Putting it all together");
   const qcLog = await stage("final", async (tick): Promise<string | undefined> => {
     // The status counts the seconds of video written, from FFmpeg's frame count (its own clock is the slowest of the
@@ -534,21 +614,39 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
         part("final", at / T, `Putting it all together (${Math.floor(at)} of ${Math.round(T)} s)`);
       };
     };
-    if (!tapped) {
-      await ffmpeg(plain, { cwd: dir, onProgress: counter() });
-      return undefined;
-    }
-    return ffmpeg(tapped, { cwd: dir, onProgress: counter() }).then(
-      (r) => r.stderr,
-      async (e: unknown) => {
-        // A stopped job stays stopped. Anything else: the video matters more than measuring it here, so render it
-        // plainly and let the quality check decode the file as before.
-        if (!(e instanceof CommandError) || / (stopped|not started|failed to start): /.test(e.message)) throw e;
-        console.warn(`[render] final pass failed with the quality tap, rendering without it: ${e.message.trim().split(/\r?\n/).slice(-2).join(" ").slice(0, 300)}`);
-        await ffmpeg(plain, { cwd: dir, onProgress: counter() });
+    /** Run a pass, with the quality tap when asked; if the tap fails, plainly (the video matters more than measuring it here, and the quality check then decodes the file as before). Kept with the job's files, so a slow or broken pass can be run again by hand. */
+    const go = async (p: Pass): Promise<string | undefined> => {
+      const run = async (tapped: boolean) => {
+        const a = argsOf(p, tapped);
+        await writeFile(path.join(dir, "final-args.json"), JSON.stringify(a));
+        return ffmpeg(a, { cwd: dir, onProgress: counter() });
+      };
+      if (!tap) {
+        await run(false);
         return undefined;
-      },
-    );
+      }
+      try {
+        return (await run(true)).stderr;
+      } catch (e) {
+        if (stopped(e)) throw e;
+        console.warn(`[render] final pass failed with the quality tap, rendering without it: ${why(e)}`);
+        await run(false);
+        return undefined;
+      }
+    };
+    if (keptPicture) {
+      try {
+        const log = await go(picturePass(keptPicture));
+        console.log(`[render] the picture below the captions came from the cache`);
+        return log;
+      } catch (e) {
+        // A stopped job stays stopped. Else the kept picture is suspect: it goes, and the picture is made again.
+        if (stopped(e)) throw e;
+        console.warn(`[render] the kept picture didn't work, compositing it again: ${why(e)}`);
+        await rm(keptPicture, { force: true });
+      }
+    }
+    return go(fullPass());
   });
   part("final", 1);
   return { output: path.resolve(output), duration: T, timings, qcLog };

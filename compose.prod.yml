@@ -65,7 +65,8 @@ services:
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
       WORKER_HEARTBEAT_FILE: /tmp/kivoedit-worker.alive
       # 2 vCPU defaults: thread pools sized for 2 CPUs (Node can't see the container's limit) and the cut-out model on 2
-      # threads. One headless Chrome (engine/html-layer.ts) draws the designed looks and rich graphics.
+      # threads (in a thread of its own, beside Chrome). One headless Chrome (engine/html-layer.ts) draws the designed
+      # looks and rich graphics.
       VOLT_CPUS: ${VOLT_CPUS:-2}
       MATTE_THREADS: ${MATTE_THREADS:-2}
     cpus: 1.5

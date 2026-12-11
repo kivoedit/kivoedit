@@ -401,9 +401,9 @@ async function drawJob(c: Chrome, job: LayerJob): Promise<{ captured: number; y:
       return look && w.__bounds ? w.__bounds() : null;
     },
     data as never,
-    Boolean(job.band && !job.still && job.content.comp === "design"),
+    Boolean(job.band && job.content.comp === "design"),
   );
-  const band = job.still || !job.band ? null : job.content.comp === "design" ? measured : job.content.spec.band;
+  const band = !job.band ? null : job.content.comp === "design" ? measured : job.content.spec.band;
   // Captured rows: an even number, inside the frame.
   const h = band ? Math.min(H, Math.max(2, Math.ceil(band.h / 2) * 2)) : H;
   const y = band ? Math.max(0, Math.min(band.y, H - h)) : 0;

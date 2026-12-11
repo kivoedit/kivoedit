@@ -256,8 +256,9 @@ export async function trimRenderCaches(cap = renderCacheCapBytes()): Promise<num
       const file = path.join(dir, name);
       const s = await stat(file).catch(() => null);
       if (!s?.isFile()) continue;
-      // shot-<key>.mp4 and shot-<key>.json are one entry.
-      const stem = path.join(dir, name.replace(/\.(json|mp4|mkv|part)$/g, ""));
+      // shot-<key>.mp4 and shot-<key>.json are one entry (so are a drawing's .mov or .png and its .json, and a file
+      // still being written, <name>.part).
+      const stem = path.join(dir, name.replace(/(\.(json|mp4|mkv|mov|png|part))+$/, ""));
       const e = entries.get(stem) ?? { files: [], size: 0, used: 0 };
       e.files.push(file);
       e.size += s.size;

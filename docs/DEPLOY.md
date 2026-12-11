@@ -123,8 +123,8 @@ docker compose -f compose.prod.yml --env-file .env.production logs -f web worker
 
 Nothing to set up: the Docker image installs Chromium (it draws the words and the motion graphics, through
 `engine/html-layer.ts`), and the person cut-out model ships in `assets/models/modnet.onnx`. It makes a render heavier: roughly 20-40 s more per 30-second video on 4
-vCPUs, about twice that on this 2 vCPU server (the cut-out, `MATTE_THREADS`, runs only while a word is behind the
-person, while Chrome draws the words). Chrome uses about 250 MB while it draws; one Chrome draws one drawing at a time. A new version of the same cut (new text, music or graphics) reuses the cut-out. If
+vCPUs, about twice that on this 2 vCPU server (the cut-out, `MATTE_THREADS`, runs in a thread of its own only while a word is
+behind the person, while Chrome draws the words). Chrome uses about 250 MB while it draws; one Chrome draws one drawing at a time. A new version of the same cut (new text, music or graphics) reuses the cut-out. If
 Chrome or the model is missing, the edit still renders, with the classic graphics.
 
 ### Cut-out effects (Character intro, Beat outline, Clone trail)

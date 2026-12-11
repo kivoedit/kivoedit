@@ -150,9 +150,13 @@ Everything shares the root disk: Postgres, Docker images, the worker's files and
   translation cache in `.volt/cache`. Each job's scratch files are deleted when the job ends. The downloaded clips
   (`work/<project>/src`) stay for `KEEP_CLIPS_HOURS` (2) after the project's last job, so the next change starts without
   a download; with the disk short of room for a job, the worker removes idle projects' clips first, oldest first.
-- Each project's render cache, `work/<project>/cache`, keeps its rendered shots, B-roll cutaways and cut-out mattes, so a
-  change that keeps the cut only re-renders the final pass. It goes with the project, expires by age like the cache
-  above, and all projects together stay under `RENDER_CACHE_GB` (8): the least recently used entries go first.
+- Each project's render cache, `work/<project>/cache`, keeps its rendered shots, B-roll cutaways, cut-out mattes and
+  drawings, so a change that keeps the cut only re-renders the final pass. For a version with a designed look or a
+  cut-out effect it also keeps the picture below the captions (about 130 MB for 30 s), made while the worker has no job
+  (engine/spare-time.ts, at low priority; a job that comes in stops it): the next version that keeps the cut and the
+  look (new captions, text, graphics, emojis, music or sound) starts its final pass from that picture, about half the
+  time. The cache goes with the project, expires by age like the cache above, and all projects together stay under
+  `RENDER_CACHE_GB` (8): the least recently used entries go first.
 - Every hour the worker deletes the folders of deleted projects, scratch files older than 6 hours, kept clips idle for
   `KEEP_CLIPS_HOURS`, and cache files older than `CACHE_MAX_AGE_DAYS` (default `RAW_RETENTION_DAYS` + 1 = 8). The
   translation cache expires by age only. Nothing of a project with a running job is touched.
@@ -269,6 +273,7 @@ All optional; the defaults suit the 2 vCPU server.
 | `DB_POOL_SIZE` | 10 | Postgres connections per process |
 | `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS`, `DB_IDLE_TX_TIMEOUT_MS` | 30000, 10000, 60000 | Postgres stops a query, a wait for a lock, or an idle transaction after this long |
 | `VOLT_CPUS` | 2 (compose), else the machine's | CPUs the worker sizes its thread pools for: set it to the container's CPU limit, which Node can't see |
-| `MATTE_THREADS` | `VOLT_CPUS` (compose: 2) | Threads for the cut-out model (more than the CPUs halves its speed) |
+| `MATTE_THREADS` | `VOLT_CPUS` (compose: 2) | CPUs for the cut-out model, which runs in a thread of its own so it never holds up Chrome drawing the look (more than the CPUs halves its speed) |
+| `MATTE_WORKERS` | 1 | Model threads sharing those CPUs, each with its own copy of the model (on 2 vCPUs one did as well as two; for a bigger server) |
 | `CHROME_EXECUTABLE` | set in the Docker image | The Chromium that draws the looks and the motion graphics (`engine/html-layer.ts`) |
 | `WORKERS` | 1 | Worker containers started by `deploy.sh`; keep 1 on 2 vCPU |
