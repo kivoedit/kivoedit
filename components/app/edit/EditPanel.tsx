@@ -5,7 +5,7 @@ import { CAPTION_STYLE_IDS, type CaptionPosition, type CaptionStyleId, type Effe
 import { IconPlus, IconRedo, IconTrash, IconUndo } from "../../icons";
 import { Spinner, cx } from "../../ui";
 import { Seg, Toggle } from "../../ui-client";
-import { fmt } from "./TimelineEditor";
+import { fmt } from "./format";
 import { shotLen, wordKey, type DraftApi } from "./useDraft";
 
 type Tab = "clips" | "captions" | "text" | "audio";

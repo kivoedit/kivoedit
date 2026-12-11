@@ -6,9 +6,8 @@ import { shotLen, type DraftApi } from "./useDraft";
 
 const CLIP_COLORS = ["#8fb8ef", "#e9a0bd", "#8fd3b8", "#f0c48a", "#b6a6ec", "#88c6e8", "#efa98f", "#a9b8cc"];
 const GFX: Record<string, string> = { hook: "Hook", callout: "Callout", number: "Number", list: "List", emphasis: "Big word", cta: "End card", progress: "Progress" };
-export const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
-/** Row heights (px) shared by both timelines and the track labels beside them, so the labels always line up. */
-export const TRACK = { ruler: 16, video: 56, gap: 6, text: 24, music: 16 } as const;
+import { fmt, TRACK } from "./format";
+export { fmt, TRACK };
 
 /**
  * Editable timeline: real frame thumbnails per shot, drag to reorder, click to select, keyboard friendly

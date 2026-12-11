@@ -1,5 +1,6 @@
 "use client";
 import { enterToSubmit } from "@/lib/keys";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -33,11 +34,9 @@ import { QualityChip } from "./QualityChip";
 import { Button, Spinner, cx } from "../ui";
 import { Popover, Seg } from "../ui-client";
 import { MicButton } from "../MicButton";
-import { EditPanel } from "./edit/EditPanel";
-import { StylePanel } from "./StylePanel";
-import { fmt, TimelineEditor, TRACK } from "./edit/TimelineEditor";
+import { fmt, TRACK } from "./edit/format";
 import { useDraft } from "./edit/useDraft";
-import { PreviewPlayer, type PlayerHandle } from "./preview/PreviewPlayer";
+import type { PlayerHandle } from "./preview/PreviewPlayer";
 import { composeEdits } from "@/engine/derive";
 import { deriveSteps, useDraftEdl, usePreviewData } from "./preview/usePreview";
 import { ReviewPrompt } from "./ReviewPrompt";
@@ -65,6 +64,32 @@ const CLIP_COLORS = ["#8fb8ef", "#e9a0bd", "#8fd3b8", "#f0c48a", "#b6a6ec", "#88
 const GFX_LABEL: Record<string, string> = { hook: "Hook", callout: "Callout", number: "Number", list: "List", emphasis: "Impact", cta: "End card", progress: "Progress" };
 /** Timeline zoom steps: 100% fits the whole edit in view. */
 const ZOOMS = [1, 1.5, 2, 3, 4];
+
+/**
+ * The heavy parts load only when they're used, so the editor opens fast on old phones: the WebGL live preview (when a
+ * change plays before it renders), the Edit tools and the Style tab (when their tab opens). Pointing at a tab starts
+ * its download; the live preview downloads once the page is idle (never on weak devices, which play the last render).
+ */
+const PreviewPlayer = dynamic(() => import("./preview/PreviewPlayer").then((m) => m.PreviewPlayer), { ssr: false });
+const EditPanel = dynamic(() => import("./edit/EditPanel").then((m) => m.EditPanel), { ssr: false, loading: () => <PanelLoading what="the editing tools" /> });
+const TimelineEditor = dynamic(() => import("./edit/TimelineEditor").then((m) => m.TimelineEditor), {
+  ssr: false,
+  loading: () => <div aria-hidden style={{ height: TRACK.ruler + TRACK.video + TRACK.gap * 2 + TRACK.text + TRACK.music }} />,
+});
+const StylePanel = dynamic(() => import("./StylePanel").then((m) => m.StylePanel), { ssr: false, loading: () => <PanelLoading what="the styles" /> });
+const PREFETCH: Record<"chat" | "style" | "edit", () => void> = {
+  chat: () => undefined,
+  style: () => void import("./StylePanel"),
+  edit: () => void Promise.all([import("./edit/EditPanel"), import("./edit/TimelineEditor")]),
+};
+
+function PanelLoading({ what }: { what: string }) {
+  return (
+    <div className="flex flex-1 items-center justify-center gap-2 p-6 text-sm text-fog">
+      <Spinner className="size-4" /> Loading {what}…
+    </div>
+  );
+}
 
 export function Editor({ initial }: { initial: Detail }) {
   const router = useRouter();
@@ -192,6 +217,16 @@ export function Editor({ initial }: { initial: Detail }) {
 
   // The live preview: the draft as it will render, or an AI change while it renders, played from the clips.
   const [noPreview, setNoPreview] = useState<string | null>(null);
+  // Old devices (the lite tier, or no WebGL2) play the last render instead of the live compositor. Others fetch the
+  // live preview's code once the page is idle, so it's ready when a change plays.
+  useEffect(() => {
+    if (document.documentElement.dataset.tier === "lite") return setNoPreview("lite device");
+    if (typeof WebGL2RenderingContext === "undefined") return setNoPreview("no WebGL2");
+    const load = () => void import("./preview/PreviewPlayer");
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+    if (idle) idle(load, { timeout: 4000 });
+    else setTimeout(load, 2500);
+  }, []);
   const [showRender, setShowRender] = useState(false);
   const preview = usePreviewData(version && !noPreview ? version.id : null);
   const draftEdit = useMemo(() => (editing && draftApi.unrendered ? (draftApi.toEdit()?.edit ?? null) : null), [editing, draftApi.unrendered, draftApi.toEdit]);
@@ -484,6 +519,11 @@ export function Editor({ initial }: { initial: Detail }) {
                       ))}
                     </div>
                   )}
+                  {noPreview && editing && draftApi.unrendered && (
+                    <p className="font-label absolute inset-x-3 bottom-3 rounded-2xl bg-white/90 px-3 py-2 text-center text-[12px] font-semibold text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.3)] backdrop-blur">
+                      This device plays the saved video: save to see your changes.
+                    </p>
+                  )}
                 </div>
               ) : active && d.job ? (
                 <EditStatus status={jobStatus} variant="full" />
@@ -581,6 +621,8 @@ export function Editor({ initial }: { initial: Detail }) {
                   role="tab"
                   aria-selected={panel === id}
                   onClick={() => setPanel(id)}
+                  onPointerEnter={PREFETCH[id]}
+                  onFocus={PREFETCH[id]}
                   className={cx("font-label inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition", panel === id ? "bg-white text-ink shadow-[0_4px_14px_rgb(0_0_0/0.35)]" : "text-fog hover:text-snow")}
                 >
                   <Icon className="size-4" /> {label}
