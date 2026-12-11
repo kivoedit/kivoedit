@@ -13,8 +13,8 @@ const OWN = "KivoEdit, original code (proprietary)";
 const FFMPEG = "FFmpeg 6.1 or newer; Linux, Windows and macOS workers";
 const LOCAL = { class: "local", notes: "Runs in FFmpeg on the KivoEdit worker. Footage never leaves the server." } as const;
 const WHISPER = { class: "model", notes: "Only the audio (16 kHz mono) goes to Groq Whisper. No picture leaves the server." } as const;
-const PLANNER = { class: "model", notes: "Only text (the moment list, the transcript and the request) goes to the planning model." } as const;
-const FRAMES = { class: "model", notes: "Up to 12 small still frames per clip, packed into contact sheets, go to the vision model on Groq. No audio and no video leave the server." } as const;
+const PLANNER = { class: "model", notes: "Only text (the moment list, the transcript and the request) goes to the planning model: Claude on Anthropic, else Groq's." } as const;
+const FRAMES = { class: "model", notes: "Up to 24 small still frames per clip, packed into contact sheets, go to the vision model: Claude on Anthropic, else Groq's. No audio and no video leave the server." } as const;
 
 const src = (repo: string, license: string) => (took: string): SkillSource => ({ repo, license, took });
 const ffmpegSkill = src("kajisho5/ffmpeg-skill", "MIT");
@@ -124,13 +124,13 @@ export const SKILLS: SkillManifest[] = [
     category: "cutting",
     entry: ["engine/plan-ai.ts#planWithAi", "engine/plan-rules.ts#planRules"],
     sources: [ffmpegSkill("Be honest that loudness and duration are proxies for 'best', not the truth.")],
-    dependencies: { services: ["groq-vision", "planner-llm"] },
+    dependencies: { services: ["vision-model", "planner-llm"] },
     input: "Clip analyses for the whole project.",
     output: "A draft plan: ordered shots.",
     config: { "options.length": "how much to keep", "options.seed": "a different seed gives a different pick" },
     compatibility: `${FFMPEG}. Without AI keys the rule-based editor picks by score.`,
     security: PLANNER,
-    tests: ["e2e.edit"],
+    tests: ["e2e.edit", "ai.claude", "ai.fallback"],
   }),
   skill({
     id: "cutting.hook-pick",
@@ -282,7 +282,7 @@ export const SKILLS: SkillManifest[] = [
     input: "The words as spoken, with their timings, and the language to show.",
     output: "The caption track in that language, timed to the speech.",
     config: { "options.captions.language": "en, es, pt, fr, de, it, id or hi (unset = the language spoken)" },
-    compatibility: `${FFMPEG}. Needs GROQ_API_KEY; without it the captions stay in the spoken language.`,
+    compatibility: `${FFMPEG}. The translation needs an AI key (ANTHROPIC_API_KEY or GROQ_API_KEY); without one the captions stay in the spoken language.`,
     security: PLANNER,
     tests: ["captions.translate"],
   }),
@@ -640,11 +640,11 @@ export const SKILLS: SkillManifest[] = [
       ffmpegSkill("Fit to an aspect by crop, pad or blurred fill."),
       modnet("The person cut-out model finds the speaker on two frames a second; the path is smoothed like a camera operator."),
     ],
-    dependencies: { filters: ["crop", "scale"], services: ["groq-vision"], assets: ["assets/models/modnet.onnx"] },
+    dependencies: { filters: ["crop", "scale"], services: ["vision-model"], assets: ["assets/models/modnet.onnx"] },
     input: "The edit, the subject positions from the footage analysis, and the person cut-out model on two frames a second of the footage the edit uses (cached per clip).",
     output: "9:16, 1:1 or 16:9, with a crop window per shot that follows the speaker over time (Shot.track).",
     config: { "options.aspect": "9:16, 1:1 or 16:9" },
-    compatibility: `${FFMPEG}. Subject positions come from the Groq vision reading (GROQ_API_KEY); without it the crop is centred. Following the speaker needs the cut-out model (assets/models/modnet.onnx); without it each shot keeps one crop.`,
+    compatibility: `${FFMPEG}. Subject positions come from the AI viewing (Claude, else Groq vision); without an AI key the crop is centred. Following the speaker needs the cut-out model (assets/models/modnet.onnx); without it each shot keeps one crop.`,
     security: FRAMES,
     tests: ["doctor", "e2e.edit", "reframe.follow"],
   }),
@@ -696,17 +696,17 @@ export const SKILLS: SkillManifest[] = [
     id: "visual.quick-view",
     name: "Quick AI viewing",
     description:
-      "A vision model reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit opens on a real hook, skips unusable footage and crops around the subject. It reads every clip, including those where someone talks.",
+      "A vision model (Claude, else Groq's) reads numbered contact sheets of each clip and describes, rates and frames every moment, so the edit opens on a real hook, skips unusable footage and crops around the subject. It reads every clip, including those where someone talks.",
     category: "visual",
     entry: ["engine/analyze-vision.ts#analyzeVision", "engine/analyze-vision.ts#contactSheets", "engine/analyze-heuristic.ts#analyzeHeuristic"],
     sources: [ffmpegSkill("Contact sheets with select, pad, drawtext and tile.")],
-    dependencies: { filters: ["select", "scale", "pad", "drawtext", "tile", "signalstats"], services: ["groq-vision"] },
+    dependencies: { filters: ["select", "scale", "pad", "drawtext", "tile", "signalstats"], services: ["vision-model"] },
     input: "The low-resolution proxy of a clip.",
     output: "Moments with a description, interest, quality, hook score, best moment and subject position.",
-    config: { VISION_MODEL: "the Groq vision model (default qwen/qwen3.8-27b); off turns it off" },
-    compatibility: "Needs GROQ_API_KEY. Without it (or if the model is busy) the clip falls back to FFmpeg-only analysis.",
+    config: { CLAUDE_VISION_MODEL: "the Claude model that views the clips (default claude-haiku-5-5); off leaves it to Groq", VISION_MODEL: "the Groq vision model, the fallback (default qwen/qwen3.8-27b); off turns it off" },
+    compatibility: "Needs ANTHROPIC_API_KEY (Claude) or GROQ_API_KEY (Groq vision, the fallback). Without either, or if both are busy, the clip falls back to FFmpeg-only analysis.",
     security: FRAMES,
-    tests: ["vision.sheets"],
+    tests: ["vision.sheets", "ai.fallback"],
   }),
 
   /* ------------------------------ 6. Short-form intelligence ------------------------------ */
@@ -736,7 +736,7 @@ export const SKILLS: SkillManifest[] = [
     input: "One long video with speech, how many Shorts and how long each may be.",
     output: "That many versions of the project, each one Short.",
     config: { mode: "shorts (the composer's Long video → Shorts tab)", variations: "how many Shorts (2-5; each is one video from the plan)", "options.length": "the longest a Short may be (30-60 s)" },
-    compatibility: `${FFMPEG}. Needs GROQ_API_KEY for the transcript and the planner. Past 15 minutes the audio goes to Whisper as compact Opus.`,
+    compatibility: `${FFMPEG}. Needs GROQ_API_KEY for the transcript (Whisper); Claude plans, with Groq as the fallback. Past 15 minutes the audio goes to Whisper as compact Opus.`,
     security: PLANNER,
     tests: ["shorts.exclude"],
   }),
@@ -762,7 +762,7 @@ export const SKILLS: SkillManifest[] = [
     category: "shortform",
     entry: ["engine/reference.ts#analyzeReference", "engine/reference.ts#measureReference", "engine/reference.ts#styleFrom", "engine/reference.ts#applyReference"],
     sources: [],
-    dependencies: { filters: ["scale", "format", "volumedetect"], encoders: ["libx264", "aac"], services: ["groq-vision", "groq-whisper"] },
+    dependencies: { filters: ["scale", "format", "volumedetect"], encoders: ["libx264", "aac"], services: ["vision-model", "groq-whisper"] },
     input: "A reference video (an upload, or a Drive, Dropbox or direct link; the first 90 s are studied) and the user's own footage.",
     output: "The edit's settings (shot length, effects, grade, captions, titles, length and shape) and a one-line description of the style for the chat.",
     config: {
@@ -770,10 +770,10 @@ export const SKILLS: SkillManifest[] = [
       "options.pace": "seconds per shot, taken from the reference",
       "options.reference": "its name and style, shown in the chat",
     },
-    compatibility: `${FFMPEG}. Groq vision reads the reference's frames, which adds the caption look and place, titles and colour look, and Whisper its speech, which tells a talking head from a voiceover. Still frames can't show transitions or the music, so those aren't copied. With no key, the FFmpeg measurements alone carry the rhythm, effects, colour, length and shape.`,
+    compatibility: `${FFMPEG}. The vision model (Claude, else Groq's) reads the reference's frames, which adds the caption look and place, titles and colour look, and Whisper its speech, which tells a talking head from a voiceover. Still frames can't show transitions or the music, so those aren't copied. With no key, the FFmpeg measurements alone carry the rhythm, effects, colour, length and shape.`,
     security: {
       class: "model",
-      notes: "Only the reference is sent, never the user's footage: two contact sheets of its frames go to the vision model on Groq and up to 90 s of its sound to Groq Whisper. With no AI key nothing leaves the server.",
+      notes: "Only the reference is sent, never the user's footage: two contact sheets of its frames go to the vision model (Claude on Anthropic, else Groq's) and up to 90 s of its sound to Groq Whisper. With no AI key nothing leaves the server.",
     },
     tests: ["reference.measure", "reference.motion", "reference.style", "reference.pace"],
   }),
@@ -804,7 +804,7 @@ export const SKILLS: SkillManifest[] = [
     config: {},
     compatibility: `${FFMPEG}. Common requests are understood without AI (and shown at once in the editor's live preview); the rest need a planner key. Shots trimmed, moved or deleted (by chat or by hand) keep each graphic on its footage. Select a part of the timeline and the change stays inside it: every other shot renders exactly as it was. AI agents (MCP) can make the same changes exactly: cut or keep time ranges, set graphics by their fields, or set the look, style, captions and music.`,
     security: PLANNER,
-    tests: ["revise.parse", "edit.instant", "edit.follow", "edit.part", "mcp.ops"],
+    tests: ["revise.parse", "edit.instant", "edit.follow", "edit.part", "mcp.ops", "ai.claude"],
   }),
   skill({
     id: "export.agent-review",

@@ -2,7 +2,7 @@
  * Proves the skill catalogue: the registry is consistent, this machine's FFmpeg can run every live skill, the quality
  * check really catches black, frozen, silent, clipped and wrong-size renders, and a full edit runs end to end.
  *
- *   npm run skills:check            offline: no API keys used, nothing sent anywhere
+ *   npm run skills:check            offline: no API keys used, nothing sent anywhere (the AI tests answer themselves)
  *   npm run skills:check -- --live  also transcribes one generated clip (needs GROQ_API_KEY)
  */
 import { execFileSync } from "node:child_process";
@@ -15,14 +15,16 @@ import { config, loadEnv } from "../engine/config";
 import { ffmpeg, probe } from "../engine/ffmpeg";
 import { graphicsEvents, sanitizeGraphics } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
-import { runEdit } from "../engine/pipeline";
+import { estimateCost, runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
 import { applyPatch, parseInstruction, quickTweaks, settingsLabel } from "../engine/plan-revise";
 import { settingsPatch, SettingsInput } from "../lib/actions";
 import { composeEdits, cutOnBeats } from "../engine/derive";
 import { instantEdit } from "../engine/instant";
 import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } from "../engine/qc";
-import { contactSheets, frameTimes } from "../engine/analyze-vision";
+import { askVision, contactSheets, frameTimes, visionReady } from "../engine/analyze-vision";
+import { aiReady, claudeModelFor, generate, ThinkingLevel, withAiTier } from "../engine/ai";
+import { claudeCost, jsonOnly, strictSchema } from "../engine/claude";
 import { fillBeats } from "../engine/beats";
 import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, joltTimes, keyWord, lookRequest, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design } from "../engine/design";
 import { joltFilter, layerInputArgs, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
@@ -69,7 +71,7 @@ import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
 import { applyOps, type TimelineOp } from "../lib/timeline-ops";
-import { CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { addUsages, CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type EDL, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -79,6 +81,7 @@ const only = onlyAt >= 0 ? new Set((process.argv[onlyAt + 1] ?? "").split(",").f
 const groqKey = process.env.GROQ_API_KEY ?? "";
 // Offline by design: the end-to-end edit must not spend anyone's AI quota.
 process.env.GROQ_API_KEY = "";
+process.env.ANTHROPIC_API_KEY = "";
 // Paid and stock services stay out of the offline run too (AI sounds, studio sound, B-roll searches).
 for (const k of ["PEXELS_API_KEY", "PIXABAY_API_KEY", "BROLL_DIR"]) process.env[k] = "";
 process.env.VOICE_ISOLATION = "off";
@@ -984,6 +987,157 @@ await test("vision.sheets", async () => {
   for (const s of sheets) assert(existsSync(s), `missing ${s}`);
   return `${times.length} frames → ${sheets.length} numbered contact sheet${sheets.length > 1 ? "s" : ""}`;
 });
+/* ------------------------------ AI providers (offline: stand-in APIs, nothing leaves this machine) ------------------------------ */
+/** Run fn with these env vars set, then put them back. */
+async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T): Promise<T> {
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    return await fn();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
+/** The AI settings at their defaults (a developer's .env may change them). */
+const AI_DEFAULTS = Object.fromEntries(
+  ["CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL", "GROQ_PLANNER_MODEL", "GROQ_FALLBACK_MODEL", "VISION_MODEL", ...["HAIKU", "SONNET", "OPUS", "FABLE"].flatMap((f) => [`CLAUDE_${f}_INPUT_PRICE`, `CLAUDE_${f}_OUTPUT_PRICE`])].map((k) => [k, ""]),
+);
+/** A value deep in parsed JSON; undefined when the path isn't there. */
+const at = (o: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), o);
+/** Stands in for the Claude and Groq APIs: every request is recorded and answered here, none is sent. */
+function fakeAiApis() {
+  const real = globalThis.fetch;
+  const calls: Array<{ api: "claude" | "groq"; body: Record<string, unknown>; headers: Headers }> = [];
+  let reply: (api: "claude" | "groq", body: Record<string, unknown>) => { status?: number; json: unknown } = () => ({ status: 500, json: {} });
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const api = url.startsWith("https://api.anthropic.com/") ? "claude" : url.startsWith("https://api.groq.com/") ? "groq" : null;
+    if (!api) return real(input, init);
+    const body = (typeof init?.body === "string" ? JSON.parse(init.body) : {}) as Record<string, unknown>;
+    calls.push({ api, body, headers: new Headers(init?.headers) });
+    const r = reply(api, body);
+    return new Response(JSON.stringify(r.json), { status: r.status ?? 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return {
+    calls,
+    answer(fn: typeof reply) {
+      reply = fn;
+      calls.length = 0;
+    },
+    restore: () => void (globalThis.fetch = real),
+  };
+}
+const claudeReply = (text: string, more: Record<string, unknown> = {}) => ({
+  id: "msg_offline",
+  type: "message",
+  role: "assistant",
+  model: "claude-haiku-5-5",
+  content: text ? [{ type: "text", text }] : [],
+  stop_reason: "end_turn",
+  stop_details: null,
+  usage: { input_tokens: 1200, output_tokens: 80 },
+  ...more,
+});
+const groqReply = (text: string) => ({ choices: [{ message: { content: text } }], usage: { prompt_tokens: 900, completion_tokens: 60 } });
+
+await test("ai.claude", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "" }, async () => {
+    assert(claudeModelFor("plan") === null && !aiReady() && !visionReady(), "with no AI key nothing should be picked (the rules edit)");
+    return withEnv({ ANTHROPIC_API_KEY: "sk-ant-offline-models" }, async () => {
+      assert(claudeModelFor("plan", "standard") === "claude-haiku-5-5" && claudeModelFor("quick", "pro") === "claude-haiku-5-5", "Haiku should plan on Free, Agent and Creator and do the quick jobs");
+      assert(claudeModelFor("plan", "pro") === "claude-sonnet-5-5" && claudeModelFor("chat", "standard") === "claude-sonnet-5-5", "Sonnet should plan on Pro and make every chat change");
+      assert((await withAiTier("pro", async () => claudeModelFor("plan"))) === "claude-sonnet-5-5" && claudeModelFor("plan") === "claude-haiku-5-5", "a Pro job should plan with Sonnet; outside a job the tier is standard");
+      await withEnv({ CLAUDE_PRO_MODEL: "off" }, () => assert(claudeModelFor("chat", "pro") === "claude-haiku-5-5", "CLAUDE_PRO_MODEL=off should leave chat changes to the planner model"));
+      await withEnv({ CLAUDE_PLANNER_MODEL: "off" }, () => assert(claudeModelFor("plan", "standard") === null && aiReady(), "CLAUDE_PLANNER_MODEL=off should leave planning to Groq"));
+      // Structured outputs: closed objects, none of the bounds the API rejects, a field named like a keyword kept.
+      const s = strictSchema({
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        type: "object",
+        properties: {
+          speed: { type: "number", minimum: 0.5, maximum: 2 },
+          shots: { type: "array", minItems: 3, maxItems: 9, items: { type: "object", properties: { minimum: { type: "string" } }, required: ["minimum"] } },
+          mood: { type: "string", enum: [] },
+        },
+        required: ["shots"],
+      });
+      assert(s && !("$schema" in s) && s.additionalProperties === false, "the plan schema should be closed, without $schema");
+      assert(at(s, "properties", "speed", "minimum") === undefined && at(s, "properties", "speed", "maximum") === undefined, "number bounds should be left out");
+      assert(at(s, "properties", "shots", "minItems") === undefined && at(s, "properties", "shots", "maxItems") === undefined, "array bounds above 1 should be left out");
+      assert(at(s, "properties", "shots", "items", "additionalProperties") === false && at(s, "properties", "shots", "items", "properties", "minimum") !== undefined, "nested objects close, and a field called minimum stays");
+      assert(at(s, "properties", "mood", "enum") === undefined, "an empty enum should be left out");
+      const wide = strictSchema({ type: "object", properties: Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`f${i}`, { type: "string" }])) });
+      assert(wide === null, "more than 24 optional fields can't be compiled, so the JSON should be asked for in words");
+      // Prices per million tokens: Haiku $0.10/$0.50 (five times past a 100K prompt), Sonnet $2/$10.
+      const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+      assert(near(claudeCost("claude-haiku-5-5", 100_000, 1e6), 0.51), `Haiku 100K in + 1M out should cost $0.51, not $${claudeCost("claude-haiku-5-5", 100_000, 1e6)}`);
+      assert(near(claudeCost("claude-haiku-5-5", 200_000, 1000), ((200_000 * 0.1 + 1000 * 0.5) * 5) / 1e6), "a Haiku prompt over 100K tokens bills at five times the rate");
+      assert(near(claudeCost("claude-sonnet-5-5", 1e6, 1e6), 12), "Sonnet 1M in + 1M out should cost $12");
+      await withEnv({ CLAUDE_SONNET_INPUT_PRICE: "3" }, () => assert(near(claudeCost("claude-sonnet-5-5", 1e6, 0), 3), "CLAUDE_SONNET_INPUT_PRICE should override the price"));
+      const sum = addUsages({ ...newUsage(), claudeUsd: 0.01, groqInputTokens: 1000, ai: ["view a1 claude-haiku-5-5"] }, { ...newUsage(), claudeUsd: 0.02, ai: ["plan claude-haiku-5-5"] });
+      assert(near(sum.claudeUsd, 0.03) && sum.groqInputTokens === 1000 && sum.ai.length === 2 && estimateCost(sum) >= 0.03, "the analysis and the render's usage should add up, Claude included in the job's cost");
+      assert(jsonOnly('```json\n{"a":1}\n```') === '{"a":1}', "a fenced answer should come out as bare JSON");
+      return "Haiku views and plans, Sonnet plans on Pro and makes chat changes; plan schemas fit structured outputs; each call is priced";
+    });
+  }),
+);
+
+await test("ai.fallback", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-fallback", GROQ_API_KEY: "gsk-offline" }, async () => {
+    const schema = { type: "object", properties: { title: { type: "string", maxLength: 40 } }, required: ["title"] };
+    const fake = fakeAiApis();
+    const warn = console.warn;
+    console.warn = () => undefined;
+    try {
+      // 1. Claude declines: Groq answers, and both calls are counted.
+      fake.answer((api) => (api === "claude" ? { json: claudeReply("", { stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber" } }) } : { json: groqReply('{"title":"From Groq"}') }));
+      const usage = newUsage();
+      const first = await generate({ task: "plan", contents: "Plan it.", config: { responseMimeType: "application/json", responseJsonSchema: schema, temperature: 0.7 }, thinking: ThinkingLevel.MEDIUM, timeoutMs: 10_000, usage });
+      assert(first.model === "openai/gpt-oss-120b" && JSON.parse(first.res.text).title === "From Groq", `Groq should answer after Claude declines (got ${first.model})`);
+      assert(fake.calls.length === 2 && fake.calls[0]?.api === "claude" && fake.calls[1]?.api === "groq", `expected Claude then Groq, got ${fake.calls.map((x) => x.api).join(", ")}`);
+      const c = fake.calls[0]!;
+      assert(c.body.model === "claude-haiku-5-5" && at(c.body, "thinking", "type") === "adaptive" && at(c.body, "output_config", "effort") === "medium", "Haiku should plan standard edits, thinking adaptively at the request's effort");
+      assert(at(c.body, "output_config", "format", "schema", "additionalProperties") === false && at(c.body, "output_config", "format", "schema", "properties", "title", "maxLength") === undefined, "the schema should be enforced, in the form structured outputs take");
+      assert(!("temperature" in c.body) && !("fallbacks" in c.body), "Haiku takes no sampling settings and has no server-side fallback");
+      assert(usage.claudeInputTokens === 1200 && usage.groqInputTokens === 900 && usage.ai.join() === "plan openai/gpt-oss-120b", "a declined call is still counted; the step names the model that answered");
+      // 2. A schema the API won't compile: asked again with the schema in words.
+      fake.answer((_api, body) =>
+        at(body, "output_config", "format")
+          ? { status: 400, json: { type: "error", error: { type: "invalid_request_error", message: "output_config.format.schema: Schema is too complex for compilation" } } }
+          : { json: claudeReply('Here it is: {"title":"In words"}') },
+      );
+      const second = await generate({ task: "plan", contents: "Plan it.", config: { responseMimeType: "application/json", responseJsonSchema: schema }, thinking: ThinkingLevel.LOW, timeoutMs: 10_000 });
+      assert(second.model === "claude-haiku-5-5" && JSON.parse(second.res.text).title === "In words", "Claude should answer the second time, as bare JSON");
+      assert(fake.calls.length === 2 && String(at(fake.calls[1]!.body, "messages", "0", "content", "0", "text")).includes("matches this JSON schema"), "the resent request should carry the schema in the prompt");
+      // 3. Pro: Sonnet plans, with the server-side fallback on.
+      fake.answer(() => ({ json: claudeReply('{"title":"Pro"}', { model: "claude-sonnet-5-5" }) }));
+      await withAiTier("pro", () => generate({ task: "plan", contents: "Plan it.", config: { responseJsonSchema: schema }, thinking: ThinkingLevel.MEDIUM, timeoutMs: 10_000 }));
+      const pro = fake.calls[0];
+      assert(pro?.body.model === "claude-sonnet-5-5" && pro.body.fallbacks === "default" && /server-side-fallback-2026-07-01/.test(pro.headers.get("anthropic-beta") ?? ""), "Sonnet should plan Pro edits with the server-side fallback on");
+      // 4. Viewing: the contact sheets go to Claude as images, ahead of the question.
+      const sheet = path.join(dir, "ai-sheet.jpg");
+      writeFileSync(sheet, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+      fake.answer(() => ({ json: claudeReply('{"summary":"ok"}') }));
+      const seen = newUsage();
+      await askVision([sheet], "Describe the frames.", seen);
+      const content = at(fake.calls[0]?.body, "messages", "0", "content");
+      assert(Array.isArray(content) && at(content[0], "type") === "image" && at(content[0], "source", "media_type") === "image/jpeg" && at(content.at(-1), "type") === "text", "the sheets should go as image blocks ahead of the text");
+      assert(at(fake.calls[0]?.body, "output_config", "effort") === "low" && seen.ai.join() === "view claude-haiku-5-5", "viewing should be a quick look by Haiku");
+      // 5. Claude can't view: Groq's vision model does.
+      fake.answer((api) => (api === "claude" ? { status: 529, json: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } } : { json: groqReply('{"summary":"from groq"}') }));
+      const backup = newUsage();
+      const reply = await askVision([sheet], "Describe the frames.", backup);
+      assert(reply.includes("from groq") && backup.ai.join() === "view qwen/qwen3.8-27b", `Groq vision should take over when Claude is overloaded (got ${backup.ai.join()})`);
+    } finally {
+      fake.restore();
+      console.warn = warn;
+    }
+    return "Claude declines → Groq answers (both counted); a schema it can't compile is asked for in words; Pro plans on Sonnet with the server fallback; sheets go as images, Groq views when Claude can't";
+  }),
+);
+
 await test("cutout.matte", async () => {
   // Runs the cut-out model on a generated clip (nobody in it, so the matte is empty): proves the model loads and runs.
   if (!matteAvailable()) throw new Error("assets/models/modnet.onnx is missing");

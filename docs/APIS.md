@@ -7,13 +7,14 @@ server's environment (production). `npm run check` and the dev Setup page test e
 
 | # | Service | What it powers in KivoEdit | Env var | Cost | Where to get it |
 |---|---|---|---|---|---|
-| 1 | **Groq** (connected) | Views every clip (a vision model), the AI editor that plans every cut and chat change (gpt-oss-120b), captions (Whisper) and caption translation | `GROQ_API_KEY` | Free tier for testing; production needs the paid Developer tier (pay as you go). Per-edit cost still to be measured | console.groq.com/keys |
-| 2 | **Pexels** | B-roll cutaways: stock footage when the speaker names something you can see | `PEXELS_API_KEY` | Free (200 requests an hour, 20,000 a month; unlimited on request) | pexels.com/api: sign up, the key appears at once |
-| 3 | **Pixabay** | Second B-roll source when Pexels has nothing | `PIXABAY_API_KEY` | Free (100 requests a minute) | Log in at pixabay.com, then pixabay.com/api/docs shows your key |
-| 4 | **Supabase Storage**, through its S3 API | Uploads, exports and thumbnails in production (development keeps files on disk) | `STORAGE_DRIVER=s3`, `S3_*` | Free plan: 1 GB and 50 MB per file, too small for phone footage. Pro: from $25 a month with 100 GB, then $0.0213 per GB (checked 9 December 2026) | supabase.com: a project, then Storage. Setup in [DEPLOY.md](DEPLOY.md#step-4--storage-supabase) |
+| 1 | **Anthropic (Claude)**, the main AI | Views every clip from contact sheets of its frames, plans every cut and chat change, translates captions. Claude Haiku 5.5 views and plans on Free, Agent and Creator; Claude Sonnet 5.5 plans on Pro and makes every chat change | `ANTHROPIC_API_KEY` | Pay as you go: Haiku 5.5 $0.10 / $0.50 per 1M tokens (prompts up to 100K), Sonnet 5.5 $2 / $10. Per-edit cost in [COSTS.md](COSTS.md#3-ai-cost-per-video) | console.anthropic.com → Settings → API keys |
+| 2 | **Groq** (connected) | Captions (Whisper; Claude has no audio input), and the backup AI: it views and plans whenever Claude isn't set up, is slow or busy, or declines | `GROQ_API_KEY` | Free tier for testing; production needs the paid Developer tier (pay as you go) | console.groq.com/keys |
+| 3 | **Pexels** | B-roll cutaways: stock footage when the speaker names something you can see | `PEXELS_API_KEY` | Free (200 requests an hour, 20,000 a month; unlimited on request) | pexels.com/api: sign up, the key appears at once |
+| 4 | **Pixabay** | Second B-roll source when Pexels has nothing | `PIXABAY_API_KEY` | Free (100 requests a minute) | Log in at pixabay.com, then pixabay.com/api/docs shows your key |
+| 5 | **Supabase Storage**, through its S3 API | Uploads, exports and thumbnails in production (development keeps files on disk) | `STORAGE_DRIVER=s3`, `S3_*` | Free plan: 1 GB and 50 MB per file, too small for phone footage. Pro: from $25 a month with 100 GB, then $0.0213 per GB (checked 9 December 2026) | supabase.com: a project, then Storage. Setup in [DEPLOY.md](DEPLOY.md#step-4--storage-supabase) |
 
-That is the whole list for this release. Groq is the only AI provider. Everything else below is either built in (no
-key) or for later.
+That is the whole list for this release. Claude is the main AI and Groq the captions and the backup. Everything else
+below is either built in (no key) or for later.
 
 ### Rules that come with these keys
 
@@ -35,13 +36,21 @@ key) or for later.
   `assets/models`, run on the worker's CPU. Nothing is sent anywhere and nothing is paid per edit. It cuts out people;
   intros on cars and products freeze without a cut-out.
 
-**`GROQ_API_KEY`:** viewing the clips, planning the edit, chat changes, captions and caption translation. A vision
-model views every clip from numbered contact sheets of its frames to find the best moments, the hook and the subject;
-FFmpeg's measurements add motion and sound, which still frames can't show. Without the key, FFmpeg's measurements and
-the rule-based editor make the edit, with no captions.
+**`ANTHROPIC_API_KEY`:** viewing the clips, planning the edit, chat changes and caption translation. Claude views every
+clip from numbered contact sheets of its frames to find the best moments, the hook and the subject; FFmpeg's
+measurements add motion and sound, which still frames can't show. Plans come back as JSON held to a schema (structured
+outputs), with adaptive thinking at a low (viewing, translation) or medium (planning) effort. The models are settings:
+`CLAUDE_VISION_MODEL` and `CLAUDE_PLANNER_MODEL` (default `claude-haiku-5-5`), `CLAUDE_PRO_MODEL` (default
+`claude-sonnet-5-5`, which also gets Anthropic's server-side fallback when it declines); `off` hands that job to Groq.
+`npm run check` looks each model up with a free, read-only call.
+
+**`GROQ_API_KEY`:** captions (Whisper word timestamps) always, and the same viewing and planning as Claude whenever
+Claude isn't set up, is slow or busy, or declines. Every AI call has a deadline: Claude, then `GROQ_PLANNER_MODEL`,
+then `GROQ_FALLBACK_MODEL`, then the rule-based editor. With neither key, FFmpeg's measurements and the rule-based
+editor make the edit, with no captions.
 
 **Edit like this video** (the composer's reference video): FFmpeg measures the cuts and pacing, flashes, speed ramps,
-shakes, cinema bars and colour for free. Groq's vision model then reads two contact sheets of its frames for the
+shakes, cinema bars and colour for free. The vision model (Claude, else Groq's) then reads two contact sheets of its frames for the
 caption look, titles, on-screen text and emojis, and Whisper transcribes its sound to tell how much of it is spoken.
 Transitions and the music's feel aren't read: frames can't show them. With no key the measurements alone carry the
 style. Only the reference is sent for this, never the user's footage. TikTok, YouTube and Instagram links need
@@ -56,12 +65,14 @@ style. Only the reference is sent for this, never the user's footage. TikTok, Yo
 
 | Item | Cost |
 |---|---|
-| Groq (viewing the clips, planning, captions) | To be measured |
+| Claude (viewing the clips, planning, chat changes) | To be measured (see [COSTS.md](COSTS.md#3-ai-cost-per-video)) |
+| Groq (captions, and the backup AI) | To be measured |
 | Pexels + Pixabay | $0 |
 | Supabase Storage (Pro plan) | From $25 |
 
-The per-edit cost on the Groq-only setup is still to be measured before launch. Groq's prices are in
-[COSTS.md](COSTS.md); for the vision model's price, check console.groq.com/docs/models.
+The per-edit cost with Claude is to be measured on real edits before launch (each job's `report.json` prices every
+Claude and Groq call). Both providers' prices are in [COSTS.md](COSTS.md); for Groq's vision model, check
+console.groq.com/docs/models.
 
 ## Music and sounds: what we can buy, and what we can't
 

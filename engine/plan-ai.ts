@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addUsage, generate, ThinkingLevel } from "./ai";
+import { generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { hookFromNote } from "./plan-rules";
 import { allowedEffects, allowedTransitions, shotBeatsFor } from "./presets";
@@ -214,12 +214,13 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
   ].join("\n");
 
   const { res } = await generate({
+    task: "plan",
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(effects, transitions, offerFit), temperature: 0.7, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
+    usage,
   });
-  addUsage(usage, res);
   if (!res.text) throw new Error("Planner returned an empty response");
   const plan = AiPlanSchema.parse(JSON.parse(res.text));
 

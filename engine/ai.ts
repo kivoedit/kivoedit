@@ -1,19 +1,49 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { throwIfJobAborted, withJob } from "./abort";
+import { askClaude, claudeError, claudeReady, jsonOnly } from "./claude";
 import { config } from "./config";
-import type { Usage } from "./types";
+import { newUsage, type Usage } from "./types";
 
 /**
- * Every AI text call in the engine goes through generate(): one request to Groq's OpenAI-compatible chat API (gpt-oss
- * by default), a deadline per attempt, and a fallback model so a slow, busy, rate-limited or retired model never fails
- * an edit. Only text is sent here (the moment list, the transcript, the chat request); clips are viewed from small
- * contact sheets by the vision model (engine/analyze-vision.ts).
+ * Every AI text call in the engine goes through generate(): Claude first (engine/claude.ts, when ANTHROPIC_API_KEY is
+ * set), then Groq's OpenAI-compatible chat API (GROQ_PLANNER_MODEL, then GROQ_FALLBACK_MODEL), with a deadline per
+ * attempt, so a slow, busy, rate-limited, declining or retired model never fails an edit. When every model fails, the
+ * caller falls back to the rule-based editor. Only text is sent here (the moment list, the transcript, the chat
+ * request); clips are viewed from small contact sheets (engine/analyze-vision.ts).
  */
 
 /** How hard the model reasons before answering: low for lookups and translation, medium for planning an edit. */
 export const ThinkingLevel = { LOW: "low", MEDIUM: "medium" } as const;
 export type ThinkingLevel = (typeof ThinkingLevel)[keyof typeof ThinkingLevel];
 
+/**
+ * What a call is for, which picks the Claude model: "plan" a new edit (CLAUDE_PRO_MODEL on Pro, else
+ * CLAUDE_PLANNER_MODEL); "chat", a change asked for in chat (CLAUDE_PRO_MODEL on every plan); "quick", translation and
+ * other small jobs (CLAUDE_PLANNER_MODEL).
+ */
+export type AiTask = "plan" | "chat" | "quick";
+/** The running job's plan, as far as the AI is concerned. */
+export type AiTier = "standard" | "pro";
+
+const tiers = new AsyncLocalStorage<AiTier>();
+/** Run fn with `tier` as the plan for every AI call it makes (the worker sets it per job; elsewhere it's standard). */
+export const withAiTier = <T>(tier: AiTier, fn: () => Promise<T>): Promise<T> => tiers.run(tier, fn);
+
+const usable = (model: string) => (model && model !== "off" ? model : null);
+/** The Claude model for a task on a plan; null when Claude isn't set up or that model is switched off. */
+export function claudeModelFor(task: AiTask, tier: AiTier = tiers.getStore() ?? "standard"): string | null {
+  if (!claudeReady()) return null;
+  const planner = usable(config.claudePlannerModel);
+  const pro = usable(config.claudeProModel) ?? planner;
+  return task === "chat" || (task === "plan" && tier === "pro") ? pro : planner;
+}
+
+/** Some AI can plan an edit or a chat change (else the rule-based editor does it all). */
+export const aiReady = () => Boolean(config.groqKey || claudeModelFor("plan") || claudeModelFor("chat"));
+
 export interface GenerateRequest {
+  /** What it's for: picks the Claude model. */
+  task: AiTask;
   /** The prompt. */
   contents: string;
   config?: {
@@ -21,6 +51,7 @@ export interface GenerateRequest {
     responseMimeType?: "application/json";
     /** The answer's JSON schema, best effort (optional fields allowed); callers validate the JSON with zod either way. */
     responseJsonSchema?: Record<string, unknown>;
+    /** Groq only (Claude's current models take no sampling settings). */
     temperature?: number;
     seed?: number;
   };
@@ -29,29 +60,35 @@ export interface GenerateRequest {
   timeoutMs: number;
   /** Try at most this many models (a quicker give-up when another way to finish the job exists). */
   maxAttempts?: number;
+  /** Where the tokens are counted: every billed attempt, also one whose answer couldn't be used. */
+  usage?: Usage;
 }
 
 export interface AiResponse {
   text: string;
-  inputTokens: number;
-  outputTokens: number;
 }
 
 export async function generate(req: GenerateRequest): Promise<{ res: AiResponse; model: string }> {
-  const models = config.groqKey ? [...new Set([config.groqPlannerModel, ...config.groqFallbackModels])].slice(0, req.maxAttempts ?? Infinity) : [];
-  if (!models.length) throw new AiUnavailable(["no AI key configured"]);
+  const claude = claudeModelFor(req.task);
+  const groq = config.groqKey ? [...new Set([config.groqPlannerModel, ...config.groqFallbackModels])] : [];
+  const attempts = [...(claude ? [{ model: claude, claude: true }] : []), ...groq.map((model) => ({ model, claude: false }))].slice(0, req.maxAttempts ?? Infinity);
+  if (!attempts.length) throw new AiUnavailable(["no AI key configured"]);
+  const usage = req.usage ?? newUsage();
   const failures: string[] = [];
-  for (const model of models) {
+  for (const attempt of attempts) {
     // Past the job's deadline: no point asking the next model.
     throwIfJobAborted();
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), req.timeoutMs);
     const signal = withJob(abort.signal) ?? abort.signal;
     try {
-      return { res: await callGroq(req, model, signal), model };
+      const text = attempt.claude ? await callClaude(req, attempt.model, signal, usage) : await callGroq(req, attempt.model, signal, usage);
+      if (failures.length) console.warn(`[ai] ${req.task}: ${failures.join("; ")}; ${attempt.model} answered`);
+      usage.ai.push(`${req.task} ${attempt.model}`);
+      return { res: { text }, model: attempt.model };
     } catch (e) {
       throwIfJobAborted();
-      failures.push(`${model}: ${abort.signal.aborted ? `no answer within ${Math.round(req.timeoutMs / 1000)}s` : describeError(e)}`);
+      failures.push(`${attempt.model}: ${abort.signal.aborted ? `no answer within ${Math.round(req.timeoutMs / 1000)}s` : describeError(e)}`);
     } finally {
       clearTimeout(timer);
     }
@@ -59,8 +96,16 @@ export async function generate(req: GenerateRequest): Promise<{ res: AiResponse;
   throw new AiUnavailable(failures);
 }
 
+/** Claude: the schema enforced by structured outputs, adaptive thinking at the request's effort. */
+async function callClaude(req: GenerateRequest, model: string, signal: AbortSignal, usage: Usage): Promise<string> {
+  const schema = req.config?.responseJsonSchema;
+  // Room for the thinking and a long plan together (billing is by the tokens used, not this cap).
+  const text = await askClaude({ model, text: req.contents, effort: req.thinking, schema, maxTokens: 32_000, signal }, usage);
+  return schema || req.config?.responseMimeType === "application/json" ? jsonOnly(text) : text;
+}
+
 /** Groq's OpenAI-compatible chat completions. */
-async function callGroq(req: GenerateRequest, model: string, signal: AbortSignal): Promise<AiResponse> {
+async function callGroq(req: GenerateRequest, model: string, signal: AbortSignal, usage: Usage): Promise<string> {
   const schema = req.config?.responseJsonSchema;
   const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
@@ -83,27 +128,23 @@ async function callGroq(req: GenerateRequest, model: string, signal: AbortSignal
   const body = await r.text();
   if (!r.ok) throw new Error(body);
   const j = JSON.parse(body) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  usage.groqInputTokens += j.usage?.prompt_tokens ?? 0;
+  usage.groqOutputTokens += j.usage?.completion_tokens ?? 0;
   const text = j.choices?.[0]?.message?.content ?? "";
   if (!text) throw new Error("Groq returned an empty answer");
-  return { text, inputTokens: j.usage?.prompt_tokens ?? 0, outputTokens: j.usage?.completion_tokens ?? 0 };
+  return text;
 }
 
-/** Count the tokens of an answer. */
-export function addUsage(usage: Usage, res: AiResponse) {
-  usage.groqInputTokens += res.inputTokens;
-  usage.groqOutputTokens += res.outputTokens;
-}
-
-/** Every model failed. `quota` = they all ran out (free-tier daily limit or billing), so retrying now won't help. */
+/** Every model failed. `quota` = they all ran out (rate limit, free-tier daily limit, billing), so retrying now won't help. */
 export class AiUnavailable extends Error {
   readonly quota: boolean;
   constructor(readonly failures: string[]) {
     super(`AI unavailable — ${failures.join("; ")}`);
-    this.quota = failures.length > 0 && failures.every((f) => /429|quota|RESOURCE_EXHAUSTED|rate.?limit/i.test(f));
+    this.quota = failures.length > 0 && failures.every((f) => /429|quota|RESOURCE_EXHAUSTED|rate.?limit|credit balance|billing/i.test(f));
   }
 }
 
-/** One readable line from an HTTP error (they carry the whole JSON response as the message). */
+/** One readable line from an HTTP error (Groq's carry the whole JSON response as the message; Claude's are SDK errors). */
 function describeError(e: unknown): string {
   const raw = e instanceof Error ? e.message : String(e);
   try {
@@ -112,5 +153,5 @@ function describeError(e: unknown): string {
   } catch {
     /* not JSON */
   }
-  return raw.slice(0, 200);
+  return claudeError(e);
 }

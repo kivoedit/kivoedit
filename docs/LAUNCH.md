@@ -8,21 +8,24 @@ saves it to `.env` only when it works. In development, **KivoEdit → Setup** (`
 
 ---
 
-## 1. AI key — makes the editor actually smart (≈10 min, free to start)
+## 1. AI keys — make the editor actually smart (≈15 min)
 
 | Key | Where | What it turns on |
 |---|---|---|
-| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Viewing every clip, AI shot picks, planning the edit, chat changes, word-by-word captions and their translation, filler-word removal, exact jump cuts |
+| `ANTHROPIC_API_KEY` | console.anthropic.com → Settings → API keys → *Create Key* (add a payment method under Billing) | Claude, the main AI: viewing every clip, AI shot picks, planning the edit, chat changes, caption translation |
+| `GROQ_API_KEY` | console.groq.com → API Keys → *Create API Key* | Word-by-word captions, filler-word removal, exact jump cuts; and the backup AI when Claude is busy or not set up |
 
-1. Create the key (any email works for Groq).
-2. In the KivoEdit folder: `npm run setup` → paste the key when asked.
+1. Create both keys (any email works for Groq). Only Groq is enough to try KivoEdit: it then does the AI work too.
+2. In the KivoEdit folder: `npm run setup -- --ai` → paste each key when asked (the window shows dots, not the key).
+   Never paste a key into a chat or a ticket.
 3. Restart both processes: stop and re-run `npm run dev` and `npm run worker` (both start Docker Desktop and the
    database first if they aren't running).
 4. Test: make a video from a clip of you talking. You should get captions and a chat reply that knows the content.
 
 The free tier is fine for testing: set `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12` there. Groq's vision model
 takes about 2 clips a minute on it, so edits with many clips are slow. Before real users upload footage, add a payment
-method in Groq to move to its paid Developer tier (pay as you go).
+method in Groq to move to its paid Developer tier (pay as you go). Claude is billed per token from the first edit:
+set a monthly spend limit in the Anthropic Console, and see [COSTS.md](COSTS.md) for what a video costs.
 
 ## 2. Music library (optional)
 
@@ -110,14 +113,15 @@ Full details: [DEPLOY.md](DEPLOY.md). In short:
 
 - Set `SUPPORT_EMAIL`, `LEGAL_ENTITY`, `LEGAL_ADDRESS` and `LEGAL_JURISDICTION` (they fill in `/terms`, `/privacy`,
   `/refunds` and `/cookies`), then have a lawyer read those four pages for your country.
-- Move Groq to the paid **Developer tier**: the free tier views only about 2 clips a minute and is for testing. The
-  Privacy Policy names Groq as the AI provider (under its API terms, inputs aren't used for training).
+- Move Groq to the paid **Developer tier**: the free tier views only about 2 clips a minute and is for testing. Set a
+  monthly spend limit on the Claude key. The Privacy Policy names Anthropic (Claude) and Groq as the AI providers
+  (under their API terms, inputs aren't used for training).
 - Production must have `ALLOW_DEV_PLAN_SWITCH=false` and `ALLOW_PRIVATE_URLS=false` (the server refuses to start otherwise).
 - Turn on database backups (see DEPLOY.md) and keep the raw-clip retention setting.
 - Watch the first users' jobs in the worker logs for a few days.
 
 ## What only you can do
 
-Creating the accounts (Groq, Whop, Resend, Supabase, Cloudflare for DNS and Turnstile, Google Cloud), pasting secret keys, payout and
+Creating the accounts (Anthropic, Groq, Whop, Resend, Supabase, Cloudflare for DNS and Turnstile, Google Cloud), pasting secret keys, payout and
 KYC details in Whop, buying the domain and server, DNS changes, licensing music, and the legal pages. Everything else
 is in the code.

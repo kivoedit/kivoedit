@@ -1,7 +1,7 @@
 # KivoEdit — API setup, running costs and unit economics
 
-Prices checked 15 November 2026 on each provider's own pricing page (Supabase and the server on 9 December 2026). AI
-prices change often — check again before launch.
+Prices checked 15 November 2026 on each provider's own pricing page (Supabase and the server on 9 December 2026,
+Claude on 11 December 2026). AI prices change often — check again before launch.
 
 ## 1. Connect the APIs (what each key does)
 
@@ -9,9 +9,11 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 
 | Key | Needed for | Without it | Where to get it | Cost to start |
 |---|---|---|---|---|
-| `GROQ_API_KEY` | Viewing the clips, **planning the edit**, hooks and motion graphics, plain-words chat changes, word-by-word transcripts → **captions** and their translation, filler-word removal, exact jump cuts | Basic rule-based editor on FFmpeg's measurements; chat understands only simple requests; no captions (talking clips are still cut at pauses found in the audio) | console.groq.com/keys | Free tier (rate-limited, testing only); production needs the paid Developer tier |
-| `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` | Which model plans the edit, and the models tried in order (comma-separated) when it is slow, busy, out of quota or retired | Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` | — | — |
-| `VISION_MODEL`, `VISION_PARALLEL`, `VISION_MAX_FRAMES` | Which vision model views the clips, how many clips it views at once (1–6) and the most frames it reads per clip (4–27) | Defaults to `qwen/qwen3.8-27b`, 2 and 24. `VISION_MODEL=off` analyses with FFmpeg only. On Groq's free tier use 1 and 12 | — | — |
+| `ANTHROPIC_API_KEY` | Claude, the main AI: viewing the clips, **planning the edit**, hooks and motion graphics, plain-words chat changes, caption translation | Groq does the same work (the backup AI); with no Groq key either, the basic rule-based editor on FFmpeg's measurements and a chat that understands only simple requests | console.anthropic.com → Settings → API keys | Pay as you go; prices in section 2 |
+| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL` | Which Claude model views the clips; which plans edits on Free, Agent and Creator (and translates captions); which plans edits on Pro and makes every chat change | Defaults to `claude-haiku-5-5`, `claude-haiku-5-5` and `claude-sonnet-5-5`. `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model) | — | — |
+| `GROQ_API_KEY` | Word-by-word transcripts → **captions**, filler-word removal, exact jump cuts; and the backup AI (viewing, planning, chat changes, translation) whenever Claude isn't set up, is slow or busy, or declines | No captions (talking clips are still cut at pauses found in the audio) and no backup when Claude is busy; with no Claude key either, the basic rule-based editor | console.groq.com/keys | Free tier (rate-limited, testing only); production needs the paid Developer tier |
+| `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` | Which Groq model plans when Claude can't, and the models tried after it in order (comma-separated) when it is slow, busy, out of quota or retired | Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` | — | — |
+| `VISION_MODEL`, `VISION_PARALLEL`, `VISION_MAX_FRAMES` | Which Groq vision model views the clips when Claude can't; how many clips are viewed at once (1–6) and the most frames read per clip (4–27), for Claude and Groq alike | Defaults to `qwen/qwen3.8-27b`, 2 and 24. `VISION_MODEL=off` (with no Claude) analyses with FFmpeg only. On Groq's free tier use 1 and 12 | — | — |
 | `WHOP_API_KEY`, `WHOP_WEBHOOK_SECRET`, `WHOP_PLAN_*` | Checkout, renewals, cancellations | Upgrades disabled (dev: plan switch) | Whop dashboard → Developer | Free; Whop takes a fee per payment |
 | `RESEND_API_KEY` + `EMAIL_FROM` | Sign-in emails (magic links) | Links are printed in the server log (dev only) | resend.com | Free up to 3,000 emails/month |
 | `GOOGLE_CLIENT_ID/SECRET` | "Continue with Google" | Email links only | Google Cloud console → OAuth | Free |
@@ -20,7 +22,8 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 
 **The free tier is fine for testing.** Groq's free tier is limited to roughly 20 requests/minute and a few hours of
 audio per day, and its vision model views only about 2 clips a minute — enough for testing, not for launch. Before
-real users upload footage, move to Groq's paid Developer tier (pay as you go).
+real users upload footage, move to Groq's paid Developer tier (pay as you go). Claude is pay as you go from the first
+call: set a monthly spend limit in the Anthropic Console before launch.
 
 **Music:** the repo ships 7 royalty-free tracks synthesized in code by `scripts/make-music.ts` (no samples, nothing
 downloaded), each on an exact beat grid. Add tracks you are licensed to use in apps (for example a business/SaaS licence
@@ -32,8 +35,10 @@ edits never use it.
 
 | Service | What KivoEdit uses it for | Price |
 |---|---|---|
-| Groq gpt-oss-120b (`openai/gpt-oss-120b`, default planner) | Planning the edit, chat changes, caption translation | $0.15 / 1M input tokens, $0.60 / 1M output tokens |
-| Groq vision model (`qwen/qwen3.8-27b`, default) | Viewing the clips from contact sheets of their frames | Check console.groq.com/docs/models |
+| Claude Haiku 5.5 (`claude-haiku-5-5`, default for viewing and planning) | Viewing the clips from contact sheets of their frames; planning on Free, Agent and Creator; caption translation | $0.10 / 1M input tokens, $0.50 / 1M output tokens for prompts up to 100K tokens ($0.50 / $2.50 beyond) |
+| Claude Sonnet 5.5 (`claude-sonnet-5-5`, default Pro model) | Planning on Pro; every chat change | $2 / 1M input tokens, $10 / 1M output tokens |
+| Groq gpt-oss-120b (`openai/gpt-oss-120b`, the backup planner) | Planning and chat changes when Claude can't answer | $0.15 / 1M input tokens, $0.60 / 1M output tokens |
+| Groq vision model (`qwen/qwen3.8-27b`, the backup viewer) | Viewing the clips when Claude can't | Check console.groq.com/docs/models |
 | Groq Whisper Large v3 Turbo | Captions, filler-word removal, jump cuts | $0.04 per hour of audio (10 s minimum per request) |
 | Supabase Storage (S3 API) | Uploads, exports, thumbnails | Free plan: 1 GB stored, 5 GB egress, files up to 50 MB. Pro: from $25/month with 100 GB stored (then $0.0213/GB) and 250 GB egress (then $0.09/GB, or $0.03/GB cached); files up to 500 GB |
 | Whop | Checkout, renewals, payouts | ~2.7% + $0.30 per card payment; extra for international cards and currency conversion; payout fees vary by method |
@@ -47,28 +52,33 @@ start to crowd the server.
 
 ## 3. AI cost per video
 
-The per-edit cost on the Groq-only setup is still to be measured before launch. What we know: viewing one clip took
-roughly 1,200–1,900 input tokens on our car and gym test clips, each AI chat change adds one planning call, and
-re-edits reuse the cached clip viewing and transcripts (cached by file hash), so they never pay to view the clips
-again.
+Not measured with Claude yet: the side-by-side test edits (the same clips on Groq alone and on Claude) run once
+`ANTHROPIC_API_KEY` is set, and their real cost per video goes here. What we know: viewing one clip took roughly
+1,200–1,900 input tokens on Groq for our car and gym test clips (Claude counts image tokens its own way), each AI chat
+change adds one planning call, and re-edits reuse the cached clip viewing and transcripts (cached by file hash), so
+they never pay to view the clips again.
 
-Each job's `report.json` carries an estimate (`costUsd`) worked out from `GROQ_LLM_INPUT_PRICE`,
-`GROQ_LLM_OUTPUT_PRICE` and `GROQ_WHISPER_PRICE_PER_HOUR` (defaults $0.15 and $0.60 per 1M tokens, $0.04 per audio
-hour). It counts the vision model's tokens at the LLM rate, which may not be that model's real price.
+Each job's `report.json` carries the cost (`costUsd`): every Claude call priced as it's made, at its model's rate
+(section 2; override with `CLAUDE_HAIKU_INPUT_PRICE`, `CLAUDE_HAIKU_OUTPUT_PRICE`, `CLAUDE_SONNET_INPUT_PRICE`, …),
+plus Groq's tokens at `GROQ_LLM_INPUT_PRICE` / `GROQ_LLM_OUTPUT_PRICE` and Whisper at `GROQ_WHISPER_PRICE_PER_HOUR`
+(defaults $0.15 and $0.60 per 1M tokens, $0.04 per audio hour). Groq's vision tokens are counted at its LLM rate,
+which may not be that model's real price. `usage.ai` lists the model that did each step, and `npm run edit` prints
+both (`--no-claude` runs Groq alone, `--pro` plans like a Pro account).
 
 ## 3b. Best value per job (tested November–December 2026)
 
 | Job | Use | Why | Free option | Notes |
 |---|---|---|---|---|
-| Viewing the clips | **Groq vision model** (`VISION_MODEL`, default `qwen/qwen3.8-27b`), paid Developer tier | Same key as the rest; 2–30 s per clip in our tests; price: check console.groq.com/docs/models | Groq's free tier with `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12`: about 2 clips a minute — testing only | Still frames can't show motion or sound, so FFmpeg's measurements are merged in |
-| Planning the edit (text) | **Groq gpt-oss-120b** (`GROQ_PLANNER_MODEL`) | $0.15 / $0.60 per 1M tokens and 3–7 s per plan | Groq's free tier (limits per account) — testing only | `GROQ_FALLBACK_MODEL` (default gpt-oss-20b) is tried when it can't answer, then the rule-based editor |
+| Viewing the clips | **Claude Haiku 5.5** (`CLAUDE_VISION_MODEL`); Groq's vision model (`VISION_MODEL`) as the backup | Haiku is Anthropic's cheapest current model and reads images; quality, speed and cost against Groq to be compared on real edits before launch | Groq's free tier with `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12`: about 2 clips a minute — testing only | Still frames can't show motion or sound, so FFmpeg's measurements are merged in |
+| Planning the edit (text) | **Claude Haiku 5.5** (`CLAUDE_PLANNER_MODEL`); **Sonnet 5.5** on Pro and for every chat change (`CLAUDE_PRO_MODEL`) | Plans come back as JSON held to a schema (structured outputs); Sonnet is the stronger editor where it matters most | Groq's free tier (limits per account) — testing only | Groq's gpt-oss-120b, then `GROQ_FALLBACK_MODEL` (default gpt-oss-20b), then the rule-based editor take over when Claude can't answer |
 | Captions | **Groq Whisper Large v3 Turbo** | $0.04 per audio hour, word timestamps, ~99 languages | Free tier: 2,000 requests and 28,800 audio seconds a day | — |
 | Music | **KivoEdit's own tracks**, synthesized in code (`scripts/make-music.ts`) | No licence to buy, nothing downloaded, no API at run time | — | 7 tracks today; licensed tracks can be added next to them ([APIS.md](APIS.md#music-and-sounds-what-we-can-buy-and-what-we-cant)) |
 | Self-hosted (Ollama, whisper.cpp) | Not at launch | Free per call, but needs a GPU server (≈$200+/month) to be fast enough | — | Worth revisiting at very high volume |
 
-Every AI call has a deadline and falls back down a chain (`GROQ_PLANNER_MODEL` → `GROQ_FALLBACK_MODEL` list →
-KivoEdit's rule-based editor), so a slow, busy or out-of-quota model never fails an edit. If viewing a clip fails, the
-edit carries on with FFmpeg's measurements and the version shows a warning.
+Every AI call has a deadline and falls back down a chain (Claude → `GROQ_PLANNER_MODEL` → `GROQ_FALLBACK_MODEL` list →
+KivoEdit's rule-based editor), so a slow, busy, declining or out-of-quota model never fails an edit. Viewing goes
+Claude → Groq's vision model; if both fail, the edit carries on with FFmpeg's measurements and the version shows a
+warning.
 
 ## 4. Margin per plan (worst case: every included video used, ~5 min footage, 2 AI changes each)
 
@@ -79,8 +89,8 @@ edit carries on with FFmpeg's measurements and the version shows a warning.
 | Creator | $19 / mo, 30 videos | ~$0.81 | **~$18.19** |
 | Pro | $49 / mo, 100 videos | ~$1.65 | **~$47.35** |
 
-The AI cost per plan is the per-edit cost on the Groq-only setup, still to be measured before launch, times every
-included video and its AI changes. Most subscribers use far less than their full allowance, so real margins are
+The AI cost per plan is the per-edit cost (section 3, still to be measured with Claude before launch) times every
+included video and its AI changes. A Pro video costs more than the others: Sonnet plans it. Most subscribers use far less than their full allowance, so real margins are
 higher. International cards cost a few percent more in Whop fees.
 
 ## 5. Why the Agent plan is cheaper

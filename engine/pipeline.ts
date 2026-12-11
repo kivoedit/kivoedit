@@ -2,11 +2,11 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { analyzeHeuristic } from "./analyze-heuristic";
-import { analyzeVision } from "./analyze-vision";
+import { analyzeVision, claudeViews, visionReady } from "./analyze-vision";
 import { timelineWords } from "./captions";
 import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
-import { AiUnavailable } from "./ai";
+import { aiReady, AiUnavailable } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
 import { chooseTrack, loadTracks, pickForEdit, type ChosenMusic } from "./music";
 import type { Part } from "./part";
@@ -26,6 +26,7 @@ import { emojiAvailable } from "./emoji-files";
 import { followSpeakers, tracked } from "./track";
 import { transcribe } from "./transcribe";
 import {
+  addUsages,
   EditOptionsSchema,
   newUsage,
   type Asset,
@@ -162,9 +163,11 @@ function toCache(a: ClipAnalysis): CachedAnalysis {
   };
 }
 
+/** The job's AI bill: Claude priced call by call, Groq's tokens and Whisper's audio at their rates (docs/COSTS.md). */
 export function estimateCost(usage: Usage): number {
   const p = config.prices;
   return (
+    (usage.claudeUsd ?? 0) +
     ((usage.groqInputTokens ?? 0) / 1e6) * p.groqInput +
     ((usage.groqOutputTokens ?? 0) / 1e6) * p.groqOutput +
     (usage.whisperSeconds / 3600) * p.whisperPerHour
@@ -224,10 +227,13 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   const timingsMs: Record<string, number> = {};
   const report = (stage: Stage, message: string, pct: number) => input.onProgress?.({ stage, message, pct });
   const timed = stepTimer(timingsMs, input.onStep);
-  // AI viewing from contact sheets of frames (Groq vision); FFmpeg's measurements underneath, and alone without it.
-  const useVision = Boolean(config.groqKey) && config.visionModel !== "off";
-  // Planning reads text (the moment list, the transcript, the request): gpt-oss on Groq.
-  const usePlanner = Boolean(config.groqKey);
+  // AI viewing from contact sheets of frames (Claude, else Groq vision); FFmpeg's measurements underneath, and alone without it.
+  const useVision = visionReady();
+  // With Claude set up only its own viewings are reused: a clip Groq viewed (before Claude, or when Claude couldn't
+  // answer) is viewed again.
+  const claudeFirst = claudeViews();
+  // Planning reads text (the moment list, the transcript, the request): Claude, else gpt-oss on Groq.
+  const usePlanner = aiReady();
   const run = limiter(config.concurrency);
 
   // 1. Ingest
@@ -247,14 +253,15 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     Promise.all(
       assets.map((asset) =>
         run(async () => {
-          // Vision v2 reads twice as many frames; older vision files are simply read again once.
-          const visionCache = path.join(cacheDir, `analysis-vision-v2-${asset.sha256}.json`);
+          // Vision v2 reads twice as many frames; older vision files are simply read again once. Claude's viewings are
+          // kept apart from Groq's.
+          const visionCache = (claude: boolean) => path.join(cacheDir, claude ? `analysis-vision-claude-v1-${asset.sha256}.json` : `analysis-vision-v2-${asset.sha256}.json`);
           const heuristicCache = path.join(cacheDir, `analysis-heuristic-${asset.sha256}.json`);
           const cachedIn = async (file: string) => {
             const c = await readJson<CachedAnalysis>(file);
             return c ? fromCache(asset, c) : null;
           };
-          let result: ClipAnalysis | null = await cachedIn(useVision ? visionCache : heuristicCache);
+          let result: ClipAnalysis | null = await cachedIn(useVision ? visionCache(claudeFirst) : heuristicCache);
           if (!result) {
             const proxy = path.join(jobDir, "proxy", `${asset.id}.mp4`);
             await makeProxy(asset, proxy);
@@ -264,7 +271,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
             if (useVision) {
               try {
                 result = await analyzeVision(asset, proxy, usage, measured);
-                await writeFile(visionCache, JSON.stringify(toCache(result)));
+                await writeFile(visionCache(/^claude-/.test(result.viewer ?? "")), JSON.stringify(toCache(result)));
               } catch (e) {
                 if (/rate.?limit|429|quota/i.test(errorMessage(e))) quotaHit = true;
                 warnings.push(`AI viewing failed for ${asset.name}, used basic analysis instead: ${errorMessage(e).slice(0, 200)}`);
@@ -284,7 +291,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   );
   const notices = new Set<Notice>();
   if (!useVision && !usePlanner) {
-    warnings.push("No GROQ_API_KEY: used basic (non-AI) footage analysis and the rule-based editor.");
+    warnings.push("No AI key (ANTHROPIC_API_KEY or GROQ_API_KEY): used basic (non-AI) footage analysis and the rule-based editor.");
     notices.add("no_ai");
   } else if (analyses.some((a) => a.source === "heuristic")) notices.add(quotaHit ? "ai_quota" : "ai_failed");
 
@@ -385,11 +392,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
         onFacts: input.onFacts,
         onPlanned: input.onPlanned,
       });
-      const all: Usage = {
-        groqInputTokens: usage.groqInputTokens + done.usage.groqInputTokens,
-        groqOutputTokens: usage.groqOutputTokens + done.usage.groqOutputTokens,
-        whisperSeconds: usage.whisperSeconds + done.usage.whisperSeconds,
-      };
+      const all: Usage = addUsages(usage, done.usage);
       return {
         ...done,
         analyses,

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addUsage, generate, ThinkingLevel } from "./ai";
+import { generate, ThinkingLevel } from "./ai";
 import type { DraftPlan, PlanContext } from "./plan-common";
 import { looseText } from "./plan-ai";
 import { fillerToken, hookFromNote, jumpCut } from "./plan-rules";
@@ -299,12 +299,13 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   ].join("\n");
 
   const { res } = await generate({
+    task: "plan",
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: responseSchema(fixedCut, dense, { broll: wantBroll }), temperature: 0.5, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 90_000,
+    usage,
   });
-  addUsage(usage, res);
   if (!res.text) throw new Error("The speech planner returned an empty response");
   const plan = ResponseSchema.parse(JSON.parse(res.text));
   // The hesitations the AI heard, as single short words the transcript really has (never a phrase or a long word).

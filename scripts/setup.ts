@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { parseArgs } from "node:util";
-import { checkGoogle, checkGroq, checkResend, checkStorage, checkWhop, runSetupChecks, type CheckResult } from "../lib/setup-checks";
+import { checkClaude, checkGoogle, checkGroq, checkResend, checkStorage, checkWhop, runSetupChecks, type CheckResult } from "../lib/setup-checks";
 
 const { values } = parseArgs({
   options: {
@@ -131,8 +131,15 @@ if (picked) {
 
 if (values.ai || !picked) {
   await step(
-    "AI editing and captions — Groq (free to start)",
-    "Views the clips, plans the edit and writes word-by-word captions. Move the key to the Developer tier before real use (the free tier's per-minute limits are low).",
+    "AI editing — Claude (the main AI, pay as you go)",
+    "Views the clips, plans each edit and makes the changes asked for in chat. Billed per token: see docs/COSTS.md for the cost of a video.",
+    "ANTHROPIC_API_KEY",
+    "console.anthropic.com → Settings → API keys",
+    checkClaude,
+  );
+  await step(
+    "Captions and the backup AI — Groq (free to start)",
+    "Writes word-by-word captions (Claude can't hear audio) and takes over when Claude is busy or not set up. Move the key to the Developer tier before real use (the free tier's per-minute limits are low).",
     "GROQ_API_KEY",
     "console.groq.com/keys",
     checkGroq,
@@ -217,7 +224,7 @@ if (values.whop || (!picked && (await yes("Set up payments (Whop) now? It needs 
 
 console.log("\nSummary:");
 const results = await runSetupChecks();
-const shown = picked ? results.filter((r) => (values.ai && r.id === "groq") || (values.google && r.id === "google") || (values.resend && r.id === "resend") || (values.storage && r.id === "storage") || (values.whop && r.id === "whop")) : results;
+const shown = picked ? results.filter((r) => (values.ai && (r.id === "claude" || r.id === "groq")) || (values.google && r.id === "google") || (values.resend && r.id === "resend") || (values.storage && r.id === "storage") || (values.whop && r.id === "whop")) : results;
 for (const r of shown) console.log(`  ${r.status === "ok" ? "✔" : r.status === "warn" ? "!" : r.status === "missing" ? "·" : "✘"} ${r.name} — ${r.detail}`);
 console.log(picked ? "\nDone. You can close this window." : "\nRestart the web app and the worker (npm run dev / npm run worker) so they pick up the new keys.");
 if (!closed) rl.close();

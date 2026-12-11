@@ -6,7 +6,7 @@ One server runs everything with Docker: **Caddy** (automatic HTTPS) → **web** 
 Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Postgres
                    │            │  signed upload/download URLs
                    │            ▼
-                   │   Supabase Storage  ◄── worker (FFmpeg + Groq: vision, gpt-oss, Whisper)
+                   │   Supabase Storage  ◄── worker (FFmpeg + Claude: vision, planning; Groq: Whisper, backup)
 ```
 
 ## What it costs per month
@@ -17,7 +17,7 @@ Users ──https──► Caddy ──► web (Next.js, API, MCP) ──► Pos
 | Domain (.com via Cloudflare Registrar) | ~$1 (≈ $10–12/year) |
 | Supabase Storage | Pro plan from $25 (100 GB, then $0.0213/GB; 250 GB egress). The Free plan (1 GB, files up to 50 MB) only suits testing |
 | Resend (sign-in emails) | free up to 3,000/month |
-| AI (Groq views the footage, plans and transcribes; paid Developer tier) | pay as you go; the per-edit cost on the Groq-only setup is still to be measured before launch |
+| AI (Claude views the footage and plans; Groq transcribes and is the backup, on its paid Developer tier) | pay as you go; the per-edit cost with Claude is still to be measured before launch ([COSTS.md](COSTS.md)) |
 | Whop | % per sale only (see whop.com fees) |
 | Off-site backups (a Cloudflare R2 bucket: a different provider from the videos, on purpose) | a few cents (one small encrypted dump a night) |
 | Alerts (a Discord or Slack webhook) and uptime check (UptimeRobot) | free |
@@ -68,7 +68,9 @@ AWS have one), so the launch checklist's browser upload is what proves it works.
 3. Copy the Client ID and Client Secret.
 
 ## Step 7 — AI key
-- Groq: console.groq.com/keys. One key views the clips, plans the edit and chat changes, and writes the captions.
+- Anthropic (Claude): console.anthropic.com → Settings → API keys. Claude views the clips and plans the edit and chat
+  changes. Set a monthly spend limit on the key.
+- Groq: console.groq.com/keys. Whisper writes the captions, and Groq views and plans when Claude can't.
   Move the account to the paid Developer tier (pay as you go) for production; the free tier is for testing only.
 
 ## Step 8 — Payments (Whop, production)
@@ -178,7 +180,7 @@ switches back to the previous image on its own. Everything goes to `/var/log/kiv
 ## Capacity (one 2 vCPU / 8 GB server)
 
 Rendering is the only part that needs this server's CPU: uploads and downloads go straight to Supabase Storage with signed links, and
-the AI runs at Groq. Measured for the production audit on two real 4-clip jobs, pinned to 2 CPUs with this
+the AI runs at Anthropic and Groq. Measured for the production audit on two real 4-clip jobs, pinned to 2 CPUs with this
 server's settings (one worker, `VOLT_CONCURRENCY=2`) and AI calls off. Treat every
 figure as ±40% until the same two jobs have run on the server itself (launch checklist).
 

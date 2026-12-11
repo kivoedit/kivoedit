@@ -25,8 +25,15 @@ export function devSetupGaps(): Array<{ key: string; what: string; fix: string; 
   if (process.env.NODE_ENV === "production") return [];
   const e = process.env;
   const gaps: Array<{ key: string; what: string; fix: string; href?: string }> = [];
+  if (!e.ANTHROPIC_API_KEY?.trim())
+    gaps.push({
+      key: "claude",
+      what: e.GROQ_API_KEY ? "Claude isn't connected, so Groq views the clips and plans the edits (the backup AI)" : "AI editing is off (basic rules only)",
+      fix: "add ANTHROPIC_API_KEY (npm run setup -- --ai)",
+      href: "https://console.anthropic.com/settings/keys",
+    });
   if (!e.GROQ_API_KEY)
-    gaps.push({ key: "groq", what: "AI editing and captions are off (basic rules only)", fix: "add GROQ_API_KEY (free key)", href: "https://console.groq.com/keys" });
+    gaps.push({ key: "groq", what: "Captions are off, and nothing takes over when Claude is busy", fix: "add GROQ_API_KEY (free key)", href: "https://console.groq.com/keys" });
   if (!musicTrackCount()) gaps.push({ key: "music", what: "No music library", fix: "add tracks to assets/music with a manifest.json entry (see docs/COSTS.md)" });
   return gaps;
 }
@@ -58,8 +65,10 @@ export function checkEnv(service: "web" | "worker"): void {
     warnings.push("S3_REGION=auto — use the region shown on Supabase's S3 Connection page (e.g. us-east-1)");
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
+  if (!e.ANTHROPIC_API_KEY?.trim())
+    warnings.push(e.GROQ_API_KEY ? "ANTHROPIC_API_KEY missing — Groq views the clips and plans the edits (the backup AI)" : "ANTHROPIC_API_KEY missing — and no GROQ_API_KEY either, so edits use the basic rule-based editor");
   if (!e.GROQ_API_KEY)
-    warnings.push("GROQ_API_KEY missing — edits use the basic rule-based editor and have no captions (talking clips are still cut at pauses found in the audio)");
+    warnings.push("GROQ_API_KEY missing — no captions (talking clips are still cut at pauses found in the audio), and nothing takes over when Claude is busy");
   if (service === "web" && !(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET)) warnings.push("Google sign-in not configured — email links only");
   // The founder test is invite-only: an empty list would close sign-up to everyone, so say so at start-up instead.
   if (service === "web" && !e.SIGNUP_ALLOWLIST?.trim() && !signupOpen())

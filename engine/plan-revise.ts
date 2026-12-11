@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { captionLanguageRequest, LANGUAGE_NAMES } from "./translate";
 import { DESIGN_INFO, DESIGNS, lookMenu, lookRequest } from "./design";
-import { addUsage, generate, ThinkingLevel } from "./ai";
+import { generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, type DraftPlan, type PlanContext } from "./plan-common";
 import { allowedEffects, allowedTransitions, VIBE_PRESETS } from "./presets";
 import { anchorGraphics, GRAPHICS_GUIDE, GRAPHICS_JSON_SCHEMA, LooseGraphicsSchema, looseText, toGraphics } from "./plan-ai";
@@ -407,12 +407,13 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
   ].join("\n");
 
   const { res } = await generate({
+    task: "chat",
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: schema(effects, transitions), temperature: 0.4, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 75_000,
+    usage,
   });
-  addUsage(usage, res);
   if (!res.text) throw new Error("Empty AI response");
   const out = AiRevisionSchema.parse(JSON.parse(res.text));
 

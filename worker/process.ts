@@ -7,6 +7,7 @@ import { assets, jobs, messages, projects, user, versions, type Job } from "@/db
 import { partRequest } from "@/engine/part";
 import { settingsLabel } from "@/engine/plan-revise";
 import { abortReason, withJobSignal } from "@/engine/abort";
+import { withAiTier } from "@/engine/ai";
 import { config as engineConfig } from "@/engine/config";
 import { ffmpeg, probe } from "@/engine/ffmpeg";
 import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, TimelineTooLong, type EditJobResult, type Notice } from "@/engine/pipeline";
@@ -56,13 +57,13 @@ export function noticeText(notices: Notice[]): string {
   if (has("no_ai"))
     out.push(
       DEV
-        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: add GROQ_API_KEY to .env — free key at console.groq.com/keys — and restart the worker.)"
+        ? "The AI editor isn't connected, so this edit used KivoEdit's basic rules (no AI hooks or smart shot picks). (Setup: run npm run setup -- --ai to add ANTHROPIC_API_KEY (console.anthropic.com) and GROQ_API_KEY (console.groq.com/keys), then restart the worker.)"
         : "This version was made with KivoEdit's basic editor.",
     );
   else if (has("ai_quota"))
     out.push(
       DEV
-        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: Groq's free tier has low per-minute limits — upgrade the key to the Developer tier at console.groq.com/settings/billing.)"
+        ? "The AI hit its usage limit, so this edit used KivoEdit's basic editor. (Setup: check the Claude key's rate limits and credit at console.anthropic.com, and Groq's tier at console.groq.com/settings/billing; its free tier has low per-minute limits.)"
         : "The AI is very busy right now, so I used KivoEdit's basic editor for this one. Ask for a new take in a few minutes.",
     );
   else if (has("ai_failed")) out.push("The AI had trouble with this one, so I used KivoEdit's basic editor. Ask for a new take to try again.");
@@ -510,9 +511,13 @@ export async function processJob(job: Job) {
   const rec = new JobRecord(job.id);
   try {
     await withJobSignal(deadline.signal, async () => {
-      if (job.type === "generate") await runGenerate(job, rec);
-      else if (job.type === "revise") await runRevise(job, rec);
-      else throw new Error(`Unknown job type ${job.type}`);
+      // Pro plans new edits with the stronger Claude model; chat changes use it on every plan (engine/ai.ts).
+      const tier = (await userPlan(job.userId)).id === "pro" ? "pro" : "standard";
+      await withAiTier(tier, async () => {
+        if (job.type === "generate") await runGenerate(job, rec);
+        else if (job.type === "revise") await runRevise(job, rec);
+        else throw new Error(`Unknown job type ${job.type}`);
+      });
     });
     await rec.close();
     await finishJob(job.id, "done");

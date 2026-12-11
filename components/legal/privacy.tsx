@@ -5,7 +5,8 @@ import { legal, type LegalShell } from "@/components/marketing/Legal";
 export function PrivacyDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const providers: Array<[string, string, string]> = [
-    ["Groq", "Views small still frames of your clips to find the best moments, transcribes speech for captions, and plans edits from text", "API terms: inputs aren't used for training"],
+    ["Anthropic (Claude)", "Views small still frames of your clips to find the best moments, and plans edits and chat changes from text", "Commercial API terms: inputs aren't used for training"],
+    ["Groq", "Transcribes speech for captions, and views frames and plans edits when Claude can't", "API terms: inputs aren't used for training"],
     ["Supabase (Storage)", "Stores uploads, finished videos and thumbnails", "Encrypted at rest"],
     ["Cloudflare (R2)", "Keeps an off-site copy of our database backups", "Encrypted on our server before upload"],
     ["Whop", "Checkout, subscriptions and payouts", "Handles your card details — we never see them"],
@@ -18,6 +19,7 @@ export function PrivacyDoc({ Shell }: { Shell: LegalShell }) {
   return (
     <Shell
       title="Privacy Policy"
+      updated="11 December 2026"
       intro={
         <>
           This policy explains what {l.entity} (&quot;KivoEdit&quot;, &quot;we&quot;) collects when you use KivoEdit, why, who processes it for us, and the choices you have. The short version: your videos are used to make your videos,

@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { askVision, contactSheets, frameTimes } from "./analyze-vision";
+import { askVision, contactSheets, frameTimes, visionReady } from "./analyze-vision";
 import { config } from "./config";
 import { DESIGN_INFO, DESIGNS, type Design } from "./design";
 import { chain, ffmpeg, hdrToSdr, probe } from "./ffmpeg";
@@ -588,11 +588,11 @@ export async function analyzeReference(file: string, opts: { dir: string; usage:
     const measure = await measureReference(file, opts.dir);
     let view: ReferenceView | null = null;
     let source: ReferenceStyle["source"] = "measured";
-    if (opts.ai !== false && config.groqKey) {
+    if (opts.ai !== false && (visionReady() || config.groqKey)) {
       const info = await probe(file);
       const sample = path.join(opts.dir, "sample.mp4");
       await makeSample(file, info, sample);
-      if (config.visionModel !== "off") {
+      if (visionReady()) {
         try {
           const sheets = path.join(opts.dir, "sheets");
           await mkdir(sheets, { recursive: true });
@@ -603,7 +603,7 @@ export async function analyzeReference(file: string, opts: { dir: string; usage:
         }
       }
       // A transcript says how much is spoken (frames and FFmpeg can't tell a voice from music).
-      if (info.hasAudio) {
+      if (info.hasAudio && config.groqKey) {
         try {
           const asset: Asset = { id: "ref", path: sample, name: "reference", sha256: "", duration: measure.sampled, width: info.width, height: info.height, fps: PROXY_FPS, hasAudio: true, hdr: false };
           const words = await transcribe(asset, path.join(opts.dir, "speech.flac"), opts.usage);

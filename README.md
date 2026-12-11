@@ -31,7 +31,7 @@ Needs Node 22+, Docker Desktop (for Postgres) and FFmpeg 6+ with libass (`ffmpeg
 
 ```bash
 npm install
-cp .env.example .env     # set BETTER_AUTH_SECRET (32+ random characters); GROQ_API_KEY turns the AI on
+cp .env.example .env     # set BETTER_AUTH_SECRET (32+ random characters); npm run setup -- --ai adds the AI keys
 npm run services:up      # Postgres in Docker (port 5433)
 npm run db:push          # create the tables
 npm run dev              # web app → http://localhost:3100
@@ -42,7 +42,9 @@ npm run worker           # in a second terminal: runs the edit jobs
 - Email sign-in links are printed in the `npm run dev` terminal until `RESEND_API_KEY` is set.
 - **Plan & billing** has a plan switch for testing limits (`ALLOW_DEV_PLAN_SWITCH=true`, development only).
 - The app shows a "Dev setup" banner for anything missing; `npm run check` tests every integration (read-only, free).
-- Without a Groq key KivoEdit still edits, from FFmpeg's measurements and a rule-based editor, but without captions.
+- The AI: `ANTHROPIC_API_KEY` (Claude views the clips and plans the edits) and `GROQ_API_KEY` (Whisper captions, and the
+  backup AI). Without Claude, Groq does the AI work; without Groq there are no captions; with neither KivoEdit still
+  edits, from FFmpeg's measurements and a rule-based editor.
 
 The engine also runs without the web app:
 
@@ -58,14 +60,15 @@ npm run edit -- --help   # every option
 Browser ── Next.js 16 (pages + /api + /api/mcp) ── Postgres (users, projects, versions, jobs, usage)
    │  signed upload URLs                               ▲
    ▼                                                   │ claim job (FOR UPDATE SKIP LOCKED)
-Storage (dev: .volt/storage · prod: Supabase) ◄──── Worker (npm run worker) ── engine (FFmpeg + Groq)
+Storage (dev: .volt/storage · prod: Supabase) ◄──── Worker (npm run worker) ── engine (FFmpeg + Claude + Groq)
 ```
 
-- **Engine** (`engine/`): ingest → view each clip (a Groq vision model reads contact sheets of its frames; FFmpeg adds
-  motion and sound) → transcribe (Groq Whisper) → plan (gpt-oss-120b, then a fallback model, then a rule-based editor)
+- **Engine** (`engine/`): ingest → view each clip (Claude reads contact sheets of its frames, Groq's vision model when
+  it can't; FFmpeg adds motion and sound) → transcribe (Groq Whisper) → plan (Claude: Haiku, Sonnet on Pro and for chat
+  changes; then Groq's gpt-oss models; then a rule-based editor)
   → finalize (plain code checks and fixes the plan) → render (FFmpeg, ASS captions, Chromium for the designed looks,
   the MODNet model for the person cut-out). The AI decides what to show; code decides how to render it, so a bad AI
-  answer can't produce a broken video. Groq is the only AI provider.
+  answer can't produce a broken video. Claude (Anthropic) is the main AI and Groq the backup and captions.
 - **Web app and MCP** share `lib/actions.ts`, so the app, the API and outside agents behave the same.
 - **Plans** reserve a video when a job is queued and refund it if the job fails. Hand edits on the timeline use no AI
   and no videos.

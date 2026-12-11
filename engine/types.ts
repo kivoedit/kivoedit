@@ -213,6 +213,8 @@ export interface ClipAnalysis {
   sha256: string;
   /** vision = a vision model read contact sheets of frames, over FFmpeg's measurements; heuristic = the measurements only. */
   source: "vision" | "heuristic";
+  /** The vision model that viewed the clip (source "vision", from this run; not kept in the cache). */
+  viewer?: string;
   summary: string;
   hasSpeech: boolean;
   segments: Segment[];
@@ -423,13 +425,33 @@ export const ManualEditSchema = z.object({
 export type ManualEdit = z.infer<typeof ManualEditSchema>;
 
 export interface Usage {
-  /** Groq tokens: the planner and the vision model. */
+  /** Groq tokens: planning and viewing when Claude isn't set up or didn't answer. */
   groqInputTokens: number;
   groqOutputTokens: number;
+  /** Claude tokens, and their price: each model has its own rate, so every call is priced as it's made. */
+  claudeInputTokens: number;
+  claudeOutputTokens: number;
+  claudeUsd: number;
   whisperSeconds: number;
+  /** Which model answered each AI step, e.g. "plan claude-haiku-5-5", "view a1 openai/gpt-oss-120b". */
+  ai: string[];
 }
 
-export const newUsage = (): Usage => ({ groqInputTokens: 0, groqOutputTokens: 0, whisperSeconds: 0 });
+export const newUsage = (): Usage => ({ groqInputTokens: 0, groqOutputTokens: 0, claudeInputTokens: 0, claudeOutputTokens: 0, claudeUsd: 0, whisperSeconds: 0, ai: [] });
+
+/** Two jobs' usage together (a stored report from before Claude has no Claude fields: they count as zero). */
+export function addUsages(a: Partial<Usage>, b: Partial<Usage>): Usage {
+  const n = (k: Exclude<keyof Usage, "ai">) => (a[k] ?? 0) + (b[k] ?? 0);
+  return {
+    groqInputTokens: n("groqInputTokens"),
+    groqOutputTokens: n("groqOutputTokens"),
+    claudeInputTokens: n("claudeInputTokens"),
+    claudeOutputTokens: n("claudeOutputTokens"),
+    claudeUsd: n("claudeUsd"),
+    whisperSeconds: n("whisperSeconds"),
+    ai: [...(a.ai ?? []), ...(b.ai ?? [])],
+  };
+}
 
 /** Seconds of footage a shot uses per second on screen: its speed, times VELOCITY_GAIN when it has a velocity ramp. */
 export const footageRate = (s: { speed: number; velocity?: boolean }) => (s.speed || 1) * (s.velocity ? VELOCITY_GAIN : 1);

@@ -158,7 +158,7 @@ export function sentryOptions(service: Service, sdk: Pick<SentrySdk, "httpIntegr
       // Breadcrumbs of outgoing requests only: no sessions per incoming request, no spans, no trace headers.
       sdk.httpIntegration({ sessions: false, spans: false, tracePropagation: false, disableIncomingRequestSpans: true }),
     ],
-    // No sentry-trace / baggage headers on requests to storage, Groq, Whop or Resend.
+    // No sentry-trace / baggage headers on requests to storage, Anthropic, Groq, Whop or Resend.
     tracePropagationTargets: [],
     // Errors only: no load-time rewriting of libraries (it exists for tracing), and error messages stay as thrown.
     enableRuntimeChannelInjection: false,

@@ -38,14 +38,53 @@ async function get(url: string, headers: Record<string, string>): Promise<{ stat
   }
 }
 
+/**
+ * Claude, the main AI: the key and each model an edit uses, looked up with the free, read-only models endpoint.
+ * Without it Groq does the AI work (the fallback), so a missing key only blocks launch when Groq is missing too.
+ */
+export async function checkClaude(): Promise<CheckResult> {
+  const base = { id: "claude", name: "Claude — AI editing and clip viewing", need: "launch" as const, envs: ["ANTHROPIC_API_KEY", "CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL"], href: "https://console.anthropic.com/settings/keys" };
+  const key = config.anthropicKey;
+  if (!key)
+    return {
+      ...base,
+      status: env("GROQ_API_KEY") ? "warn" : "missing",
+      detail: env("GROQ_API_KEY") ? "No key — Groq views the clips and plans the edits (the backup AI)." : "No key — edits use KivoEdit's basic rules (no AI viewing, shot picks, hooks or graphics).",
+      fix: "Create a key at console.anthropic.com (Settings → API keys) and paste it as ANTHROPIC_API_KEY.",
+    };
+  const models = [...new Set([config.claudePlannerModel, config.claudeVisionModel, config.claudeProModel].filter((m) => m && m !== "off"))];
+  if (!models.length) return { ...base, status: "warn", detail: "Key set, but CLAUDE_PLANNER_MODEL, CLAUDE_VISION_MODEL and CLAUDE_PRO_MODEL are all off, so Groq does the AI work." };
+  const sdk = await import("@anthropic-ai/sdk");
+  const client = new sdk.default({ apiKey: key, authToken: null, maxRetries: 0, timeout: T });
+  const missing: string[] = [];
+  for (const id of models) {
+    try {
+      await client.models.retrieve(id);
+    } catch (e) {
+      if (e instanceof sdk.AuthenticationError || e instanceof sdk.PermissionDeniedError)
+        return { ...base, status: "error", detail: "Anthropic rejected this key.", fix: "Create a new key at console.anthropic.com and paste it again (no quotes or spaces)." };
+      if (e instanceof sdk.NotFoundError) {
+        missing.push(id);
+        continue;
+      }
+      return { ...base, status: "error", detail: e instanceof sdk.APIError && e.status ? `Anthropic answered ${e.status}.` : `Couldn't reach Anthropic (${(e instanceof Error ? e.message : String(e)).slice(0, 80)}).` };
+    }
+  }
+  if (missing.length)
+    return { ...base, status: "warn", keyOk: true, detail: `Key works, but this account doesn't list ${missing.join(", ")}.`, fix: "Set CLAUDE_PLANNER_MODEL, CLAUDE_VISION_MODEL or CLAUDE_PRO_MODEL to a model listed at docs.anthropic.com/en/docs/about-claude/models." };
+  return { ...base, status: "ok", detail: `Key works. ${models.join(", ")} ${models.length === 1 ? "is" : "are"} available.` };
+}
+
 export async function checkGroq(): Promise<CheckResult> {
-  const base = { id: "groq", name: "Groq — AI editing, clip viewing and captions", need: "launch" as const, envs: ["GROQ_API_KEY", "GROQ_PLANNER_MODEL", "VISION_MODEL"], href: "https://console.groq.com/keys" };
+  const base = { id: "groq", name: "Groq — captions, and the backup AI", need: "launch" as const, envs: ["GROQ_API_KEY", "GROQ_PLANNER_MODEL", "VISION_MODEL"], href: "https://console.groq.com/keys" };
   const key = env("GROQ_API_KEY");
   if (!key)
     return {
       ...base,
       status: "missing",
-      detail: "No key — edits use KivoEdit's basic rules (no AI viewing, shot picks, hooks or graphics) and get no captions.",
+      detail: config.anthropicKey
+        ? "No key — videos get no captions (Groq's Whisper writes them from the speech), and nothing takes over when Claude is busy."
+        : "No key — edits use KivoEdit's basic rules (no AI viewing, shot picks, hooks or graphics) and get no captions.",
       fix: "Create a key at console.groq.com/keys and paste it as GROQ_API_KEY.",
     };
   const r = await get("https://api.groq.com/openai/v1/models", { Authorization: `Bearer ${key}` });
@@ -232,6 +271,6 @@ export function checkSounds(): CheckResult {
 }
 
 export async function runSetupChecks(): Promise<CheckResult[]> {
-  const results = await Promise.all([checkDatabase(), checkFfmpeg(), checkGroq(), checkWhop(), checkResend(), checkStorage(), checkGoogle(), checkPexels(), checkPixabay()]);
+  const results = await Promise.all([checkDatabase(), checkFfmpeg(), checkClaude(), checkGroq(), checkWhop(), checkResend(), checkStorage(), checkGoogle(), checkPexels(), checkPixabay()]);
   return [...results, checkMusic(), checkSounds()];
 }

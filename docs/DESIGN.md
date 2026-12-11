@@ -154,7 +154,7 @@ give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
   slider) is one step; their labels name the change ("Undo: Moved shot 2"). The history survives the version a save
   makes and resets when another version is opened. Split at playhead needs a clean timeline (the playhead
   belongs to the rendered video). Hand edits don't use the plan's videos; AI chat changes use the plan's free changes.
-- **Dev setup banner** (development only): names missing keys (Groq → AI editing and captions) and an empty music
+- **Dev setup banner** (development only): names missing keys (Claude → AI editing; Groq → captions and the backup AI) and an empty music
   library.
 - **Motion**: looping animations and videos start paused for reduced-motion and Save-Data visitors (`lib/motion.ts`);
   entrance animations still finish so nothing stays invisible. No page shows a pause control at the moment.

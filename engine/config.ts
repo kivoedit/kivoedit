@@ -17,9 +17,28 @@ const num = (v: string | undefined, fallback: number) => {
   return Number.isFinite(n) && v !== undefined && v !== "" ? n : fallback;
 };
 
+/** Claude's list prices, $ per 1M tokens [input, output], by model family (CLAUDE_<FAMILY>_INPUT_PRICE / _OUTPUT_PRICE override). */
+const CLAUDE_PRICES = { haiku: [0.1, 0.5], sonnet: [2, 10], opus: [4, 20], fable: [8, 40] } as const;
+
 /** All engine settings come from env vars so the same code runs locally, in the worker and in Docker. */
 export const config = {
-  /** One key for all of the AI: viewing the clips, planning the edit, captions (Whisper). */
+  /** Claude (Anthropic), the main AI: views the clips and plans every edit and chat change (engine/claude.ts). */
+  get anthropicKey() {
+    return (process.env.ANTHROPIC_API_KEY ?? "").trim();
+  },
+  /** Plans edits on Free, Agent and Creator, and does the quick jobs (caption translation). off = Groq plans. */
+  get claudePlannerModel() {
+    return process.env.CLAUDE_PLANNER_MODEL || "claude-haiku-5-5";
+  },
+  /** Views each clip from contact sheets of its frames. off = Groq's vision model views them. */
+  get claudeVisionModel() {
+    return process.env.CLAUDE_VISION_MODEL || "claude-haiku-5-5";
+  },
+  /** Plans edits on Pro and makes every chat change, on every plan. off = these use CLAUDE_PLANNER_MODEL. */
+  get claudeProModel() {
+    return process.env.CLAUDE_PRO_MODEL || "claude-sonnet-5-5";
+  },
+  /** Groq: captions (Whisper) always; viewing and planning when Claude isn't set up or can't answer. */
   get groqKey() {
     return process.env.GROQ_API_KEY ?? "";
   },
@@ -87,6 +106,13 @@ export const config = {
     },
     get groqOutput() {
       return num(process.env.GROQ_LLM_OUTPUT_PRICE, 0.6);
+    },
+    /** A Claude model's $ per 1M tokens, by family; an unknown model is priced like Opus (an estimate on the high side). */
+    claude(model: string): { input: number; output: number } {
+      const family = /haiku/.test(model) ? "haiku" : /sonnet/.test(model) ? "sonnet" : /fable|mythos/.test(model) ? "fable" : "opus";
+      const [input, output] = CLAUDE_PRICES[family];
+      const key = family.toUpperCase();
+      return { input: num(process.env[`CLAUDE_${key}_INPUT_PRICE`], input), output: num(process.env[`CLAUDE_${key}_OUTPUT_PRICE`], output) };
     },
   },
 };

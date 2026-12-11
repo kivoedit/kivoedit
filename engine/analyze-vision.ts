@@ -2,8 +2,9 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { withJob } from "./abort";
+import { throwIfJobAborted, withJob } from "./abort";
 import { analyzeHeuristic } from "./analyze-heuristic";
+import { askClaude, claudeError, claudeReady } from "./claude";
 import { config } from "./config";
 import { ffmpeg } from "./ffmpeg";
 import { PROXY_FPS } from "./ingest";
@@ -12,19 +13,29 @@ import { clamp, limiter, mean, round3 } from "./util";
 
 /**
  * AI viewing. Frames from the clip, about one every 1.5 seconds (up to 24), are numbered and packed into 3 x 3 contact
- * sheets, and a vision model on Groq reads them in a few seconds. It describes each frame, rates it and places the
+ * sheets, and a vision model reads them in a few seconds: Claude (CLAUDE_VISION_MODEL) when ANTHROPIC_API_KEY is set,
+ * Groq's vision model (VISION_MODEL) when it isn't or can't answer. It describes each frame, rates it and places the
  * subject, which is what the planner needs to pick moments, open on a real hook and crop around the subject. Still
  * frames can't show motion or sound, so FFmpeg's measurements from the basic analyzer (movement, exposure, colour,
  * audio) are merged in.
  *
- * The reply is compact (one short row per frame, ~25 tokens each). Up to VISION_PARALLEL clips (default 2) are read
- * at once, and a rate-limit answer is retried once after the wait Groq asks for. On Groq's free tier, whose output
- * allowance for vision models is small, set VISION_PARALLEL=1 and VISION_MAX_FRAMES=12.
+ * The reply is compact (one short row per frame, ~25 tokens each) and read leniently (readReply). Up to
+ * VISION_PARALLEL clips (default 2) are read at once, and a Groq rate-limit answer is retried once after the wait it
+ * asks for. On Groq's free tier, whose output allowance for vision models is small, set VISION_PARALLEL=1 and
+ * VISION_MAX_FRAMES=12.
  */
 
 const PER_SHEET = 9;
 const maxFrames = () => clamp(Math.round(Number(process.env.VISION_MAX_FRAMES) || 24), 4, 27);
 const TIMEOUT_MS = 45_000;
+
+/** The vision models in the order they're asked; null when one isn't set up or is switched off. */
+const claudeVision = () => (claudeReady() && config.claudeVisionModel !== "off" ? config.claudeVisionModel : null);
+const groqVision = () => (config.groqKey && config.visionModel !== "off" ? config.visionModel : null);
+/** Some AI can view clips (else they're analysed by FFmpeg alone). */
+export const visionReady = () => Boolean(claudeVision() || groqVision());
+/** Claude views the clips first (its viewings are cached apart from Groq's). */
+export const claudeViews = () => Boolean(claudeVision());
 
 /** One frame as the model reports it: [number, what, interest, quality, subjectX, subjectY, hook]. */
 const num = (fallback: number) => z.coerce.number().catch(fallback);
@@ -139,12 +150,53 @@ async function callGroq(content: Array<Record<string, unknown>>, usage: Usage, j
 }
 
 /**
- * Show the vision model some images with a question; its answer as text (JSON mode unless json is false). Calls take
- * turns (see inTurn), and a rate-limit answer is retried once after the wait Groq asks for (up to half a minute).
- * maxTokens caps the answer: Groq counts it against the per-minute token allowance, so it is kept close to what is needed.
+ * Show the vision models some images with a question; the first answer as text: Claude's, else Groq's (JSON mode unless
+ * json is false). maxTokens is the answer's size; Claude gets room to think on top of it.
  */
 export async function askVision(images: string[], text: string, usage: Usage, json = true, maxTokens = 1400): Promise<string> {
-  if (!config.groqKey || config.visionModel === "off") throw new Error("no vision model set up");
+  const claude = claudeVision();
+  const groq = groqVision();
+  if (!claude && !groq) throw new Error("no vision model set up");
+  let failed = "";
+  if (claude) {
+    try {
+      const reply = await askClaudeVision(claude, images, text, usage, maxTokens);
+      usage.ai.push(`view ${claude}`);
+      return reply;
+    } catch (e) {
+      throwIfJobAborted();
+      failed = `${claude}: ${e instanceof Error ? e.message : String(e)}`;
+      if (!groq) throw new Error(failed);
+    }
+  }
+  const reply = await askGroqVision(images, text, usage, json, maxTokens);
+  if (failed) console.warn(`[vision] ${failed}; ${groq} answered`);
+  usage.ai.push(`view ${groq}`);
+  return reply;
+}
+
+/** Claude views the images (shown before the question). A quick look: thinking stays at a low effort. */
+async function askClaudeVision(model: string, images: string[], text: string, usage: Usage, maxTokens: number): Promise<string> {
+  const files = await Promise.all(images.map((f) => readFile(f)));
+  return inTurn(async () => {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+    try {
+      return await askClaude({ model, text, images: files, effort: "low", maxTokens: maxTokens + 8000, signal: withJob(abort.signal) }, usage);
+    } catch (e) {
+      throw new Error(abort.signal.aborted ? `no answer within ${TIMEOUT_MS / 1000}s` : claudeError(e));
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+}
+
+/**
+ * Groq's vision model. Calls take turns (see inTurn), and a rate-limit answer is retried once after the wait Groq asks
+ * for (up to half a minute). maxTokens caps the answer: Groq counts it against the per-minute token allowance, so it
+ * is kept close to what is needed.
+ */
+async function askGroqVision(images: string[], text: string, usage: Usage, json: boolean, maxTokens: number): Promise<string> {
   const content: Array<Record<string, unknown>> = [{ type: "text", text }];
   for (const f of images) content.push({ type: "image_url", image_url: { url: `data:image/jpeg;base64,${(await readFile(f)).toString("base64")}` } });
   return inTurn(async () => {
@@ -158,9 +210,35 @@ export async function askVision(images: string[], text: string, usage: Usage, js
   });
 }
 
-async function askGroq(images: string[], text: string, frameCount: number, usage: Usage): Promise<Reply> {
+/** The frame rows and the model that wrote them: Claude when it describes enough frames, else Groq. `label` names the clip in the usage notes. */
+async function askFrames(images: string[], text: string, frameCount: number, usage: Usage, label: string): Promise<{ reply: Reply; model: string }> {
   // About 35 tokens a frame row, plus the summary and the picks.
-  const ask = (json: boolean) => askVision(images, text, usage, json, 300 + 40 * frameCount);
+  const room = 300 + 40 * frameCount;
+  const failures: string[] = [];
+  const claude = claudeVision();
+  if (claude) {
+    try {
+      const reply = readReply(await askClaudeVision(claude, images, text, usage, room));
+      if (reply.frames.length >= Math.min(3, frameCount)) {
+        usage.ai.push(`view ${label} ${claude}`);
+        return { reply, model: claude };
+      }
+      failures.push(`${claude}: its answer described ${reply.frames.length} frames`);
+    } catch (e) {
+      throwIfJobAborted();
+      failures.push(`${claude}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const groq = groqVision();
+  if (!groq) throw new Error(failures.join("; ") || "no vision model set up");
+  const reply = await askGroqFrames(images, text, frameCount, usage, room);
+  if (failures.length) console.warn(`[vision] ${label}: ${failures.join("; ")}; ${groq} answered`);
+  usage.ai.push(`view ${label} ${groq}`);
+  return { reply, model: groq };
+}
+
+async function askGroqFrames(images: string[], text: string, frameCount: number, usage: Usage, room: number): Promise<Reply> {
+  const ask = (json: boolean) => askGroqVision(images, text, usage, json, room);
   let reply = readReply(await ask(true));
   // Too little came back in the strict JSON mode: once more without it, read leniently.
   if (reply.frames.length < 3) {
@@ -238,7 +316,7 @@ function merge(seg: Segment, frames: Frame[]): Segment {
  * has it). Throws if the model can't answer.
  */
 export async function analyzeVision(asset: Asset, proxy: string, usage: Usage, measured?: ClipAnalysis): Promise<ClipAnalysis> {
-  if (!config.groqKey || config.visionModel === "off") throw new Error("no vision model set up");
+  if (!visionReady()) throw new Error("no vision model set up");
   const base = measured ?? (await analyzeHeuristic(asset, proxy));
   const times = frameTimes(asset.duration);
   const dir = path.join(path.dirname(proxy), `sheets-${asset.id}`);
@@ -247,7 +325,7 @@ export async function analyzeVision(asset: Asset, proxy: string, usage: Usage, m
   try {
     const sheets = await contactSheets(asset, proxy, times, dir);
     if (!sheets.length) throw new Error("no frames could be read");
-    const reply = await askGroq(sheets.slice(0, Math.ceil(times.length / PER_SHEET)), prompt(asset, times, true), times.length, usage);
+    const { reply, model } = await askFrames(sheets.slice(0, Math.ceil(times.length / PER_SHEET)), prompt(asset, times, true), times.length, usage, asset.id);
     const bonus = new Map<number, number>();
     for (const n of reply.best.map(Math.round)) if (!bonus.has(n) && bonus.size < PICK_BONUS.length) bonus.set(n, PICK_BONUS[bonus.size]!);
     const frames: Frame[] = reply.frames
@@ -258,7 +336,7 @@ export async function analyzeVision(asset: Asset, proxy: string, usage: Usage, m
     // Unusable footage (black, covered lens, pocket shots) is left out, as long as something usable remains.
     const usable = segments.filter((s) => s.quality > 0.12);
     if (usable.length) segments = usable;
-    return { ...base, source: "vision", summary: reply.summary.trim() || base.summary, segments };
+    return { ...base, source: "vision", viewer: model, summary: reply.summary.trim() || base.summary, segments };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }

@@ -7,6 +7,7 @@
 import { readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { withAiTier } from "../engine/ai";
 import { loadEnv } from "../engine/config";
 import { VIDEO_EXTENSIONS } from "../engine/ingest";
 import { runEdit } from "../engine/pipeline";
@@ -34,6 +35,8 @@ Usage: npm run edit -- <folder or files...> [options]
   --res        1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark
   --seed        number; change it to get a different edit      (default: 1)
+  --pro         plan like a Pro account: the CLAUDE_PRO_MODEL (Sonnet) plans, not CLAUDE_PLANNER_MODEL
+  --no-claude   view and plan with Groq alone, as before Claude (default: Claude first, then Groq, as in the app)
   --music-dir   folder with manifest.json + tracks             (default: assets/music)
   -o, --out     output file                                    (default: .volt/jobs/<id>/final.mp4)
 `;
@@ -73,6 +76,8 @@ async function main() {
       res: { type: "string", default: "1080p" },
       watermark: { type: "boolean", default: false },
       seed: { type: "string", default: "1" },
+      pro: { type: "boolean", default: false },
+      "no-claude": { type: "boolean", default: false },
       graphics: { type: "string" },
       aspect: { type: "string", default: "9:16" },
       "no-sfx": { type: "boolean", default: false },
@@ -81,6 +86,8 @@ async function main() {
       help: { type: "boolean", short: "h", default: false },
     },
   });
+  // Groq alone, as before Claude, for side-by-side comparisons (the Claude key is hidden from this run).
+  if (values["no-claude"]) process.env.ANTHROPIC_API_KEY = "";
   if (values.help || !positionals.length) {
     console.log(HELP);
     process.exit(values.help ? 0 : 1);
@@ -121,7 +128,7 @@ async function main() {
   console.log(`\nVolt: ${files.length} clip(s) → ${values.length}s ${vibe} edit (${values.animation} animation)${card ? `, ${card.label} template` : ""}${effects.length ? `, effects: ${effects.join(" ")}` : ""}\n`);
   const started = Date.now();
   let lastStage = "";
-  const result = await runEdit({
+  const result = await withAiTier(values.pro ? "pro" : "standard", () => runEdit({
     files,
     output: values.out,
     options: {
@@ -151,7 +158,7 @@ async function main() {
       else if (p.stage !== lastStage) console.log(line);
       lastStage = p.stage;
     },
-  });
+  }));
   if (process.stdout.isTTY) process.stdout.write("\n");
 
   const { edl } = result;
@@ -160,9 +167,11 @@ async function main() {
   console.log(`  Video:    ${edl.duration.toFixed(1)}s, ${edl.shots.length} shots, ${edl.width}x${edl.height}, planner=${edl.planner}`);
   console.log(`  Music:    ${edl.music ? `${edl.music.trackId} (${edl.music.bpm} BPM)` : "none"}`);
   console.log(`  Timings:  ${Object.entries(result.timingsMs).map(([k, v]) => `${k} ${(v / 1000).toFixed(1)}s`).join(" · ")}`);
+  const u = result.usage;
   console.log(
-    `  AI cost:  ~$${result.costUsd.toFixed(4)} (groq ${result.usage.groqInputTokens}/${result.usage.groqOutputTokens} tokens, whisper ${Math.round(result.usage.whisperSeconds)}s)`,
+    `  AI cost:  ~$${result.costUsd.toFixed(4)} (claude ${u.claudeInputTokens}/${u.claudeOutputTokens} tokens $${u.claudeUsd.toFixed(4)}, groq ${u.groqInputTokens}/${u.groqOutputTokens} tokens, whisper ${Math.round(u.whisperSeconds)}s)`,
   );
+  console.log(`  AI steps: ${u.ai.join(" · ") || "none"}`);
   if (result.warnings.length) {
     console.log("\n  Notes:");
     for (const w of result.warnings) console.log(`   - ${w}`);

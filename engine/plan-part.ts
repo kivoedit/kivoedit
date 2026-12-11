@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { addUsage, generate, ThinkingLevel } from "./ai";
+import { generate, ThinkingLevel } from "./ai";
 import { inPart, partLabel, partRequest, partSpan, replacePart, type Part } from "./part";
 import { candidates, keepAudioFor, offShape, wordsFor, type PlanContext } from "./plan-common";
 import { anchorGraphics, GRAPHICS_JSON_SCHEMA, LooseGraphicsSchema, looseText, toGraphics } from "./plan-ai";
@@ -164,12 +164,13 @@ export async function planPart(ctx: PlanContext, previous: EDL, instruction: str
   ].join("\n");
 
   const { res } = await generate({
+    task: "chat",
     contents: prompt,
     config: { responseMimeType: "application/json", responseJsonSchema: schema(effects, transitions, types, talking), temperature: 0.4, seed: options.seed },
     thinking: ThinkingLevel.MEDIUM,
     timeoutMs: 75_000,
+    usage,
   });
-  addUsage(usage, res);
   if (!res.text) throw new Error("Empty AI response");
   const out = AiPartSchema.parse(JSON.parse(res.text));
   if (!out.applies) throw new RevisionNotUnderstood(out.reply);

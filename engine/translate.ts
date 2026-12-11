@@ -112,6 +112,7 @@ async function translateLines(lines: string[], lang: CaptionLanguage): Promise<s
     JSON.stringify(Object.fromEntries(keys.map((k, i) => [k, lines[i]]))),
   ].join("\n");
   const { res } = await generate({
+    task: "quick",
     contents: prompt,
     config: {
       responseMimeType: "application/json",
