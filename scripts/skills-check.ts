@@ -34,6 +34,8 @@ import { headLock, lockedHead, softLimit } from "../engine/head-lock";
 import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { POSTER_SETS, posterWay, type PosterWay } from "../engine/looks/poster";
 import { FORMATS } from "../lib/formats";
+import { cardGraph } from "../engine/look";
+import { layoutOf, notebookCards, notebookCrops, notebookSpreads, notebookWay, type NotebookWay } from "../engine/looks/notebook";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
@@ -1696,6 +1698,7 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   ribbon: ["title", "chip", "number", "list"],
   collage: ["heading", "card", "number", "list"],
   poster: ["big", "say", "chip", "number", "list"],
+  notebook: ["title", "say", "chip", "big", "number", "list"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -1733,7 +1736,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const front = (bs: Beat[]) => bs.filter((b) => b.z === "front" && b.kind !== "say");
   assert(!overlapping(front(plan.beats)) && !overlapping(plan.beats.filter((b) => b.kind === "say")), "two beats in front of the person overlap");
   assert(plan.scenes.length >= 2 && plan.scenes.every((sc, i) => i === 0 || sc.variant !== plan.scenes[i - 1]!.variant), `the colours should change each section: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${sc.variant}`).join(", ")}`);
-  assert(plan.captions && plan.captions.top >= 0.5, "the page should know where the captions are, to keep beats clear of them");
+  assert(look === "notebook" || (plan.captions && plan.captions.top >= 0.5), "the page should know where the captions are, to keep beats clear of them");
   const sfx = designSfx(plan.beats, plan.scenes, look);
   const heard = (t: number) => sfx.some((e) => e.t >= t - 0.05 && e.t <= t + 0.75);
   const sounded = plan.beats.filter((b) => b.kind !== "say");
@@ -1748,6 +1751,9 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     const ranges = matteRanges(plan.beats);
     const behind = plan.beats.filter((b) => b.z === "behind");
     assert(info.matte === "moments" && behind.length > 0 && behind.every((b) => b.kind === "big" && ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every chrome word");
+  } else if (look === "notebook") {
+    // Notebook cuts nobody out: the footage goes in a card on the page.
+    assert(info.cards && !plan.beats.some((b) => b.z === "behind") && !matteRanges(plan.beats).length, "Notebook puts the footage in a card and cuts nobody out");
   } else assert(info.matte === "always", "a scene look needs the person cut out the whole time");
   const jolts = joltTimes(look, plan.beats);
   if (look === "slam") {
@@ -1762,7 +1768,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   assert(!overlapping(front(tight.beats)), "two beats in front of the person overlap on a close-up");
   // Chrome's words stay behind the head however close the shot (it covers their lower part), like the word looks'.
   if (look === "chrome") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
-  else if (!info.word) {
+  else if (!info.word && look !== "notebook") {
     assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
     // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
     // section's loop is drawn around where the head is then.
@@ -1786,7 +1792,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
   const { drawings, beats: parts, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   // Chrome draws one beat of each kind it makes (its words, captions, chips, charts, steps); the other looks their first.
-  const firsts = look === "chrome" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
+  const firsts = look === "chrome" || look === "notebook" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
   const beatsDrawn = firsts.flatMap((p) => drawings.find((d) => d.name === p.name) ?? []);
   const scene = ["look-set-", "look-loop-", "look-glow-"].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
   assert(beatsDrawn.length && (info.word || look === "chrome" || scene.length), "nothing to draw");
@@ -2336,6 +2342,303 @@ await test("skills.poster-examples", () => {
   const off = designBeats(talk(examples[0]![2], false), "poster").filter((b) => b.kind === "say").length;
   assert(says > 10 && off === 0, `captions on: ${says}, off: ${off}`);
   return `${examples.length} examples, ${drawings} drawings as the look draws them; ${says} captions, none with captions off`;
+});
+await test("looks.notebook", () => lookCheck("notebook"));
+// What Notebook draws for each graphic type and variant (its style skill says the same); its full pages and type, where
+// the card goes on the page, and the card itself, cut from the footage by FFmpeg and gone while a full page is up.
+await test("looks.notebook-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, NotebookWay | null]> = [
+    ["a hook", g("hook"), "title"],
+    ["an emphasis", g("emphasis", undefined, { text: "energy" }), "word"],
+    ["a callout", g("callout"), "label"],
+    ["a question", g("callout", undefined, { text: "What's the best advice ever?" }), "search"],
+    ["a number", g("number", undefined, { text: "into savings", value: "20%" }), "counter"],
+    ["a number with no value", g("number", undefined, { text: "Save first" }), "label"],
+    ["a number asked for as a chart", g("number", "chart", { text: "into savings", value: "20%" }), "chart"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "stack"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "label"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "end"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["a hook asked for as a scene", g("hook", "scene"), "page"],
+    ["a callout asked for as a crowd", g("callout", "crowd", { text: "Most people do this" }), "crowd"],
+    ["an emphasis asked for as a chip", g("emphasis", "chip"), "label"],
+    ["a list asked for as versus", g("list", "versus", { text: "Before my phone", items: ["Phone", "Water"] }), "versus"],
+    ["a comparison in its text", g("callout", "versus", { text: "Rent vs buy" }), "versus"],
+    ["versus with one thing", g("callout", "versus", { text: "Lesson learned" }), "label"],
+    ["a callout asked for as a search", g("callout", "search", { text: "Best advice" }), "search"],
+    ["a callout asked for as steps", g("callout", "steps", { text: "Write one sentence, do one push up, start" }), "stack"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => notebookWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${notebookWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = notebookWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew", variant: "scene" },
+      { type: "callout", start: 3, end: 5.5, text: "Wake up at 6" },
+      { type: "number", start: 6, end: 8.5, text: "minutes a day", value: "10", variant: "chart" },
+      { type: "list", start: 9, end: 12, text: "Before my phone", items: ["Phone", "Water"], variant: "versus" },
+      { type: "emphasis", start: 13, end: 15, text: "Sleep early", variant: "scene" },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "notebook", MEDIUM_SHOT);
+  // Full pages: never in the first 1.5 s, the card off the page.
+  const pages = plan.beats.filter((b) => b.kind === "heading" || b.kind === "cta");
+  assert(pages.length === 3 && pages.every((b) => b.start >= SCENE_FROM - 1e-9 && b.page?.layout === "page" && !b.page.card), `three full pages, none before ${SCENE_FROM} s, each without the card: ${pages.map((b) => `${b.kind} "${b.text || b.value}" at ${b.start} on ${b.page?.layout}`).join(", ")}`);
+  // The type gives way to every graphic but a label, which points at the speaker in the card.
+  const says = plan.beats.filter((b) => b.kind === "say");
+  const areas = plan.beats.filter((b) => b.kind !== "say" && b.kind !== "chip");
+  const crossed = says.filter((x) => areas.some((a) => x.start < a.end - 1e-6 && x.end > a.start + 1e-6));
+  assert(says.length >= 3 && !crossed.length, `the type should give way to the graphics: ${crossed.map((x) => `"${x.text}" ${x.start}-${x.end}`).join(", ") || `only ${says.length} phrases`}`);
+  const labels = plan.beats.filter((b) => b.kind === "chip");
+  assert(labels.length === 1 && labels.every((b) => b.page?.card && b.page.crop), "a label needs the card on the page, and the window of the frame it shows");
+  // Every card and every block of type inside the frame, the type clear of the card.
+  const inFrame = (x: number, y: number, w: number, h: number) => x >= -1e-6 && y >= -1e-6 && x + w <= 1 + 1e-6 && y + h <= 1 + 1e-6;
+  for (const b of plan.beats) {
+    const P = b.page;
+    if (!P) throw new Error(`${b.kind} "${b.text}" isn't on a page`);
+    assert(inFrame(P.area.x, P.area.y, P.area.w, P.area.h), `${b.kind} "${b.text}": its room is off the frame`);
+    const c = P.card;
+    if (!c) continue;
+    assert(Math.abs(c.a) <= 3.5 && inFrame(c.x - c.w / 2, c.y - c.h / 2, c.w, c.h), `${b.kind} "${b.text}": the card is off the frame (${JSON.stringify(c)})`);
+    const apart = P.area.x >= c.x + c.w / 2 - 0.01 || P.area.x + P.area.w <= c.x - c.w / 2 + 0.01 || P.area.y >= c.y + c.h / 2 - 0.01 || P.area.y + P.area.h <= c.y - c.h / 2 + 0.01;
+    assert(apart, `${b.kind} "${b.text}": the type's room is under the card on a ${P.layout} page`);
+  }
+  // The card moves at every new spread, goes above or below a wide graphic, and only side by side in a square or wide
+  // frame.
+  const spreads = notebookSpreads(asked, plan.beats);
+  const shown = spreads.filter((x) => x.layout !== "page");
+  assert(shown.every((x, i) => i === 0 || x.layout !== shown[i - 1]!.layout || x.flip !== shown[i - 1]!.flip), `the card should move at every spread: ${spreads.map((x) => `${x.start}:${x.layout}${x.flip ? "~" : ""}`).join(" ")}`);
+  const wide = plan.beats.filter((b) => b.kind === "versus" || b.kind === "chart");
+  assert(wide.every((b) => b.page?.layout === "top" || b.page?.layout === "bottom"), "a comparison or chart takes the page's width, the card above or below it");
+  // And its height: the card keeps to the page's edge on that spread. A comparison comes in just before its first card.
+  assert(spreads.filter((x) => wide.some((b) => b.start >= x.start - 0.01 && b.start < x.end)).every((x) => x.tall), `a spread with a comparison or chart should be a tall one: ${spreads.map((x) => `${x.start}:${x.layout}${x.tall ? " tall" : ""}`).join(" ")}`);
+  const [roomy, usual] = [layoutOf("top", false, 1080, 1920, false, undefined, true), layoutOf("top", false, 1080, 1920, false)];
+  assert(roomy.area.h > usual.area.h + 0.05, `a tall graphic should get more of the page: ${roomy.area.h} vs ${usual.area.h}`);
+  const builds = plan.beats.filter((b) => b.kind === "list" || b.kind === "versus");
+  assert(builds.length && builds.every((b) => b.start >= (b.items?.[0]?.at ?? b.start) - 1.01), `a stack or comparison should start at most a second before its first card: ${builds.map((b) => `${b.start} for ${b.items?.[0]?.at}`).join(", ")}`);
+  for (const [w, h] of [[1080, 1080], [1920, 1080]]) for (const want of ["top", "bottom", "centre", "right"] as const) {
+    const got = layoutOf(want, true, w!, h!, false).layout;
+    assert(got === "right" || got === "left", `a ${w}x${h} frame should put the card beside the type, not ${got}`);
+  }
+  const crops = notebookCrops(asked, MEDIUM_SHOT, []);
+  assert(crops.length >= 1 && crops.every((c) => c.x >= 0 && c.y >= 0 && c.x + c.w <= 1080 && c.y + c.h <= 1920 && c.w % 2 === 0 && c.h % 2 === 0 && Math.abs(c.w / c.h - 0.8) < 0.01), `the card's windows should be 4:5, even and inside the frame: ${JSON.stringify(crops)}`);
+  // The type follows the caption switch, and isn't built in a translated edit.
+  const off = designBeats({ ...asked, captions: { ...asked.captions!, enabled: false } } as EDL, "notebook");
+  const translated = designBeats({ ...asked, captions: { ...asked.captions!, language: "es" } } as EDL, "notebook");
+  assert(!off.some((b) => b.kind === "say") && !translated.some((b) => b.kind === "say"), "no type with captions off, or translated");
+  assert(off.filter((b) => b.kind !== "say").length === plan.beats.filter((b) => b.kind !== "say").length, "captions off keeps every graphic");
+
+  // The card as FFmpeg makes it: blue footage shows in it on the page, and nothing of it while a full page is up.
+  const [W, H, fps] = [540, 960, 30];
+  const small = { ...asked, width: W, height: H } as EDL;
+  const sp = designData(small, "notebook", MEDIUM_SHOT);
+  const shot = notebookCards(small, sp.beats, MEDIUM_SHOT, []);
+  assert(shot && shot.maxAngle > 0 && shot.maxAngle < 0.08 && shot.away.some((a) => a.out >= 0 && Number.isFinite(a.back)), `the card should tilt a little, and leave for a full page and come back: ${JSON.stringify(shot?.away)}`);
+  const label = sp.beats.find((b) => b.kind === "chip" && b.page?.card)!;
+  const away = shot!.away.find((a) => a.out >= 0 && Number.isFinite(a.back))!;
+  const frames = [(label.start + label.end) / 2, Math.min(away.out + 0.6, (away.out + away.back) / 2)].map((t) => Math.round(t * fps));
+  const card = cardGraph("[0:v]", shot!, { width: W, height: H, fps, duration: small.duration, held: `loop=loop=-1:size=1:start=0,settb=1/${fps},setpts=N,fps=${fps}` });
+  const graph = [
+    ...card.graph,
+    `color=c=0xF3EDE2:s=${W}x${H}:r=${fps}:d=${small.duration},format=yuv420p[nb_bg]`,
+    `[nb_bg][lk_card]overlay=x=${quote(card.x)}:y=${quote(card.y)}:eval=frame:format=auto:eof_action=pass${card.enable ? `:enable=${quote(card.enable)}` : ""},select=${quote(frames.map((n) => `eq(n,${n})`).join("+"))},scale=${W / 10}:${H / 10},format=gray[nb_out]`,
+  ].join(";");
+  const raw = execFileSync(config.ffmpeg, ["-v", "error", "-f", "lavfi", "-i", `color=c=0x2050C0:s=${W}x${H}:r=${fps}:d=${small.duration}`, "-filter_complex", graph, "-map", "[nb_out]", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"], { maxBuffer: 1 << 22 });
+  const size = (W / 10) * (H / 10);
+  const c = label.page!.card!;
+  const at = (f: number) => raw[f * size + Math.round((c.y * H) / 10) * (W / 10) + Math.round((c.x * W) / 10)]!;
+  assert(raw.length === 2 * size && at(0) < 150 && at(1) > 200, `the card should show the footage (${at(0)}) and be gone during a full page (${at(1)}), ${raw.length / size} frames`);
+  return `${ways.length} ways, every type and variant drawn; ${pages.length} full pages, ${says.length} phrases of type, ${spreads.length} spreads; FFmpeg's card ${at(0)} on the page, ${at(1)} off it`;
+});
+// Notebook's example edits (one in its style skill, five in notebook-examples) say what each graphic they add draws, and
+// which word of the lines left to the type goes in the serif, with its mark. The look must draw exactly that.
+await test("skills.notebook-examples", () => {
+  type Example = { lines: Array<[number, number, string]>; graphics: Graphic[] };
+  const g = (type: Graphic["type"], text: string, start: number, end: number, more: Partial<Graphic> = {}) => ({ type, text, start, end, ...more }) as Graphic;
+  const examples: Array<[string, string, Example]> = [
+    ["notebook", "## 5.", {
+      lines: [
+        [0, 2.3, "Three habits fixed my energy for good."], [2.45, 4.6, "I used to need three coffees a day."], [4.75, 7, "Most people blame their sleep."],
+        [7.15, 9, "It's not your sleep. It's your mornings."], [9.15, 11.2, "First, light. Ten minutes outside."], [11.35, 13.3, "Second, water before coffee."],
+        [13.45, 15.5, "Third, no phone for the first hour."], [15.65, 17.9, "Why does light matter so much?"], [18.05, 21, "Morning light sets your body clock for the whole day."],
+        [21.15, 23.8, "My focus time went from two hours to five."], [23.95, 25.9, "Light first. Coffee second."], [26.05, 28.6, "Follow for one habit a day."],
+      ],
+      graphics: [
+        g("hook", "Three habits fixed my energy", 0, 2.3), g("callout", "Most people blame their sleep", 4.9, 7, { variant: "crowd" }),
+        g("emphasis", "It's your mornings", 7.2, 9, { variant: "scene" }), g("list", "My mornings", 9.3, 15.5, { items: ["Light", "Water", "No phone"] }),
+        g("callout", "Why does light matter so much?", 15.7, 17.9), g("callout", "Light sets your body clock", 18.4, 21),
+        g("number", "focus time", 21.3, 23.8, { value: "5 hours", variant: "chart" }), g("cta", "Follow for one habit a day", 26.3, 28.6),
+      ],
+    }],
+    ["notebook-examples", "## 1.", {
+      lines: [
+        [0, 2.2, "You're paying six dollars for cold brew."], [2.35, 4.3, "You can make it for fifty cents."], [4.45, 5.3, "Here's how."],
+        [5.45, 7.4, "Step one, grind your coffee coarse."], [7.55, 9.2, "Step two, add cold water."], [9.35, 11.2, "Four cups to every cup of coffee."],
+        [11.35, 13.4, "Step three, wait twelve hours. In the fridge."], [13.55, 15.8, "Why not just pour hot coffee over ice?"], [15.95, 18.2, "Because hot coffee turns bitter as it cools."],
+        [18.35, 20.9, "Cold brew stays smooth, and it keeps for a whole week."], [21.05, 23.6, "Save this for your next coffee run."],
+      ],
+      graphics: [
+        g("hook", "Paying six dollars for cold brew", 0, 2.2), g("list", "Cold brew", 2.4, 4.3, { items: ["Café $6", "Home 50¢"], variant: "versus" }),
+        g("list", "Three steps", 5, 13.4, { items: ["Grind coarse", "Add cold water", "Wait 12 hours"] }), g("callout", "Why not hot coffee over ice?", 13.6, 15.8),
+        g("callout", "Hot coffee turns bitter", 16, 18.2), g("emphasis", "smooth", 18.6, 20.4), g("cta", "Save this for your next coffee run", 21.2, 23.6),
+      ],
+    }],
+    ["notebook-examples", "## 2.", {
+      lines: [
+        [0, 2.4, "What would you tell a first-time founder?"], [2.55, 4.8, "Talk to customers before you write any code."], [4.95, 7.4, "My first company, I spent a year building in secret."],
+        [7.55, 9, "We launched to crickets."], [9.15, 11.8, "Eighty percent of what we built never got used."], [11.95, 14, "So the second time, I did the opposite."],
+        [14.15, 16.7, "Fifty customer calls before a single line of code."], [16.85, 19.2, "That company sold for twelve million."], [19.35, 21.4, "The calls are the product."],
+        [21.55, 23.4, "Everything else is typing."],
+      ],
+      graphics: [
+        g("callout", "What would you tell a first-time founder?", 0.1, 2.4), g("callout", "Dana Reyes, founder", 2.7, 4.8),
+        g("emphasis", "crickets", 7.8, 9), g("number", "never got used", 9.3, 11.8, { value: "80%" }),
+        g("list", "First vs second", 12.2, 16.7, { items: ["A year in secret", "50 calls first"], variant: "versus" }), g("number", "sold for", 16.9, 19.2, { value: "$12M", variant: "scene" }),
+        g("emphasis", "typing", 21.8, 23.4),
+      ],
+    }],
+    ["notebook-examples", "## 3.", {
+      lines: [
+        [0, 2.3, "Renting is not throwing money away."], [2.45, 4.6, "Everyone told me to buy at twenty-five."], [4.75, 7.4, "Buying here costs about 2,800 a month."],
+        [7.55, 9.8, "Renting the same flat costs 1,900."], [9.95, 12.6, "I invest the 900 difference every month."], [12.75, 15.2, "In five years that grew to 68,000."],
+        [15.35, 17.6, "Most friends who bought have less than that saved."], [17.75, 19.9, "So which one actually wins?"], [20.05, 22.6, "It depends on how long you stay."],
+        [22.75, 25.2, "Under five years, renting usually wins."], [25.35, 27.9, "Follow for the rest of the math."],
+      ],
+      graphics: [
+        g("hook", "Renting is not throwing money away", 0, 2.3), g("list", "A month here", 4.8, 9.8, { items: ["Buy $2,800", "Rent $1,900"], variant: "versus" }),
+        g("number", "invested a month", 10.1, 12.6, { value: "$900" }), g("number", "in five years", 12.9, 15.2, { value: "$68K", variant: "chart" }),
+        g("callout", "Which one actually wins?", 17.8, 19.9), g("emphasis", "It depends", 20.1, 22.6, { variant: "scene" }), g("cta", "Follow for the rest of the math", 25.5, 27.9),
+      ],
+    }],
+    ["notebook-examples", "## 4.", {
+      lines: [
+        [0, 2.2, "This lamp replaced my alarm clock."], [2.35, 4.4, "It's the Lumi. Thirty dollars."], [4.55, 6.8, "Here's how it works."],
+        [6.95, 9.2, "You set a time in the app."], [9.35, 11.6, "Half an hour before, it starts to glow."], [11.75, 14, "By your alarm, it's full sunlight."],
+        [14.15, 16.6, "Alarm versus lamp? It's not even close."], [16.75, 19.2, "I wake up before it even beeps."], [19.35, 21.2, "It works with any phone."],
+        [21.35, 23.6, "Over 10,000 people use it."], [23.75, 26.2, "Link in bio if you hate mornings."],
+      ],
+      graphics: [
+        g("hook", "This lamp replaced my alarm clock", 0, 2.2), g("number", "the Lumi", 2.5, 4.4, { value: "$30" }),
+        g("list", "How it works", 6.4, 14, { items: ["Set a time", "Starts to glow", "Full sunlight"] }), g("list", "Alarm vs lamp", 14.2, 16.6, { items: ["Alarm", "Lamp"], variant: "versus" }),
+        g("callout", "Works with any phone", 19.4, 21.2), g("callout", "people use it", 21.4, 23.6, { variant: "crowd", value: "10,000" }), g("cta", "Link in bio", 23.9, 26.2),
+      ],
+    }],
+    ["notebook-examples", "## 5.", {
+      lines: [
+        [0, 2.3, "You check your phone 96 times a day."], [2.45, 4.6, "That's once every ten minutes."], [4.75, 7.2, "In 2015 it was 48."],
+        [7.35, 9.6, "It doubled in ten years."], [9.75, 12.2, "One in three adults say they feel addicted."], [12.35, 14.8, "The average day now has 7 hours of screen time."],
+        [14.95, 17.4, "So what actually helps?"], [17.55, 20, "Grayscale mode. No phones in the bedroom. App timers."], [20.15, 22.6, "People who tried all three cut it by a third."],
+        [22.75, 25.2, "Follow for one tech habit a week."],
+      ],
+      graphics: [
+        g("hook", "96 times a day", 0, 2.3), g("number", "in ten years", 4.9, 9.6, { value: "2x", variant: "chart" }),
+        g("callout", "adults feel addicted", 9.8, 12.2, { variant: "crowd", value: "1 in 3" }), g("number", "hours of screen time a day", 12.4, 14.8, { value: "7", variant: "scene" }),
+        g("callout", "What actually helps?", 15, 17.4), g("list", "What helps", 17.6, 20, { items: ["Grayscale", "No phone in bed", "App timers"] }),
+        g("number", "screen time", 20.2, 22.6, { value: "-33%", variant: "chart" }), g("cta", "Follow for one tech habit a week", 22.9, 25.2),
+      ],
+    }],
+  ];
+  const talk = (x: Example, captions = true) => {
+    const words = x.lines.flatMap(([a, b, text]) => {
+      const said = text.split(" ");
+      const step = (b - a) / said.length;
+      return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+    });
+    const duration = Math.max(...x.lines.map((l) => l[1])) + 0.3;
+    return { ...lookTalk(1080, 1920), duration, words, graphics: x.graphics, captions: { enabled: captions, style: "classic", position: "bottom" } } as EDL;
+  };
+  // An example's Draws column: a graphic ("label", "page: …"), or the type ("the type: "a lead-in" small and grey,
+  // "word" in the serif, underlined", or "word" highlighted: that one stays in the black type); "nothing" rows draw
+  // nothing.
+  const NAMES: Partial<Record<BeatKind, string>> = { title: "title", big: "word", chip: "label", search: "search bar", number: "counter", chart: "chart", list: "stack", versus: "versus", crowd: "crowd", heading: "page", cta: "end page" };
+  const MARK: Record<string, string> = { underlined: "underline", circled: "circle", highlighted: "highlight" };
+  const bareWord = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+  // Its Add column, as the graphic it gives the look ('list "Do this", items ["A", "B"], with variant versus, 2.4–4.3').
+  const addOf = (cell: string) => {
+    const type = /^\w+/.exec(cell)?.[0] ?? "";
+    const times = /(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)\s*$/.exec(cell);
+    const items = (/items \[([^\]]*)\]/.exec(cell)?.[1]?.match(/"[^"]*"/g) ?? []).map((q) => q.slice(1, -1));
+    const text = /\btext "([^"]*)"/.exec(cell)?.[1] ?? /^\w+ "([^"]*)"/.exec(cell)?.[1] ?? "";
+    return JSON.stringify([type, text, items, /with variant (\w+)/.exec(cell)?.[1] ?? "", /\bvalue "([^"]*)"/.exec(cell)?.[1] ?? "", Number(times?.[1]), Number(times?.[2])]);
+  };
+  const given = (x: Graphic) => JSON.stringify([x.type, x.text ?? "", x.items ?? [], x.variant ?? "", x.value ?? "", x.start, x.end]);
+  const wrong: string[] = [];
+  let drawings = 0;
+  let typed = 0;
+  let quoted = 0;
+  for (const [skill, head, x] of examples) {
+    const talked = talk(x);
+    const beats = designBeats(talked, "notebook");
+    const shown = beats.filter((b) => b.kind !== "say");
+    const drawn = shown.map((b) => NAMES[b.kind] ?? `? ${b.kind}`);
+    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const said: string[] = [];
+    const added: string[] = [];
+    for (const l of part.split("\n")) {
+      const cells = l.split("|").map((c) => c.trim());
+      const span = cells.length >= 6 ? /^(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)$/.exec(cells[1]!) : null;
+      if (!span) continue;
+      if (cells[3] !== "nothing") added.push(addOf(cells[3]!));
+      if (cells[4]!.startsWith("nothing")) continue;
+      if (cells[4]!.startsWith("the type")) {
+        // Each phrase built in that row, as the look sets it: its grey lead-in, its key word in the serif, the mark on it.
+        const [a, e] = [Number(span[1]), Number(span[2])];
+        const here = beats.filter((b) => b.kind === "say" && b.start >= a - 0.4 && b.start < e);
+        const phrases = [...cells[4]!.matchAll(/(?:"([^"]+)" small and grey, )?"([^"]+)" (?:in the serif(?:, (underlined|circled))?|(highlighted))/g)].map(([, lead, key, mark, hl]) => [lead, key, mark ?? hl] as const);
+        const keys = here.map((b) => `"${b.items?.find((i) => i.key)?.text ?? ""}" ${b.value}${b.kicker ? ` after "${b.kicker}"` : ""}`).join(", ");
+        if (phrases.length !== here.length) wrong.push(`${skill} ${head} ${cells[1]}: the look builds ${here.length} phrases there (${keys}); the example says ${phrases.length}`);
+        for (const [lead, key, mark] of phrases) {
+          const hit = here.find((b) => (b.items ?? []).some((i) => i.key && bareWord(i.text) === bareWord(key!)));
+          typed++;
+          if (!hit) wrong.push(`${skill} ${head} ${cells[1]}: no phrase of type with "${key}" in the serif (${keys})`);
+          else if (hit.value !== (mark ? MARK[mark] : "plain") || (hit.kicker ?? "") !== (lead ?? "")) wrong.push(`${skill} ${head} ${cells[1]}: the look marks "${key}" ${hit.value} with lead-in "${hit.kicker ?? ""}"; the example says ${mark ?? "plain"} with "${lead ?? ""}"`);
+        }
+        continue;
+      }
+      const m = /^(title|word|label|search bar|counter|chart|stack|versus|crowd|page|end page)\s*(?=$|:)/.exec(cells[4]!);
+      said.push(m ? m[1]! : `? ${cells[4]}`);
+      // What the row quotes is what the look does: the word a title circles, the type's highlighted word under a label,
+      // the words a stack's or comparison's cards land on (within a quarter second), else words the graphic shows.
+      const b = shown[said.length - 1];
+      if (!m || !b || b.kind === "say" || NAMES[b.kind] !== m[1]) continue;
+      for (const [, q] of cells[4]!.matchAll(/"([^"]+)"/g)) {
+        quoted++;
+        const at = `${skill} ${head} ${cells[1]}: "${q}"`;
+        if (m[1] === "title") {
+          const key = b.items?.find((i) => i.key)?.text ?? "";
+          if (bareWord(key) !== bareWord(q!)) wrong.push(`${at}: the title circles "${key}"`);
+        } else if (m[1] === "label") {
+          const under = beats.filter((s) => s.kind === "say" && s.start < b.end && s.end > b.start);
+          if (!under.some((s) => s.value === "highlight" && (s.items ?? []).some((i) => i.key && bareWord(i.text) === bareWord(q!)))) wrong.push(`${at}: the type under the label marks ${under.map((s) => `"${s.items?.find((i) => i.key)?.text}" ${s.value}`).join(", ") || "nothing"}`);
+        } else if (m[1] === "stack" || m[1] === "versus") {
+          const when = (talked.words ?? []).filter((w) => bareWord(w.text) === bareWord(q!) && w.start >= b.start - 1 && w.start < b.end).map((w) => w.start);
+          if (!(b.items ?? []).some((i) => when.some((t) => i.at >= t - 0.01 && i.at - t < 0.25))) wrong.push(`${at}: no card lands on it (${(b.items ?? []).map((i) => `${i.text} at ${i.at.toFixed(2)}`).join(", ")})`);
+        } else {
+          const shows = [b.text, b.value, b.kicker, b.tail, ...(b.items ?? []).map((i) => i.text)].filter(Boolean).join(" ").toLowerCase();
+          if (!shows.includes(q!.toLowerCase())) wrong.push(`${at}: the ${m[1]} shows "${shows}"`);
+        }
+      }
+    }
+    drawings += said.length;
+    if (said.length < 6 || drawn.join(" | ") !== said.join(" | ")) wrong.push(`${skill} ${head} the look draws ${drawn.join(" | ")}; the example says ${said.join(" | ")}`);
+    const gave = x.graphics.map(given);
+    const i = gave.findIndex((y, j) => added[j] !== y);
+    if (i >= 0 || added.length !== gave.length) wrong.push(`${skill} ${head}: its Add column ${added[i] ?? `has ${added.length} graphics`}, the test gives the look ${gave[i] ?? `${gave.length}`}`);
+  }
+  assert(!wrong.length, wrong.join("\n"));
+  const says = designBeats(talk(examples[0]![2]), "notebook").filter((b) => b.kind === "say").length;
+  const off = designBeats(talk(examples[0]![2], false), "notebook").filter((b) => b.kind === "say").length;
+  assert(says >= 3 && off === 0, `type with captions on: ${says}, off: ${off}`);
+  return `${examples.length} examples, ${drawings} drawings and ${typed} lines of type as the look draws them (${quoted} quoted details right, every Add as tested); ${says} phrases of type, none with captions off`;
 });
 
 await test("captions.translate", () => {

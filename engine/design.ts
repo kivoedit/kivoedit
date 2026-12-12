@@ -5,6 +5,7 @@ import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
 import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types";
 import { POSTER_SAYS, posterBeats, posterScenes, posterSfx } from "./looks/poster";
+import { notebookBeats, notebookFrame, notebookSfx, type NotebookPage } from "./looks/notebook";
 
 /**
  * Designed looks: motion-graphics templates (our own HTML + CSS, drawn by Chrome: engine/design-page.ts) layered
@@ -96,6 +97,11 @@ export interface DesignInfo {
    * to the chest (0.085 when unset). Poster's letterbox bar takes the top of that room, so it asks for more.
    */
   room?: number;
+  /**
+   * The footage in cards on the look's page (Notebook): nobody is cut out; the picture goes in a tilted rounded card
+   * over the set, moving as the beats say (engine/looks/notebook.ts notebookCards, look.ts cardGraph).
+   */
+  cards?: boolean;
 }
 
 const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"];
@@ -114,6 +120,7 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
   collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
   poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, live: false, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH, room: 0.125 },
+  notebook: { label: "Notebook", blurb: "You in tilted cards on a paper page, big type built word by word, marks drawn by hand", caption: "boxed", matte: "moments", handles: ALL, variants: 2, live: false, says: true, set: true, cards: true },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -126,8 +133,9 @@ export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
 /**
  * What a beat draws. Chrome adds: say (its captions, a few words at a time), scene (a full-screen cutaway), crowd,
  * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front).
+ * Notebook adds search (a search bar typing a question) and versus (two cards side by side).
  */
-export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo";
+export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo" | "search" | "versus";
 export type Slot = "top" | "chest" | "left" | "right" | "side" | "behind";
 
 export interface Beat {
@@ -156,6 +164,8 @@ export interface Beat {
   /** Chrome scene: the small line over its headline (`text`), and the one under it. */
   kicker?: string;
   tail?: string;
+  /** Notebook: the page while it's up (where the footage card is, the room the type has, what the card shows). */
+  page?: NotebookPage;
 }
 
 export interface Scene {
@@ -746,6 +756,7 @@ function chromeBeats(edl: EDL): Beat[] {
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "chrome") return chromeBeats(edl);
   if (look === "poster") return posterBeats(edl);
+  if (look === "notebook") return notebookBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -992,6 +1003,7 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
     return { ...b, scene, variant: scenes[scene]?.variant ?? 0, ...(heads.length ? { head: during(b) } : {}) };
   });
   if (look === "headline") beats = headlineLeads(beats);
+  if (look === "notebook") beats = notebookFrame(edl, beats, h, heads);
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
   // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows. So does Poster, in its own.
@@ -1050,6 +1062,7 @@ export const SLAM_LAND = 0.13;
  */
 export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"): SfxEvent[] {
   if (look === "poster") return posterSfx(beats, scenes);
+  if (look === "notebook") return notebookSfx(beats, scenes);
   const ev: SfxEvent[] = [];
   const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
@@ -1171,6 +1184,8 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
   ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (retro )?posters?( look| style| edit)?\b/],
   ["poster", /\bposters? (look|style|edit|template|design|backgrounds?|backdrops?)\b|\b(retro|80s|1980s|eighties) posters?\b|\bretro (look|edit)\b|\b(make it|turn it into) (a |the )?poster\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? notebook( look| style| page)?\b/],
+  ["notebook", /\bnotebook\b|\b(me|footage|video|clips?) in (little |small )?cards\b|\bcards on (a |the )?(paper|page)\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();

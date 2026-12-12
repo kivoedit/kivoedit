@@ -428,7 +428,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   let picInputs = n;
   const lookInputs = look
     ? {
-        matte: (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`),
+        matte: look.matte ? (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`) : undefined,
         layers: look.layers.map((l) => (picArgs.push(...layerInputArgs(l, dir)), { ...l, label: `[${picInputs++}:v]` })),
       }
     : null;
@@ -461,7 +461,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   picture.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
   let pic = "[graded]";
   if (look && lookInputs) {
-    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, hide: look.hide, finish: look.finish, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    const lk = lookGraph({ video: pic, matte: lookInputs.matte, cards: look.cards, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, hide: look.hide, finish: look.finish, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     picture.push(...lk.graph);
     pic = lk.out;
     // Slam word: the picture jolts as each word lands (text drawn after stays steady).
@@ -559,7 +559,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   // version that keeps it (new captions, text, graphics, emojis, music or sound) starts from that file, about half the
   // pass, instead of compositing it all again. It's named by everything it's made from, so only files the cache names
   // by their content may go into it (a shot left out of the cache, say, means the picture isn't kept).
-  const picFiles = [...segFiles, ...(look ? [look.matte, ...look.layers.map((l) => l.file)] : []), ...(cutfx ? [cutfx.matte] : []), ...cutaways.map((c) => c.file)];
+  const picFiles = [...segFiles, ...(look ? [...(look.matte ? [look.matte] : []), ...look.layers.map((l) => l.file)] : []), ...(cutfx ? [cutfx.matte] : []), ...cutaways.map((c) => c.file)];
   // About 4.4 MB a second at 1080x1920 (130 MB for 30 s): one that would take over a quarter of all projects' render
   // caches (RENDER_CACHE_GB, lib/retention.ts) isn't kept, it would push out everything else.
   const pictureBytes = T * 4.4e6 * ((edl.width * edl.height) / (1080 * 1920));

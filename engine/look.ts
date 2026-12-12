@@ -11,6 +11,7 @@ import { headLock, type HeadLock } from "./head-lock";
 import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { renderLayers, type LayerJob } from "./html-layer";
+import { notebookCards, type CardShot } from "./looks/notebook";
 import { cleanMatte, frameSelect, matteAvailable, MatteMemo, matteSize, personAlpha, personMatte, type HeadBox, type Matte } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { Shares, stepTimer, type Report } from "./steps";
@@ -53,7 +54,10 @@ export interface LookLayer {
 
 export interface PreparedLook {
   look: Design;
-  matte: string;
+  /** The person's cut-out; null for a look whose footage sits in a card (nobody is cut out). */
+  matte: string | null;
+  /** The footage in a card (DESIGN_INFO.cards): how it moves, for lookGraph (null when it never shows). */
+  cards?: CardShot | null;
   layers: LookLayer[];
   /** Graphics the look drew itself (left out of the caption layer). */
   handled: Set<Graphic["type"]>;
@@ -438,7 +442,10 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   const hit = await fromCache(cache.dir, [`${matteName}.json`, `${matteName}.mkv`]);
   const saved = hit ? await readCachedJson<Matte>(hit[0]!) : null;
   const cached = hit && saved ? { ...saved, file: hit[1]! } : null;
-  const matteP: Promise<Matte> = cached
+  // A look whose footage sits in a card cuts nobody out.
+  const matteP: Promise<Matte | null> = info.cards
+    ? Promise.resolve(null)
+    : cached
     ? Promise.resolve(cached)
     : t("matte", async (tick) => {
         const memo = await openMemo(memoName, matteOpts.side, Boolean(matteOpts.clean));
@@ -506,12 +513,12 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
       found.set(d.name, { file, y });
     }),
   );
-  if (matte.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
+  if (matte && matte.coverage < 0.3) throw new Error("no person in most of the frames, so the look was left off");
 
   // 5. Headline's camera, locked to the head in every frame of the cut-out. The words were laid out around where the
   //    head usually is (the probe's median head, at the zoom's size): the lock holds it there.
   let lock: HeadLock | undefined;
-  if (info.lock && probe.head) {
+  if (info.lock && probe.head && matte) {
     const at = Date.now();
     lock = headLock(await matteHeads(matte, dir), { fps: matte.fps, width: edl.width, height: edl.height, zoom: info.lock.zoom, head: probe.head, cuts });
     timings.lock = Date.now() - at;
@@ -559,7 +566,8 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   }
   return {
     look,
-    matte: matte.file,
+    matte: matte?.file ?? null,
+    ...(info.cards ? { cards: notebookCards(edl, plan.beats, plan.head, probe.heads ?? []) } : {}),
     layers,
     handled: new Set(info.handles),
     sfx: designSfx(plan.beats, scenes, look),
@@ -604,7 +612,9 @@ const frameRate = (fps: number) => (Number.isInteger(fps) ? String(fps) : `${Mat
  */
 export function lookGraph(o: {
   video: string;
-  matte: string;
+  matte?: string;
+  /** The footage in a card on the sets (Notebook): no cut-out; cardGraph places the picture (null: it never shows). */
+  cards?: CardShot | null;
   layers: Array<LookLayer & { label: string }>;
   person?: { shadow?: boolean; outline?: boolean };
   bgGrade?: string;
@@ -642,18 +652,21 @@ export function lookGraph(o: {
 
   // The person, and the background: the edit itself (graded down for looks that glow), unless sets replace it. With the
   // camera locked to the head, the background is the person's picture (below) with the cut-out dropped.
-  if (lock?.pad) g.push(`${o.video}format=yuv420p[lk_fg]`);
+  // The footage in a card: the picture goes in the card, laid on the sets where the person would be (cardGraph).
+  const card = o.cards !== undefined ? (o.cards ? cardGraph(o.video, o.cards, { width: W, height: H, fps, duration: D, held }) : null) : undefined;
+  if (card !== undefined) g.push(...(card ? card.graph : [`${o.video}nullsink`]), ...(sets.length ? [] : [`color=c=0xF3EDE2:s=${W}x${H}:r=${frameRate(fps)}:d=${n3(D)},format=yuv420p[lk_bg]`]));
+  else if (lock?.pad) g.push(`${o.video}format=yuv420p[lk_fg]`);
   else if (lock || sets.length) g.push(`${o.video}format=yuva420p[lk_fg]`);
   else if (o.bgGrade) g.push(`${o.video}split=2[lk_bg0][lk_fg0]`, `[lk_bg0]${o.bgGrade}[lk_bg]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   else g.push(`${o.video}split=2[lk_bg][lk_fg0]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   // The matte, split for the shadow and the outline (cut from it at its own small size, which is cheap).
   const ownShadow = Boolean(person.shadow && !person.outline);
   const extra = (ownShadow ? 1 : 0) + (person.outline ? 1 : 0);
-  g.push(`${o.matte}format=gray${extra ? `,split=${extra + 1}[lk_m0]${ownShadow ? "[lk_m1]" : ""}${person.outline ? "[lk_m2]" : ""}` : "[lk_m0]"}`);
+  if (card === undefined) g.push(`${o.matte}format=gray${extra ? `,split=${extra + 1}[lk_m0]${ownShadow ? "[lk_m1]" : ""}${person.outline ? "[lk_m2]" : ""}` : "[lk_m0]"}`);
   // Feathered, scaled up, then tightened so no rim of the old background shows (firmer for a person on a new
   // background). Tightened after scaling: the curve follows the smooth upscaled edge instead of the matte's pixels.
   const tighten = o.always ? "lut=y='clip((val-46)*1.3,0,255)'" : "lut=y='clip((val-28)*1.14,0,255)'";
-  g.push(`[lk_m0]gblur=sigma=${o.always ? 0.7 : 0.6},scale=${W}:${H}:flags=bicubic,${tighten},fps=${fps}[lk_m]`);
+  if (card === undefined) g.push(`[lk_m0]gblur=sigma=${o.always ? 0.7 : 0.6},scale=${W}:${H}:flags=bicubic,${tighten},fps=${fps}[lk_m]`);
   if (lock) {
     // The cut-out goes into the picture's alpha first, so the crop that follows the head moves both as one. The alpha
     // is pinned before the split: a split hands every branch one format, and the background's (no alpha) would win,
@@ -697,7 +710,7 @@ export function lookGraph(o: {
         `[lk_bg1][lk_fade]overlay=x=${quote(`-(${lock.x})*${sx.toFixed(5)}`)}:y=${quote(`(${P}-(${lock.y}))*${sy.toFixed(5)}-${lip}`)}:eval=frame${o.bgGrade ? `,${o.bgGrade}` : ""}[lk_bg]`,
       );
     }
-  } else g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
+  } else if (card === undefined) g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
 
   let base = "[lk_bg]";
   if (sets.length) {
@@ -766,7 +779,9 @@ export function lookGraph(o: {
     g.push(place(l, `lk_b${i}`), `${base}[lk_b${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_bb${i}]`);
     base = `[lk_bb${i}]`;
   });
-  g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass${personOn}[lk_comp]`);
+  if (card) g.push(`${base}[lk_card]overlay=x=${quote(card.x)}:y=${quote(card.y)}:eval=frame:format=auto:eof_action=pass${card.enable ? `:enable=${quote(card.enable)}` : ""}[lk_comp]`);
+  else if (card === null) g.push(`${base}null[lk_comp]`);
+  else g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass${personOn}[lk_comp]`);
   let out = "[lk_comp]";
   front.forEach((l, i) => {
     g.push(place(l, `lk_f${i}`), `${out}[lk_f${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_ff${i}]`);
@@ -778,6 +793,51 @@ export function lookGraph(o: {
   }
   return { graph: g, out };
 }
+
+/**
+ * The footage in a card (Notebook): the window of the picture the card shows (moved at each cut, to where the head
+ * is), scaled to the card, its corners rounded and a soft shadow put under it (each drawn once, as one frame, and
+ * held), then turned by its tilt and faded out while it's off the page. Every move is an expression of t, so the
+ * card glides between layouts in the same pass. Returns the graph (ending in [lk_card]) and where to lay it on the
+ * page (overlay x and y), and when it shows (overlay enable: nothing is blended while it's away).
+ */
+export function cardGraph(video: string, c: CardShot, o: { width: number; height: number; fps: number; duration: number; held: string }): { graph: string[]; x: string; y: string; enable: string } {
+  const even = (v: number) => Math.ceil(v / 2) * 2;
+  const { w, h, radius: R } = c;
+  const P = even(c.shadow.pad);
+  const PW = w + 2 * P;
+  const PH = h + 2 * P;
+  const m = c.maxAngle;
+  const RW = even(PW * Math.cos(m) + PH * Math.sin(m) + 2);
+  const RH = even(PW * Math.sin(m) + PH * Math.cos(m) + 2);
+  // A rounded rectangle's alpha, edges smoothed over a pixel: its centre (cx, cy), half its size less half a pixel.
+  const round = (cx: number, cy: number, hw: number, hh: number) =>
+    quote(`255*clip(${R}+0.5-hypot(max(0,abs(X-${n3(cx)})-${n3(hw - R)}),max(0,abs(Y-${n3(cy)})-${n3(hh - R)})),0,1)`);
+  const D = o.duration;
+  const fades = c.away.flatMap((a) => {
+    const back = Number.isFinite(a.back) ? a.back : null;
+    const out = a.out >= 0 ? [`fade=t=out:st=${n3(a.out)}:d=${FADE.out}:alpha=1:enable=${quote(`between(t,${n3(a.out)},${n3(back ?? D + 2)})`)}`] : [];
+    const inn = back !== null ? [`fade=t=in:st=${n3(back)}:d=${FADE.in}:alpha=1:enable=${quote(`between(t,${n3(a.out >= 0 ? back : -1)},${n3(back + FADE.in)})`)}`] : [];
+    return [...out, ...inn];
+  });
+  // Nothing to blend while it's away.
+  const enable = c.away
+    .map((a) => [a.out >= 0 ? a.out + FADE.out + 0.02 : -1, Number.isFinite(a.back) ? a.back - 0.02 : D + 2] as const)
+    .filter(([a, b]) => b > a)
+    .map(([a, b]) => `not(between(t,${n3(a)},${n3(b)}))`)
+    .join("*");
+  const graph = [
+    `${video}crop=w=${c.crop.w}:h=${c.crop.h}:x=${quote(c.crop.x)}:y=${quote(c.crop.y)}:exact=1,scale=${w}:${h}:flags=bicubic,format=yuva420p[lk_cv]`,
+    `color=c=black:s=${w}x${h}:r=1:d=1,format=gray,geq=lum=${round((w - 1) / 2, (h - 1) / 2, (w - 1) / 2, (h - 1) / 2)}[lk_cm]`,
+    `[lk_cv][lk_cm]alphamerge,pad=${PW}:${PH}:${P}:${P}:color=black@0[lk_cp]`,
+    `color=c=black:s=${PW}x${PH}:r=1:d=1,format=gray,geq=lum=${round((PW - 1) / 2, (PH - 1) / 2 + c.shadow.y, (w - 1) / 2, (h - 1) / 2)},gblur=sigma=${c.shadow.blur}[lk_csa]`,
+    `color=c=0x3A2A1A:s=${PW}x${PH}:r=1:d=1,format=rgba[lk_csc]`,
+    `[lk_csc][lk_csa]alphamerge,colorchannelmixer=aa=${c.shadow.alpha},format=yuva420p,${o.held},trim=duration=${n3(D + 1)}[lk_csh]`,
+    `[lk_csh][lk_cp]overlay=0:0:format=auto:shortest=1,format=yuva420p,rotate=a=${quote(c.angle)}:ow=${RW}:oh=${RH}:c=black@0:bilinear=1${fades.length ? `,${fades.join(",")}` : ""}[lk_card]`,
+  ];
+  return { graph, x: `${c.x}-${RW / 2}`, y: `${c.y}-${RH / 2}`, enable };
+}
+const FADE = { out: 0.3, in: 0.35 };
 
 /**
  * Slam word's camera jolt: a quick push-in that settles at each landing, as a zoom expression of `t` (1 = no zoom;
