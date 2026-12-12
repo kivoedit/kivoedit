@@ -1189,8 +1189,11 @@ window.__frame = function (t) {
 };
 `;
 
-/** Bundled fonts each look uses (the Devanagari face backs every family up, for Hindi text). */
-const FACES: Array<[family: string, file: string, weight: number | string]> = [
+/**
+ * Bundled fonts each look uses (the Devanagari face backs every family up, for Hindi text). A face asked for in
+ * italic that has no italic file (a script) is also declared italic, so the browser never slants it.
+ */
+const FACES: Array<[family: string, file: string, weight: number | string, style?: "italic"]> = [
   ["Anton", "Anton-Regular.ttf", 400],
   ["Inter", "Inter-Variable.ttf", "100 900"],
   ["Poppins", "Poppins-SemiBold.ttf", 600],
@@ -1201,11 +1204,17 @@ const FACES: Array<[family: string, file: string, weight: number | string]> = [
   ["Archivo Black", "ArchivoBlack-Regular.ttf", 400],
   ["Titan One", "TitanOne-Regular.ttf", 400],
   ["Bebas Neue", "BebasNeue-Regular.ttf", 400],
+  // The looks' italic serif (Chrome, Gilded, Pulse, Glass, Velvet, Notebook, Poster, Archive), script and display serif.
+  ["Instrument Serif", "InstrumentSerif-Regular.ttf", 400],
+  ["Instrument Serif", "InstrumentSerif-Italic.ttf", 400, "italic"],
+  ["Great Vibes", "GreatVibes-Regular.ttf", 400],
+  ["Great Vibes", "GreatVibes-Regular.ttf", 400, "italic"],
+  // One weight: asked for bold, it stays itself instead of a smeared fake bold.
+  ["DM Serif Display", "DMSerifDisplay-Regular.ttf", "400 900"],
 ];
 const LOOK_FAMILIES: Record<string, string[]> = {
   headline: ["Anton", "Inter"],
-  // Its italic serif is the system's (Noto Serif in the image, Georgia on Windows): no bundled face.
-  chrome: ["Anton", "Inter"],
+  chrome: ["Anton", "Inter", "Instrument Serif"],
   depth: ["Anton"],
   slam: ["Anton"],
   gold: ["Anton"],
@@ -1224,7 +1233,7 @@ const LOOK_FAMILIES: Record<string, string[]> = {
 export function designPage(fontUrl: (file: string) => string, look?: string): string {
   const families = look && LOOK_FAMILIES[look] ? new Set(LOOK_FAMILIES[look]) : null;
   const faces = FACES.filter(([family]) => !families || families.has(family))
-    .map(([family, file, weight]) => `@font-face{font-family:'${family}';src:url('${fontUrl(file)}');font-weight:${weight};font-display:block}`)
+    .map(([family, file, weight, style]) => `@font-face{font-family:'${family}';src:url('${fontUrl(file)}');font-weight:${weight};${style ? `font-style:${style};` : ""}font-display:block}`)
     .join("\n");
   const deva = `@font-face{font-family:'Noto Sans Devanagari';src:url('${fontUrl("NotoSansDevanagari-Variable.ttf")}');font-weight:100 900;font-display:block;unicode-range:U+0900-097F,U+1CD0-1CFF,U+200C-200D,U+20B9,U+25CC,U+A830-A839,U+A8E0-A8FF}`;
   return `<!doctype html><html><head><meta charset="utf-8"><style>
