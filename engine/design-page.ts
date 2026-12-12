@@ -12,6 +12,8 @@
  */
 
 import { CHROME_CSS, CHROME_JS } from "./looks/chrome-page";
+import { GILDED_CSS, GILDED_JS } from "./looks/gilded-page";
+import { VELVET_CSS, VELVET_JS } from "./looks/velvet-page";
 
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
@@ -394,6 +396,8 @@ function build(b) {
   var L = D.look;
   if (L === "headline") return b.kind === "echo" ? headlineEcho(b) : headline(b);
   if (L === "chrome") return chrome(b);
+  if (L === "gilded") return gilded(b);
+  if (L === "velvet") return velvet(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -1148,9 +1152,13 @@ window.__init = function (data) {
   document.body.style.width = D.W + "px"; document.body.style.height = D.H + "px";
   U = Math.min(D.W, D.H) / 1080;
   G.head = headGeo();
+  if (D.part === "set" && D.look === "velvet") return vvSet();
   if (D.part === "set") return buildSet();
   if (D.part === "loop" || D.part === "glow") return buildLoop();
+  if (D.part === "shade" && D.look === "gilded") return gdShade();
   if (D.part === "shade") return buildShade();
+  if (D.part === "backdrop" && D.look === "gilded") return gdBackdrop();
+  if (D.part === "backdrop" && D.look === "velvet") return vvBackdrop();
   if (D.part === "backdrop") return crBackdrop(root, D.variant % 2 === 1, true);
   var shade = D.shade ? shadeEl(D.head) : null;
   (D.beats || []).forEach(function (b) { var f = build(b); if (f) items.push(f); });
@@ -1214,6 +1222,9 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   explainer: ["Permanent Marker", "Poppins"],
   ribbon: ["Archivo Black"],
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
+  // Their italic serif (and Velvet's script, which falls back to it) is the system's, like Chrome's.
+  gilded: ["Bebas Neue", "Inter"],
+  velvet: ["Poppins", "Inter"],
 };
 
 /**
@@ -1232,6 +1243,10 @@ ${faces}
 ${deva}
 ${CSS}
 ${CHROME_CSS}
+${GILDED_CSS}
+${VELVET_CSS}
 </style></head><body><div id="root"></div><script>${JS}
-${CHROME_JS}</script></body></html>`;
+${CHROME_JS}
+${GILDED_JS}
+${VELVET_JS}</script></body></html>`;
 }

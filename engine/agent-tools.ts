@@ -109,7 +109,7 @@ const TEXT_INDEX = int("The text graphic's number, as last listed.");
 const REPLY = str("Your message to the creator: one or two friendly sentences in plain words saying what you changed, or why you didn't.");
 const VARIANT = oneOf(
   GRAPHIC_VARIANTS,
-  'How the look draws it, in looks that offer more than one way (the style skill lists them): scene = a full-screen cutaway with the text as a headline, chip = a small glass card, crowd = a group of people with one lit up, steps = a step slider through the items, chart = a line rising to the value (falling when it starts with "-"). Leave it out elsewhere.',
+  'How the look draws it, in looks that offer more than one way (the style skill lists them): scene = a full-screen cutaway with the text as a headline, chip = a small glass card, crowd = a group of people with one lit up, steps = a step slider through the items, chart = a line rising to the value (falling when it starts with "-"), page = a 3D app page flying over the screen with the text as its headline, phone = a glass phone card behind the speaker with the text on it, orb = a gold orb with the items orbiting it as they are said. Leave it out elsewhere.',
 );
 const GRAPHICS_GUIDE =
   "hook: a big title, at the start (the first 2 to 3 seconds). callout: a short label pointing something out. number: a figure that counts up when it's said (value), with a label (text). list: a title (text) and 1 to 5 items that build one by one. emphasis: one impact word or short phrase, big. cta: a call to action at the end (follow, comment, link in bio). progress: a thin bar along the whole video (its times are ignored). The hook owns the opening, and only one number, list or emphasis shows at a time.";

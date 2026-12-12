@@ -28,6 +28,8 @@ import { claudeCost, jsonOnly, strictSchema } from "../engine/claude";
 import { AgentStopped, runAgent, type AgentLimits, type Message as AgentMessage, type Tool as AgentTool } from "../engine/agent";
 import { AiEditor } from "../engine/agent-tools";
 import { fillBeats } from "../engine/beats";
+import { gildedWay, type GildedWay } from "../engine/looks/gilded";
+import { velvetWay, type VelvetWay } from "../engine/looks/velvet";
 import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SCENE_FROM, SLAM_LAND, type Beat, type BeatKind, type ChromeWay, type Design, type DesignData } from "../engine/design";
 import { allSkills, findSkill } from "../engine/editor-skills";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
@@ -1629,6 +1631,8 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   explainer: ["heading", "card", "number", "list"],
   ribbon: ["title", "chip", "number", "list"],
   collage: ["heading", "card", "number", "list"],
+  gilded: ["big", "say", "chip", "list"],
+  velvet: ["phone", "big", "say", "chip", "orb"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -1676,8 +1680,8 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     assert(info.matte === "moments" && plan.beats.every((b) => (b.kind === "big" && b.z === "behind") || b.kind === "echo"), "a word look puts giant words behind the person, cut out only then");
     const ranges = matteRanges(plan.beats);
     assert(plan.beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
-  } else if (look === "chrome") {
-    // Chrome cuts the person out only for its chrome words, the one thing behind them.
+  } else if (look === "chrome" || look === "gilded") {
+    // Chrome (and Gilded) cut the person out only for their words, the one thing behind them.
     const ranges = matteRanges(plan.beats);
     const behind = plan.beats.filter((b) => b.z === "behind");
     assert(info.matte === "moments" && behind.length > 0 && behind.every((b) => b.kind === "big" && ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every chrome word");
@@ -1694,7 +1698,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const tight = designData(talk, look, CLOSE_UP);
   assert(!overlapping(front(tight.beats)), "two beats in front of the person overlap on a close-up");
   // Chrome's words stay behind the head however close the shot (it covers their lower part), like the word looks'.
-  if (look === "chrome") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
+  if (look === "chrome" || look === "gilded" || look === "velvet") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
   else if (!info.word) {
     assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
     // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
@@ -1719,12 +1723,14 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
   const { drawings, beats: parts, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   // Chrome draws one beat of each kind it makes (its words, captions, chips, charts, steps); the other looks their first.
-  const firsts = look === "chrome" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
+  const firsts = look === "chrome" || look === "gilded" || look === "velvet" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
   const beatsDrawn = firsts.flatMap((p) => drawings.find((d) => d.name === p.name) ?? []);
-  const scene = ["look-set-", "look-loop-", "look-glow-"].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
-  assert(beatsDrawn.length && (info.word || look === "chrome" || scene.length), "nothing to draw");
+  // Gilded and Velvet also draw their full-screen backdrop (a still) and Gilded its dusk (the shade, a second of it).
+  const extra = look === "gilded" || look === "velvet" ? ["look-backdrop-", "look-shade-"] : [];
+  const scene = ["look-set-", "look-loop-", "look-glow-", ...extra].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
+  assert(beatsDrawn.length && (info.word || look === "chrome" || look === "gilded" || scene.length), "nothing to draw");
   assert(glows.length === (info.glow ? loops.length : 0), `${glows.length} glows for ${loops.length} loops`);
-  const picked: LayerJob[] = [...beatsDrawn, ...scene].map((d, i) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${i}-${d.name.slice(5, 9)}.${d.ext}`) }));
+  const picked: LayerJob[] = [...beatsDrawn, ...scene].map((d, i) => ({ ...d.job, ...(d.ext === "mov" && (d.name.startsWith("look-loop-") || d.name.startsWith("look-shade-")) ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${i}-${d.name.slice(5, 9)}.${d.ext}`) }));
   const stats = await renderLayers(picked);
   picked.forEach((j, i) => {
     assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);
@@ -2052,6 +2058,138 @@ await test("looks.studio", () => lookCheck("studio"));
 await test("looks.explainer", () => lookCheck("explainer"));
 await test("looks.ribbon", () => lookCheck("ribbon"));
 await test("looks.collage", () => lookCheck("collage"));
+await test("looks.gilded", () => lookCheck("gilded"));
+// What Gilded draws for each graphic type and variant (its style skill says the same), and its full-screen beats (scenes
+// and page fly-overs): never in the first 1.5 s, nothing behind the person or in its captions under them, each on a
+// still backdrop; the dusk over its words drawn once for the edit.
+await test("looks.gilded-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, GildedWay | null]> = [
+    ["a hook", g("hook"), "word"],
+    ["an emphasis", g("emphasis", undefined, { text: "energy" }), "word"],
+    ["a number (its figure counts up on a dial)", g("number", undefined, { text: "into savings", value: "20%" }), "word"],
+    ["a callout", g("callout"), "chip"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "cards"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "chip"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "scene"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["an emphasis asked for as a scene", g("emphasis", "scene"), "scene"],
+    ["a hook asked for as a page", g("hook", "page", { text: "The app I use every day" }), "page"],
+    ["a callout asked for as a phone (Velvet's)", g("callout", "phone"), "page"],
+    ["a number asked for as a chart", g("number", "chart", { text: "into savings", value: "20%" }), "chart"],
+    ["a callout asked for as a crowd", g("callout", "crowd", { text: "Most people do this" }), "crowd"],
+    ["a callout asked for as steps", g("callout", "steps", { text: "Write one sentence, do one push up, start" }), "cards"],
+    ["a list asked for as an orb (Velvet's)", g("list", "orb", { items: ["Light", "Water"] }), "cards"],
+    ["steps with one thing in them", g("callout", "steps", { text: "Lesson learned" }), "chip"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => gildedWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${gildedWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = gildedWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew", variant: "scene" },
+      { type: "number", start: 4, end: 6, text: "minutes a day", value: "10", variant: "chart" },
+      { type: "callout", start: 6.6, end: 9.5, text: "The app I use", variant: "page", items: ["Plan the day", "Track sleep"] },
+      { type: "emphasis", start: 10.5, end: 12.5, text: "Sleep early", variant: "scene" },
+      { type: "list", start: 13, end: 16, text: "Do this", items: ["Light", "Water", "Walk"] },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "gilded", MEDIUM_SHOT);
+  const full = plan.beats.filter((b) => b.kind === "scene" || b.kind === "page");
+  assert(full.length === 4 && full.every((b) => b.start >= SCENE_FROM - 1e-9), `four full-screen beats, none before ${SCENE_FROM} s: ${full.map((b) => `${b.kind} "${b.text}" at ${b.start}`).join(", ")}`);
+  assert(full[0]!.start === SCENE_FROM, `the hook's scene should wait until ${SCENE_FROM} s (at ${full[0]!.start})`);
+  const page = full.find((b) => b.kind === "page");
+  assert(page && page.items?.length === 2 && page.items.every((it) => it.at >= page.start && it.at < page.end), `the page should list its two rows as they're said: ${JSON.stringify(page?.items)}`);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(["chart", "list", "say", "big", "page", "scene"].every((k) => kinds.has(k as BeatKind)), `made ${[...kinds].join(", ")}`);
+  const under = plan.beats.filter((b) => (b.kind === "big" || b.kind === "say") && full.some((sc) => b.start < sc.end + BEAT_TAIL - 1e-6 && b.end > sc.start + 1e-6));
+  assert(!under.length, `under a full-screen beat: ${under.map((b) => `${b.kind} "${b.text}" ${b.start}-${b.end}`).join(", ")}`);
+  const translated = designData({ ...asked, captions: { ...asked.captions, language: "es" } }, "gilded", MEDIUM_SHOT);
+  assert(!translated.beats.some((b) => b.kind === "say"), "Gilded should leave a translation's captions to the caption track");
+  // The closing word rains confetti when nothing else closes the edit; the end card does it itself.
+  const closing = designBeats({ ...talk, graphics: [] }, "gilded").filter((b) => b.kind === "big");
+  assert(closing[closing.length - 1]?.icon === "sparkles" && !plan.beats.some((b) => b.kind === "big" && b.icon), "the closing word (and only it) should rain confetti, and none under an end card");
+  const { drawings } = lookDrawings(designData({ ...asked, width: 540, height: 960 }, "gilded", MEDIUM_SHOT), "gilded", { width: 540, height: 960, fps: 10 });
+  const backdrops = drawings.filter((d) => d.name.startsWith("look-backdrop-"));
+  assert(backdrops.length >= 1 && backdrops.length <= 2 && backdrops.every((d) => d.ext === "png" && d.job.still), `${backdrops.length} backdrops`);
+  assert(drawings.filter((d) => d.name.startsWith("look-shade-")).length === 1, "the dusk over the words should be one drawing for the edit");
+  return `${ways.length} ways right; ${full.length} full-screen beats from ${full[0]!.start} s with nothing under them; ${backdrops.length} still backdrop${backdrops.length === 1 ? "" : "s"}`;
+});
+await test("looks.velvet", () => lookCheck("velvet"));
+// What Velvet draws for each graphic type and variant (its style skill says the same); its opening phone card and closing
+// heavy word when the edit marks none; its full-screen beats (scenes, trend lines, the orb): never in the first 1.5 s,
+// nothing behind the person or in its captions under them, each on a still backdrop; its studio a still per colour.
+await test("looks.velvet-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, VelvetWay | null]> = [
+    ["a hook", g("hook"), "phone"],
+    ["an emphasis", g("emphasis", undefined, { text: "startup" }), "word"],
+    ["a callout", g("callout"), "chip"],
+    ["a number", g("number", undefined, { text: "into savings", value: "20%" }), "chip"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "orb"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "chip"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "scene"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["an emphasis asked for as a scene", g("emphasis", "scene"), "scene"],
+    ["a callout asked for as a phone", g("callout", "phone"), "phone"],
+    ["a hook asked for as a page (Gilded's)", g("hook", "page"), "phone"],
+    ["a number asked for as a chart", g("number", "chart", { text: "views", value: "-40%" }), "trend"],
+    ["a callout asked for as a crowd", g("callout", "crowd", { text: "Most people do this" }), "crowd"],
+    ["a callout asked for as an orb", g("callout", "orb", { text: "Write one sentence, do one push up, start" }), "orb"],
+    ["a list asked for as steps (Chrome's)", g("list", "steps", { items: ["Light", "Water"] }), "orb"],
+    ["an orb with one thing in it", g("callout", "orb", { text: "Lesson learned" }), "chip"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => velvetWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${velvetWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = velvetWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  // With nothing marked: the opening line on the phone card, a heavy word where nothing is behind the head for 8 s, and
+  // one on the last line to close.
+  const bare = designBeats({ ...talk, graphics: [] }, "velvet").filter((b) => b.z === "behind");
+  assert(bare[0]?.kind === "phone" && bare[0].start < 0.5 && bare.slice(1).every((b) => b.kind === "big") && bare.length >= 3, `behind the head with nothing marked: ${bare.map((b) => `${b.kind} "${b.text}" at ${b.start.toFixed(1)}`).join(", ")}`);
+  assert(bare[bare.length - 1]!.end >= talk.duration - 1, "the last line should get a heavy word to close");
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
+      { type: "number", start: 4, end: 6.5, text: "views", value: "-40%", variant: "chart" },
+      { type: "callout", start: 7, end: 9.5, text: "Most people do this", variant: "crowd" },
+      { type: "emphasis", start: 10.5, end: 12.5, text: "Sleep early", variant: "scene" },
+      { type: "list", start: 13, end: 16.5, text: "Do this", items: ["Light", "Water", "Walk"] },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "velvet", MEDIUM_SHOT);
+  const full = plan.beats.filter((b) => b.kind === "scene" || b.kind === "trend" || b.kind === "orb");
+  assert(full.length === 4 && full.every((b) => b.start >= SCENE_FROM - 1e-9), `four full-screen beats, none before ${SCENE_FROM} s: ${full.map((b) => `${b.kind} "${b.text}" at ${b.start}`).join(", ")}`);
+  const trend = full.find((b) => b.kind === "trend");
+  assert(trend?.icon === "drop" && trend.value === "-40%", `a fall should draw a falling line: ${JSON.stringify(trend)}`);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(["phone", "trend", "crowd", "orb", "scene", "say"].every((k) => kinds.has(k as BeatKind)), `made ${[...kinds].join(", ")}`);
+  const under = plan.beats.filter((b) => (b.z === "behind" || b.kind === "say") && full.some((sc) => b.start < sc.end + BEAT_TAIL - 1e-6 && b.end > sc.start + 1e-6));
+  assert(!under.length, `under a full-screen beat: ${under.map((b) => `${b.kind} "${b.text}" ${b.start}-${b.end}`).join(", ")}`);
+  const translated = designData({ ...asked, captions: { ...asked.captions, language: "es" } }, "velvet", MEDIUM_SHOT);
+  assert(!translated.beats.some((b) => b.kind === "say"), "Velvet should leave a translation's captions to the caption track");
+  const { drawings } = lookDrawings(designData({ ...asked, width: 540, height: 960 }, "velvet", MEDIUM_SHOT), "velvet", { width: 540, height: 960, fps: 10 });
+  const backdrops = drawings.filter((d) => d.name.startsWith("look-backdrop-"));
+  const sets = drawings.filter((d) => d.name.startsWith("look-set-"));
+  assert(backdrops.length >= 1 && backdrops.length <= 2 && backdrops.every((d) => d.ext === "png" && d.job.still), `${backdrops.length} backdrops`);
+  assert(sets.length >= 1 && sets.length <= 2 && sets.every((d) => d.ext === "png" && d.job.still), `${sets.length} studio stills`);
+  return `${ways.length} ways right; ${full.length} full-screen beats from ${full[0]!.start} s with nothing under them; ${backdrops.length} still backdrops, ${sets.length} studio stills`;
+});
 
 await test("captions.translate", () => {
   // The words of a request, the sentence split and the timing: offline (the translation itself is an AI call).

@@ -1,5 +1,7 @@
 import { lockedHead } from "./head-lock";
 import { ICONS, guessIcon, type IconName } from "./icons";
+import { GILDED_SAYS, gildedBeats, gildedSfx } from "./looks/gilded";
+import { VELVET_SAYS, velvetBeats, velvetSfx } from "./looks/velvet";
 import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
@@ -92,6 +94,8 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
   collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
+  gilded: { label: "Gilded", blurb: "A cream word behind you on every thought under a dark gold dusk, small captions with one word in gold italic, 3D page fly-overs and full-screen gold scenes", caption: "cinema", matte: "moments", handles: ALL, variants: 2, live: false, says: true, shade: true },
+  velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, live: false, says: true, set: true, person: { shadow: true } },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -105,8 +109,13 @@ export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
  * What a beat draws. Chrome adds: say (its captions, a few words at a time), scene (a full-screen cutaway), crowd,
  * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front).
  */
-export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo";
+export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo" | "page" | "phone" | "orb" | "trend";
 export type Slot = "top" | "chest" | "left" | "right" | "side" | "behind";
+/**
+ * Beats that cover the whole picture (Chrome's and Gilded's scenes, Gilded's page fly-over, Velvet's trend line and
+ * orb): each sits on a still backdrop (lookDrawings), and nothing else of the look runs under it.
+ */
+export const FULL_SCREEN = new Set<BeatKind>(["scene", "page", "orb", "trend"]);
 
 export interface Beat {
   id: number;
@@ -723,6 +732,8 @@ function chromeBeats(edl: EDL): Beat[] {
  */
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "chrome") return chromeBeats(edl);
+  if (look === "gilded") return gildedBeats(edl);
+  if (look === "velvet") return velvetBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -819,8 +830,8 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
 export function designScenes(spoken: Word[], duration: number, look: Design = "depth", beats: Beat[] = []): Scene[] {
   const marks = isWordLook(look)
     ? []
-    : look === "chrome"
-      ? beats.filter((b) => b.kind === "scene").map((b) => b.start)
+    : look === "chrome" || look === "gilded" || look === "velvet"
+      ? beats.filter((b) => FULL_SCREEN.has(b.kind)).map((b) => b.start)
       : beats.filter((b) => b.kind === "heading" || b.kind === "list" || (b.kind === "card" && b.value) || (look === "ribbon" && b.kind === "big") || (look === "halo" && b.kind === "number")).map((b) => b.start);
   const cuts = [...new Set(marks.filter((t) => t > 2.5 && t < duration - 2.5).map((t) => Math.round(t * 100) / 100))].sort((a, b) => a - b);
   // Sentence starts (after a pause or end punctuation): where a long section can be split.
@@ -921,8 +932,9 @@ export function medianHead(samples: HeadSample[]): HeadBox {
  * title instead.
  */
 function fitHead(beats: Beat[], look: Design, tight: (b: Beat) => boolean): Beat[] {
-  // Word looks (and Chrome's words) sit behind the head however little room there is: it covers their lower part.
-  if (isWordLook(look) || look === "chrome") return beats;
+  // Word looks (and Chrome's, Gilded's and Velvet's words) sit behind the head however little room there is: it covers
+  // their lower part.
+  if (isWordLook(look) || look === "chrome" || look === "gilded" || look === "velvet") return beats;
   const lists = beats.filter((b) => b.kind === "list");
   const out: Beat[] = [];
   let moved = false;
@@ -969,8 +981,9 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
   if (look === "headline") beats = headlineLeads(beats);
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
-  // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows.
-  const captions = look === "chrome" && edl.words?.length && !edl.captions?.language ? CHROME_SAYS : captionBand(edl);
+  // Chrome, Gilded and Velvet draw their own captions (lookSays), low: their other graphics keep clear of those rows.
+  const says = look === "chrome" ? CHROME_SAYS : look === "gilded" ? GILDED_SAYS : look === "velvet" ? VELVET_SAYS : null;
+  const captions = says && edl.words?.length && !edl.captions?.language ? says : captionBand(edl);
   return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions, icons, shade: Boolean(DESIGN_INFO[look].shade) };
 }
 
@@ -1023,6 +1036,8 @@ export const SLAM_LAND = 0.13;
  * change with nothing else on it.
  */
 export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"): SfxEvent[] {
+  if (look === "gilded") return gildedSfx(beats, scenes);
+  if (look === "velvet") return velvetSfx(beats, scenes);
   const ev: SfxEvent[] = [];
   const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
@@ -1142,9 +1157,16 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["explainer", /\bexplainer[- ](look|style|template|design|edit|video)\b|\b(make it|turn it into|switch to|use|try|go with|as|like) (an? |the )?explainer\b|\bwhiteboard\b|\bsticky notes?\b|\bpaper and marker\b/],
   ["ribbon", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
   ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (gilded|velvet)( look| style| edit)?\b/],
+  ["gilded", /\bgilded\b/],
+  ["velvet", /\bvelvet\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();
   for (const [look, re] of LOOK_WORDS) if (re.test(t)) return look;
   return null;
 }
+
+/** Helpers the looks in engine/looks/ build their beats with (Gilded, Velvet). */
+export { NUMBERED, accentOf, bare, chartValue, clean, giantAt, isStop, itemTimes, numberLabel, phraseHints, phraseKey, sayChunks, sequence, stepItems, tidy };
+export type { RawBeat };
