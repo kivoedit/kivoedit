@@ -8,17 +8,19 @@ import path from "node:path";
  *   second by second, and the check.
  * - "general" skills (the hook, cutting, captions, motion graphics, sound) are listed by name and description. Claude
  *   reads the ones it needs with the read_skill tool.
+ * - "examples" skills are more worked edits for a look (the style skill has one): listed, and read, like the general
+ *   ones, only for their look.
  *
- * Each file starts with a front matter block: name, kind, description, and looks for a style skill.
+ * Each file starts with a front matter block: name, kind, description, and looks for a style or examples skill.
  */
 
-export type SkillKind = "core" | "style" | "general";
+export type SkillKind = "core" | "style" | "general" | "examples";
 
 export interface Skill {
   name: string;
   kind: SkillKind;
   description: string;
-  /** The looks a style skill is for. */
+  /** The looks a style or examples skill is for. */
   looks: string[];
   /** The playbook itself (markdown, without the front matter). */
   body: string;
@@ -60,7 +62,7 @@ export function parseSkill(text: string, fallbackName: string): Skill | null {
   }
   const body = (m ? m[2]! : src).trim();
   if (!body) return null;
-  const kind: SkillKind = meta.kind === "core" || meta.kind === "style" ? meta.kind : "general";
+  const kind: SkillKind = meta.kind === "core" || meta.kind === "style" || meta.kind === "examples" ? meta.kind : "general";
   return {
     name: (meta.name || fallbackName).trim(),
     kind,
@@ -84,9 +86,14 @@ export function styleSkillFor(look: string | undefined): Skill | undefined {
   return allSkills().find((s) => s.kind === "style" && s.looks.includes(look));
 }
 
-/** The skills Claude can read with read_skill: every one not already in its prompt. */
-export function readableSkills(inPrompt: readonly string[]): Skill[] {
-  return allSkills().filter((s) => !inPrompt.includes(s.name));
+/** The skills Claude can read with read_skill: every one not already in its prompt, examples only for their own look. */
+export function readableSkills(inPrompt: readonly string[], look?: string): Skill[] {
+  return allSkills().filter((s) => !inPrompt.includes(s.name) && (s.kind !== "examples" || (!!look && s.looks.includes(look))));
+}
+
+/** A look's extra worked edits (examples skills), if any are written. */
+export function examplesFor(look: string | undefined): Skill[] {
+  return look ? allSkills().filter((s) => s.kind === "examples" && s.looks.includes(look)) : [];
 }
 
 /** A skill as it goes into a prompt or a read_skill result. */

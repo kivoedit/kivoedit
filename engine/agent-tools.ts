@@ -3,7 +3,7 @@ import { addToLast, runAgent, type AgentLimits, type AgentSpec, type Message, ty
 import { config } from "./config";
 import { composeEdits, deriveCut, deriveEdl, musicWanted, type Cut, type SourceInfo } from "./derive";
 import { designBeats, isDesign, lookMenu } from "./design";
-import { allSkills, findSkill, readableSkills, skillText, styleSkillFor } from "./editor-skills";
+import { allSkills, examplesFor, findSkill, readableSkills, skillText, styleSkillFor } from "./editor-skills";
 import { emojiAvailable } from "./emoji-files";
 import { grabFrame } from "./frames";
 import { footageAt } from "./motion";
@@ -318,7 +318,7 @@ The timeline
 - If an edit is refused, nothing from that turn was applied: read the reason, fix it, and send that turn's edits again.
 
 Working
-- Follow your skills: the editing grammar, the style skill for this look, and the general skills you read. Before you edit, read the general skills that apply with read_skill, several in one turn: cutting for every talking video, hook for the opening, motion-graphics before adding graphics in a look that draws them, captions or sound when they need a decision.
+- Follow your skills: the editing grammar, the style skill for this look and its example edits, and the general skills you read. Before you edit, read the general skills that apply with read_skill, several in one turn: cutting for every talking video, hook for the opening, motion-graphics before adding graphics in a look that draws them, captions or sound when they need a decision.
 - Work in this order: read; cut (pauses, fillers, false starts, retakes, the warm-up, weak lines); get_transcript again; place the hero words and graphics on the new times; then captions, motion and sound; then finish.
 - The draft is a starting point: keep what's good, change or remove what isn't (its text graphics included), and add what the style needs.
 - Text uses the speaker's own words. Never invent a fact, a name or a number.
@@ -329,12 +329,12 @@ Working
 Finishing
 - When the edit is done, call finish with a note for the creator: one or two plain sentences on what you did, e.g. "Cut the pauses and the second take, and put the key word of each line behind you." No tool names or technical terms.`;
 
-/** The director's instructions for a look: the core skills and the look's style skill in full, the others by name. */
+/** The director's instructions for a look: the core skills, the look's style skill and its example edits in full, the others by name. */
 function directorSystem(look: string): string {
   const core = allSkills().filter((s) => s.kind === "core");
   const style = styleSkillFor(look);
-  const inPrompt = [...core, ...(style ? [style] : [])];
-  const readable = readableSkills(inPrompt.map((s) => s.name));
+  const inPrompt = [...core, ...(style ? [style, ...examplesFor(look)] : [])];
+  const readable = readableSkills(inPrompt.map((s) => s.name), look);
   return [
     DIRECTOR_BASE,
     "",

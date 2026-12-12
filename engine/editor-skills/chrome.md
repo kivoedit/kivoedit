@@ -12,8 +12,8 @@ A layered, designed reel. The speaker stays the star, and the screen keeps build
 ## 1. Design kit: what the look draws
 
 - **The room:** warm orange footage, with silver and blue accents.
-- **The chrome word:** a big condensed silver word behind the speaker (they're cut out), with thin lines drawing around it. It appears on the hook and on key phrases, not on every phrase.
-- **Captions:** the look draws its own small captions low: 1–4 words, all caps, with the accent word in italic serif. Keep captions on, and leave their style to the look.
+- **The chrome word:** a big condensed silver word behind the speaker (they're cut out), with thin lines drawing around it. It appears on the hook and on the key phrases you mark, not on every phrase. Where nothing is marked for 6 s either side, the look picks a strong word itself.
+- **Captions:** the look draws its own small captions low: 1–4 words in small capitals, with the strong last word in italic serif under them. They follow the caption switch. Keep captions on, and turn them off only when the footage has captions burned in. Their style is the look's.
 - **Glass chip:** a small glass notification card with a short title.
 - **Scene:** a full-screen dark ribbed scene with a stacked headline, a big condensed line plus an italic serif line, and optionally a big number. While it's up the speaker is hidden, so it acts as a cutaway. The voice carries on underneath.
 - **Crowd:** people icons, one lit up, joined by thin lines.
@@ -24,19 +24,22 @@ What each graphic becomes:
 
 | You add | It draws |
 |---|---|
-| any graphic with variant scene | a scene (never before 1.5 s) |
-| hook | the chrome word, on the hook's key word |
-| emphasis | the chrome word: its text is the word |
-| callout | a chip, or a crowd with variant crowd |
-| number | a chart with variant chart, otherwise a chip with the figure |
-| list | steps |
+| hook | the chrome word: the text itself when it's 1–2 words, else its longest strong word |
+| emphasis | the chrome word, chosen the same way |
+| callout | a glass chip |
+| number | a glass chip with the figure, or a chart with variant chart |
+| list | steps with two or more items (at most 5 show); a chip with one |
 | cta | a scene: the end card |
+| any type with variant scene | a scene (never before 1.5 s) |
+| any type with variant chip or crowd | a chip, or a crowd |
+| any type with variant steps | steps, when it has two or more items: its items, or its text split at commas, arrows or "then" (at most 5 show) |
+| any type with variant chart | a chart, when its value or text holds a number; otherwise it draws as its type does |
 
 ## 2. Graphics kit: line kind → graphic
 
 | What the line does | Add | Notes |
 |---|---|---|
-| The opening promise (first 1–3 s) | hook, text = the promise in 6 words or fewer | The chrome word lands on its key word, with the face on screen. |
+| The opening promise (first 1–3 s) | hook, text = the promise in 6 words or fewer | The chrome word is its longest strong word, with the face on screen. For a word of your choosing, write just that word or two ("Losing money"). |
 | A key phrase (every 4–8 s) | emphasis, text = the hero word as said | The chrome word. Not on every phrase: that's Headline. |
 | A fact, tip, name, tool or quote | callout (chip), title in 2–6 words | Hold 1.5–3 s from the moment it's said. |
 | A plain figure ("$500", "3 hours") | number (chip), value + 1–3 word label | The value as said, written as a figure. |
@@ -71,25 +74,27 @@ What each graphic becomes:
 
 ## 5. Example edit, second by second
 
-The raw take (38 s) is about saving money. After the cut (tighten max_pause 0.25 with fillers; cut_range on a repeated sentence), it runs 29 s:
+The raw take (38 s) is about saving money. The cut, in one turn: tighten with max_pause 0.25 and fillers true, and cut_range over a repeated sentence. Then get_transcript: it runs 29 s.
 
-| Time | Line | Add |
-|---|---|---|
-| 0.0–2.2 | "You're losing money every single month." | hook "Losing money every month", 0.0–2.2: the chrome word "MONEY" behind the face |
-| 2.2–4.0 | "Not on rent. On subscriptions." | emphasis "subscriptions", 2.6–4.0 |
-| 4.0–6.8 | "The average person pays for twelve of them." | number value "12", text "subscriptions", 4.6–6.8 |
-| 6.8–9.0 | "And forgets about half." | scene: emphasis "Forget about half" with variant scene, 6.8–8.8 |
-| 9.0–12.5 | "Most people never check their statements." | callout "Never check statements" with variant crowd, 9.4–12.4 |
-| 12.5–18.0 | "Here's what I do. First, list them. Then cancel two. Then set a reminder." | list "My system", items ["List them", "Cancel two", "Set a reminder"], 12.8–18.0 |
-| 18.0–21.5 | "Last year that saved me four hundred dollars." | number value "$400" with variant chart, 18.4–21.5 |
-| 21.5–24.5 | "That's a flight. For free." | emphasis "flight", 21.8–23.4 |
-| 24.5–29.0 | "Follow for one money fix a day." | cta "Follow for daily money fixes" (scene), 26.6–29.0 |
+| Time | Line | Add | Draws |
+|---|---|---|---|
+| 0.0–2.2 | "You're losing money every single month." | hook "Losing money every month", 0.0–2.2 | chrome word LOSING, the hook's longest strong word, behind the face |
+| 2.4–4.0 | "Not on rent. On subscriptions." | emphasis "subscriptions", 2.6–4.0 | chrome word SUBSCRIPTIONS |
+| 4.2–6.8 | "The average person pays for twelve of them." | number value "12", text "subscriptions", 4.6–6.8 | chip |
+| 7.0–8.9 | "And forgets about half." | emphasis "Forgets about half" with variant scene, 6.8–8.8 | scene |
+| 9.1–12.5 | "Most people never check their statements." | callout "Never check statements" with variant crowd, 9.4–12.4 | crowd |
+| 11.3–12.9 | (the same line) | nothing | chrome word STATEMENTS: the look's own, as nothing is marked within 6 s |
+| 12.7–18.0 | "Here's what I do. First, list them. Then cancel two. Then set a reminder." | list "My system", items ["List them", "Cancel two", "Set a reminder"], 12.8–18.0 | steps |
+| 18.2–21.5 | "Last year that saved me four hundred dollars." | number value "$400", text "saved last year", with variant chart, 18.4–21.5 | chart |
+| 21.7–24.5 | "That's a flight. For free." | emphasis "flight", 21.8–23.4 | chrome word FLIGHT |
+| 24.7–29.0 | "Follow for one money fix a day." | cta "Follow for daily money fixes", 26.6–29.0 | scene |
 
 Motion:
 - set_shot punch_in on every other shot;
 - set_shot transition blur on the shots right after 8.8 s and 26.6 s.
 
 Finish:
+- captions stay on (the look draws them);
 - set_finish with zooms false, emojis false, broll false;
 - set_audio with music true and sfx true;
 - finish.

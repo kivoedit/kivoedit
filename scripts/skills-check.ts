@@ -29,6 +29,7 @@ import { AgentStopped, runAgent, type AgentLimits, type Message as AgentMessage,
 import { AiEditor } from "../engine/agent-tools";
 import { fillBeats } from "../engine/beats";
 import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SCENE_FROM, SLAM_LAND, type Beat, type BeatKind, type ChromeWay, type Design, type DesignData } from "../engine/design";
+import { allSkills, findSkill } from "../engine/editor-skills";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
 import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { FORMATS } from "../lib/formats";
@@ -75,7 +76,7 @@ import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
 import { applyOps, type TimelineOp } from "../lib/timeline-ops";
-import { addUsages, CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, GRAPHIC_VARIANTS, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { addUsages, CAPTION_STYLE_IDS, DESIGNS, EditOptionsSchema, GRAPHIC_TYPES, GRAPHIC_VARIANTS, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -1797,6 +1798,122 @@ await test("looks.headline-words", () => {
   assert(!lost.length, `words said but never on screen: ${lost.join(", ")} (${tight.map((b) => `${b.text} [${(b.items ?? []).map((i) => i.text).join(" ")}]`).join(" | ")})`);
   return `${out[0]}; ${more.join(" ")}; ${figures.map((f) => f[1]).join(" ")}; marked ${marked.map((m) => m[2]).join(" ")}; all ${line.split(" ").length} words on screen`;
 });
+// The editing skills: each file has its front matter, and a style's examples belong to a look that has a style skill.
+await test("skills.files", () => {
+  const skills = allSkills();
+  const looks = new Set<string>(DESIGNS);
+  for (const s of skills) {
+    assert(s.description.length > 20 && s.body.length > 200, `${s.name}: a description and a body`);
+    if (s.kind === "style" || s.kind === "examples") assert(s.looks.length > 0 && s.looks.every((l) => looks.has(l)), `${s.name}: looks ${s.looks.join(", ") || "none"}`);
+    if (s.kind === "examples") assert(s.looks.every((l) => skills.some((x) => x.kind === "style" && x.looks.includes(l))), `${s.name}: no style skill for its look`);
+  }
+  const kinds = (k: string) => skills.filter((s) => s.kind === k).map((s) => s.name).join(" ");
+  return `core: ${kinds("core")}; style: ${kinds("style")}; examples: ${kinds("examples")}; general: ${kinds("general")}`;
+});
+
+// Headline's example edits (in its style skill and its examples skill) say which giant word the look draws on each
+// phrase of the edited take. The look must draw exactly those, with the marks the example adds, so Claude never learns
+// from an example that isn't true.
+await test("skills.headline-examples", () => {
+  type Line = [number, number, string];
+  const em = (text: string, start: number, end: number) => ({ type: "emphasis", text, start, end }) as Graphic;
+  const EXAMPLES: Array<{ skill: string; section: string; lines: Line[]; marks: Graphic[] }> = [
+    {
+      skill: "headline", section: "## 5. Example edit",
+      lines: [[0, 2.9, "Most people waste the first hour of every day."], [3.1, 4, "Here's the fix."], [4.2, 5.1, "Three things."], [5.3, 6.9, "Water, light, no phone."], [7.1, 10.3, "Do it for one week and you'll feel ten times sharper."]],
+      marks: [em("hour", 1.5, 2.9), em("fix", 3.1, 4)],
+    },
+    {
+      skill: "headline-examples", section: "## 1.",
+      lines: [[0, 1.9, "Three mistakes that kill your gains."], [2.05, 3.4, "One: you skip sleep."], [3.55, 6.6, "Two: you eat half the protein your body actually needs."], [6.75, 8.85, "Three: you change your program every single week."], [9, 12.3, "Fix those and you'll grow more in a month than in a whole year."], [12.45, 13.55, "Follow for part two."]],
+      marks: [em("week", 6.75, 8.85), em("year", 10.3, 12.3), em("follow", 12.45, 13.55)],
+    },
+    {
+      skill: "headline-examples", section: "## 2.",
+      lines: [[0, 2.3, "Two years ago I was sleeping in my car."], [2.45, 4.3, "I had $11 in my bank account."], [4.45, 6.5, "Every investor I pitched said no."], [6.65, 8.3, "47 of them said no."], [8.45, 10.9, "So I stopped pitching and started selling."], [11.05, 12.9, "We made our first sale that week."], [13.05, 15.5, "Last month we did $2 million in revenue."], [15.65, 16.8, "Find one customer."], [16.95, 18.1, "Then find ten more."]],
+      marks: [em("no", 4.45, 6.5), em("sale", 11.05, 12.9)],
+    },
+    {
+      skill: "headline-examples", section: "## 3.",
+      lines: [[0, 1.2, "Skills pay first."], [1.35, 3.3, "I'd pick one skill people actually pay for."], [3.45, 5.1, "Like editing. Or sales. Or writing."], [5.25, 9, "And I'd get really good at it, embarrassingly good, before I even think about investing."], [9.15, 12, "Because your first money comes from skills, not from stocks."], [12.15, 13.4, "Everything else can wait."]],
+      marks: [em("skills", 0, 1.2), em("pay", 1.35, 3.3)],
+    },
+    {
+      skill: "headline-examples", section: "## 4.",
+      lines: [[0, 2.1, "I built 200 templates for faceless pages."], [2.25, 5.4, "Each one is a full edit: captions, music, transitions, all done."], [5.55, 7.1, "You just drop your clips in."], [7.25, 9.4, "It used to take me 3 hours per video."], [9.55, 11, "Now it takes 10 minutes."], [11.15, 13.3, "The whole pack is $29 this week."], [13.45, 16, "Comment PACK and I'll send you the link."]],
+      marks: [em("done", 3.9, 5.4), em("PACK", 13.45, 16)],
+    },
+    {
+      skill: "headline-examples", section: "## 5.",
+      lines: [[0, 1.9, "You don't need 10,000 steps a day."], [2.05, 5.4, "That number came from a 1960s ad for a pedometer."], [5.55, 6.4, "Not science."], [6.55, 9.6, "A big study found the benefits level off around 7,000."], [9.75, 11.7, "So walk 7,000 and stop stressing."], [11.85, 14.2, "Seven thousand steps, a walk after dinner, done."]],
+      marks: [{ type: "number", value: "10,000", text: "steps a day", start: 0, end: 1 } as Graphic, em("steps", 1, 1.9), em("science", 5.55, 6.4), em("done", 11.85, 14.2)],
+    },
+  ];
+  // The giant-word column of an example's table: rows that start with a time span.
+  const tableOf = (skill: string, heading: string) => {
+    const body = findSkill(skill)?.body ?? "";
+    const part = body.split(/\n(?=## )/).find((p) => p.startsWith(heading)) ?? "";
+    return part.split("\n").flatMap((l) => /^\s*\|\s*\d+(?:\.\d+)?–\d+(?:\.\d+)?\s*\|[^|]*\|\s*([^|]+?)\s*\|/.exec(l)?.[1] ?? []);
+  };
+  const out: string[] = [];
+  for (const ex of EXAMPLES) {
+    const words = ex.lines.flatMap(([a, b, text]) => {
+      const said = text.split(" ");
+      const step = (b - a) / said.length;
+      return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+    });
+    const talk = { ...lookTalk(1080, 1920), duration: ex.lines.at(-1)![1] + 0.3, words, graphics: ex.marks } as EDL;
+    const drawn = designBeats(talk, "headline").filter((b) => b.kind === "big").map((b) => b.text);
+    const said = tableOf(ex.skill, ex.section);
+    assert(said.length >= 5, `${ex.skill} ${ex.section}: no table of giant words found`);
+    assert(drawn.join(" ") === said.join(" "), `${ex.skill} ${ex.section}: the look draws ${drawn.join(" ")}, the example says ${said.join(" ")}`);
+    out.push(`${said.length}`);
+  }
+  return `${EXAMPLES.length} examples, ${out.join("+")} giant words as the look draws them`;
+});
+
+// Chrome's example edit (in its style skill) says what each graphic it adds draws, and where the look adds a chrome word
+// of its own. The look must draw exactly that; and its captions follow the caption switch.
+await test("skills.chrome-example", () => {
+  const lines: Array<[number, number, string]> = [
+    [0, 2.2, "You're losing money every single month."], [2.35, 4, "Not on rent. On subscriptions."], [4.15, 6.8, "The average person pays for twelve of them."],
+    [6.95, 8.9, "And forgets about half."], [9.05, 12.5, "Most people never check their statements."], [12.65, 18, "Here's what I do. First, list them. Then cancel two. Then set a reminder."],
+    [18.15, 21.5, "Last year that saved me four hundred dollars."], [21.65, 24.5, "That's a flight. For free."], [24.65, 29, "Follow for one money fix a day."],
+  ];
+  const graphics = [
+    { type: "hook", text: "Losing money every month", start: 0, end: 2.2 },
+    { type: "emphasis", text: "subscriptions", start: 2.6, end: 4 },
+    { type: "number", value: "12", text: "subscriptions", start: 4.6, end: 6.8 },
+    { type: "emphasis", text: "Forgets about half", variant: "scene", start: 6.8, end: 8.8 },
+    { type: "callout", text: "Never check statements", variant: "crowd", start: 9.4, end: 12.4 },
+    { type: "list", text: "My system", items: ["List them", "Cancel two", "Set a reminder"], start: 12.8, end: 18 },
+    { type: "number", value: "$400", text: "saved last year", variant: "chart", start: 18.4, end: 21.5 },
+    { type: "emphasis", text: "flight", start: 21.8, end: 23.4 },
+    { type: "cta", text: "Follow for daily money fixes", start: 26.6, end: 29 },
+  ] as Graphic[];
+  const words = lines.flatMap(([a, b, text]) => {
+    const said = text.split(" ");
+    const step = (b - a) / said.length;
+    return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+  });
+  const talk = (captions: boolean) => ({ ...lookTalk(1080, 1920), duration: 29.3, words, graphics, captions: { enabled: captions, style: "classic", position: "bottom" } }) as EDL;
+  const beats = designBeats(talk(true), "chrome");
+  const drawn = beats.filter((b) => b.kind !== "say").map((b) => (b.kind === "big" ? `chrome word ${b.text}` : b.kind));
+  // The example's "Draws" column: "chrome word LOSING, …" or a kind ("chip", "scene").
+  const part = (findSkill("chrome")?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith("## 5.")) ?? "";
+  const said = part.split("\n").flatMap((l) => {
+    const cells = l.split("|").map((c) => c.trim());
+    if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!)) return [];
+    const m = /^(chrome word [A-Z0-9$%,.' ]+?|chip|scene|crowd|steps|chart)(?=$|[,:])/.exec(cells[4]!);
+    return [m ? m[1]!.trim() : `? ${cells[4]}`];
+  });
+  assert(said.length >= 8 && drawn.join(" | ") === said.join(" | "), `the look draws ${drawn.join(" | ")}; the example says ${said.join(" | ")}`);
+  const says = beats.filter((b) => b.kind === "say").length;
+  const off = designBeats(talk(false), "chrome").filter((b) => b.kind === "say").length;
+  assert(says > 10 && off === 0, `captions on: ${says}, off: ${off}`);
+  return `${said.length} things drawn as the example says; ${says} captions, none with captions off`;
+});
+
 await test("looks.chrome", () => lookCheck("chrome"));
 // What Chrome draws for each graphic type and variant (the director's Chrome skill says the same), and its scenes: never
 // in the first 1.5 s, with nothing behind the person or in its captions under them, each on a still backdrop.
@@ -2466,7 +2583,7 @@ await test("agent.director", () =>
       const system = JSON.stringify(body.system);
       const tools = (body.tools as Array<{ name: string }>).map((t) => t.name);
       // Its instructions: the grammar, the check and the Headline style in full; the general skills by name.
-      assert(system.includes('<skill name=\\"grammar\\">') && system.includes('<skill name=\\"headline\\">') && system.includes('<skill name=\\"review\\">'), "the grammar, review and headline skills should be in its instructions");
+      assert(system.includes('<skill name=\\"grammar\\">') && system.includes('<skill name=\\"headline\\">') && system.includes('<skill name=\\"review\\">') && system.includes('<skill name=\\"headline-examples\\">'), "the grammar, review and headline skills, and Headline's example edits, should be in its instructions");
       assert(!system.includes('<skill name=\\"chrome\\">') && !system.includes('<skill name=\\"cutting\\">') && system.includes("- cutting: ") && system.includes("- hook: "), "other skills should be listed by name only");
       assert(tools.includes("read_skill") && tools.includes("finish") && !tools.includes("restyle"), `its tools: ${tools.join(", ")}`);
       assert(at(body, "output_config", "effort") === "high" && body.max_tokens === 20_000, `settings: ${JSON.stringify([body.output_config, body.max_tokens])}`);

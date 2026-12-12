@@ -14,20 +14,24 @@ A fast talking reel. On every phrase, one giant word stands behind the speaker. 
 - **The giant word.** On every phrase, a giant condensed word appears behind the speaker (they're cut out). It draws as an outline, then fills. A smaller outlined echo sits low. Between phrases it whips out with motion blur, the next word whips in, and a whoosh plays.
 - **The thin words.** The rest of the phrase slides in word by word, in thin type at the top, as it's said. The look therefore shows every word, so the captions stay off.
 - **The camera** is locked on the head: it follows the face, slightly punched in.
-- **Phrases.** The look splits the speech at pauses and sentence ends, and picks a giant word for each phrase. "What the look will draw" in your brief lists each phrase and its word.
+- **Phrases.** The look splits the speech at pauses and punctuation, at most 7 words or 3 s a phrase, and joins a phrase under 1.2 s to its neighbour. Each phrase gets one giant word: a word you marked, else a figure, else its strongest word near the end. The giant word finishes the thin line, so words after it become a phrase of their own when they can stand alone. "What the look will draw" in your brief lists each phrase and its word, and you get it again after every turn.
 - **Graphics are not drawn in this look.** Text graphics only tell it which word to make giant. The steering text can come from an emphasis's text, a number's value, a list's items, or the key word of a hook or callout.
 
 ## 2. Graphics kit: how you steer it
 
-- **emphasis.** The phrase's hero word, written exactly as the transcript spells it. Start it on the phrase's first word and end it on the phrase's last. It changes nothing unless the word is said inside that phrase.
-- **number.** When a phrase says a figure, add a number graphic over that phrase. Its value is the figure as spoken, e.g. "three" or "500" as the transcript writes it.
-- **Add nothing for show.** Callouts, lists, hooks and CTAs draw nothing here.
-- **Steer only what needs it.** Add an emphasis only where the look's own pick (listed in your brief) is weak. Where the pick is already the right word, leave it.
+A text graphic draws nothing in this look. It is a mark: it tells the look which word to make giant.
+
+- **emphasis.** The word you want giant, spelled as the transcript spells it, from the phrase's first word to its last. It changes nothing unless the word is said inside that phrase.
+- **number.** A figure the look didn't pick. Figures in digits win on their own, so this is mostly for figures said as words ("three"). The value is the figure as the transcript writes it ("three", "10,000"). The look joins a figure and its scale word by itself ("$2 million" goes giant as $2M).
+- **A mark inside a phrase splits it.** When strong words follow the marked word and both parts last 0.7 s or more, the words after it become a phrase of their own, with their own giant word. Use it to give a long phrase two beats, or to give a short punchy line its own beat when the look joined it to the next one ("Not science." before "A big study…").
+- **One mark per phrase.** With two marks in one phrase the look keeps one: a figure first, else the later, longer word. For two giant words in one line, mark the first; when the rest splits off, your second mark applies there.
+- **A mark can push out a good word.** Marking a word in a phrase whose giant word was already right moves the giant word to it. Mark "templates" in "I built 200 templates" and 200 goes into the thin line. Mark only where the look's pick (listed in your brief) is wrong.
+- **Remove what doesn't draw.** Callouts, lists, hooks and CTAs draw nothing here, but their words still pull the giant word. Remove the draft's with remove_text, and add none.
 
 ## 3. Rhythm
 
 - **A new giant word every 1.5–3 s.** A phrase over 3.5 s holds one word too long. Fix it in one of two ways:
-  - Steer two emphasis graphics onto its two halves; the look splits at a word you mark.
+  - Mark a strong word near its middle: the look ends the phrase there, and the rest gets a giant word of its own.
   - Cut the phrase tighter.
 - **Tight cut:**
   - pauses at most 0.2 s;
@@ -65,21 +69,19 @@ Also:
 The raw take (24 s): "Um, so, okay. Most people... most people waste the first hour of every day. Here's the fix. Three things. Water, light, no phone. Do it for one week and you'll feel ten times sharper."
 
 1. tighten with max_pause 0.2 and fillers true. "Um, so, okay." and the pauses go.
-2. cut_range over the false start "Most people..." (the first, broken take), from the end of what's before it to the start of the second "Most".
+2. In the same turn, cut_range over the false start "Most people..." (the first, broken take), from the end of what's before it to the start of the second "Most".
 3. get_transcript again. The new times are below.
-4. The phrases and their giant words, steered only where the look's own pick was wrong:
+4. The phrases the look drew on the new times. Two marks fixed its picks; the rest were right, so nothing else was added:
 
-   | Time | Phrase | Giant word |
-   |---|---|---|
-   | 0.0–1.4 | "Most people waste" | WASTE (emphasis "waste": the look had picked "people") |
-   | 1.4–2.9 | "the first hour of every day." | HOUR (already the look's pick: nothing added) |
-   | 2.9–3.8 | "Here's the fix." | FIX |
-   | 3.8–4.7 | "Three things." | THREE (number, value "Three", text "things") |
-   | 4.7–5.3 | "Water," | WATER |
-   | 5.3–5.8 | "light," | LIGHT |
-   | 5.8–6.6 | "no phone." | PHONE (emphasis "phone": the look had picked "no") |
-   | 6.6–8.0 | "Do it for one week" | WEEK |
-   | 8.0–10.1 | "and you'll feel ten times sharper." | SHARPER (emphasis "sharper") |
+   | Time | Phrase | Giant word | Why |
+   |---|---|---|---|
+   | 0.0–1.5 | "Most people waste the first" | WASTE | the look's pick |
+   | 1.5–3.0 | "hour of every day." | HOUR | emphasis "hour": the look had DAY, but the hour is the point |
+   | 3.0–4.1 | "Here's the fix." | FIX | emphasis "fix": the look had joined it to "Three things." under THREE |
+   | 4.1–5.2 | "Three things." | THREE | the look's pick, once the mark split it off |
+   | 5.2–7.0 | "Water, light, no phone." | PHONE | the look's pick |
+   | 7.0–9.0 | "Do it for one week and you'll" | WEEK | the look's pick |
+   | 9.1–10.6 | "feel ten times sharper." | SHARPER | the look's pick |
 
 5. set_captions with enabled false (the look shows the words).
 6. set_finish with zooms false, emojis false, broll false.
@@ -98,5 +100,7 @@ The raw take (24 s): "Um, so, okay. Most people... most people waste the first h
 
 - Adding callouts, lists or a hook "for the look". Nothing is drawn, and they can pull the giant word somewhere else.
 - An emphasis whose word isn't said in that phrase. It does nothing.
+- A mark where the look's pick was already right. It pushes the good word out.
+- Two marks in one phrase. The look keeps only one.
 - Leaving pauses in, so the giant word sits still too long. That kills the energy.
 - Cutting into breaths inside a sentence so hard that it sounds robotic. Keep 0.08–0.12 s around each word.
