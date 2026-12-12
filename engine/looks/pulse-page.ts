@@ -64,7 +64,7 @@ export const PULSE_CSS = String.raw`
 .pu-stack .t{align-self:flex-start;font-weight:700;font-size:.62em;letter-spacing:.2em;text-transform:uppercase;color:#fff;padding:.32em .7em .3em .9em;margin:0 0 .1em;border-radius:.4em;white-space:nowrap;background:linear-gradient(180deg,#4F82FF,#2450DD);box-shadow:0 0 .8em rgba(47,107,255,.6),inset 0 1px 0 rgba(255,255,255,.35)}
 .pu-row{display:flex;align-items:center;gap:.6em;padding:.38em .9em .38em .5em;border-radius:.6em;font-weight:600;white-space:nowrap;line-height:1.15}
 .pu-row .n{flex:none;min-width:1.9em;font-family:'Archivo Black','Noto Sans Devanagari';color:#5D8CFF;text-align:center;text-shadow:0 0 .3em rgba(47,107,255,.8)}
-.pu-crowd{display:flex;flex-direction:column;align-items:center;color:#fff}
+.pu-crowd{display:flex;flex-direction:column;align-items:center;color:#fff;padding:.7em .9em .8em;border-radius:.8em}
 .pu-tog{display:flex;align-items:center;gap:.7em;padding:.45em .5em .45em 1em;border-radius:2em;color:#fff;font-family:'Poppins','Noto Sans Devanagari';font-weight:600;white-space:nowrap;line-height:1.15}
 .pu-sw{position:relative;flex:none;width:2.5em;height:1.4em;border-radius:1em;background:rgba(255,255,255,.16);box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
 .pu-fill{position:absolute;left:0;top:0;width:100%;height:100%;border-radius:1em;background:linear-gradient(180deg,#5A8BFF,#2A5BEB);box-shadow:0 0 .6em rgba(47,107,255,.8)}
@@ -186,7 +186,7 @@ function puSay(b) {
   var h = box.getBoundingClientRect().height, top = c.top * D.H, room = (c.bottom - c.top) * D.H;
   box.style.top = r3(top + Math.max(0, (room - h) / 2)) + "px";
   return function (t) {
-    var l = life(t, b.start, b.end, .12, .14); if (!l) { hide(box); return ""; }
+    var l = life(t, b.start, b.end, .12, .06); if (!l) { hide(box); return ""; }
     show(box, r3(l.q));
     box.style.transform = "translateY(" + r3((1 - l.q) * -10 * U) + "px)";
     var key = r3(l.q);
@@ -302,13 +302,14 @@ function puCount(b) {
    edge as it counts; a dot rides its head and pulses as it lands. */
 function puChart(b) {
   var W = D.W, neg = /^\s*[-−]/.test(b.value || ""), card = el("div", "pu-card pu-glass");
-  card.style.fontSize = r3(W * .034) + "px"; card.style.width = r3(W * .78) + "px";
+  // Sized in em (the plot too), so place() can shrink it to the room in front of the person.
+  card.style.fontSize = r3(W * .034) + "px"; card.style.width = r3(.78 / .034) + "em";
   var row = el("div", "row", card), lab = el("div", "lab", row), val = el("div", "val", row);
   lab.textContent = b.text || ""; val.textContent = b.value || "";
   if (!b.text) lab.style.visibility = "hidden";
   var pad = W * .034 * .85 * 2, cw = W * .78 - pad - 2, ch = W * .26;
-  var plot = el("div", "pu-plot", card); plot.style.height = r3(ch) + "px";
-  var svg = puSvg(plot, cw, ch), py = ch * .14, beats = 4, d = "", pts = [];
+  var plot = el("div", "pu-plot", card); plot.style.height = r3(ch / (W * .034)) + "em";
+  var svg = puSvg(plot, cw, ch), py = ch * .14, beats = 4, d = "", pts = []; svg.style.width = "100%"; svg.style.height = "100%";
   var base = function (u) { var r = neg ? 1 - u * .55 : u * .55; return ch - py - (ch - py * 2) * (.12 + r * .5); };
   pts.push([0, base(0)]);
   for (var i = 0; i < beats; i++) {
@@ -373,13 +374,16 @@ function puStack(b) {
   };
 }
 
-/* A crowd: rows of figures come in, one lights electric blue and rings pulse out of it; a count over them. */
+/* A crowd on dark glass: rows of figures come in, one lights electric blue and rings pulse out of it; a count over them. */
 function puCrowd(b) {
-  var W = D.W, e = el("div", "pu-crowd"), cols = 7, rows = 3, gw = W * .78, cell = gw / cols, gh = cell * 1.05 * rows;
+  // Two rows where the room in front of the person is short (a close-up), so the crowd and its words stay big.
+  var W = D.W, e = el("div", "pu-crowd pu-glass"), Zr = zone(), cols = 7, rows = Zr.bottom - Zr.top < W * .5 ? 2 : 3, gw = W * .78, cell = gw / cols, gh = cell * 1.05 * rows;
+  // Sized in em (its count, figures and words), so place() can shrink it to the room in front of the person.
+  var em = W * .034; e.style.fontSize = r3(em) + "px";
   var num = null, count = null;
-  if (b.value) { var nb = el("div", "pu-big", e); num = el("span", "", nb); num.textContent = b.value; fit(nb, W * .8, W * .14, W * .08, num); count = counter(num, b, .8); }
-  var holder = el("div", "", e); holder.style.position = "relative"; holder.style.width = r3(gw) + "px"; holder.style.height = r3(gh) + "px"; holder.style.marginTop = r3(W * .02) + "px";
-  var svg = puSvg(holder, gw, gh), figs = [], lit = 10;
+  if (b.value) { var nb = el("div", "pu-big", e); num = el("span", "", nb); num.textContent = b.value; nb.style.fontSize = r3(fit(nb, W * .8, W * .14, W * .08, num) / em) + "em"; count = counter(num, b, .8); }
+  var holder = el("div", "", e); holder.style.position = "relative"; holder.style.width = r3(gw / em) + "em"; holder.style.height = r3(gh / em) + "em"; holder.style.marginTop = r3(.02 / .034) + "em";
+  var svg = puSvg(holder, gw, gh), figs = [], lit = 10; svg.style.width = "100%"; svg.style.height = "100%";
   var at = function (i) { var c = i % cols, r = Math.floor(i / cols); return [cell * (c + .5), cell * 1.05 * (r + .55)]; };
   var rings = [0, 1].map(function () { var c = at(lit); return svgEl("circle", { cx: r3(c[0]), cy: r3(c[1]), r: r3(cell * .4), fill: "none", stroke: "#7FA4FF", "stroke-width": r3(2.2 * U) }, svg); });
   for (var i = 0; i < cols * rows; i++) {
@@ -389,7 +393,7 @@ function puCrowd(b) {
     g.setAttribute("fill", "rgba(214,224,245,.5)");
     figs.push({ g: g, c: c });
   }
-  if (b.text) { var lb = el("div", "pu-lab", e), ls = el("span", "", lb); ls.textContent = b.text; fit(lb, W * .84, W * .036, W * .024, ls); lb.style.marginTop = r3(W * .02) + "px"; }
+  if (b.text) { var lb = el("div", "pu-lab", e), ls = el("span", "", lb); ls.textContent = b.text; lb.style.fontSize = r3(fit(lb, W * .84, W * .036, W * .024, ls) / em) + "em"; lb.style.marginTop = r3(.02 / .034) + "em"; }
   place(e, "chest");
   return function (t) {
     var l = life(t, b.start, b.end, .4, .24); if (!l) { hide(e); return ""; }

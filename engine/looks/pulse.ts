@@ -107,14 +107,28 @@ export const markWord = (t: string) => {
 /** Words a bare number is said with that make it read ("30 DAYS", "2 HOURS"): shown with it. */
 const UNITS = /^(seconds?|minutes?|hours?|days?|weeks?|months?|years?|times|people|steps?|percent|reps?|pages?|books?|calls?|clients?|customers?|users?|followers?|views?|dollars?|bucks|pounds?|kilos?|miles?|kg|km|lbs?)$/i;
 
-/** A phrase's hero word at k as shown: giantAt's, with the unit after a bare number ("30 DAYS"). */
-export function heroWord(p: readonly Word[], k: number): { text: string; from: number; to: number } {
+/**
+ * A phrase's hero word at k as shown: giantAt's, with the unit after a bare number ("30 DAYS"), even when the unit
+ * starts the next phrase (`after`, its first word).
+ */
+export function heroWord(p: readonly Word[], k: number, after?: Word): { text: string; from: number; to: number } {
   const g = giantAt(p, k);
-  const next = p[g.to + 1];
+  const next = p[g.to + 1] ?? (g.to === p.length - 1 ? after : undefined);
   if (/^\d[\d.,]*$/.test(g.text) && next && UNITS.test(bare(next.text)) && !/[.!?;:,]$/.test(p[g.to]!.text.trim())) {
-    return { text: `${g.text} ${bare(next.text).toUpperCase()}`, from: g.from, to: g.to + 1 };
+    return { text: `${g.text} ${bare(next.text).toUpperCase()}`, from: g.from, to: p[g.to + 1] ? g.to + 1 : g.to };
   }
   return g;
+}
+
+/** Whether a and e run into a full-screen scene, or the moment after it while it goes. */
+export const underScene = (scenes: readonly Beat[], a: number, e: number) => scenes.some((x) => a < x.end + BEAT_TAIL && e > x.start);
+
+/** Words the shared stop list lets through that are too weak to stand for a phrase ("CANNOT", "MAYBE"). */
+const WEAK = new Set("cannot maybe instead already usually probably basically literally honestly definitely stuff kinda sorta gonna wanna another other these those their them they being doing having getting".split(" "));
+
+/** phraseKey, a weak word scored as a common one. */
+export function strongKey(p: readonly Word[], hints: Set<string>, last: string): number {
+  return phraseKey(p.map((w) => (WEAK.has(clean(bare(w.text))) ? { ...w, text: "the" } : w)), hints, last);
 }
 
 /**
@@ -145,12 +159,13 @@ export function phraseHeroes(edl: EDL, phrases: Word[][], marks: Array<{ text: s
   let last = "";
   return phrases.map((p, i) => {
     const [a, e] = span(p);
+    const after = phrases[i + 1]?.[0];
     const marked = markOf.get(i);
     const hints = new Set([...phraseHints(edl, a, e)].filter((h) => /\d/.test(h) || (h.length >= 3 && !isStop(h))));
     // A word marked for another phrase isn't this one's.
     for (const [j, t] of markOf) if (j !== i) for (const w of wordsOf(t)) hints.delete(clean(w));
-    const k = phraseKey(p, hints, last);
-    const text = marked ?? heroWord(p, k).text;
+    const k = strongKey(p, hints, last);
+    const text = marked ?? heroWord(p, k, after).text;
     last = clean(text.split(/\s+/)[0]!);
     return { text, at: marked ? says(p, marked) : k };
   });
@@ -272,10 +287,11 @@ export function pulseBeats(edl: EDL): Beat[] {
     const next = phrases[i + 1];
     const start = Math.max(0, a - 0.08);
     const end = Math.min(D, Math.max(e + 0.25, Math.min(e + 0.7, next ? next[0]!.start - 0.14 : Infinity)));
-    // A phrase said as a scene goes comes in once it's gone, when enough of it is left.
+    // A phrase said as a scene goes comes in once it's gone, when enough of it is left before the next phrase's word.
     const s = scenes.find((x) => start < x.end + BEAT_TAIL && end > x.start && start >= x.start - 0.3);
-    const b = s ? { kind: "big" as const, z: "behind" as const, slot: "behind" as const, text, items, start: s.end + BEAT_TAIL, end } : clear({ kind: "big", z: "behind", slot: "behind", text, items, start, end });
-    if (b && b.end - b.start >= 0.6) marquee.push(b);
+    const until = next ? Math.min(end, next[0]!.start - 0.14) : end;
+    const b = s ? { kind: "big" as const, z: "behind" as const, slot: "behind" as const, text, items, start: s.end + BEAT_TAIL, end: until } : clear({ kind: "big", z: "behind", slot: "behind", text, items, start, end });
+    if (b && b.end - b.start >= 0.6 && !underScene(scenes, b.start, b.end)) marquee.push(b);
   });
   // A mark said over no phrase (music, a pause) gets a marquee of its own.
   for (const m of marks) {
@@ -300,7 +316,7 @@ export function pulseBeats(edl: EDL): Beat[] {
         if (a < s.start) e = Math.min(e, s.start - 0.04);
         else a = s.end + BEAT_TAIL;
       }
-      if (e - a < 0.3) return;
+      if (e - a < 0.3 || underScene(scenes, a, e)) return;
       // The box goes on the caption's strongest word: the marquee's hero word as it's said, a word the edit marked, or
       // a long word; on every other caption at most (always for a marked one).
       const hints = phraseHints(edl, first.start, lastWord.end);

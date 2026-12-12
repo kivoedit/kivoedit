@@ -1230,9 +1230,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   explainer: ["Permanent Marker", "Poppins"],
   ribbon: ["Archivo Black"],
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
-  // Their italic serif is the system's, like Chrome's.
-  pulse: ["Archivo Black", "Poppins"],
-  glass: ["Inter"],
+  pulse: ["Archivo Black", "Poppins", "Instrument Serif"],
+  glass: ["Inter", "Instrument Serif"],
 };
 
 /**

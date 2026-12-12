@@ -240,7 +240,8 @@ function accentOf(text: string): string | undefined {
   return w.length ? w.reduce((a, b) => (b.length > a.length ? b : a)).toLowerCase() : undefined;
 }
 
-const NUMBERED = /^\s*(#?\d+|tip\s*\d+|step\s*\d+|no\.?\s*\d+|number\s+\w+)\s*[·.:)\-–]\s*/i;
+// Not a decimal point: "4.5 hours" isn't item 4.
+const NUMBERED = /^\s*(#?\d+|tip\s*\d+|step\s*\d+|no\.?\s*\d+|number\s+\w+)\s*[·.:)\-–](?!\d)\s*/i;
 const clean = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 
 /** When each list item is said: the first spoken word matching the item's first meaningful word, else evenly spread. */
@@ -1169,7 +1170,7 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["ribbon", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
   ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
   ["pulse", /\bpulse (look|style|edit|template|design)\b|\b(glowing|electric|neon) blue (words?|text|marquee)\b/],
-  ["glass", /\bglass (look|style|edit|template|design)\b|\bfrosted (glass|cards?)\b|\bglass cards?\b/],
+  ["glass", /\bglass (look|style|edit|template|design)\b|\bfrosted (glass|cards?)\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();

@@ -23,7 +23,6 @@ import {
   keyWord,
   numberLabel,
   phraseHints,
-  phraseKey,
   sayChunks,
   sceneSplit,
   sequence,
@@ -34,7 +33,7 @@ import {
   type Scene,
   type Slot,
 } from "../design";
-import { heroWord, landAt, markWord, typedWords } from "./pulse";
+import { heroWord, landAt, markWord, strongKey, typedWords, underScene } from "./pulse";
 
 type Raw = Omit<Beat, "id" | "scene" | "variant" | "tone"> & { tone?: number };
 
@@ -202,7 +201,7 @@ export function glassBeats(edl: EDL): Beat[] {
   const clear = (b: Raw): Raw | null => {
     const s = scenes.find((x) => b.start < x.end + BEAT_TAIL && b.end > x.start);
     if (!s) return b;
-    if (b.start >= s.start - 0.3) return b.end - (s.end + BEAT_TAIL) >= 0.8 ? { ...b, start: s.end + BEAT_TAIL } : null;
+    if (b.start >= s.start - 0.3) return b.end - (s.end + BEAT_TAIL) >= 0.8 && !underScene(scenes, s.end + BEAT_TAIL, b.end) ? { ...b, start: s.end + BEAT_TAIL } : null;
     return { ...b, end: s.start - 0.02 };
   };
   const marked = wordBeats.map(clear).filter((b): b is Raw => Boolean(b) && b!.end - b!.start >= 0.8);
@@ -211,7 +210,7 @@ export function glassBeats(edl: EDL): Beat[] {
   // in front, nor a word shown behind in the last 12 s.
   const picks: Raw[] = [];
   const termsOf = (t: string) => wordsOf(t).map((w) => clean(w)).filter((w) => w.length >= 3 || /\d/.test(w)).map((w) => (w.length >= 5 ? w.slice(0, 5) : w));
-  for (const p of phrases) {
+  for (const [i, p] of phrases.entries()) {
     const a = p[0]!.start;
     const e = p[p.length - 1]!.end;
     const shown = [...marked, ...picks];
@@ -222,8 +221,8 @@ export function glassBeats(edl: EDL): Beat[] {
     const before = shown.filter((b) => b.start < a).sort((x, y) => y.start - x.start)[0];
     const last = before ? (termsOf(before.text).sort((x, y) => y.length - x.length)[0] ?? "") : "";
     const hints = new Set([...phraseHints(edl, a, e)].filter((h) => /\d/.test(h) || (h.length >= 3 && !isStop(h))));
-    const k = phraseKey(p, hints, last);
-    const g = heroWord(p, k);
+    const k = strongKey(p, hints, last);
+    const g = heroWord(p, k, phrases[i + 1]?.[0]);
     const c = clean(g.text);
     if (c.length < 5 && !/\d/.test(c)) continue;
     if (termsOf(g.text).some((w) => recent.has(w) || inFront.has(w))) continue;
@@ -250,15 +249,15 @@ export function glassBeats(edl: EDL): Beat[] {
         if (a < s.start) e = Math.min(e, s.start - 0.04);
         else a = s.end + BEAT_TAIL;
       }
-      if (e - a < 0.3) return;
+      if (e - a < 0.3 || underScene(scenes, a, e)) return;
       // The strong last word big in italic serif, on every other caption or so (always when it's long or the edit
-      // marked it), never the word the big word behind the head shows just then.
+      // marked it), on a caption up long enough to read it; never the word the big word behind the head shows then.
       const lw = bare(lastWord.text);
       const lc = clean(lw);
       const strong = (lc.length >= 4 && !isStop(lw)) || (/\d/.test(lc) && lc.length >= 2);
       const hinted = phraseHints(edl, first.start, lastWord.end).has(lc);
       const shown = behind.some((b) => b.start < lastWord.end && b.end > lastWord.start && wordsOf(b.text).some((w) => clean(w) === lc));
-      const key = strong && !shown && (lc.length >= 7 || hinted || !accented);
+      const key = strong && !shown && e - a >= 0.6 && (lc.length >= 7 || hinted || !accented);
       accented = key;
       const items = c.flatMap((w, j) => {
         const t = bare(w.text);

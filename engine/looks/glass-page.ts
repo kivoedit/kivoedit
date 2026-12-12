@@ -53,7 +53,7 @@ export const GLASS_CSS = String.raw`
 .gl-caret{display:inline-block;width:.07em;height:1.05em;margin-left:.05em;vertical-align:-.16em;background:#0FA585;border-radius:.04em}
 .gl-num{display:flex;flex-direction:column;align-items:center;padding:.5em 1.1em .7em;border-radius:.6em;text-align:center}
 .gl-fig{font-family:'Inter','Noto Sans Devanagari';font-weight:250;letter-spacing:-.04em;line-height:1;white-space:nowrap;color:#07241E}
-.gl-lab{font-size:.2em;line-height:1.1;white-space:nowrap;color:#0B6E5A;margin-top:.15em}
+.gl-lab{font-size:.27em;line-height:1.1;white-space:nowrap;color:#0B6E5A;margin-top:.15em}
 .gl-chart{padding:.7em .85em .55em;border-radius:.75em;font-family:'Inter','Noto Sans Devanagari'}
 .gl-chart .row{display:flex;align-items:flex-end;justify-content:space-between;gap:.6em;margin-bottom:.3em}
 .gl-chart .lab{font-size:1.05em;line-height:1.15;padding-bottom:.25em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#0B6E5A}
@@ -71,7 +71,7 @@ export const GLASS_CSS = String.raw`
 .gl-ck svg{width:62%;height:62%;fill:none;stroke:currentColor;stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .gl-crowd{display:flex;flex-direction:column;align-items:center;padding:.6em .8em .7em;border-radius:.75em;font-family:'Inter','Noto Sans Devanagari'}
 .gl-crowd .v{font-weight:300;font-size:2.4em;letter-spacing:-.03em;line-height:1;color:#07241E;white-space:nowrap}
-.gl-crowd .l{font-size:1.05em;color:#0B6E5A;white-space:nowrap;margin-top:.35em}
+.gl-crowd .l{font-size:1.4em;color:#0B6E5A;white-space:nowrap;margin-top:.3em}
 .gl-tog{display:flex;align-items:center;gap:.8em;padding:.45em .5em .45em 1.05em;border-radius:2em;font-family:'Inter','Noto Sans Devanagari';font-weight:600;white-space:nowrap;line-height:1.15}
 .gl-sw{position:relative;flex:none;width:2.6em;height:1.45em;border-radius:1em;background:rgba(10,28,24,.16);box-shadow:inset 0 1px 3px rgba(0,0,0,.25)}
 .gl-fill{position:absolute;left:0;top:0;width:100%;height:100%;border-radius:1em;background:linear-gradient(180deg,#7CFFE4,#22CFA8);box-shadow:0 0 .7em rgba(64,255,208,.75)}
@@ -79,6 +79,7 @@ export const GLASS_CSS = String.raw`
 .gl-knob svg{width:60%;height:60%;fill:none;stroke:currentColor;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
 .gl-btn{display:flex;align-items:center;gap:.6em;padding:.5em .5em .5em 1.15em;border-radius:2em;font-family:'Inter','Noto Sans Devanagari';font-weight:700;white-space:nowrap;line-height:1.1}
 .gl-btn .go{flex:none;display:flex;align-items:center;justify-content:center;width:1.55em;height:1.55em;border-radius:50%;background:radial-gradient(circle at 35% 30%,#C9FFF2 0%,#5FF2D0 55%,#1DBF9C 100%);box-shadow:0 0 .6em rgba(64,255,208,.6);color:#05322A}
+.gl-btn.gl-round{padding:.42em}
 .gl-btn .go svg{width:55%;height:55%;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
 .gl-ripple{position:absolute;border-radius:2em;border:2px solid #7CFFE4;box-shadow:0 0 .8em rgba(64,255,208,.6);pointer-events:none}
 .gl-cur{position:absolute;left:0;top:0;pointer-events:none}
@@ -223,6 +224,22 @@ function glWord(b) {
   var wrap = el("div", "gl-word"); wrap.style.top = "0"; wrap.style.height = H + "px";
   var big = el("div", "gl-big gl-ser", wrap), bs = el("span", "", big); bs.textContent = glLower(b.text);
   var px = fit(big, W * .92, W * .36, W * .15, bs);
+  // A word the head would mostly hide in the middle tucks behind one side of it instead (the side with more room),
+  // smaller if it must: more than 45% of it behind the head, or much of it on a close-up, where the word can't rise
+  // past the top 5% and the head covers nearly the whole height of its letters (not just the lower third).
+  var sw = bs.getBoundingClientRect().width, hl = g.x - g.w / 2, hr = g.x + g.w / 2;
+  var hid = Math.max(0, Math.min(hr, W / 2 + sw / 2) - Math.max(hl, W / 2 - sw / 2)) / Math.max(1, sw);
+  var cov = clamp((Math.max(g.top + M.x * px * .34, H * .05 + M.cap * px * 1.05) - g.top) / Math.max(1, M.cap * px));
+  if (hid > .45 || hid * cov > .3) {
+    var right = W - hr >= hl, room = right ? W * .97 - hr : hl - W * .03, k = Math.min(1, room / (sw * .85));
+    if (k >= .34) {
+      // Its edge still tucks behind the head, less where the head covers its letters' whole height.
+      var ov = .04 + .11 * (1 - cov);
+      px *= k; big.style.fontSize = r3(px) + "px"; sw = bs.getBoundingClientRect().width;
+      big.style.textAlign = "left";
+      bs.style.marginLeft = r3(right ? Math.min(W * .97 - sw, hr - sw * ov) : Math.max(W * .03, hl + sw * ov - sw)) + "px";
+    }
+  }
   // Its x-height just over the head (the head covers the lower third of it); never above the top 5%.
   var lh = 1, base = Math.max(g.top + M.x * px * .34, H * .05 + M.cap * px * 1.05);
   var lineTop = base - ((lh - M.asc - M.desc) / 2 + M.asc) * px;
@@ -278,9 +295,10 @@ function glSay(b) {
   }
   var h = box.getBoundingClientRect().height, top = c.top * H, room = (c.bottom - c.top) * H;
   box.style.top = r3(top + Math.max(0, (room - h) / 2)) + "px";
-  var at = ki >= 0 ? items[ki].at : b.start;
+  // The big word comes into focus as it's said, or sooner when the caption would go before it had been up 0.45 s.
+  var at = ki >= 0 ? Math.max(b.start + .1, Math.min(items[ki].at, b.end - .45)) : b.start;
   return function (t) {
-    var l = life(t, b.start, b.end, .18, .16); if (!l) { hide(box); return ""; }
+    var l = life(t, b.start, b.end, .18, .06); if (!l) { hide(box); return ""; }
     show(box, r3(l.q));
     var key = r3(l.q);
     if (pill) {
@@ -409,12 +427,13 @@ function glCount(b) {
 /* A frosted card: a soft line drawing itself up to the value (down for a fall) as the value counts. */
 function glChart(b) {
   var W = D.W, neg = /^\s*[-−]/.test(b.value || ""), card = el("div", "gl-chart gl-frost");
-  card.style.fontSize = r3(W * .034) + "px"; card.style.width = r3(W * .78) + "px";
+  // Sized in em (the plot too), so place() can shrink it to the room in front of the person.
+  card.style.fontSize = r3(W * .034) + "px"; card.style.width = r3(.78 / .034) + "em";
   var row = el("div", "row", card), lab = el("div", "lab gl-ser", row), val = el("div", "val", row);
   lab.textContent = b.text || ""; val.textContent = b.value || "";
   var pad = W * .034 * .85 * 2, cw = W * .78 - pad - 2, ch = W * .25;
-  var plot = el("div", "", card); plot.style.position = "relative"; plot.style.height = r3(ch) + "px";
-  var svg = glSvg(plot, cw, ch), id = "glc" + b.id, defs = svgEl("defs", {}, svg);
+  var plot = el("div", "", card); plot.style.position = "relative"; plot.style.height = r3(ch / (W * .034)) + "em";
+  var svg = glSvg(plot, cw, ch), id = "glc" + b.id, defs = svgEl("defs", {}, svg); svg.style.width = "100%"; svg.style.height = "100%";
   var gr = svgEl("linearGradient", { id: id + "a", x1: "0", y1: "0", x2: "0", y2: "1" }, defs);
   svgEl("stop", { offset: "0", "stop-color": "rgba(" + GL_RGB + ",.45)" }, gr); svgEl("stop", { offset: "1", "stop-color": "rgba(" + GL_RGB + ",0)" }, gr);
   var cp = svgEl("clipPath", { id: id + "c" }, defs), cr = svgEl("rect", { x: 0, y: -10, width: 0, height: ch + 20 }, cp);
@@ -517,9 +536,11 @@ function glCrowd(b) {
   var W = D.W, e = el("div", "gl-crowd gl-frost"); e.style.fontSize = r3(W * .034) + "px";
   var vnum = null, count = null;
   if (b.value) { var vv = el("div", "v", e); vnum = el("span", "", vv); vnum.textContent = b.value; count = counter(vnum, b, .8); }
-  var cols = 6, rows = 3, cell = W * .1, gw = cell * cols, gh = cell * rows;
-  var holder = el("div", "", e); holder.style.position = "relative"; holder.style.width = r3(gw) + "px"; holder.style.height = r3(gh) + "px"; holder.style.marginTop = r3(W * .015) + "px";
-  var svg = glSvg(holder, gw, gh), figs = [], lit = 8;
+  // Two rows where the room in front of the person is short (a close-up), so the crowd and its words stay big.
+  var Zr = zone(), cols = 6, rows = Zr.bottom - Zr.top < W * .5 ? 2 : 3, cell = W * .1, gw = cell * cols, gh = cell * rows;
+  // Sized in em, so fit() and place() shrink the figures with the words.
+  var em = W * .034, holder = el("div", "", e); holder.style.position = "relative"; holder.style.width = r3(gw / em) + "em"; holder.style.height = r3(gh / em) + "em"; holder.style.marginTop = r3(.015 / .034) + "em";
+  var svg = glSvg(holder, gw, gh), figs = [], lit = 8; svg.style.width = "100%"; svg.style.height = "100%";
   var at = function (i) { return [cell * (i % cols + .5), cell * (Math.floor(i / cols) + .5)]; };
   var rings = [0, 1].map(function () { var c = at(lit); return svgEl("circle", { cx: r3(c[0]), cy: r3(c[1]), r: r3(cell * .42), fill: "none", stroke: "#12B894", "stroke-width": r3(2.4 * U) }, svg); });
   for (var i = 0; i < cols * rows; i++) {
@@ -632,28 +653,31 @@ function glScene(b) {
   var zm = el("div", "gl-zm", sc), flat = glBackdrop(zm, b.variant || 0, false);
   var stk = el("div", "gl-stk", zm); stk.style.left = r3(W * .06) + "px"; stk.style.width = r3(W * .88) + "px";
   var parts = [], count = null, click = null, btn = null;
-  if (b.kicker) { var k = el("div", "gl-skick", stk), ks = el("span", "", k); ks.textContent = b.kicker; fit(k, W * .84, W * .034, W * .024, ks); parts.push({ e: k, at: .2 }); }
+  if (b.kicker) { var k = el("div", "gl-skick", stk), ks = el("span", "", k); ks.textContent = b.kicker; fit(k, W * .84, W * .034, W * .024, ks); parts.push({ e: k, at: .1 }); }
   if (b.value) {
     var nb = el("div", "gl-snum", stk), ns = el("span", "", nb); ns.textContent = b.value;
     fit(nb, W * .86, W * .42, W * .16, ns); nb.style.marginTop = r3(W * .015) + "px";
-    parts.push({ e: nb, at: .26 }); count = counter(ns, b, .95);
+    parts.push({ e: nb, at: .14 }); count = counter(ns, b, .95);
   } else {
     var hd = el("div", "gl-shead gl-ser", stk), hs = el("span", "", hd); hs.textContent = b.text;
     fitHeading(hd, hs, W * .88, W * (b.icon ? .17 : .22), W * .09, H * (b.icon ? .26 : .3));
     // A word too long to wrap would spill past the width (the box measures no wider than its max): shrink it.
     for (var sk = 0; sk < 14 && hs.scrollWidth > W * .88; sk++) hd.style.fontSize = r3(parseFloat(hd.style.fontSize) * .94) + "px";
     hd.style.marginTop = r3(W * .01) + "px";
-    parts.push({ e: hd, at: .26 });
+    parts.push({ e: hd, at: .14 });
     if (b.tail) {
       var tl = el("div", "gl-stail", stk), ts = el("span", "", tl); ts.textContent = b.tail;
       fit(tl, W * .84, W * .06, W * .036, ts); tl.style.marginTop = r3(W * .035) + "px";
-      parts.push({ e: tl, at: .5 });
+      parts.push({ e: tl, at: .42 });
     }
     if (b.icon) {
       var bw = el("div", "", stk); bw.style.position = "relative"; bw.style.marginTop = r3(W * .07) + "px";
       btn = el("div", "gl-btn gl-frost", bw); btn.style.fontSize = r3(W * .056) + "px";
-      var bt = el("span", "", btn); bt.textContent = "Tap"; var bg = el("span", "go", btn); bg.innerHTML = icon(b.icon) || icon("arrow");
-      parts.push({ e: bw, at: .5 });
+      // The button says the ask's verb ("Follow", "Save"); any other ask gets a round button with the arrow alone.
+      var vb = /^(follow|save|comment|share|subscribe|join|try|get|grab|download|book|start|shop|watch|read|send)\b/i.exec(b.text || "");
+      if (vb) { var bt = el("span", "", btn); bt.textContent = vb[1].charAt(0).toUpperCase() + vb[1].slice(1).toLowerCase(); } else btn.classList.add("gl-round");
+      var bg = el("span", "go", btn); bg.innerHTML = icon(b.icon) || icon("arrow");
+      parts.push({ e: bw, at: .42 });
       var rip = el("div", "gl-ripple", bw), br = btn.getBoundingClientRect(), wr = bw.getBoundingClientRect();
       glBox(rip, br.left - wr.left - 8 * U, br.top - wr.top - 8 * U, br.width + 16 * U, br.height + 16 * U); rip.style.borderRadius = r3(br.height) + "px";
       var at = (b.items && b.items[0]) ? b.items[0].at - b.start : 1.1;
@@ -666,14 +690,15 @@ function glScene(b) {
     var l = life(t, b.start, b.end, .4, .34); if (!l) { hide(sc); return ""; }
     show(sc, 1);
     var lt = l.t, te = (1 - l.q) * .34, k = E.out(clamp(lt / .4)), x = E.inOut(clamp((te - .04) / .3));
-    sc.style.opacity = r3(clamp(lt / .12) * (1 - x));
+    // The dark room crossfades over the speaker as its words come into focus, never an empty dark frame between.
+    sc.style.opacity = r3(clamp(lt / .22) * (1 - x));
     var s = (1.07 - .07 * k) * (1 + .05 * x), bl = Math.max((1 - k) * 26 * U, x * 18 * U);
     zm.style.transform = "scale(" + r3(s) + ")"; zm.style.filter = bl > .35 ? "blur(" + r3(bl) + "px)" : "";
     var fo = te > 0 ? clamp(te / .1) : 1 - clamp((lt - .5) / .12);
     if (fo > .002) { flat.style.visibility = "visible"; flat.style.opacity = r3(fo); } else flat.style.visibility = "hidden";
     var key = r3(s) + ":" + r3(bl) + ":" + r3(fo) + ":" + r3(x);
     parts.forEach(function (p) {
-      var a = E.out(clamp((lt - p.at) / .45));
+      var a = E.out(clamp((lt - p.at) / .4));
       p.e.style.opacity = r3(a);
       p.e.style.transform = "translateY(" + r3((1 - a) * 26 * U) + "px)";
       key += ":" + r3(a);
