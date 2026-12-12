@@ -11,7 +11,7 @@ export const MUSIC_MODES = ["auto", "none", "original"] as const;
  * word and its slam and gold variants put giant words behind the head; halo, studio, explainer, ribbon and collage put
  * a whole designed scene behind and around the person.
  */
-export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage"] as const;
+export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage", "pulse", "glass"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
@@ -23,8 +23,10 @@ export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "
  * big number). chip: a small glass notification card. crowd: a group of people, one lit up, joined by lines (one among
  * many, an audience, a network; value: a count). steps: a step slider moving through the items as they're said. chart:
  * a line rising to the value (falling when the value starts with "-").
+ * search: a search bar typing the words (a question, something looked up). toggle: a switch flipping on (a choice, a
+ * yes or no). stack: numbered cards stacking up as the items are said. click: a cursor clicking a button with the words.
  */
-export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart"] as const;
+export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart", "search", "toggle", "stack", "click"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
 /** Languages captions can be translated into (engine/translate.ts): the ones the caption fonts can draw. */
 export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"] as const;

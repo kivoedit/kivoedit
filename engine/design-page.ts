@@ -12,6 +12,8 @@
  */
 
 import { CHROME_CSS, CHROME_JS } from "./looks/chrome-page";
+import { GLASS_CSS, GLASS_JS } from "./looks/glass-page";
+import { PULSE_CSS, PULSE_JS } from "./looks/pulse-page";
 
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
@@ -394,6 +396,8 @@ function build(b) {
   var L = D.look;
   if (L === "headline") return b.kind === "echo" ? headlineEcho(b) : headline(b);
   if (L === "chrome") return chrome(b);
+  if (L === "pulse") return pulse(b);
+  if (L === "glass") return glass(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -1149,6 +1153,9 @@ window.__init = function (data) {
   U = Math.min(D.W, D.H) / 1080;
   G.head = headGeo();
   if (D.part === "set") return buildSet();
+  if (D.look === "glass" && (D.part === "loop" || D.part === "glow")) return glRibbon();
+  if (D.look === "pulse" && D.part === "backdrop") return puBackdrop(root, D.variant, true);
+  if (D.look === "glass" && D.part === "backdrop") return glBackdrop(root, D.variant, true);
   if (D.part === "loop" || D.part === "glow") return buildLoop();
   if (D.part === "shade") return buildShade();
   if (D.part === "backdrop") return crBackdrop(root, D.variant % 2 === 1, true);
@@ -1214,6 +1221,9 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   explainer: ["Permanent Marker", "Poppins"],
   ribbon: ["Archivo Black"],
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
+  // Their italic serif is the system's, like Chrome's.
+  pulse: ["Archivo Black", "Poppins"],
+  glass: ["Inter"],
 };
 
 /**
@@ -1232,6 +1242,10 @@ ${faces}
 ${deva}
 ${CSS}
 ${CHROME_CSS}
+${PULSE_CSS}
+${GLASS_CSS}
 </style></head><body><div id="root"></div><script>${JS}
-${CHROME_JS}</script></body></html>`;
+${CHROME_JS}
+${PULSE_JS}
+${GLASS_JS}</script></body></html>`;
 }

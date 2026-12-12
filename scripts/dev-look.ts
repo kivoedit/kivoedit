@@ -43,6 +43,11 @@ export const EVERY_GRAPHIC: Graphic[] = [
   { type: "callout", start: 72.6, end: 79.6, text: "Write one sentence → Do one push up → Start", variant: "steps" },
   { type: "list", start: 79.9, end: 81.9, text: "Start small", items: ["Write one sentence", "Do one push up"], variant: "scene" },
   { type: "cta", start: 82.3, end: 84.6, text: "Save this video" },
+  // The variants Pulse and Glass added: a toggle, numbered cards, a button clicked, a search bar typing.
+  { type: "callout", start: 6.5, end: 8.3, text: "Phone off", variant: "toggle" },
+  { type: "list", start: 8.4, end: 10.7, text: "First thing", items: ["Water", "Outside"], variant: "stack" },
+  { type: "callout", start: 28.9, end: 30.8, text: "Savings first", variant: "click" },
+  { type: "callout", start: 65.3, end: 68, text: "the best advice I ever got", variant: "search" },
 ];
 
 const FRAMES = [1.2, 5.2, 12.4, 15.4, 18.9, 23.6, 27.6, 33, 37.4, 42.2, 45.4, 50.2, 53.4, 57.4, 71.6, 76.4, 81, 83.8];

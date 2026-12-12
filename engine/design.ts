@@ -4,6 +4,8 @@ import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
 import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types";
+import { glassBeats, glassSfx } from "./looks/glass";
+import { pulseBeats, pulseSfx } from "./looks/pulse";
 
 /**
  * Designed looks: motion-graphics templates (our own HTML + CSS, drawn by Chrome: engine/design-page.ts) layered
@@ -28,6 +30,12 @@ import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types
  *  ribbon     two scrolling word ribbons cross behind the person; bold slabs slam in
  *  collage    paper cut-outs behind the person, who gets a white sticker outline; ransom-note headings, torn labels
  *             and stamps
+ *  pulse      a glowing blue word repeated as a marquee behind the head on every phrase, stepping with each word said;
+ *             captions on every word, the key word boxed in blue italic serif; a live pill, counters, pulse charts,
+ *             numbered rows, search bars, toggles, clicks and full-screen scenes (engine/looks/pulse.ts)
+ *  glass      a neon ribbon and a big italic serif word behind the head; small glass captions with the key word big in
+ *             italic serif; frosted cards, numbered card stacks, a search bar typing, a toggle flipping, a cursor
+ *             clicking, and full-screen scenes (engine/looks/glass.ts)
  */
 
 export { DESIGNS };
@@ -77,6 +85,11 @@ export interface DesignInfo {
   person?: { shadow?: boolean; outline?: boolean };
   /** FFmpeg filters for the footage behind the person (darker and calmer, so the graphics glow). */
   bgGrade?: string;
+  /**
+   * The rows the look's own captions sit in (fractions of the height), for looks that draw them (`says`), so its other
+   * graphics keep clear of them. Chrome's are CHROME_SAYS.
+   */
+  sayBand?: { top: number; bottom: number };
 }
 
 const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"];
@@ -92,6 +105,8 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
   collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
+  pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, live: false, says: true, sayBand: { top: 0.655, bottom: 0.755 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
+  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, live: false, says: true, sayBand: { top: 0.645, bottom: 0.765 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -103,9 +118,12 @@ export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
 
 /**
  * What a beat draws. Chrome adds: say (its captions, a few words at a time), scene (a full-screen cutaway), crowd,
- * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front).
+ * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front). Pulse and
+ * Glass add search (a search bar typing), toggle (a switch flipping on), click (a cursor clicking a button) and stack
+ * (numbered cards stacking up).
  */
-export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo";
+export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo"
+  | "search" | "toggle" | "click" | "stack";
 export type Slot = "top" | "chest" | "left" | "right" | "side" | "behind";
 
 export interface Beat {
@@ -723,6 +741,8 @@ function chromeBeats(edl: EDL): Beat[] {
  */
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "chrome") return chromeBeats(edl);
+  if (look === "pulse") return pulseBeats(edl);
+  if (look === "glass") return glassBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -923,6 +943,8 @@ export function medianHead(samples: HeadSample[]): HeadBox {
 function fitHead(beats: Beat[], look: Design, tight: (b: Beat) => boolean): Beat[] {
   // Word looks (and Chrome's words) sit behind the head however little room there is: it covers their lower part.
   if (isWordLook(look) || look === "chrome") return beats;
+  // Pulse's marquee and Glass's italic word too; their graphics in front are laid out around the head while they're up.
+  if (look === "pulse" || look === "glass") return beats;
   const lists = beats.filter((b) => b.kind === "list");
   const out: Beat[] = [];
   let moved = false;
@@ -969,8 +991,10 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
   if (look === "headline") beats = headlineLeads(beats);
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
-  // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows.
-  const captions = look === "chrome" && edl.words?.length && !edl.captions?.language ? CHROME_SAYS : captionBand(edl);
+  // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows. So do the looks with a
+  // band of their own (DesignInfo.sayBand).
+  const own = look === "chrome" ? CHROME_SAYS : DESIGN_INFO[look].sayBand;
+  const captions = own && edl.words?.length && !edl.captions?.language ? own : captionBand(edl);
   return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions, icons, shade: Boolean(DESIGN_INFO[look].shade) };
 }
 
@@ -1023,6 +1047,8 @@ export const SLAM_LAND = 0.13;
  * change with nothing else on it.
  */
 export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"): SfxEvent[] {
+  if (look === "pulse") return pulseSfx(beats, scenes);
+  if (look === "glass") return glassSfx(beats, scenes);
   const ev: SfxEvent[] = [];
   const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
@@ -1131,7 +1157,7 @@ export function lookMenu(): string {
  * "text behind me", "no look"), or null. Word looks go first, so "gold words behind me" is Gold word.
  */
 const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
-  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome|pulse|glass) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
   ["headline", /\bheadline (look|style|edit|template|design)\b/],
   ["chrome", /\bchrome (look|style|edit|template|design|words?|text|titles?)\b|\blayered (talking )?(reel|look|edit|style)\b/],
   ["slam", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
@@ -1142,9 +1168,14 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["explainer", /\bexplainer[- ](look|style|template|design|edit|video)\b|\b(make it|turn it into|switch to|use|try|go with|as|like) (an? |the )?explainer\b|\bwhiteboard\b|\bsticky notes?\b|\bpaper and marker\b/],
   ["ribbon", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
   ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
+  ["pulse", /\bpulse (look|style|edit|template|design)\b|\b(glowing|electric|neon) blue (words?|text|marquee)\b/],
+  ["glass", /\bglass (look|style|edit|template|design)\b|\bfrosted (glass|cards?)\b|\bglass cards?\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();
   for (const [look, re] of LOOK_WORDS) if (re.test(t)) return look;
   return null;
 }
+
+/* The pieces the looks in engine/looks/ build their beats from (Chrome's, shared). */
+export { accentOf, bare, chartValue, clean, giantAt, isStop, itemTimes, numberLabel, phraseHints, phraseKey, sayChunks, sequence, stepItems, tidy, words as wordsOf, NUMBERED, SAY, WORD_EVERY };
