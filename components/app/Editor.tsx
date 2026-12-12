@@ -37,6 +37,8 @@ import { QualityChip } from "./QualityChip";
 import { Button, Spinner, cx } from "../ui";
 import { Popover, Seg } from "../ui-client";
 import { MicButton } from "../MicButton";
+import { buddyFor } from "../brand/buddy-art";
+import { Kivo } from "../brand/Kivo";
 import { fmt, TRACK } from "./edit/format";
 import { useDraft } from "./edit/useDraft";
 import type { PlayerHandle } from "./preview/PreviewPlayer";
@@ -230,6 +232,8 @@ export function Editor({ initial }: { initial: Detail }) {
   }, [panel, sheet]);
 
   const version = d.versions.find((v) => v.id === selected) ?? d.versions[0] ?? null;
+  /** Who answers in the chat: the style's knitted friend (components/brand/buddy-art.ts), or Kivo. */
+  const voice = buddyFor((version?.options as EditOptions | undefined)?.design) ?? "kivo";
   const vOptions = (version?.options ?? d.options) as EditOptions | null;
   // A batch of Shorts from one long video: every take is its own Short.
   const shortsBatch = Boolean((d.options as EditOptions | null)?.shorts);
@@ -911,9 +915,12 @@ export function Editor({ initial }: { initial: Detail }) {
           ) : (
             <>
               <div ref={chatRef} className={cx("scroll-thin flex-1 space-y-3 overflow-y-auto p-4", sheet === "peek" && "max-lg:hidden")}>
-                {d.messages.map((m) => (
-                  <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-8"}>
-                    <div className={cx("whitespace-pre-line rounded-[18px] px-3.5 py-2.5 text-[14px] leading-relaxed", m.role === "user" ? "rounded-br-md bg-deep text-white" : "rounded-bl-md border border-edge bg-night-3 text-snow")}>
+                {d.messages.map((m, i) => (
+                  <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-8 flex items-end gap-2"}>
+                    {m.role === "assistant" &&
+                      // The friend sits by the last reply of a run, like a chat avatar.
+                      (d.messages[i + 1]?.role === "assistant" ? <span aria-hidden className="w-7 shrink-0" /> : <Kivo character={voice} size={28} nap={false} tap={false} still className="mb-0.5 shrink-0" />)}
+                    <div className={cx("min-w-0 whitespace-pre-line rounded-[18px] px-3.5 py-2.5 text-[14px] leading-relaxed", m.role === "user" ? "rounded-br-md bg-deep text-white" : "rounded-bl-md border border-edge bg-night-3 text-snow")}>
                       {m.text}
                       {m.role === "assistant" && m.versionId && m.versionId !== version?.id && d.versions.some((v) => v.id === m.versionId) && (
                         <button className="font-label mt-1.5 block text-[12.5px] font-semibold text-snow underline underline-offset-2" onClick={() => setSelected(m.versionId)}>
