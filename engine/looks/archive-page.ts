@@ -42,7 +42,9 @@ export const ARCHIVE_JS = String.raw`
 /* ======================= Archive ======================= */
 var AR = {
   navy: "#1B2A4A", blue: "#2D5DA8", cream: "#F4ECDC", rim: "#FBF8F1", manila: "#E9D8AE", ink: "#3B3124",
-  build: ${ARCHIVE.build}, settle: ${ARCHIVE.settle}, release: ${ARCHIVE.release}, count: ${ARCHIVE.count}, fade: ${SCENE_FADE}
+  build: ${ARCHIVE.build}, settle: ${ARCHIVE.settle}, release: ${ARCHIVE.release}, count: ${ARCHIVE.count}, fade: ${SCENE_FADE},
+  // How fast a word rises while it is up (px a second at 1080): the page never stands still, as a film doesn't.
+  rise: 9
 };
 var arN = 0;
 function arId(p) { return "ar" + p + (++arN); }
@@ -405,6 +407,8 @@ function arWord(b) {
     rule.style.left = arP(tx) + "px"; rule.style.top = arP(ty + tr.height + 4 * U) + "px"; rule.style.width = arP(Math.min(tw, 140 * U)) + "px"; rule.style.height = arP(4 * U) + "px";
   }
   var countTo = num && parseNum(text) && !/^(1[5-9]\d\d|20\d\d)s?$/.test(text) ? counter(hero, b, AR.count) : null;
+  // It rises no nearer the top than the room above it allows (a wide frame has little).
+  var riseMax = Math.max(0, Math.min(60 * U, ((kick ? ky : hy + ink0) - 30 * U) * .6));
   [hero, kick, tail, rule].forEach(function (e) { if (e) hide(e); });
   return function (t) {
     var l = life(t, b.start, b.end, .5, .16);
@@ -413,27 +417,30 @@ function arWord(b) {
     // The label first (the words said before the word), then the word, then its line; all after the last word has gone
     // (it leaves within .1 s of this one's start), so two labels never cross.
     var hd = kick ? .18 : .1;
+    // The whole word keeps rising slowly from the moment it lands until it goes, in whole pixels (a new frame only
+    // every few, so the capture stays quick).
+    var rise = -Math.min(Math.round(riseMax), Math.round(AR.rise * U * Math.max(0, lt - hd)));
     if (kick) {
       var pk = E.out(clamp((lt - .1) / .32));
       show(kick, r3(pk * l.q));
-      kick.style.transform = "translate(" + arP(-26 * U * (1 - pk)) + "px," + arP(-8 * U * out) + "px) rotate(" + arP(-1.8 - 4 * (1 - pk)) + "deg)";
+      kick.style.transform = "translate(" + arP(-26 * U * (1 - pk)) + "px," + arP(-8 * U * out + rise) + "px) rotate(" + arP(-1.8 - 4 * (1 - pk)) + "deg)";
       k += "k" + r3(pk);
     }
     var ph = E.out(clamp((lt - hd) / .46)), o = clamp((lt - hd) / .26);
     show(hero, r3(o * l.q));
-    hero.style.transform = "translateY(" + arP(H * .014 * (1 - ph) - H * .008 * out) + "px) scale(" + r3(1.035 - .035 * ph) + ")";
+    hero.style.transform = "translateY(" + arP(H * .014 * (1 - ph) - H * .008 * out + rise) + "px) scale(" + r3(1.035 - .035 * ph) + ")";
     k += "h" + r3(ph) + "," + r3(o);
     if (countTo) k += countTo(lt - hd);
     if (tail) {
       var pt = E.out(clamp((lt - hd - .22) / .34));
       show(tail, r3(pt * l.q));
-      tail.style.transform = "translateY(" + arP(12 * U * (1 - pt) - H * .008 * out) + "px)";
+      tail.style.transform = "translateY(" + arP(12 * U * (1 - pt) - H * .008 * out + rise) + "px)";
       var pr = E.inOut(clamp((lt - hd - .36) / .4));
       show(rule, r3(l.q * (pr > 0 ? 1 : 0)));
-      rule.style.transform = "translateY(" + arP(-H * .008 * out) + "px) scaleX(" + r3(pr) + ")";
+      rule.style.transform = "translateY(" + arP(-H * .008 * out + rise) + "px) scaleX(" + r3(pr) + ")";
       k += "t" + r3(pt) + "," + r3(pr);
     }
-    return k + "q" + r3(l.q);
+    return k + "r" + rise + "q" + r3(l.q);
   };
 }
 
@@ -907,7 +914,7 @@ function arHeight(b) {
   return function (t) {
     var l = life(t, b.start, b.end, .35, .3);
     if (!l) { [axis, guide].concat(cap ? [cap] : []).forEach(hide); cols.forEach(function (o) { hide(o.e); if (o.num) hide(o.num); }); return ""; }
-    var k = "q" + r3(l.q), pa = E.out(clamp(l.t / .35));
+    var pa = E.out(clamp(l.t / .35)), k = "q" + r3(l.q) + "a" + r3(pa);
     show(axis, r3(pa * l.q)); if (cap) show(cap, r3(pa * l.q));
     var done = true;
     cols.forEach(function (o, i) {
@@ -915,7 +922,7 @@ function arHeight(b) {
       if (p < 1) done = false;
       show(o.e, p > 0 ? r3(l.q) : 0);
       o.e.style.transform = "scaleY(" + r3(Math.max(.001, p)) + ")";
-      if (o.num) { var pn = clamp((t - o.at - .55) / .25); show(o.num, r3(pn * l.q)); o.num.style.transform = "translateY(" + arP(10 * U * (1 - pn)) + "px)"; }
+      if (o.num) { var pn = clamp((t - o.at - .55) / .25); show(o.num, r3(pn * l.q)); o.num.style.transform = "translateY(" + arP(10 * U * (1 - pn)) + "px)"; k += "n" + r3(pn); }
       k += "c" + i + "," + r3(p);
     });
     var pg = clamp((t - (bc.at + .7)) / .3);

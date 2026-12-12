@@ -2174,7 +2174,10 @@ await test("looks.archive-ways", () => {
   const table = findSkill("archive")?.body ?? "";
   const missing = GRAPHIC_VARIANTS.filter((v) => !new RegExp(`variant[^|]*\\b${v}\\b`).test(table));
   assert(!missing.length, `the archive skill doesn't say what these variants draw: ${missing.join(", ")}`);
-  return `${ways.length} type and variant ways, ${pictures.length} pictures from the words`;
+  // A call to action shows only where it's said: the rule-based "Follow for more" over the last line leaves it its word.
+  const ask = (line: string) => designBeats(archiveStory([[0, 2.4, line]], [g("cta", undefined, { start: 0.1, end: 2.4, text: "Follow for more" })]), "archive").filter((b) => b.z === "front").map((b) => b.text).join(" | ");
+  assert(ask("Start this Friday.") === "Friday" && ask("Follow for more.") === "Follow for more", `a call to action: "${ask("Start this Friday.")}" over a line that doesn't say it, "${ask("Follow for more.")}" over one that does`);
+  return `${ways.length} type and variant ways, ${pictures.length} pictures from the words, a call to action only where it's said`;
 });
 
 // Archive's example edits (archive.md's and archive-examples'): their Draws column is what the look really draws on

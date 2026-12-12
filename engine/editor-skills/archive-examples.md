@@ -131,7 +131,7 @@ Then get_transcript. Left alone, "1 percent better" would draw a pie, but it isn
 |---|---|---|---|
 | 0.0–2.4 | "Get 1 percent better every day." | number value "1%", text "better every day", variant scene, 0.0–2.4 | number 1% + world: the sky, then the city builds |
 | 2.6–4.3 | "It sounds like nothing." | emphasis "nothing", 2.6–4.3 | word Nothing: "It sounds like" on its label |
-| 4.4–8.0 | "After a year, you are not 365 percent better." | nothing | number 365%: "After a year" on its label |
+| 4.4–8.0 | "After a year, you are not 365 percent better." | nothing | number 365%: "you are not" on its label (a "not" is never left out) |
 | 8.1–10.2 | "You are 37 times better." | number value "37", text "times better", variant height, items ["1", "37"], 8.1–10.2 | number 37 + height: a stub for 1, a tall blue column for 37 |
 | 10.3–13.1 | "Each day builds on the one before." | nothing | word Builds + world: a tower rises |
 | 13.3–14.3 | "Now flip it." | nothing | word Flip |

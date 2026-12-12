@@ -22,10 +22,10 @@ A story film from a voiceover. No one is on screen and nothing of the footage is
   - It builds itself on the first stretch with nothing else to show: the sky with clouds, then the skyline and a street with shops, lamps and cars. On a short first stretch, the city builds at once.
   - Then each phrase brings in the thing it names as its word comes up. A tower or a factory rises behind the skyline; a clock or the sun appears in the sky; a plane crosses it; coins, a phone, a cup, a house or a book sit on the street; a crowd lines it. Two things are up at a time, and a tower stays.
   - A dark line (empty, lost, died, closed, bankrupt, gone…) turns the city to dusk, with lit windows and the moon. Daylight comes back a few phrases later.
-- **Map:** an old paper map with land, sea, a grid and a compass. A street name gives a street plan instead. A pin and a paper label land on each place as it's said; two or more places get a dotted route between them.
-- **Timeline:** a paper strip with a ruler of decades. A blue bar runs to each year as it's said, the year riding its end. Steps instead of years sit as dots in order.
+- **Map:** an old paper map with land, sea, a grid and a compass. A street name gives a street plan instead. The first place's pin and paper label land as the map comes up (the word above already names it), each next one as it's said; two or more places get a dotted route between them.
+- **Timeline:** a paper strip with a ruler of decades. A blue bar runs to each year as it's said (one said at the very end of the line comes sooner, so it can be read), the year riding its end. Steps instead of years sit as dots in order.
 - **Pie:** a paper card with a pie filling to the share, its label under it.
-- **Height chart:** columns like buildings rise one by one as their figures are said, the tallest in blue. A tiny figure still shows as a stub. With no figures to scale by, the columns rise to the last.
+- **Height chart:** columns like buildings rise one by one as their figures are said (one said at the very end of the line rises sooner, so it can be read), the tallest in blue. A tiny figure still shows as a stub. With no figures to scale by, the columns rise to the last.
 - **Stages:** the backdrop follows the picture: bare paper, the sky, the city, dusk, a map's sea, a street plan.
 
 The picture a phrase calls for by itself, the first that matches:
@@ -44,7 +44,7 @@ What each graphic becomes:
 | number with a figure as value | the figure counting up, on the phrase that says it (a year shows as it is), with the text as its italic line |
 | number with no figure | the word, as an emphasis |
 | list | a timeline of its items, one dot each as it's said |
-| cta | the word: there's no end card |
+| cta | its words, only on the phrase that says them ("follow for part two" said aloud); over a line that doesn't say them, nothing: the line keeps its own word. There's no end card |
 | progress | nothing |
 | any type with variant map | a map: a pin on each item (else on the places said, else on the text), a route between them |
 | any type with variant timeline or steps | a timeline: its items, else the years in its text, else the years said |

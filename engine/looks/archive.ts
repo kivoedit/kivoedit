@@ -296,6 +296,9 @@ function around(p: readonly Word[], from: number, to: number): { kicker: string;
   const says = (t: string) => (t.split(/\s+/).some((w) => w && !isStop(clean(w)) && !LEAN.has(clean(w))) ? t : "");
   const tail = trimWords(after.slice(0, stop), 6, 32);
   let kicker = says(labelOf(before.slice(cut)));
+  // A "not" just before the word is never left out: "you are not | 365% | better" (the label alone would say the opposite).
+  const own = before.slice(cut);
+  if (own.some((w) => NEGATION.test(clean(w.text))) && !kicker.split(/\s+/).some((w) => NEGATION.test(clean(w)))) kicker = trimWords(own, 5, 30, true);
   if (!kicker && cut > 0) {
     // Words that say nothing before it ("In one year, that's over 6,000"): a short clause before is its label.
     const from = before.slice(0, cut - 1).reduce((c, w, i) => (ends(w) ? i + 1 : c), 0);
@@ -303,8 +306,10 @@ function around(p: readonly Word[], from: number, to: number): { kicker: string;
   }
   return { kicker, tail: tail.includes(" ") ? tail : says(tail) };
 }
+/** Words that turn a line around. */
+const NEGATION = /^(not|no|never|none|nobody|nothing|neither|nor|without|cannot)$|n't$/;
 /** Small words that say little huge on their own ("off", "like", "one", "almost"). */
-const WEAK = /^(off|up|out|on|in|no|yes|too|now|all|got|get|did|was|way|lot|bit|own|end|ok|okay|like|one|both|almost|nearly|about|around|over|under|just|still|even|also|some|much|very|really|said|says|say)$/i;
+const WEAK = /^(off|up|out|on|in|no|yes|too|now|all|got|get|did|was|way|lot|bit|own|end|ok|okay|like|one|both|almost|nearly|about|around|over|under|just|still|even|also|some|much|very|really|said|says|say|have|has|had|will|would|can|could|should|must|might|does|done|been|being|am|is|are|were)$/i;
 /** The phrase's word, as Headline picks it (a marked word, a figure, else a strong word late in it), never a small one. */
 function archiveKey(p: readonly Word[], hints: Set<string>, last: string): number {
   let best = 0;
@@ -396,7 +401,10 @@ function ideaOf(edl: EDL, p: Word[], g: Graphic | undefined, last: string, spoke
   if (g && (way === "word" || way === "number") && (g.type !== "number" || !g.value)) {
     const w = gText.split(/\s+/).filter(Boolean);
     const own = w.length && w.length <= 3 && gText.length <= 18 ? gText : keyWord(gText);
-    if (own && mine((x) => clean(bare(x.text)) === clean(own.split(/\s+/)[0]!))) {
+    const says = (x: Word) => clean(bare(x.text)) === clean(own.split(/\s+/)[0]!);
+    // A call to action shows only where it's said: one that isn't (the rule-based "Follow for more" over the last
+    // line) would hide what is, so that line keeps its own word.
+    if (own && (g.type !== "cta" || !under.length || under.some(says)) && mine(says)) {
       const first = clean(own.split(/\s+/)[0]!);
       const k = p.findIndex((x) => clean(bare(x.text)) === first);
       hero = shown(own.length > 3 && own === own.toUpperCase() ? own.toLowerCase() : own);
@@ -754,24 +762,39 @@ export function archiveBeats(edl: EDL): Beat[] {
         break;
       }
       case "map":
-        behind.push(beat("map", "behind", start, end, { text: first.label ?? marks.map((m) => m.text).join(" → "), items: marks.slice(0, 4).map((m) => ({ text: m.text, at: r3(Math.max(start + 0.5, m.at + ARCHIVE.pin)) })), value: r.ideas.some((x) => x.street) ? "plan" : "chart" }));
+        behind.push(beat("map", "behind", start, end, { text: first.label ?? marks.map((m) => m.text).join(" → "), items: landings(marks.slice(0, 4), start, end, { first: 0.5, gap: 0.3, by: 1.6, shift: ARCHIVE.pin, lead: true }), value: r.ideas.some((x) => x.street) ? "plan" : "chart" }));
         break;
       case "timeline": {
         const yearMarks = marks.every((m) => /^\d{4}$/.test(m.text));
-        behind.push(beat("timeline", "behind", start, end, { tone: r.ideas.some((x) => x.dusk) ? 1 : 0, text: first.label ?? "", items: marks.slice(0, 5).map((m) => ({ text: m.text, at: r3(Math.max(start + 0.45, m.at)) })), ...(yearMarks && range ? { value: `${range[0]}–${range[1]}` } : {}) }));
+        behind.push(beat("timeline", "behind", start, end, { tone: r.ideas.some((x) => x.dusk) ? 1 : 0, text: first.label ?? "", items: landings(marks.slice(0, 5), start, end, { first: 0.45, gap: 0.3, by: 1.4 }), ...(yearMarks && range ? { value: `${range[0]}–${range[1]}` } : {}) }));
         break;
       }
       case "pie":
         behind.push(beat("pie", "behind", start, end, { tone: r.ideas.some((x) => x.dusk) ? 1 : 0, text: first.label ?? "", value: first.share ?? "50%" }));
         break;
       case "height":
-        behind.push(beat("height", "behind", start, end, { text: first.label ?? "", items: marks.slice(0, 4).map((m, k) => ({ text: m.text, at: r3(Math.max(start + 0.35 + k * 0.28, m.at)) })) }));
+        behind.push(beat("height", "behind", start, end, { text: first.label ?? "", items: landings(marks.slice(0, 4), start, end, { first: 0.35, gap: 0.28, by: 2 }) }));
         break;
     }
   });
   const pictures = sequence(behind);
   const words = sequence(fronts);
   return [...pictures, ...words].sort((x, y) => x.start - y.start || (x.z === "behind" ? -1 : 1)).map((b, id) => ({ ...b, id }));
+}
+
+/**
+ * When each of a chart's items lands: as it's said, in order (`gap` apart, the first `first` in), and in time to be seen
+ * before the picture goes (`by` before its end): a figure said at the very end of its line comes with the line's word.
+ */
+function landings(marks: ReadonlyArray<{ text: string; at: number }>, start: number, end: number, o: { first: number; gap: number; by: number; shift?: number; lead?: boolean }): Array<{ text: string; at: number }> {
+  let prev = -Infinity;
+  return marks.map((m, k) => {
+    // `lead`: the first lands as the picture comes (a map's first pin: the word above already names the place).
+    const said = o.lead && k === 0 ? start : Math.min(m.at + (o.shift ?? 0), end - o.by);
+    const at = Math.max(start + o.first + k * o.gap, prev + o.gap, said);
+    prev = at;
+    return { text: m.text, at: r3(at) };
+  });
 }
 
 /** The decades around the years told, a decade of room each side, at least 30 years wide. */
