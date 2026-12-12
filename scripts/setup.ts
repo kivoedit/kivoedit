@@ -213,7 +213,7 @@ if (values.whop || (!picked && (await yes("Set up payments (Whop) now? It needs 
     ["WHOP_PLAN_CREATOR_YEARLY", "Creator yearly plan ID"],
     ["WHOP_PLAN_PRO_MONTHLY", "Pro monthly plan ID"],
     ["WHOP_PLAN_PRO_YEARLY", "Pro yearly plan ID"],
-    ["WHOP_PLAN_TRIAL", "$1 trial plan ID ($1 today, 7-day trial, then Creator monthly)"],
+    ["WHOP_PLAN_TRIAL", "$1 trial plan ID ($1 today, 3-day trial, then Creator monthly)"],
   ] as const) {
     if (process.env[k]) continue;
     const v = await ask(`  ${label} (Enter to skip): `, k === "WHOP_API_KEY" || k === "WHOP_WEBHOOK_SECRET");

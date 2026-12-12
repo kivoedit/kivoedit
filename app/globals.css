@@ -384,6 +384,10 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .kivo[data-kind="clap"] .arm-r { transform-origin: 154px 140px; }
   .kivo[data-kind="bot"] .arm-l { transform-origin: 40px 150px; }
   .kivo[data-kind="bot"] .arm-r { transform-origin: 160px 150px; }
+  /* The knitted style crew (buddy-art.ts): bodies differ, so each arm turns about its own shoulder. */
+  .kivo[data-kind="knit"] .arm { transform-box: fill-box; }
+  .kivo[data-kind="knit"] .arm-l { transform-origin: 75% 12%; }
+  .kivo[data-kind="knit"] .arm-r { transform-origin: 25% 12%; }
   .kivo .hinge { transform-origin: 46px 68px; transform: rotate(-16deg); transition: transform 0.12s cubic-bezier(0.5, 0, 0.6, 1.6); }
   .kivo.hop .hinge { transform: rotate(0deg); }
   .kivo .ant { transform-origin: 100px 22px; }
@@ -440,10 +444,11 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .kivo.hop .shadow { animation: kivo-shadow-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1); }
 
   /* A slow breath (the robot floats), and a bounce while cheering. */
-  html:not([data-tier="lite"]) .kivo:is([data-kind="gummy"], [data-kind="clap"]) .breath { animation: kivo-breathe 3.6s ease-in-out infinite; }
+  html:not([data-tier="lite"]) .kivo:is([data-kind="gummy"], [data-kind="clap"], [data-kind="knit"]) .breath { animation: kivo-breathe 3.6s ease-in-out infinite; }
   html:not([data-tier="lite"]) .kivo[data-kind="bot"] .breath { animation: kivo-float 3s ease-in-out infinite; }
   html:not([data-tier="lite"]) .kivo[data-kind="bot"] .shadow { animation: kivo-float-shadow 3s ease-in-out infinite; }
   .kivo[data-mood="cheer"] .breath { animation: kivo-bounce 0.7s cubic-bezier(0.3, 0.6, 0.4, 1) infinite !important; }
+  .kivo[data-still]:not([data-mood="cheer"]) .breath { animation: none !important; }
   .kivo.off, .kivo.off * { animation-play-state: paused !important; }
 
   /* Lite tier: blink and faces only. */

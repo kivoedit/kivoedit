@@ -10,6 +10,8 @@ import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
 import { aboutLabel } from "@/lib/job-status";
+import { buddyOfFormat } from "@/lib/styles";
+import { Kivo } from "../brand/Kivo";
 import { MicButton } from "../MicButton";
 import { IconArrowUp, IconCheck, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
@@ -721,7 +723,7 @@ export const Composer = forwardRef<
         <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3 text-[13px]">
           {styleRef && <Chip label="Edit like" value={styleRef.name.length > 28 ? `${styleRef.name.slice(0, 26)}…` : styleRef.name} onClear={busy ? undefined : clearReference} />}
           {mode === "edit" && !reference && (
-            <Chip label="Template" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
+            <Chip label="Template" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} buddy={buddyOfFormat(fmtCard)} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
           )}
           {mode !== "edit" && <Chip label="Captions" value={!captionsOn ? "Off" : captionStyle === "auto" ? "Match my video" : CAPTION_STYLES[captionStyle].label} onClear={captionStyle === "auto" ? undefined : () => setCaptionStyle("auto")} />}
           {language !== "original" && captionsOn && <Chip label="Language" value={LANGUAGE_NAMES[language]} onClear={() => setLanguage("original")} />}
@@ -1085,9 +1087,10 @@ function UploadLine({
   );
 }
 
-function Chip({ label, value, onClear }: { label: string; value: string; onClear?: () => void }) {
+function Chip({ label, value, onClear, buddy = null }: { label: string; value: string; onClear?: () => void; buddy?: ReturnType<typeof buddyOfFormat> }) {
   return (
-    <span className="inline-flex h-7 items-center gap-1.5 rounded-full bg-night-3 pl-2.5 pr-1 text-[12.5px] ring-1 ring-edge">
+    <span className={cx("inline-flex h-7 items-center gap-1.5 rounded-full bg-night-3 pr-1 text-[12.5px] ring-1 ring-edge", buddy ? "pl-1" : "pl-2.5")}>
+      {buddy && <Kivo character={buddy} size={22} nap={false} tap={false} still className="-my-1" />}
       <span className="text-faint">{label}</span>
       <span className="font-semibold text-snow">{value}</span>
       {onClear ? (

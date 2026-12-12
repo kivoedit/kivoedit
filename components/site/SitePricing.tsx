@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Offer } from "@/lib/offer";
 import { PLANS, TRIAL, trialTerms, type PlanId } from "@/lib/plans";
 import { Kivo } from "../brand/Kivo";
+import { TrialSteps } from "../brand/TrialSteps";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { SectionHead } from "./SectionHead";
@@ -13,16 +14,21 @@ const billing = (q: string) => `/login?next=${encodeURIComponent(`/app/billing?p
 export function PricingPlans() {
   return (
     <>
-      <div className="relative mx-auto mt-12 flex max-w-[900px] flex-col items-center gap-6 overflow-hidden rounded-[32px] bg-ink px-6 py-10 text-center text-white sm:flex-row sm:px-10 sm:text-left">
-        <Kivo character="kivo" mood="cheer" size={110} nap={false} />
-        <div className="flex-1">
-          <p className="tag tag-blue">${TRIAL.price} trial</p>
-          <p className="mt-3 font-display text-[clamp(30px,4vw,44px)] font-extrabold leading-tight tracking-[-0.03em]">Every {PLANS[TRIAL.plan].name} feature for ${TRIAL.price}</p>
-          <p className="mt-2 text-[15px] text-white/70">{trialTerms()}</p>
+      <div className="relative mx-auto mt-12 max-w-[900px] overflow-hidden rounded-[32px] bg-ink px-6 py-10 text-white sm:px-10">
+        <div className="flex flex-col items-center gap-6 text-center sm:flex-row sm:text-left">
+          <Kivo character="auto" mood="cheer" size={110} nap={false} />
+          <div className="flex-1">
+            <p className="tag tag-blue">${TRIAL.price} trial</p>
+            <p className="mt-3 font-display text-[clamp(30px,4vw,44px)] font-extrabold leading-tight tracking-[-0.03em]">
+              {PLANS[TRIAL.plan].name} for {TRIAL.days} days, just ${TRIAL.price}
+            </p>
+            <p className="mt-2 text-[15px] text-white/70">{trialTerms()}</p>
+          </div>
+          <Link href={billing("trial")} className="pill pill-white pill-lg shrink-0">
+            Start my ${TRIAL.price} trial <IconArrowRight className="size-4" />
+          </Link>
         </div>
-        <Link href={billing("trial")} className="pill pill-white pill-lg shrink-0">
-          Start my ${TRIAL.price} trial <IconArrowRight className="size-4" />
-        </Link>
+        <TrialSteps tone="dark" className="mt-8" />
       </div>
       <ul className="mx-auto mt-6 grid max-w-[1080px] gap-4 md:grid-cols-3">
         {PAID.map((id) => {

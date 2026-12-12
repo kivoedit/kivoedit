@@ -219,7 +219,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
   const plan = PLANS[TRIAL.plan];
   const facts: Array<[string, string]> = [
     [String(TRIAL.days), "days of full access"],
-    [String(plan.videos), "videos to make"],
+    [String(TRIAL.videos), TRIAL.videos === 1 ? "video to make" : "videos to make"],
     [plan.resolution, plan.watermark ? "export" : "no watermark"],
   ];
   return (
@@ -235,7 +235,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
             </h2>
           </div>
           <p className="mt-4 max-w-md text-[15.5px] leading-[1.6] text-fog">
-            Every {plan.name} feature for {TRIAL.days} days to test the whole KivoEdit workflow. Then ${plan.usd.monthly}/month unless you cancel before the trial ends.
+            Every {plan.name} feature for {TRIAL.days} days to test the whole KivoEdit workflow on {TRIAL.videos === 1 ? "a video" : `${TRIAL.videos} videos`}. Then ${plan.usd.monthly}/month with {plan.videos} videos a month, unless you cancel before the trial ends.
           </p>
           <p className="mt-6 text-[clamp(48px,5vw,64px)] font-semibold leading-none tracking-[-0.05em] text-snow">Just ${TRIAL.price}</p>
           <Link href={trial} className="btn btn-primary btn-lg mt-7 w-full">

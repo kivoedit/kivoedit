@@ -32,7 +32,8 @@ export interface ShellUser {
   plan: string;
   remaining: number;
   limit: number;
-  period: "lifetime" | "month";
+  /** trial: the $1 trial, held to its own few videos until the plan's first paid month. */
+  period: "lifetime" | "month" | "trial";
 }
 
 type SetupGap = { key: string; what: string; fix: string; href?: string };
@@ -151,7 +152,7 @@ function TopBar({ path, user }: { path: string; user: ShellUser }) {
       <Link href="/app/billing" className="anim-tile inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-edge bg-white px-3.5 text-[13.5px] text-fog shadow-[0_1px_2px_rgb(12_12_12/0.04)] transition hover:border-edge-2 hover:text-snow" style={rise(240)}>
         <span aria-hidden className="size-1.5 rounded-full bg-snow" />
         <span>
-          <b className="font-semibold tabular-nums text-snow">{user.remaining}</b> of {user.limit} {user.period === "month" ? "left this month" : "free left"}
+          <b className="font-semibold tabular-nums text-snow">{user.remaining}</b> of {user.limit} {user.period === "month" ? "left this month" : user.period === "trial" ? "left in your trial" : "free left"}
         </span>
         <span className="rounded-full bg-night-4 px-2 py-0.5 text-[12px] font-semibold text-snow">{user.plan}</span>
       </Link>
@@ -180,7 +181,7 @@ export function Shell({ user, children, setup = [] }: { user: ShellUser; childre
             <Logo href="/app" />
             <Link href="/app/billing" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[13px] text-fog">
               <b className="font-semibold tabular-nums text-snow">{user.remaining}</b>
-              {user.period === "month" ? "left this month" : "free left"}
+              {user.period === "month" ? "left this month" : user.period === "trial" ? "left in your trial" : "free left"}
             </Link>
           </div>
         )}
@@ -259,7 +260,7 @@ function AccountSheet({ user, onClose }: { user: ShellUser; onClose: () => void 
             </span>
           </div>
           <Progress value={usedShare(user)} className="mt-2.5" />
-          <p className="mt-2 text-[12px] text-faint">{user.period === "month" ? "Videos this month" : "Free videos"} · Plan &amp; billing</p>
+          <p className="mt-2 text-[12px] text-faint">{user.period === "month" ? "Videos this month" : user.period === "trial" ? "Trial videos" : "Free videos"} · Plan &amp; billing</p>
         </Link>
         <div className="mt-3 grid gap-2">
           {user.plan !== "Pro" && (
@@ -303,7 +304,7 @@ const tile = "anim-tile flex size-10 items-center justify-center rounded-[12px] 
 
 function Sidebar({ user, path }: { user: ShellUser; path: string }) {
   const signOut = useSignOut();
-  const usageLabel = `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : "free videos left"}`;
+  const usageLabel = `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : user.period === "trial" ? "trial videos left" : "free videos left"}`;
 
   return (
     <div className="flex h-full flex-col items-center py-4">

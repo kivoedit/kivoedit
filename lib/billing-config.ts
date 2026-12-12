@@ -18,5 +18,8 @@ export function planIdFor(plan: PaidPlan, interval: Interval, currency: Currency
   return (currency === "inr" ? process.env[`${key}_INR`] : undefined) || process.env[key] || undefined;
 }
 
+/** Whop plan for the $1 trial (initial price $1, a trial period, then Creator monthly). Optional. */
+export const trialPlanId = () => process.env.WHOP_PLAN_TRIAL || undefined;
+
 /** Checkout is on once Whop has an API key and the Creator monthly plan. */
 export const billingEnabled = () => Boolean(process.env.WHOP_API_KEY && planIdFor("creator", "month", "usd"));

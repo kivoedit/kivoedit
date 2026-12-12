@@ -13,7 +13,7 @@ export const GET = route(async () => {
     plan: q.plan,
     // Listed in FOUNDER_EMAILS while checkout is off: Pro's limits with no subscription (lib/access.ts).
     founder: q.founder,
-    usage: { used: q.used, limit: q.limit, remaining: q.remaining, period: q.plan.period, since: q.since?.toISOString() ?? null, renewsAt: q.renewsAt?.toISOString() ?? null },
+    usage: { used: q.used, limit: q.limit, remaining: q.remaining, period: q.plan.period, trial: q.trial, since: q.since?.toISOString() ?? null, renewsAt: q.renewsAt?.toISOString() ?? null },
     subscription,
     billing: {
       enabled,
@@ -22,7 +22,7 @@ export const GET = route(async () => {
       yearly: enabled && Boolean(planIdFor("creator", "year", "usd")),
       testMode: process.env.WHOP_ENVIRONMENT === "sandbox",
       // The $1 trial: shown only to people who can still take it (new members, trial plan configured).
-      trial: { available: trialOk, price: TRIAL.price, days: TRIAL.days },
+      trial: { available: trialOk, price: TRIAL.price, days: TRIAL.days, videos: TRIAL.videos },
     },
     devPlanSwitch: process.env.ALLOW_DEV_PLAN_SWITCH === "true" && process.env.NODE_ENV !== "production",
   });

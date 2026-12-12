@@ -36,7 +36,7 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
   {
     group: "Plans & billing",
     q: `How does the $${TRIAL.price} trial work?`,
-    a: `You pay $${TRIAL.price} and get everything in ${trialPlan.name} for ${TRIAL.days} days: ${trialPlan.videos} videos, the full editor and every template. After ${TRIAL.days} days it becomes ${trialPlan.name} at $${trialPlan.usd.monthly}/month unless you cancel before then, in one click. One trial per person.`,
+    a: `You pay $${TRIAL.price} and get ${trialPlan.name} for ${TRIAL.days} days with ${TRIAL.videos} video${TRIAL.videos === 1 ? "" : "s"} to make: the full editor, every style and template, and changes by chatting. After ${TRIAL.days} days it continues as ${trialPlan.name} at $${trialPlan.usd.monthly}/month with ${trialPlan.videos} videos a month, unless you cancel before then, in one click. One trial per person.`,
   },
   {
     group: "Plans & billing",

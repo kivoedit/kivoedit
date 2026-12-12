@@ -10,7 +10,7 @@ export function SitePromo({ offer }: { offer: Offer }) {
   const [tag, text, href, label] = offer.checkout
     ? ([
         `$${TRIAL.price} trial`,
-        `Every ${PLANS[TRIAL.plan].name} feature for ${TRIAL.days} days, or ${PLANS.free.videos} free videos with no card`,
+        `${PLANS[TRIAL.plan].name} for ${TRIAL.days} days with ${TRIAL.videos} video${TRIAL.videos === 1 ? "" : "s"}, or ${PLANS.free.videos} free videos with no card`,
         `/login?next=${encodeURIComponent("/app/billing?plan=trial")}`,
         "Start",
       ] as const)

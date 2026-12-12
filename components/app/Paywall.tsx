@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, type Me } from "@/lib/client-api";
-import { PLAN_ORDER, PLAN_RANK, PLANS, trialTerms, yearlySavingsPct, type PlanId } from "@/lib/plans";
+import { PLAN_ORDER, PLAN_RANK, PLANS, TRIAL, trialTerms, yearlySavingsPct, type PlanId } from "@/lib/plans";
 import { IconCheck, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
 import { useDialog } from "./useDialog";
@@ -108,6 +108,9 @@ export function PaywallHost() {
             <div>
               <p className="text-[16px] font-semibold text-snow">Try everything for ${me.billing.trial.price}</p>
               <p className="mt-0.5 text-[13px] leading-snug text-fog">{trialTerms()}</p>
+              <p className="mt-1.5 text-[12.5px] font-medium text-snow">
+                Today ${TRIAL.price} · {TRIAL.videos} video in {TRIAL.days} days · then ${PLANS[TRIAL.plan].usd.monthly}/month
+              </p>
             </div>
             <button
               type="button"

@@ -95,7 +95,7 @@ export interface Me {
   plan: import("./plans").Plan;
   /** Founder access (FOUNDER_EMAILS, while checkout is off): `plan` is Pro, with no subscription. */
   founder: boolean;
-  usage: { used: number; limit: number; remaining: number; period: "lifetime" | "month"; since: string | null; renewsAt: string | null };
+  usage: { used: number; limit: number; remaining: number; period: "lifetime" | "month"; trial: boolean; since: string | null; renewsAt: string | null };
   subscription: {
     /** After a plan switch: the plan that takes over when this one ends. */
     next: { plan: string; interval: string } | null;
@@ -106,6 +106,6 @@ export interface Me {
     cancelAtPeriodEnd: boolean;
     currentPeriodEnd: string | null;
   } | null;
-  billing: { enabled: boolean; provider: "whop"; inr: boolean; yearly: boolean; testMode: boolean; trial: { available: boolean; price: number; days: number } };
+  billing: { enabled: boolean; provider: "whop"; inr: boolean; yearly: boolean; testMode: boolean; trial: { available: boolean; price: number; days: number; videos: number } };
   devPlanSwitch: boolean;
 }

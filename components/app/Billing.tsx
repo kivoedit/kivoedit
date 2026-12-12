@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Me } from "@/lib/client-api";
 import { PLAN_RANK, PLANS, orderedPlans, trialTerms, yearlySavingsPct, type Plan, type PlanId } from "@/lib/plans";
+import { TrialSteps } from "../brand/TrialSteps";
 import { IconCheck } from "../icons";
 import { Button, Progress, Spinner, cx } from "../ui";
 import { Seg } from "../ui-client";
@@ -239,6 +240,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
               {busy === "trial" && <Spinner className="size-4" />} Start my ${me.billing.trial.price} trial
             </Button>
           </div>
+          <TrialSteps className="px-6 pb-6" />
         </div>
       )}
 

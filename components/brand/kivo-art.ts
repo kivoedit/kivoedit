@@ -27,20 +27,21 @@ type Colors = (typeof KIVO_CREW)[KivoCharacter];
 
 export const KIVO_KIND_NAMES: Record<KivoKind, string> = { gummy: "Gummy", clap: "Clapper", bot: "Bot" };
 
-const INK = "#0c0c0c";
+export const INK = "#0c0c0c";
 
-function mouths(x: number, y: number, ink: string): string {
+/** The mouths every mood uses. `hole` fills the open ones (light thread on a dark body needs a dark mouth). */
+export function mouths(x: number, y: number, ink: string, hole = ink): string {
   return `<g class="mouth">
 <path class="mo mo-smile" d="M${x - 7} ${y - 1}q7 7.5 14 0" stroke="${ink}" stroke-width="3.2" fill="none" stroke-linecap="round"/>
-<path class="mo mo-open" d="M${x - 9} ${y - 3}q9 16 18 0z" fill="${ink}" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>
+<path class="mo mo-open" d="M${x - 9} ${y - 3}q9 16 18 0z" fill="${hole}" stroke="${ink}" stroke-width="2.4" stroke-linejoin="round"/>
 <path class="mo mo-tongue" d="M${x - 4} ${y + 4.6}q4 2.4 8 0" stroke="#ff7aa8" stroke-width="3" fill="none" stroke-linecap="round"/>
-<ellipse class="mo mo-o" cx="${x}" cy="${y + 1}" rx="3.6" ry="4.6" fill="${ink}"/>
+<ellipse class="mo mo-o" cx="${x}" cy="${y + 1}" rx="3.6" ry="4.6" fill="${hole}" stroke="${ink}" stroke-width="${hole === ink ? 0 : 1.6}"/>
 <path class="mo mo-flat" d="M${x - 6} ${y + 1.5}h12" stroke="${ink}" stroke-width="3.2" stroke-linecap="round"/>
 <path class="mo mo-wavy" d="M${x - 9} ${y + 2}q2.25 -4 4.5 0t4.5 0 4.5 0 4.5 0" stroke="${ink}" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 </g>`;
 }
 
-function altEyes(x1: number, x2: number, y: number, ink: string, w: number): string {
+export function altEyes(x1: number, x2: number, y: number, ink: string, w: number): string {
   const arc = (x: number) => `<path d="M${x - 8} ${y + 3}q8 -11 16 0" stroke="${ink}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
   const lid = (x: number) => `<path d="M${x - 8} ${y}q8 7 16 0" stroke="${ink}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
   const cross = (x: number, d: number) =>
@@ -54,7 +55,7 @@ function star(x: number, y: number, s: number): string {
 }
 
 /** What each mood adds around the character; hidden until its mood shows it. */
-function extras(c: Colors): string {
+export function extras(c: { main: string; light: string }): string {
   return `<g class="x x-notes" fill="${INK}"><g class="n1"><path d="M160 74v-20l14 -4v18" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="156" cy="75" r="5"/><circle cx="170" cy="70" r="5"/></g><g class="n2"><path d="M30 70v-16" stroke="${INK}" stroke-width="3" stroke-linecap="round"/><path d="M30 54q8 2 9 9" stroke="${INK}" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="26" cy="71" r="5"/></g></g>
 <g class="x x-dots" fill="${INK}"><circle cx="150" cy="58" r="4"/><circle cx="164" cy="44" r="5.5"/><circle cx="180" cy="28" r="7"/></g>
 <g class="x x-sweat"><path d="M156 74c-6 9 -6 14 0 15c6 -1 6 -6 0 -15z" fill="#5cc8ff" stroke="${INK}" stroke-width="2.4" stroke-linejoin="round"/></g>

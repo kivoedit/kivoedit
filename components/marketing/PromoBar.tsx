@@ -55,7 +55,7 @@ export function PromoBar() {
     <Link
       href={`/login?next=${encodeURIComponent("/app/billing?plan=trial")}`}
       className="ribbon ribbon-live group relative z-[51] flex h-[var(--promo-h)] items-center overflow-hidden outline-offset-[-3px]"
-      aria-label={`Try KivoEdit for $${TRIAL.price}: every ${PLANS[TRIAL.plan].name} feature for ${TRIAL.days} days`}
+      aria-label={`Try KivoEdit for $${TRIAL.price}: ${PLANS[TRIAL.plan].name} for ${TRIAL.days} days with ${TRIAL.videos} video${TRIAL.videos === 1 ? "" : "s"}`}
     >
       <span aria-hidden className="ribbon-shine pointer-events-none absolute inset-0" />
       <div className="promo-fade flex w-full overflow-hidden">

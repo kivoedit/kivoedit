@@ -6,10 +6,10 @@ import { subscriptions, user as userTable, webhookEvents } from "@/db/schema";
 import { alert, reportError } from "./alert";
 import { HttpError } from "./api";
 import { newId } from "./id";
-import { billingEnabled, planIdFor, whopPlanEnv as envKey, type Currency, type Interval, type PaidPlan } from "./billing-config";
+import { billingEnabled, planIdFor, trialPlanId, whopPlanEnv as envKey, type Currency, type Interval, type PaidPlan } from "./billing-config";
 import { PLAN_RANK, TRIAL } from "./plans";
 
-export { billingEnabled, planIdFor };
+export { billingEnabled, planIdFor, trialPlanId };
 
 /**
  * Billing with Whop. Plans ("variants", plan_…) are created in the Whop dashboard; their ids come from env vars,
@@ -33,9 +33,6 @@ export function voltPlanFor(whopPlanId: string): { plan: PaidPlan; interval: Int
   }
   return null;
 }
-
-/** Whop plan for the $1 trial (initial price $1, trial period, then Creator monthly). Optional. */
-export const trialPlanId = () => process.env.WHOP_PLAN_TRIAL || undefined;
 
 /** The $1 trial is for new members: anyone who has ever had a KivoEdit subscription (a trial included) can't start another. */
 export async function trialAvailable(userId: string): Promise<boolean> {

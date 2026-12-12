@@ -6,11 +6,13 @@ import { clipById, type ShowcaseClip } from "@/components/marketing/showcase-dat
 import { Scene, type SceneId } from "@/components/scenes";
 import { SectionHead } from "@/components/site/SectionHead";
 import { ClosingCta } from "@/components/site/SiteFaq";
+import { StyleCrew } from "@/components/site/StyleCrew";
 import { LOOKS, lookCards, StyleCard } from "@/components/site/StyleGallery";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS, LANGUAGE_NAMES } from "@/engine/types";
 import { effectsOf, TEMPLATES, type Format } from "@/lib/formats";
 import { currentOffer, START_HREF } from "@/lib/offer";
+import { PRO_STYLES } from "@/lib/styles";
 
 // Cached and re-rendered every 10 minutes, so the offer bar and buttons follow the server's settings (lib/offer.ts).
 export const revalidate = 600;
@@ -59,6 +61,11 @@ export default function TemplatesV3() {
           sub="Each one sets the cut, the captions, the graphics, the colour and the music. Every video here is a real KivoEdit edit of free stock footage. Change anything after by chatting with Kivo."
         />
         <nav aria-label="Kinds of style" className="mx-auto mt-8 flex max-w-[780px] flex-wrap justify-center gap-2">
+          {PRO_STYLES.length > 0 && (
+            <a href="#pro" className="pill pill-white pill-sm">
+              Pro styles
+            </a>
+          )}
           {gs.map((g) => (
             <a key={g.id} href={`#${g.id}`} className="pill pill-white pill-sm">
               {g.title}
@@ -69,6 +76,8 @@ export default function TemplatesV3() {
           </a>
         </nav>
       </div>
+
+      <StyleCrew id="pro" headingId="pro-h" />
 
       {gs.map((g) => (
         <section key={g.id} id={g.id} aria-labelledby={`${g.id}-h`} className="scroll-mt-24 px-5 pt-16 sm:pt-24">

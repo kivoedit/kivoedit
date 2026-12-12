@@ -1,3 +1,4 @@
+import type { BuddyId } from "@/components/brand/buddy-art";
 import type { KivoCharacter, KivoMood } from "@/components/brand/kivo-art";
 import type { JobStep } from "@/engine/steps";
 import type { Estimate, JobKind } from "./eta";
@@ -38,8 +39,8 @@ export interface JobStatus {
   shorts: boolean;
   /** The plan is ready, so the editor can play it while it renders. */
   planned: boolean;
-  /** Who's on screen and what they're doing. */
-  mascot: { character: KivoCharacter; mood: KivoMood };
+  /** Who's on screen and what they're doing: one of the crew, or the style's own knitted friend. */
+  mascot: { character: KivoCharacter | BuddyId; mood: KivoMood };
   /** Why it failed, in words for the person (the project's error). */
   error: string | null;
   /** Failed because its owner pressed Stop (lib/job-stop.ts): nothing went wrong. */
@@ -258,12 +259,18 @@ export function stepText(s: Pick<JobStatus, "status" | "phases">): string | null
   return p ? (p.detail ? `${p.label} · ${p.detail}` : p.label) : null;
 }
 
-/** Who's on screen: the friend whose part is running, cheering at the end, "oops" on a failure. */
-export function mascotOf(status: JobStatus["status"], phases: readonly Phase[]): JobStatus["mascot"] {
-  if (status === "done") return { character: "kivo", mood: "cheer" };
+/**
+ * Who's on screen: the friend whose part is running, cheering at the end, "oops" on a failure. With a style that has
+ * its own knitted friend (`buddy`, components/brand/buddy-art.ts), that friend directs the edit, designs its look and
+ * cheers at the end; the crew still do the listening, cutting and sound.
+ */
+export function mascotOf(status: JobStatus["status"], phases: readonly Phase[], buddy: BuddyId | null = null): JobStatus["mascot"] {
+  const lead = buddy ?? "kivo";
+  if (status === "done") return { character: lead, mood: "cheer" };
   if (status === "failed") return { character: "kivo", mood: "oops" };
-  if (status === "queued") return { character: "kivo", mood: "idle" };
+  if (status === "queued") return { character: lead, mood: "idle" };
   const now = phases.find((p) => p.state === "running") ?? phases.filter((p) => p.state === "done").at(-1);
   const d = now && DEFS.find((x) => x.id === now.id);
-  return d ? { character: d.character, mood: d.mood } : { character: "kivo", mood: "think" };
+  if (buddy && d && (d.id === "plan" || d.id === "look")) return { character: buddy, mood: d.id === "plan" ? "think" : "paint" };
+  return d ? { character: d.character, mood: d.mood } : { character: lead, mood: "think" };
 }

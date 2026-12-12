@@ -472,9 +472,11 @@ export async function startGeneration(
     if (q.remaining < input.variations) {
       throw new HttpError(
         402,
-        q.remaining === 0
-          ? `You've used all ${q.limit} videos on the ${q.plan.name} plan${q.plan.period === "month" ? " this month" : ""}. Upgrade to keep editing.`
-          : `You have ${q.remaining} video${q.remaining > 1 ? "s" : ""} left — pick fewer variations or upgrade.`,
+        q.remaining === 0 && q.trial
+          ? `Your trial's ${q.limit === 1 ? "video is" : `${q.limit} videos are`} made. ${q.plan.name} starts ${q.renewsAt ? `on ${q.renewsAt.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}` : "when the trial ends"} with ${q.plan.videos} videos a month, or upgrade now to keep editing.`
+          : q.remaining === 0
+            ? `You've used all ${q.limit} videos on the ${q.plan.name} plan${q.plan.period === "month" ? " this month" : ""}. Upgrade to keep editing.`
+            : `You have ${q.remaining} video${q.remaining > 1 ? "s" : ""} left — pick fewer variations or upgrade.`,
         "quota",
       );
     }

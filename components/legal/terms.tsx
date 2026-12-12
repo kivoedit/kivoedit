@@ -9,6 +9,7 @@ export function TermsDoc({ Shell }: { Shell: LegalShell }) {
   return (
     <Shell
       title="Terms of Service"
+      updated="13 December 2026"
       intro={
         <>
           These terms are the agreement between you and {l.entity} (&quot;KivoEdit&quot;, &quot;we&quot;) for using KivoEdit — the website, the editor, the API and the MCP connection. By creating an account or using KivoEdit you agree to
@@ -32,7 +33,7 @@ export function TermsDoc({ Shell }: { Shell: LegalShell }) {
           <strong>Paid plans</strong> (Agent, Creator, Pro) are subscriptions billed monthly or yearly in US dollars. They <strong>renew automatically</strong> at the then-current price until you cancel.
         </li>
         <li>
-          <strong>The ${TRIAL.price} trial:</strong> you pay ${TRIAL.price} today for {TRIAL.days} days of {trialPlan.name}. Unless you cancel before the {TRIAL.days} days end, it automatically becomes a {trialPlan.name}{" "}
+          <strong>The ${TRIAL.price} trial:</strong> you pay ${TRIAL.price} today for {TRIAL.days} days of {trialPlan.name}, with {TRIAL.videos} video{TRIAL.videos === 1 ? "" : "s"} to make during the trial. Unless you cancel before the {TRIAL.days} days end, it automatically becomes a {trialPlan.name}{" "}
           subscription at ${trialPlan.usd.monthly}/month, charged at the end of the trial and then every month. One trial per person and per payment method.
         </li>
         <li>Payments are processed by Whop, our payment provider, under Whop&apos;s own terms. We never see or store your full card details.</li>

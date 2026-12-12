@@ -63,6 +63,9 @@ import { sha256File } from "../engine/util";
 import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
+import { BUDDY_IDS, buddyFor, buddySvg, STYLE_BUDDIES } from "../components/brand/buddy-art";
+import { TRIAL, trialSteps, trialTerms } from "../lib/plans";
+import { PRO_STYLES } from "../lib/styles";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
 import { ffExpr, ffSum, quote } from "../engine/ffexpr";
@@ -336,6 +339,57 @@ await test("status.eta", async () => {
   const failed = phasesOf([...planned, { k: "render.shots", s: T + 3000 }], { ...f, status: "failed" });
   assert(failed.find((p) => p.id === "shots")?.state === "stopped" && mascotOf("failed", failed).mood === "oops", `failed: ${shape(failed)}`);
   return `left: planning ${planning.s} s, rendering ${rendering.s} s, Halo ${halo.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
+});
+
+await test("brand.style-crew", () => {
+  // Every knitted friend has what the rig and the moods need: eyes that blink and follow, arms that wave and cheer,
+  // every mood's mouth and eyes, and gradients named after its own id (many share a page). A few KB each.
+  const parts = ['class="pupil"', 'class="arm arm-l"', 'class="arm arm-r"', 'class="eye"', "eye-happy", "eye-sleep", "eye-x", "mo-smile", "mo-open", "mo-o", "mo-flat", "mo-wavy", 'class="shadow"', 'class="rig"', 'class="breath"', "x-spark", "x-ring"];
+  const sizes: number[] = [];
+  for (const b of BUDDY_IDS) {
+    const id = `t_${b}`;
+    const svg = buddySvg(b, id);
+    for (const part of parts) assert(svg.includes(part), `${b}: no ${part}`);
+    assert((svg.match(/class="pupil"/g) ?? []).length === 2, `${b}: two pupils`);
+    const refs = [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]!);
+    assert(refs.length > 0 && refs.every((r) => r.startsWith(id)), `${b}: a gradient not named after its id: ${refs.find((r) => !r.startsWith(id))}`);
+    assert(!/NaN|undefined/.test(svg), `${b}: a number went missing`);
+    sizes.push(svg.length);
+  }
+  assert(Math.max(...sizes) < 12_000, `the biggest friend is ${Math.max(...sizes)} characters`);
+  // One friend per style, found by its look; looks without one keep the crew.
+  const styles = BUDDY_IDS.map((b) => STYLE_BUDDIES[b].style);
+  assert(new Set(styles).size === styles.length, `two friends share a style: ${styles.join(", ")}`);
+  for (const b of BUDDY_IDS) assert(buddyFor(STYLE_BUDDIES[b].style) === b, `${b} isn't found by its style`);
+  assert(buddyFor("depth") === null && buddyFor(null) === null, "a look without a friend has none");
+  // Every designed look with a friend has its card in the picker, and the card is that look's.
+  const looked = BUDDY_IDS.filter((b) => (DESIGNS as readonly string[]).includes(STYLE_BUDDIES[b].style));
+  assert(PRO_STYLES.length === looked.length, `cards for ${PRO_STYLES.map((x) => x.buddy).join(", ")}; looks with friends: ${looked.join(", ")}`);
+  for (const x of PRO_STYLES) assert(x.f.design === STYLE_BUDDIES[x.buddy].style && x.f.mode === "edit", `${x.buddy}'s card is ${x.f.id}`);
+  // On the progress screen the style's friend directs and designs, the crew do their parts, Kivo owns errors.
+  const T = 1_000;
+  const facts: PhaseFacts = { kind: "generate", status: "running", take: 0, look: true, graphics: true, reference: false, planned: null };
+  const at = (k: string) => phasesOf([{ k: "ingest", s: T, e: T + 1 }, { k, s: T + 2 }], facts);
+  assert(mascotOf("running", at("render.look"), "goldie").character === "goldie" && mascotOf("running", at("render.look"), "goldie").mood === "paint", "Goldie designs the look");
+  assert(mascotOf("running", at("agent"), "goldie").character === "goldie" && mascotOf("running", at("agent"), "goldie").mood === "think", "Goldie directs");
+  assert(mascotOf("running", at("transcribe"), "goldie").character === "cap", "Cap still listens");
+  assert(mascotOf("done", at("render.final"), "goldie").mood === "cheer" && mascotOf("done", at("render.final"), "goldie").character === "goldie", "Goldie cheers at the end");
+  assert(mascotOf("failed", at("render.final"), "goldie").character === "kivo", "Kivo says oops");
+  assert(mascotOf("running", at("render.look")).character === "hue", "no style: Hue designs as before");
+  return `${BUDDY_IDS.length} friends, ${Math.round(Math.min(...sizes) / 100) / 10}–${Math.round(Math.max(...sizes) / 100) / 10} KB; ${PRO_STYLES.length} styles in the picker`;
+});
+
+await test("plans.trial", () => {
+  // $1 for 3 days with 1 video, then Creator monthly: the terms and the steps every card shows say the same.
+  assert(TRIAL.price === 1 && TRIAL.days === 3 && TRIAL.videos === 1 && TRIAL.plan === "creator", `trial: ${JSON.stringify(TRIAL)}`);
+  const terms = trialTerms();
+  for (const want of ["$1", "3 days", "1 video to make", "$19/month", "Cancel any time"]) assert(terms.includes(want), `terms say nothing of "${want}": ${terms}`);
+  const steps = trialSteps();
+  assert(steps.length === 3, `${steps.length} steps`);
+  assert(steps[0]!.when === "Today" && steps[0]!.what === "$1", `today: ${JSON.stringify(steps[0])}`);
+  assert(steps[1]!.when === "Days 1–3" && steps[1]!.what === "1 video", `the trial: ${JSON.stringify(steps[1])}`);
+  assert(steps[2]!.when === "Day 4" && steps[2]!.what === "$19/month" && steps[2]!.detail.includes("30 videos"), `then: ${JSON.stringify(steps[2])}`);
+  return terms;
 });
 
 await test("style.settings", async () => {

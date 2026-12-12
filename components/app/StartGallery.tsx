@@ -3,8 +3,11 @@ import { useState } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_STYLE_IDS, type CaptionStyleId } from "@/engine/types";
 import { FORMATS, TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/formats";
+import { PRO_STYLES, type ProStyle } from "@/lib/styles";
 import { CaptionSample } from "../art";
-import { IconReference, IconSpark, IconWand } from "../icons";
+import { STYLE_BUDDIES } from "../brand/buddy-art";
+import { Kivo } from "../brand/Kivo";
+import { IconReference, IconWand } from "../icons";
 import { clipById, ShowcaseVideo } from "../marketing/media";
 import { Scene, type SceneId } from "../scenes";
 import { cx } from "../ui";
@@ -33,15 +36,54 @@ function Label({ title, sub }: { title: string; sub: string }) {
 }
 
 /**
- * The template library: every card is a real KivoEdit edit of free stock footage, playing muted while on screen.
- * Viral edits (cars, sport, gym, parties) need no one talking; creator templates cut someone talking to camera.
+ * A designed style: its knitted friend on the style's colours (or its real edit playing, once it has one, with the
+ * friend in the corner). The picked style's friend cheers.
+ */
+function ProTile({ s, on, onPick }: { s: ProStyle; on: boolean; onPick: (id: string) => void }) {
+  const b = STYLE_BUDDIES[s.buddy];
+  const clip = s.f.clip ? clipById(s.f.clip) : null;
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      aria-label={`${s.f.label}: ${s.f.blurb}. With ${b.name}.`}
+      onClick={() => onPick(on ? "auto" : s.f.id)}
+      className={tile(on)}
+      style={clip ? undefined : { background: `radial-gradient(120% 70% at 50% 34%, ${b.light} 0%, ${b.main}38 52%, #fff 100%)` }}
+    >
+      {clip ? (
+        <>
+          <ShowcaseVideo clip={clip} />
+          <span className="absolute left-1.5 top-1.5 z-10 rounded-full bg-white/85 p-0.5 shadow-sm ring-1 ring-black/5">
+            <Kivo character={s.buddy} mood={on ? "cheer" : "idle"} size={34} nap={false} tap={false} still />
+          </span>
+        </>
+      ) : (
+        <span className="absolute inset-x-0 top-[10%] flex justify-center">
+          <Kivo character={s.buddy} mood={on ? "cheer" : "idle"} size="66%" nap={false} tap={false} still />
+        </span>
+      )}
+      {on && <Check />}
+      <Label title={s.f.label} sub={`${b.name} ${b.does}`} />
+    </button>
+  );
+}
+
+/**
+ * The template library: the designed styles (each with its knitted friend), then every template, each card a real
+ * KivoEdit edit of free stock footage playing muted while on screen. Viral edits (cars, sport, gym, parties) need no
+ * one talking; creator templates cut someone talking to camera.
  */
 export function StyleGrid({ value, onPick, reference = null, onReference }: { value: string; onPick: (id: string) => void; reference?: string | null; onReference?: () => void }) {
-  const [cat, setCat] = useState<TemplateCategory | "all">("all");
-  const all = FORMATS.filter((f) => f.mode === "edit" && f.category && f.clip && clipById(f.clip));
-  const items = cat === "all" ? all : all.filter((f) => f.category === cat);
-  const tabs: Array<{ id: TemplateCategory | "all"; label: string; count: number }> = [
-    { id: "all", label: "All", count: all.length + (onReference ? 2 : 1) },
+  const [cat, setCat] = useState<TemplateCategory | "all" | "styles">("all");
+  const pro = new Set(PRO_STYLES.map((s) => s.f.id));
+  const all = FORMATS.filter((f) => f.mode === "edit" && f.category && f.clip && clipById(f.clip) && !pro.has(f.id));
+  const items = cat === "all" ? all : cat === "styles" ? [] : all.filter((f) => f.category === cat);
+  const styles = cat === "all" || cat === "styles" ? PRO_STYLES : [];
+  const tabs: Array<{ id: TemplateCategory | "all" | "styles"; label: string; count: number }> = [
+    { id: "all", label: "All", count: all.length + PRO_STYLES.length + (onReference ? 2 : 1) },
+    ...(PRO_STYLES.length ? [{ id: "styles" as const, label: "Styles", count: PRO_STYLES.length }] : []),
     ...TEMPLATE_CATEGORIES.map((c) => ({ ...c, count: all.filter((f) => f.category === c.id).length })),
   ];
   return (
@@ -64,11 +106,9 @@ export function StyleGrid({ value, onPick, reference = null, onReference }: { va
       <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {cat === "all" && (
           <button type="button" role="radio" aria-checked={value === "auto" && !reference} onClick={() => onPick("auto")} className={cx(tile(value === "auto" && !reference), "bg-surface")}>
-            <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-snow shadow-[0_8px_24px_-12px_rgb(12_12_12/0.35)] ring-1 ring-black/5">
-                <IconSpark className="size-6" />
-              </span>
-              <span className="text-[13px] leading-snug text-fog">KivoEdit watches your footage and picks the template</span>
+            <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 pb-14 text-center">
+              <Kivo character="auto" mood={value === "auto" && !reference ? "cheer" : "idle"} size="52%" nap={false} tap={false} still />
+              <span className="text-[13px] leading-snug text-fog">Kivo watches your footage and picks the style</span>
             </span>
             {value === "auto" && !reference && <Check />}
             <Label title="AI decides" sub="Best for most videos" />
@@ -87,6 +127,9 @@ export function StyleGrid({ value, onPick, reference = null, onReference }: { va
             <Label title="Edit like a video" sub={reference ?? "Copy any edit's style"} />
           </button>
         )}
+        {styles.map((s) => (
+          <ProTile key={s.f.id} s={s} on={value === s.f.id && !reference} onPick={onPick} />
+        ))}
         {items.map((f) => {
           const on = value === f.id;
           return (

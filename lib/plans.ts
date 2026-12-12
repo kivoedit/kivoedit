@@ -116,11 +116,14 @@ export const PLANS: Record<PlanId, Plan> = {
 };
 
 /**
- * The $1 trial: everything in Creator for `days`, then Creator's normal monthly price unless cancelled before the
- * trial ends. One per person. Must match the Whop plan behind WHOP_PLAN_TRIAL (initial price $1, 7-day trial,
- * then the Creator price monthly) — always show the renewal price next to the offer.
+ * The $1 trial: Creator for `days` with `videos` to make, then Creator's normal monthly price unless cancelled before
+ * the trial ends. One per person. Must match the Whop plan behind WHOP_PLAN_TRIAL (initial price $1, a 3-day trial,
+ * then the Creator price monthly) — always show the renewal price next to the offer. The quota holds a trial to
+ * `videos` (lib/usage.ts); the plan's full allowance starts with the first paid month.
  */
-export const TRIAL = { price: 1, days: 7, plan: "creator" as const };
+export const TRIAL = { price: 1, days: 3, videos: 1, plan: "creator" as const };
+
+const videosWord = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
 
 /** The biggest yearly saving across the paid plans, as a whole percent (for "save up to ..." labels). */
 export const yearlySavingsPct = () =>
@@ -133,7 +136,18 @@ export const yearlySavingsPct = () =>
           .map((p) => (p.usd.monthly - p.usd.yearlyPerMonth) / p.usd.monthly),
       ),
   );
-export const trialTerms = () => `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel anytime before day ${TRIAL.days} and you won't be charged again.`;
+export const trialTerms = () =>
+  `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} with ${videosWord(TRIAL.videos)} to make, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel any time in those ${TRIAL.days} days and you won't be charged again.`;
+
+/** The trial in three steps, the same on every card that offers it (the site, Billing, the paywall). */
+export const trialSteps = (): Array<{ when: string; what: string; detail: string }> => {
+  const p = PLANS[TRIAL.plan];
+  return [
+    { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: the full editor and every style` },
+    { when: `Days 1–${TRIAL.days}`, what: videosWord(TRIAL.videos), detail: `Make ${TRIAL.videos === 1 ? "a video" : videosWord(TRIAL.videos)} in any style and change it by chatting` },
+    { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with ${p.videos} videos a month. Cancel before then and you pay nothing more` },
+  ];
+};
 
 /** Clips a video can start from: the most on any paid plan, and on Free. */
 export const maxClipsPaid = () => Math.max(...Object.values(PLANS).filter((p) => p.usd.monthly > 0).map((p) => p.maxClips));

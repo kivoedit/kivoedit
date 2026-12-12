@@ -54,8 +54,9 @@ The paywall, checkout, webhooks, plan switches and cancellations are built. Whop
    | Creator | $19 | $9 | $108 | `WHOP_PLAN_CREATOR_MONTHLY`, `WHOP_PLAN_CREATOR_YEARLY` |
    | Pro | $49 | $29 | $348 | `WHOP_PLAN_PRO_MONTHLY`, `WHOP_PLAN_PRO_YEARLY` |
 
-   Plus the **$1 trial** (`WHOP_PLAN_TRIAL`): a Creator plan with an initial price of **$1**, a **7-day trial**, then
-   **$19/month** — and turn on "one per customer". The site always shows the renewal price next to the offer.
+   Plus the **$1 trial** (`WHOP_PLAN_TRIAL`): a Creator plan with an initial price of **$1**, a **3-day trial**, then
+   **$19/month** — and turn on "one per customer". The site always shows the renewal price next to the offer, and
+   KivoEdit holds a trial to **1 video** (lib/plans.ts `TRIAL`); Creator's 30 a month start with the first paid month.
 3. Copy each plan's ID from the Whop dashboard into those seven variables.
 4. Dashboard → Developer → create an **API key** → `WHOP_API_KEY`.
 5. Dashboard → Developer → **Webhooks** → add `https://kivoedit.com/api/webhooks/whop` (membership and payment

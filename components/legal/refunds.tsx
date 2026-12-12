@@ -7,7 +7,7 @@ export function RefundsDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const trialPlan = PLANS[TRIAL.plan];
   return (
-    <Shell title="Refund Policy" intro={<>We want you to pay only for KivoEdit when it&apos;s worth it to you. Here&apos;s exactly how cancelling and refunds work.</>}>
+    <Shell title="Refund Policy" updated="13 December 2026" intro={<>We want you to pay only for KivoEdit when it&apos;s worth it to you. Here&apos;s exactly how cancelling and refunds work.</>}>
       <h2>Cancel anytime</h2>
       <p>
         Cancel in <strong>Plan &amp; billing</strong> with one click. You keep your plan until the end of the period you&apos;ve paid for, then you move to the Free plan — no further charges.
@@ -16,7 +16,7 @@ export function RefundsDoc({ Shell }: { Shell: LegalShell }) {
       <h2>The ${TRIAL.price} trial</h2>
       <ul>
         <li>
-          The ${TRIAL.price} trial gives you {TRIAL.days} days of {trialPlan.name}. Cancel before the {TRIAL.days} days end and you won&apos;t be charged the ${trialPlan.usd.monthly} monthly price.
+          The ${TRIAL.price} trial gives you {TRIAL.days} days of {trialPlan.name} with {TRIAL.videos} video{TRIAL.videos === 1 ? "" : "s"} to make. Cancel before the {TRIAL.days} days end and you won&apos;t be charged the ${trialPlan.usd.monthly} monthly price.
         </li>
         <li>The ${TRIAL.price} itself isn&apos;t refundable.</li>
         <li>

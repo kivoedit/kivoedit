@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, gte, inArray, isNotNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
+import { buddyFor } from "@/components/brand/buddy-art";
 import { db } from "@/db";
 import { jobs, projects, versions } from "@/db/schema";
 import type { JobProfile, JobStep } from "@/engine/steps";
@@ -227,7 +228,7 @@ export async function jobStatusFor(jobId: string, userId: string, { watch = true
     takes: Math.max(1, gen?.variations ?? 1),
     shorts: Boolean(gen?.options.shorts),
     planned: planned !== null,
-    mascot: stopped ? { character: "kivo", mood: "idle" } : mascotOf(status, phases),
+    mascot: stopped ? { character: "kivo", mood: "idle" } : mascotOf(status, phases, buddyFor(look)),
     error: status === "failed" ? (project?.error ?? "Something went wrong while editing.") : null,
     stopped,
     now,
