@@ -52,7 +52,7 @@ const editOptionsProps = {
   mode: { type: "string", enum: ["edit", "enhance", "shorts"], description: "edit (default) = cut raw clips into a new video. enhance = the footage is already edited: keep the cut and only add captions, zooms and motion graphics. shorts = one long talking video (podcast, interview, vlog) becomes several Shorts, each a different moment; set variations to how many (2-5, each counts as a video) and length_seconds to the longest one may be." },
   template: { type: "string", enum: FORMATS.filter((f) => f.category).map((f) => f.id), description: "A KivoEdit template, which sets the pacing, effects, grade, captions and music feel: " + FORMATS.filter((f) => f.category).map((f) => `${f.id} (${f.label}: ${f.blurb})`).join("; ") + ". Car, velocity, viral and gym are for footage with no one talking." },
   caption_language: { type: "string", enum: [...CAPTION_LANGUAGES], description: "Show the captions translated into this language (en, es, pt, fr, de, it, id, hi). Omit for the language spoken." },
-  look: { type: "string", enum: ["none", ...DESIGNS], description: `A designed look for someone talking to camera (they're cut out of the frame so the graphics sit behind them): ${lookMenu()}. Each brings its own captions, graphics and music feel unless you set them. Default none.` },
+  look: { type: "string", enum: ["none", ...DESIGNS], description: `A designed look. Each is for someone talking to camera (they're cut out of the frame so the graphics sit behind them), except archive, a story film from a voiceover with no one on screen: ${lookMenu()}. Each brings its own captions, graphics and music feel unless you set them. Default none.` },
   reference_url: {
     type: "string",
     description:
@@ -341,7 +341,7 @@ const TOOLS = [
       type: "object",
       properties: {
         project_id: projectId,
-        look: { type: "string", enum: ["none", ...DESIGNS], description: `A designed look for someone talking to camera (they're cut out so graphics sit behind them): ${lookMenu()}. none removes the look.` },
+        look: { type: "string", enum: ["none", ...DESIGNS], description: `A designed look, for someone talking to camera (they're cut out so graphics sit behind them), or archive for a voiceover with no one on screen: ${lookMenu()}. none removes the look.` },
         style: { type: "string", enum: [...VIBES], description: "Editing style: pacing, motion and transitions." },
         length_seconds: { type: "integer", minimum: 5, maximum: 180 },
         motion_graphics: { type: "string", enum: [...GRAPHICS_LEVELS] },
@@ -470,7 +470,7 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
           "Styles: " + VIBES.map((v) => `${v} (${VIBE_PRESETS[v].description})`).join("; ") + "; auto (KivoEdit decides).",
           "Caption styles: " + CAPTION_STYLE_IDS.map((c) => `${c} (${CAPTION_STYLES[c].label})`).join(", "),
           "Formats: 9:16, 1:1, 16:9. Motion graphics: off, subtle, rich.",
-          `Looks (for someone talking to camera): ${lookMenu()}.`,
+          `Looks (for someone talking to camera; archive is a story film from a voiceover alone): ${lookMenu()}.`,
           "Modes: edit (raw clips into a new video), enhance (keep the cut, add captions), shorts (one long talking video into 2-5 Shorts).",
           "Caption languages: " + CAPTION_LANGUAGES.join(", ") + " (translated captions; omit for the language spoken).",
           "Edit like a video: pass reference_url (a direct, Google Drive or Dropbox link) and the footage is edited the way that video is.",

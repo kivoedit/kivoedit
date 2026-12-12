@@ -137,7 +137,7 @@ export function StylePanel({
         <p className="text-[13px] leading-relaxed text-fog">Pick a look and a style. Kivo re-edits your video with them, and your earlier versions stay.</p>
 
         <section aria-labelledby="style-look">
-          <Label hint={pick.design !== "none" ? "Made for someone talking to camera" : undefined}>
+          <Label hint={pick.design === "none" ? undefined : DESIGN_INFO[pick.design].matte === "none" ? "Made from a voiceover, with no one on screen" : "Made for someone talking to camera"}>
             <span id="style-look">Look</span>
           </Label>
           <div role="radiogroup" aria-labelledby="style-look" className="grid grid-cols-3 gap-2 @lg:grid-cols-4 @2xl:grid-cols-5">

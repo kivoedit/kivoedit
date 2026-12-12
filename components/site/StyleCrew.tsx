@@ -18,7 +18,7 @@ export function StyleCrew({ id = "styles", headingId = "styles-h" }: { id?: stri
             Pro styles
           </h2>
           <p className="max-w-[34rem] text-[15.5px] leading-relaxed text-fog lg:text-right">
-            For someone talking to camera. Each style has its own editing skills and its own friend, who directs your edit the way the style is made.
+            For someone talking to camera, or a voiceover alone with Archive. Each style has its own editing skills and its own friend, who directs your edit the way the style is made.
           </p>
         </div>
         <ul className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
