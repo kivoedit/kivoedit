@@ -28,6 +28,8 @@ import { claudeCost, jsonOnly, strictSchema } from "../engine/claude";
 import { AgentStopped, runAgent, type AgentLimits, type Message as AgentMessage, type Tool as AgentTool } from "../engine/agent";
 import { AiEditor } from "../engine/agent-tools";
 import { fillBeats } from "../engine/beats";
+import { gildedWay, type GildedWay } from "../engine/looks/gilded";
+import { velvetWay, type VelvetWay } from "../engine/looks/velvet";
 import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SCENE_FROM, SLAM_LAND, type Beat, type BeatKind, type ChromeWay, type Design, type DesignData } from "../engine/design";
 import { allSkills, findSkill } from "../engine/editor-skills";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
@@ -1699,6 +1701,8 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   collage: ["heading", "card", "number", "list"],
   poster: ["big", "say", "chip", "number", "list"],
   notebook: ["title", "say", "chip", "big", "number", "list"],
+  gilded: ["big", "say", "chip", "list"],
+  velvet: ["phone", "big", "say", "chip", "orb"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -1746,8 +1750,8 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     assert(info.matte === "moments" && plan.beats.every((b) => (b.kind === "big" && b.z === "behind") || b.kind === "echo"), "a word look puts giant words behind the person, cut out only then");
     const ranges = matteRanges(plan.beats);
     assert(plan.beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
-  } else if (look === "chrome") {
-    // Chrome cuts the person out only for its chrome words, the one thing behind them.
+  } else if (look === "chrome" || look === "gilded") {
+    // Chrome (and Gilded) cut the person out only for their words, the one thing behind them.
     const ranges = matteRanges(plan.beats);
     const behind = plan.beats.filter((b) => b.z === "behind");
     assert(info.matte === "moments" && behind.length > 0 && behind.every((b) => b.kind === "big" && ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every chrome word");
@@ -1767,7 +1771,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const tight = designData(talk, look, CLOSE_UP);
   assert(!overlapping(front(tight.beats)), "two beats in front of the person overlap on a close-up");
   // Chrome's words stay behind the head however close the shot (it covers their lower part), like the word looks'.
-  if (look === "chrome") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
+  if (look === "chrome" || look === "gilded" || look === "velvet") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
   else if (!info.word && look !== "notebook") {
     assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
     // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
@@ -1792,12 +1796,14 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
   const { drawings, beats: parts, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   // Chrome draws one beat of each kind it makes (its words, captions, chips, charts, steps); the other looks their first.
-  const firsts = look === "chrome" || look === "notebook" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
+  const firsts = look === "chrome" || look === "notebook" || look === "gilded" || look === "velvet" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
   const beatsDrawn = firsts.flatMap((p) => drawings.find((d) => d.name === p.name) ?? []);
-  const scene = ["look-set-", "look-loop-", "look-glow-"].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
-  assert(beatsDrawn.length && (info.word || look === "chrome" || scene.length), "nothing to draw");
+  // Gilded and Velvet also draw their full-screen backdrop (a still) and Gilded its dusk (the shade, a second of it).
+  const extra = look === "gilded" || look === "velvet" ? ["look-backdrop-", "look-shade-"] : [];
+  const scene = ["look-set-", "look-loop-", "look-glow-", ...extra].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
+  assert(beatsDrawn.length && (info.word || look === "chrome" || look === "gilded" || scene.length), "nothing to draw");
   assert(glows.length === (info.glow ? loops.length : 0), `${glows.length} glows for ${loops.length} loops`);
-  const picked: LayerJob[] = [...beatsDrawn, ...scene].map((d, i) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${i}-${d.name.slice(5, 9)}.${d.ext}`) }));
+  const picked: LayerJob[] = [...beatsDrawn, ...scene].map((d, i) => ({ ...d.job, ...(d.ext === "mov" && (d.name.startsWith("look-loop-") || d.name.startsWith("look-shade-")) ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${i}-${d.name.slice(5, 9)}.${d.ext}`) }));
   const stats = await renderLayers(picked);
   picked.forEach((j, i) => {
     assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);
@@ -2639,6 +2645,334 @@ await test("skills.notebook-examples", () => {
   const off = designBeats(talk(examples[0]![2], false), "notebook").filter((b) => b.kind === "say").length;
   assert(says >= 3 && off === 0, `type with captions on: ${says}, off: ${off}`);
   return `${examples.length} examples, ${drawings} drawings and ${typed} lines of type as the look draws them (${quoted} quoted details right, every Add as tested); ${says} phrases of type, none with captions off`;
+});
+await test("looks.gilded", () => lookCheck("gilded"));
+// What Gilded draws for each graphic type and variant (its style skill says the same), and its full-screen beats (scenes
+// and page fly-overs): never in the first 1.5 s, nothing behind the person or in its captions under them, each on a
+// still backdrop; the dusk over its words drawn once for the edit.
+await test("looks.gilded-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, GildedWay | null]> = [
+    ["a hook", g("hook"), "word"],
+    ["an emphasis", g("emphasis", undefined, { text: "energy" }), "word"],
+    ["a number (its figure counts up on a dial)", g("number", undefined, { text: "into savings", value: "20%" }), "word"],
+    ["a callout", g("callout"), "chip"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "cards"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "chip"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "scene"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["an emphasis asked for as a scene", g("emphasis", "scene"), "scene"],
+    ["a hook asked for as a page", g("hook", "page", { text: "The app I use every day" }), "page"],
+    ["a callout asked for as a phone (Velvet's)", g("callout", "phone"), "page"],
+    ["a number asked for as a chart", g("number", "chart", { text: "into savings", value: "20%" }), "chart"],
+    ["a callout asked for as a crowd", g("callout", "crowd", { text: "Most people do this" }), "crowd"],
+    ["a callout asked for as steps", g("callout", "steps", { text: "Write one sentence, do one push up, start" }), "cards"],
+    ["a list asked for as an orb (Velvet's)", g("list", "orb", { items: ["Light", "Water"] }), "cards"],
+    ["steps with one thing in them", g("callout", "steps", { text: "Lesson learned" }), "chip"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => gildedWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${gildedWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = gildedWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew", variant: "scene" },
+      { type: "number", start: 4, end: 6, text: "minutes a day", value: "10", variant: "chart" },
+      { type: "callout", start: 6.6, end: 9.5, text: "The app I use", variant: "page", items: ["Plan the day", "Track sleep"] },
+      { type: "emphasis", start: 10.5, end: 12.5, text: "Sleep early", variant: "scene" },
+      { type: "list", start: 13, end: 16, text: "Do this", items: ["Light", "Water", "Walk"] },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "gilded", MEDIUM_SHOT);
+  const full = plan.beats.filter((b) => b.kind === "scene" || b.kind === "page");
+  assert(full.length === 4 && full.every((b) => b.start >= SCENE_FROM - 1e-9), `four full-screen beats, none before ${SCENE_FROM} s: ${full.map((b) => `${b.kind} "${b.text}" at ${b.start}`).join(", ")}`);
+  assert(full[0]!.start === SCENE_FROM, `the hook's scene should wait until ${SCENE_FROM} s (at ${full[0]!.start})`);
+  const page = full.find((b) => b.kind === "page");
+  assert(page && page.items?.length === 2 && page.items.every((it) => it.at >= page.start && it.at < page.end), `the page should list its two rows as they're said: ${JSON.stringify(page?.items)}`);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(["chart", "list", "say", "big", "page", "scene"].every((k) => kinds.has(k as BeatKind)), `made ${[...kinds].join(", ")}`);
+  const under = plan.beats.filter((b) => (b.kind === "big" || b.kind === "say") && full.some((sc) => b.start < sc.end + BEAT_TAIL - 1e-6 && b.end > sc.start + 1e-6));
+  assert(!under.length, `under a full-screen beat: ${under.map((b) => `${b.kind} "${b.text}" ${b.start}-${b.end}`).join(", ")}`);
+  const translated = designData({ ...asked, captions: { ...asked.captions, language: "es" } }, "gilded", MEDIUM_SHOT);
+  assert(!translated.beats.some((b) => b.kind === "say"), "Gilded should leave a translation's captions to the caption track");
+  // The closing word rains confetti when nothing else closes the edit; the end card does it itself.
+  const closing = designBeats({ ...talk, graphics: [] }, "gilded").filter((b) => b.kind === "big");
+  assert(closing[closing.length - 1]?.icon === "sparkles" && !plan.beats.some((b) => b.kind === "big" && b.icon), "the closing word (and only it) should rain confetti, and none under an end card");
+  const { drawings } = lookDrawings(designData({ ...asked, width: 540, height: 960 }, "gilded", MEDIUM_SHOT), "gilded", { width: 540, height: 960, fps: 10 });
+  const backdrops = drawings.filter((d) => d.name.startsWith("look-backdrop-"));
+  assert(backdrops.length >= 1 && backdrops.length <= 2 && backdrops.every((d) => d.ext === "png" && d.job.still), `${backdrops.length} backdrops`);
+  assert(drawings.filter((d) => d.name.startsWith("look-shade-")).length === 1, "the dusk over the words should be one drawing for the edit");
+  return `${ways.length} ways right; ${full.length} full-screen beats from ${full[0]!.start} s with nothing under them; ${backdrops.length} still backdrop${backdrops.length === 1 ? "" : "s"}`;
+});
+await test("looks.velvet", () => lookCheck("velvet"));
+// What Velvet draws for each graphic type and variant (its style skill says the same); its opening phone card and closing
+// heavy word when the edit marks none; its full-screen beats (scenes, trend lines, the orb): never in the first 1.5 s,
+// nothing behind the person or in its captions under them, each on a still backdrop; its studio a still per colour.
+await test("looks.velvet-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, VelvetWay | null]> = [
+    ["a hook", g("hook"), "phone"],
+    ["an emphasis", g("emphasis", undefined, { text: "startup" }), "word"],
+    ["a callout", g("callout"), "chip"],
+    ["a number", g("number", undefined, { text: "into savings", value: "20%" }), "chip"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "orb"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "chip"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "scene"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["an emphasis asked for as a scene", g("emphasis", "scene"), "scene"],
+    ["a callout asked for as a phone", g("callout", "phone"), "phone"],
+    ["a hook asked for as a page (Gilded's)", g("hook", "page"), "phone"],
+    ["a number asked for as a chart", g("number", "chart", { text: "views", value: "-40%" }), "trend"],
+    ["a callout asked for as a crowd", g("callout", "crowd", { text: "Most people do this" }), "crowd"],
+    ["a callout asked for as an orb", g("callout", "orb", { text: "Write one sentence, do one push up, start" }), "orb"],
+    ["a list asked for as steps (Chrome's)", g("list", "steps", { items: ["Light", "Water"] }), "orb"],
+    ["an orb with one thing in it", g("callout", "orb", { text: "Lesson learned" }), "chip"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => velvetWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${velvetWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = velvetWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  // With nothing marked: the opening line on the phone card, a heavy word where nothing is behind the head for 8 s, and
+  // one on the last line to close.
+  const bare = designBeats({ ...talk, graphics: [] }, "velvet").filter((b) => b.z === "behind");
+  assert(bare[0]?.kind === "phone" && bare[0].start < 0.5 && bare.slice(1).every((b) => b.kind === "big") && bare.length >= 3, `behind the head with nothing marked: ${bare.map((b) => `${b.kind} "${b.text}" at ${b.start.toFixed(1)}`).join(", ")}`);
+  assert(bare[bare.length - 1]!.end >= talk.duration - 1, "the last line should get a heavy word to close");
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew" },
+      { type: "number", start: 4, end: 6.5, text: "views", value: "-40%", variant: "chart" },
+      { type: "callout", start: 7, end: 9.5, text: "Most people do this", variant: "crowd" },
+      { type: "emphasis", start: 10.5, end: 12.5, text: "Sleep early", variant: "scene" },
+      { type: "list", start: 13, end: 16.5, text: "Do this", items: ["Light", "Water", "Walk"] },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "velvet", MEDIUM_SHOT);
+  const full = plan.beats.filter((b) => b.kind === "scene" || b.kind === "trend" || b.kind === "orb");
+  assert(full.length === 4 && full.every((b) => b.start >= SCENE_FROM - 1e-9), `four full-screen beats, none before ${SCENE_FROM} s: ${full.map((b) => `${b.kind} "${b.text}" at ${b.start}`).join(", ")}`);
+  const trend = full.find((b) => b.kind === "trend");
+  assert(trend?.icon === "drop" && trend.value === "-40%", `a fall should draw a falling line: ${JSON.stringify(trend)}`);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(["phone", "trend", "crowd", "orb", "scene", "say"].every((k) => kinds.has(k as BeatKind)), `made ${[...kinds].join(", ")}`);
+  const under = plan.beats.filter((b) => (b.z === "behind" || b.kind === "say") && full.some((sc) => b.start < sc.end + BEAT_TAIL - 1e-6 && b.end > sc.start + 1e-6));
+  assert(!under.length, `under a full-screen beat: ${under.map((b) => `${b.kind} "${b.text}" ${b.start}-${b.end}`).join(", ")}`);
+  const translated = designData({ ...asked, captions: { ...asked.captions, language: "es" } }, "velvet", MEDIUM_SHOT);
+  assert(!translated.beats.some((b) => b.kind === "say"), "Velvet should leave a translation's captions to the caption track");
+  const { drawings } = lookDrawings(designData({ ...asked, width: 540, height: 960 }, "velvet", MEDIUM_SHOT), "velvet", { width: 540, height: 960, fps: 10 });
+  const backdrops = drawings.filter((d) => d.name.startsWith("look-backdrop-"));
+  const sets = drawings.filter((d) => d.name.startsWith("look-set-"));
+  assert(backdrops.length >= 1 && backdrops.length <= 2 && backdrops.every((d) => d.ext === "png" && d.job.still), `${backdrops.length} backdrops`);
+  assert(sets.length >= 1 && sets.length <= 2 && sets.every((d) => d.ext === "png" && d.job.still), `${sets.length} studio stills`);
+  return `${ways.length} ways right; ${full.length} full-screen beats from ${full[0]!.start} s with nothing under them; ${backdrops.length} still backdrops, ${sets.length} studio stills`;
+});
+
+// Gilded's and Velvet's worked examples (the style skill's edit and the examples skill's five): each one's Draws column
+// is what the look really draws for those graphics on those words, in order ("nothing" rows draw nothing), and the
+// look's captions follow the caption switch.
+type LookExample = { lines: Array<[number, number, string]>; graphics: Graphic[]; captions?: boolean };
+function lookExamples(look: "gilded" | "velvet", examples: Array<[string, string, LookExample]>, name: (b: Beat) => string, said: RegExp): string {
+  const talk = (x: LookExample, captions = x.captions ?? true) => {
+    const words = x.lines.flatMap(([a, b, text]) => {
+      const w = text.split(" ");
+      const step = (b - a) / w.length;
+      return w.map((t, i) => ({ text: t, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+    });
+    const duration = Math.max(...x.lines.map((l) => l[1])) + 0.3;
+    return { ...lookTalk(1080, 1920), duration, words, graphics: x.graphics, captions: { enabled: captions, style: "classic", position: "bottom" } } as EDL;
+  };
+  const wrong: string[] = [];
+  let drawings = 0;
+  for (const [skill, head, x] of examples) {
+    const drawn = designBeats(talk(x), look).filter((b) => b.kind !== "say").map(name);
+    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const says = part.split("\n").flatMap((l) => {
+      const cells = l.split("|").map((c) => c.trim());
+      if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
+      const m = said.exec(cells[4]!);
+      return [m ? m[1]! : `? ${cells[4]}`];
+    });
+    drawings += says.length;
+    if (says.length < 6 || drawn.join(" | ") !== says.join(" | ")) wrong.push(`${skill} ${head} the look draws ${drawn.join(" | ")}; the example says ${says.join(" | ")}`);
+  }
+  assert(!wrong.length, wrong.join("\n"));
+  const on = designBeats(talk(examples[0]![2]), look).filter((b) => b.kind === "say").length;
+  const off = designBeats(talk(examples[0]![2], false), look).filter((b) => b.kind === "say").length;
+  assert(on > 10 && off === 0, `captions on: ${on}, off: ${off}`);
+  return `${examples.length} examples, ${drawings} drawings as the look draws them; ${on} captions, none with captions off`;
+}
+
+await test("skills.gilded-examples", () => {
+  const g = (type: Graphic["type"], text: string, start: number, end: number, more: Partial<Graphic> = {}) => ({ type, text, start, end, ...more }) as Graphic;
+  const examples: Array<[string, string, LookExample]> = [
+    ["gilded", "## 5.", {
+      lines: [
+        [0, 2.3, "I run a seven figure business from one app."], [2.45, 4.6, "No team. No office. Just this."], [4.75, 7.3, "Every morning it plans my day in ten minutes."],
+        [7.45, 10.2, "It tracks my sales, my content and my sleep."], [10.35, 12.8, "Most founders juggle six tools for this."], [12.95, 15.6, "I cut it down to one. Here's how."],
+        [15.75, 18.9, "First, one inbox. Then one calendar. Then one dashboard."], [19.05, 21.8, "My revenue went up forty percent in a year."], [21.95, 24.6, "Simple beats busy. Every single time."],
+        [24.75, 28, "Comment app and I'll send you my setup."],
+      ],
+      graphics: [
+        g("hook", "7 figures", 0, 2.3), g("number", "minutes a morning", 4.9, 7.3, { value: "10" }), g("callout", "One app runs it all", 7.45, 10.2, { variant: "page", items: ["Sales", "Content", "Sleep"] }),
+        g("callout", "Most founders", 10.4, 12.8, { variant: "crowd" }), g("emphasis", "Down to one", 12.95, 15.2, { variant: "scene" }),
+        g("list", "The setup", 15.8, 18.9, { items: ["One inbox", "One calendar", "One dashboard"] }), g("number", "revenue in a year", 19.1, 21.8, { value: "40%", variant: "chart" }),
+        g("emphasis", "simple", 22, 23.6), g("cta", "Comment app for my setup", 25.2, 28),
+      ],
+    }],
+    ["gilded-examples", "## 1.", {
+      lines: [
+        [0, 2.3, "I read thirty books last year."], [2.45, 4.2, "And I'm a slow reader."], [4.35, 6.9, "Most people quit a book on page forty."],
+        [7.05, 9.3, "Here's my system. Twenty pages before coffee."], [9.45, 11.4, "Audio on every walk."], [11.55, 14.2, "And one rule. Quit bad books fast."],
+        [14.35, 17.3, "That's six hundred pages a month without trying."], [17.45, 19.6, "Do the math. It's thirty books."], [19.75, 22.5, "Follow for one system a week."],
+      ],
+      graphics: [
+        g("hook", "30 books", 0, 2.3), g("callout", "Most people quit on page 40", 4.5, 6.9, { variant: "crowd" }),
+        g("list", "My system", 7.2, 14.2, { items: ["20 pages before coffee", "Audio on walks", "Quit bad books fast"] }),
+        g("number", "pages a month", 14.5, 16.9, { value: "600", variant: "scene" }), g("number", "books", 17.5, 19.6, { value: "30" }), g("cta", "Follow for weekly systems", 20.1, 22.5),
+      ],
+    }],
+    ["gilded-examples", "## 2.", {
+      lines: [
+        [0, 2.1, "I got fired on a Monday."], [2.25, 4.3, "Twenty minutes. One meeting. Done."], [4.45, 6.4, "I cried in the car."],
+        [6.55, 9.2, "That night I wrote down every skill I had."], [9.35, 11.4, "People pay for one of them."], [11.55, 13.6, "By Friday I had my first client."],
+        [13.75, 15.5, "Five hundred dollars."], [15.65, 18.6, "A year later I have eleven clients."], [18.75, 21.4, "And I make double my old salary."],
+        [21.55, 24.4, "Getting fired was the best thing that happened to me."], [24.55, 27.2, "Follow if you're starting over."],
+      ],
+      graphics: [
+        g("hook", "Fired", 0, 2.1), g("number", "minutes, one meeting", 2.3, 4.3, { value: "20" }), g("emphasis", "cried", 4.5, 6.4), g("emphasis", "every skill", 6.7, 9.2),
+        g("number", "first client, by Friday", 13.6, 15.5, { value: "$500", variant: "scene" }), g("callout", "clients", 15.8, 18.6, { variant: "crowd", value: "11" }),
+        g("number", "my old salary", 18.8, 21.4, { value: "2x", variant: "chart" }), g("emphasis", "best thing", 21.7, 24.2), g("cta", "Follow if you're starting over", 24.7, 27.2),
+      ],
+    }],
+    ["gilded-examples", "## 3.", {
+      lines: [
+        [0, 2.2, "Stop waking up at five a.m."], [2.35, 4.2, "I did it for a whole year."], [4.35, 6.6, "I was exhausted by two p.m. every day."],
+        [6.75, 8.8, "My output dropped thirty percent."], [8.95, 11.2, "So I moved my alarm to seven thirty."], [11.35, 13.2, "I sleep eight hours now."],
+        [13.35, 15.8, "And my best work happens at night."], [15.95, 18.3, "Your peak hours are yours."], [18.45, 19.9, "Find them."],
+        [20.05, 22.8, "Comment your best hour below."],
+      ],
+      graphics: [
+        g("hook", "5 AM", 0, 2.2), g("number", "my output", 6.8, 8.8, { value: "-30%", variant: "chart" }), g("emphasis", "seven thirty", 9, 11.2),
+        g("number", "hours of sleep", 11.4, 13.2, { value: "8" }), g("emphasis", "Best work at night", 13.4, 15.8, { variant: "scene" }), g("emphasis", "find them", 18.5, 19.9),
+        g("cta", "Comment your best hour", 20.2, 22.8),
+      ],
+    }],
+    ["gilded-examples", "## 4.", {
+      captions: false,
+      lines: [
+        [0, 2.4, "I built an app that plans your week."], [2.55, 4.2, "In sixty seconds."], [4.35, 6.6, "You type everything you need to do."],
+        [6.75, 8.4, "It finds the time."], [8.55, 11.2, "And it moves things when your day changes."], [11.35, 14, "Over three thousand people use it every morning."],
+        [14.15, 15.9, "It's free to start."], [16.05, 18.6, "Link in bio. Try it tonight."],
+      ],
+      graphics: [
+        g("hook", "Your week", 0, 2.4), g("number", "seconds", 2.6, 4.2, { value: "60" }), g("callout", "Type it. Done", 4.4, 8.4, { variant: "page", items: ["Type your tasks", "It finds the time"] }), g("emphasis", "moves things", 8.6, 11.2),
+        g("callout", "people every morning", 11.4, 14, { variant: "crowd", value: "3,000" }), g("callout", "Free to start", 14.2, 15.9), g("cta", "Link in bio", 16.2, 18.6),
+      ],
+    }],
+    ["gilded-examples", "## 5.", {
+      lines: [
+        [0, 2.6, "You check your phone a hundred forty-four times a day."], [2.75, 5, "That's once every six minutes you're awake."], [5.15, 7.8, "Over a year, that's thirty-six days on your phone."],
+        [7.95, 10.2, "For Gen Z it's nine hours a day."], [10.35, 12.6, "And it goes up every single year."], [12.75, 15, "The fix isn't deleting your apps."],
+        [15.15, 17.4, "Turn your screen to grayscale."], [17.55, 20.2, "Screen time drops by a third."], [20.35, 22.8, "Try it for one week and follow for more."],
+      ],
+      graphics: [
+        g("number", "times a day", 0, 2.6, { value: "144" }), g("callout", "Once every 6 minutes", 2.9, 5), g("number", "days a year on your phone", 5.3, 7.8, { value: "36", variant: "scene" }),
+        g("number", "a day for Gen Z", 8.1, 10.2, { value: "9 hours" }), g("emphasis", "every year", 10.5, 12.6), g("callout", "Grayscale", 15.3, 17.4),
+        g("number", "screen time", 17.6, 20.2, { value: "-33%", variant: "chart" }), g("cta", "Try grayscale for a week", 20.5, 22.8),
+      ],
+    }],
+  ];
+  return lookExamples("gilded", examples, (b) => (b.kind === "big" ? `cream word ${b.text}` : b.kind === "list" ? "cards" : b.kind), /^(cream word [^:]+?|chip|scene|page|crowd|cards|chart)\s*(?=$|:)/);
+});
+
+await test("skills.velvet-examples", () => {
+  const g = (type: Graphic["type"], text: string, start: number, end: number, more: Partial<Graphic> = {}) => ({ type, text, start, end, ...more }) as Graphic;
+  const examples: Array<[string, string, LookExample]> = [
+    ["velvet", "## 5.", {
+      lines: [
+        [0, 2.6, "Your first thousand customers won't come from ads."], [2.75, 5.2, "Last year I spent four thousand dollars on ads."], [5.35, 7.4, "And my sales dropped thirty percent."],
+        [7.55, 9.6, "So I stopped paying for reach."], [9.75, 11.8, "I built a reputation instead."], [11.95, 13.0, "Three things did it."],
+        [13.15, 14.4, "Answer every comment."], [14.55, 15.8, "Post a tutorial daily."], [15.95, 17.2, "Ask buyers for referrals."],
+        [17.35, 20.0, "In ninety days I had a thousand customers."], [20.15, 22.7, "Ads didn't build my business. Trust did."], [22.85, 25.1, "Follow for the full playbook."],
+      ],
+      graphics: [
+        g("hook", "First 1,000 customers", 0, 2.6), g("number", "on ads", 2.9, 5.2, { value: "$4,000" }), g("number", "sales", 5.5, 7.4, { value: "-30%", variant: "chart" }),
+        g("list", "Three things", 12, 17.2, { items: ["Answer comments", "Post tutorials", "Ask for referrals"] }),
+        g("callout", "customers in 90 days", 17.5, 20, { variant: "crowd", value: "1,000" }), g("emphasis", "trust did", 21.6, 22.8), g("cta", "Follow for the full playbook", 23, 25.1),
+      ],
+    }],
+    ["velvet-examples", "## 1.", {
+      lines: [
+        [0, 2.2, "Stop charging by the hour."], [2.35, 4.5, "Clients don't pay for your time."], [4.65, 6.3, "They pay for the result."],
+        [6.45, 8.4, "Here's how I price now."], [8.55, 10.2, "Find the value of the result."], [10.35, 11.9, "Charge ten percent of it."],
+        [12.05, 13.6, "Offer three packages."], [13.75, 17, "My average project went from eight hundred to three thousand dollars."], [17.15, 18.4, "Same work."],
+        [18.55, 21, "Save this for your next quote."],
+      ],
+      graphics: [
+        g("hook", "Stop pricing hourly", 0, 2.2), g("emphasis", "the result", 4.7, 6.3), g("list", "How I price", 8.4, 13.6, { items: ["Find the value", "Charge 10%", "Offer 3 packages"] }),
+        g("number", "average project", 14, 17, { value: "$3,000" }), g("emphasis", "same work", 17.2, 18.4), g("cta", "Save this for your next quote", 18.7, 21),
+      ],
+    }],
+    ["velvet-examples", "## 2.", {
+      lines: [
+        [0, 2.5, "Two years ago I had zero dollars."], [2.65, 4.6, "I was working nights at a warehouse."], [4.75, 7, "I started a print shop on my lunch breaks."],
+        [7.15, 9.2, "The first month I made forty dollars."], [9.35, 11.4, "Then one product took off."], [11.55, 14.6, "Twelve months later I made ten thousand in a month."],
+        [14.75, 17.4, "My boss still thinks I'm on my phone."], [17.55, 20, "Follow for the full story."],
+      ],
+      graphics: [
+        g("hook", "Zero dollars", 0, 2.5), g("callout", "Night shifts at a warehouse", 2.8, 4.6), g("emphasis", "print shop", 4.9, 7), g("number", "first month", 7.3, 9.2, { value: "$40" }), g("emphasis", "took off", 9.6, 11.4),
+        g("number", "in a month", 11.6, 14.6, { value: "$10K", variant: "chart" }), g("emphasis", "phone", 15.2, 17.4), g("cta", "Follow for the full story", 17.7, 20),
+      ],
+    }],
+    ["velvet-examples", "## 3.", {
+      lines: [
+        [0, 2.4, "Don't quit your job to start a business."], [2.55, 4.4, "Everyone online says go all in."], [4.55, 6.8, "Nine out of ten new businesses fail."],
+        [6.95, 8.9, "Your salary is your first investor."], [9.05, 10.6, "Build at night."], [10.75, 13.6, "Quit when the side income matches your pay."],
+        [13.75, 15.9, "I did it in eighteen months."], [16.05, 18.2, "And I never panicked about rent."], [18.35, 20.6, "Keep the job. Build the business."],
+      ],
+      graphics: [
+        g("hook", "Don't quit your job", 0, 2.4), g("callout", "Everyone says go all in", 2.6, 4.4, { variant: "crowd" }), g("callout", "9 in 10 businesses fail", 4.6, 6.8, { variant: "scene" }),
+        g("emphasis", "investor", 7.1, 8.9), g("callout", "Build at night", 9.1, 10.6), g("number", "months", 13.8, 15.9, { value: "18" }), g("emphasis", "Build the business", 18.4, 20.6),
+      ],
+    }],
+    ["velvet-examples", "## 4.", {
+      captions: false,
+      lines: [
+        [0, 2.4, "I made a budget template that does the math."], [2.55, 4.3, "You paste your bank export."], [4.45, 6.1, "It sorts every purchase."],
+        [6.25, 8.4, "Then it shows where your money leaks."], [8.55, 10.8, "Two thousand people use it every month."], [10.95, 12.6, "It's twelve dollars, one time."],
+        [12.75, 15, "Link in bio. Grab it today."],
+      ],
+      graphics: [
+        g("hook", "Budget template", 0, 2.4), g("callout", "Paste your bank export", 2.6, 4.3), g("list", "Does the math", 4.45, 8.4, { items: ["Sorts every purchase", "Shows the leaks"] }),
+        g("callout", "people use it", 8.6, 10.8, { variant: "crowd", value: "2,000" }), g("number", "one time", 11, 12.6, { value: "$12" }), g("cta", "Link in bio", 12.9, 15),
+      ],
+    }],
+    ["velvet-examples", "## 5.", {
+      lines: [
+        [0, 2.3, "Your reach on Instagram dropped."], [2.45, 3.6, "It's not you."], [3.75, 7, "Organic reach fell from twelve percent to two percent."],
+        [7.15, 9.1, "In just five years."], [9.25, 11.2, "Meanwhile ad prices doubled."], [11.35, 13.8, "One in four brands has already left."],
+        [13.95, 17.5, "What still works? Email, community and search."], [17.65, 20.2, "Email still gets a forty percent open rate."], [20.35, 22.2, "Own your audience."],
+      ],
+      graphics: [
+        g("hook", "Your reach dropped", 0, 2.3), g("emphasis", "not you", 2.5, 3.6), g("number", "organic reach", 3.8, 7, { value: "2%", variant: "chart" }),
+        g("number", "ad prices", 9.3, 11.2, { value: "2x" }), g("callout", "brands already left", 11.4, 13.8, { variant: "crowd", value: "1 in 4" }),
+        g("list", "What still works", 13.95, 17.5, { items: ["Email", "Community", "Search"] }), g("number", "email open rate", 18.4, 20.2, { value: "40%" }),
+      ],
+    }],
+  ];
+  return lookExamples("velvet", examples, (b) => (b.kind === "big" ? `heavy word ${b.text}` : b.kind), /^(heavy word [^:]+?|phone|chip|scene|trend|orb|crowd)\s*(?=$|:)/);
 });
 
 await test("captions.translate", () => {

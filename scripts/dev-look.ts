@@ -17,10 +17,14 @@ import { DESIGN_INFO, isDesign } from "../engine/design";
 import { ffmpeg } from "../engine/ffmpeg";
 import { ingestFiles } from "../engine/ingest";
 import { renderEdl } from "../engine/render";
+import type { Design } from "../engine/design";
 import type { EDL, Graphic, TimelineWord, Word } from "../engine/types";
 
-/** Every type, unset and with each variant that suits it, at moments of the talk that fit the words. */
-export const EVERY_GRAPHIC: Graphic[] = [
+/**
+ * Every type, unset and with each variant that suits it, at moments of the talk that fit the words. A sample made for
+ * some looks only (a variant only they draw) names them, so two looks' samples of one moment never pile up.
+ */
+export const EVERY_GRAPHIC: Array<Graphic & { looks?: Design[] }> = [
   { type: "progress", start: 0, end: 85, text: "" },
   { type: "hook", start: 0.1, end: 2.8, text: "The morning routine that changed my life" },
   { type: "callout", start: 4, end: 6.2, text: "Wake up at 6" },
@@ -43,8 +47,10 @@ export const EVERY_GRAPHIC: Graphic[] = [
   { type: "callout", start: 72.6, end: 79.6, text: "Write one sentence → Do one push up → Start", variant: "steps" },
   { type: "list", start: 79.9, end: 81.9, text: "Start small", items: ["Write one sentence", "Do one push up"], variant: "scene" },
   { type: "cta", start: 82.3, end: 84.6, text: "Save this video" },
-  { type: "list", start: 6.6, end: 10.4, text: "Before my phone", items: ["Phone", "Water"], variant: "versus" },
-  { type: "callout", start: 65.3, end: 67.9, text: "What's the best advice ever?", variant: "search" },
+  { type: "list", start: 6.6, end: 10.4, text: "Before my phone", items: ["Phone", "Water"], variant: "versus", looks: ["notebook"] },
+  { type: "callout", start: 65.3, end: 67.9, text: "What's the best advice ever?", variant: "search", looks: ["notebook"] },
+  { type: "list", start: 6.6, end: 10.7, text: "Before I touch my phone", items: ["No phone", "Water", "Step outside"], variant: "orb", looks: ["gilded", "velvet"] },
+  { type: "hook", start: 65.3, end: 68, text: "The best advice I ever got", variant: "page", looks: ["gilded", "velvet"] },
 ];
 
 const FRAMES = [1.2, 5.2, 12.4, 15.4, 18.9, 23.6, 27.6, 33, 37.4, 42.2, 45.4, 50.2, 53.4, 57.4, 71.6, 76.4, 81, 83.8];
@@ -74,7 +80,8 @@ async function main() {
   const to = Math.min(a.duration, Number(values.to ?? a.duration));
   const D = Math.round((to - from) * 1000) / 1000;
   const words: TimelineWord[] = said.filter((w) => w.start >= from && w.end <= to).map((w) => ({ ...w, start: w.start - from, end: w.end - from, assetId: a.id, src: w.start }));
-  const graphics = EVERY_GRAPHIC.filter((g) => g.end > from && g.start < to).map((g) => ({ ...g, start: Math.max(0, g.start - from), end: Math.min(D, g.end - from) }));
+  const graphics: Graphic[] = EVERY_GRAPHIC.filter((g) => (!g.looks || g.looks.includes(design)) && g.end > from && g.start < to)
+    .map(({ looks: _, ...g }) => ({ ...g, start: Math.max(0, g.start - from), end: Math.min(D, g.end - from) }));
   const edl: EDL = {
     version: 1,
     width: 1080,

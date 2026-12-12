@@ -3,7 +3,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { throwIfJobAborted } from "./abort";
-import { BACKDROP, BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
+import { BACKDROP, BEAT_TAIL, DESIGN_INFO, FULL_SCREEN, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
 import { designPage } from "./design-page";
 import { ffSum, quote } from "./ffexpr";
 import { ffmpeg } from "./ffmpeg";
@@ -311,10 +311,11 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
       add({ name: setName(variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
     }
   }
-  // Chrome's scenes: each colour's lit backdrop, a still drawn once (the scene's own drawing has its words and blinds).
+  // Full-screen scenes (Chrome's, Gilded's, Velvet's): each colour's lit backdrop, a still drawn once (the scene's own
+  // drawing has its words and its way in).
   const backdropName = (variant: number) => `look-backdrop-${keyOf({ v, look, variant: variant % 2, W, H })}`;
   for (const b of plan.beats) {
-    if (b.kind !== "scene" || info.alone) continue;
+    if (!FULL_SCREEN.has(b.kind) || info.alone) continue;
     const data: DesignData = { ...plan, part: "backdrop", variant: b.variant % 2, duration: 1, beats: [], scenes: [], captions: null, icons: {} };
     add({ name: backdropName(b.variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
   }
@@ -549,7 +550,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   if (shadeName) layers.push({ kind: "shade", z: "behind", file: found.get(shadeName)!.file, y: 0, start: 0, end: D });
   for (const { beat, name, len } of beatAt) {
     const d = found.get(name)!;
-    if (beat.kind === "scene" && !info.alone) {
+    if (FULL_SCREEN.has(beat.kind) && !info.alone) {
       // Its lit backdrop under it, from when its blinds are open until they start to close.
       const bd = found.get(backdropName(beat.variant))!;
       const start = Math.min(D, beat.start + BACKDROP.in);

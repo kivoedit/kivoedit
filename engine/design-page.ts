@@ -14,6 +14,8 @@
 import { CHROME_CSS, CHROME_JS } from "./looks/chrome-page";
 import { POSTER_CSS, POSTER_JS } from "./looks/poster-page";
 import { NOTEBOOK_CSS, NOTEBOOK_JS } from "./looks/notebook-page";
+import { GILDED_CSS, GILDED_JS } from "./looks/gilded-page";
+import { VELVET_CSS, VELVET_JS } from "./looks/velvet-page";
 
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
@@ -398,6 +400,8 @@ function build(b) {
   if (L === "chrome") return chrome(b);
   if (L === "poster") return poster(b);
   if (L === "notebook") return notebook(b);
+  if (L === "gilded") return gilded(b);
+  if (L === "velvet") return velvet(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -1154,9 +1158,13 @@ window.__init = function (data) {
   document.body.style.width = D.W + "px"; document.body.style.height = D.H + "px";
   U = Math.min(D.W, D.H) / 1080;
   G.head = headGeo();
+  if (D.part === "set" && D.look === "velvet") return vvSet();
   if (D.part === "set") return buildSet();
   if (D.part === "loop" || D.part === "glow") return buildLoop();
+  if (D.part === "shade" && D.look === "gilded") return gdShade();
   if (D.part === "shade") return buildShade();
+  if (D.part === "backdrop" && D.look === "gilded") return gdBackdrop();
+  if (D.part === "backdrop" && D.look === "velvet") return vvBackdrop();
   if (D.part === "backdrop") return crBackdrop(root, D.variant % 2 === 1, true);
   var shade = D.shade ? shadeEl(D.head) : null;
   (D.beats || []).forEach(function (b) { var f = build(b); if (f) items.push(f); });
@@ -1231,6 +1239,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
   poster: ["Anton", "Bebas Neue", "Inter", "Great Vibes", "Instrument Serif"],
   notebook: ["Poppins", "Instrument Serif"],
+  gilded: ["Bebas Neue", "Inter", "Instrument Serif"],
+  velvet: ["Poppins", "Inter", "Great Vibes", "Instrument Serif"],
 };
 
 /**
@@ -1251,8 +1261,12 @@ ${CSS}
 ${CHROME_CSS}
 ${POSTER_CSS}
 ${NOTEBOOK_CSS}
+${GILDED_CSS}
+${VELVET_CSS}
 </style></head><body><div id="root"></div><script>${JS}
 ${NOTEBOOK_JS}
 ${CHROME_JS}
-${POSTER_JS}</script></body></html>`;
+${POSTER_JS}
+${GILDED_JS}
+${VELVET_JS}</script></body></html>`;
 }
