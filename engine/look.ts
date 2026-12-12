@@ -3,7 +3,7 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { throwIfJobAborted } from "./abort";
-import { BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
+import { BACKDROP, BEAT_TAIL, DESIGN_INFO, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
 import { designPage } from "./design-page";
 import { ffSum, quote } from "./ffexpr";
 import { ffmpeg } from "./ffmpeg";
@@ -33,9 +33,10 @@ const ALWAYS_SIDE = 256;
 export interface LookLayer {
   /**
    * set = a section's background (opaque), glow = a section's still glow under its loop, loop = a cycle repeated behind
-   * the person, shade = the shade under the words (drawn at a quarter of the size), beat = one beat's drawing.
+   * the person, shade = the shade under the words (drawn at a quarter of the size), beat = one beat's drawing,
+   * backdrop = a still under one beat (Chrome's full-screen scenes: their lit glass, held under their words).
    */
-  kind: "set" | "glow" | "loop" | "shade" | "beat";
+  kind: "set" | "glow" | "loop" | "shade" | "beat" | "backdrop";
   z: "bg" | "behind" | "front";
   /** The drawing (in the render folder or the project's cache). */
   file: string;
@@ -302,6 +303,13 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
       add({ name: setName(variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
     }
   }
+  // Chrome's scenes: each colour's lit backdrop, a still drawn once (the scene's own drawing has its words and blinds).
+  const backdropName = (variant: number) => `look-backdrop-${keyOf({ v, look, variant: variant % 2, W, H })}`;
+  for (const b of plan.beats) {
+    if (b.kind !== "scene") continue;
+    const data: DesignData = { ...plan, part: "backdrop", variant: b.variant % 2, duration: 1, beats: [], scenes: [], captions: null, icons: {} };
+    add({ name: backdropName(b.variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
+  }
   const loops: string[] = [];
   const glows: string[] = [];
   if (info.loop) {
@@ -320,7 +328,7 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
       }
     });
   }
-  return { drawings, beats, shade, setName, loops, glows };
+  return { drawings, beats, shade, setName, backdropName, loops, glows };
 }
 
 /** How much smaller the shade is drawn than the frame. */
@@ -460,7 +468,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   void matteP.then(() => moved("matte", 1, drawing ? "Drawing the look" : undefined), () => undefined);
 
   // 4. The drawings, in Chrome on a transparent background while the cut-out runs. Any already in the cache are reused.
-  const { drawings, beats: beatAt, shade: shadeName, setName, loops: loopNames, glows: glowNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
+  const { drawings, beats: beatAt, shade: shadeName, setName, backdropName, loops: loopNames, glows: glowNames } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
   const scenes = plan.scenes;
 
   const found = new Map<string, { file: string; y: number }>();
@@ -530,6 +538,12 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   if (shadeName) layers.push({ kind: "shade", z: "behind", file: found.get(shadeName)!.file, y: 0, start: 0, end: D });
   for (const { beat, name, len } of beatAt) {
     const d = found.get(name)!;
+    if (beat.kind === "scene") {
+      // Its lit backdrop under it, from when its blinds are open until they start to close.
+      const bd = found.get(backdropName(beat.variant))!;
+      const start = Math.min(D, beat.start + BACKDROP.in);
+      layers.push({ kind: "backdrop", z: "front", file: bd.file, y: 0, start, end: Math.min(D, Math.max(start + 0.2, beat.end + BACKDROP.out)), fadeIn: BACKDROP.fadeIn });
+    }
     layers.push({ kind: "beat", z: beat.z, file: d.file, y: d.y, start: beat.start, end: Math.min(D, beat.start + len) });
   }
   return {
@@ -716,12 +730,12 @@ export function lookGraph(o: {
   // A drawing placed on the timeline: loops cut to their section and faded at its edges, glows (one picture, converted
   // once and held) likewise, beats moved to their start.
   const place = (l: LookLayer & { label: string }, tag: string) => {
-    if (l.kind === "loop" || l.kind === "glow") {
+    if (l.kind === "loop" || l.kind === "glow" || l.kind === "backdrop") {
       const shown = Math.max(0.05, l.end - l.start);
       const len = Math.max(0.05, until(l.end) - l.start);
       const fin = l.fadeIn ? `,fade=t=in:st=0:d=${n3(l.fadeIn)}:alpha=1` : "";
       const fout = l.fadeOut ? `,fade=t=out:st=${n3(Math.max(0, shown - l.fadeOut))}:d=${n3(l.fadeOut)}:alpha=1` : "";
-      const src = l.kind === "glow" ? `format=yuva420p,${held},trim=duration=${n3(len)}` : `trim=duration=${n3(len)},setpts=PTS-STARTPTS,format=rgba`;
+      const src = l.kind !== "loop" ? `format=yuva420p,${held},trim=duration=${n3(len)}` : `trim=duration=${n3(len)},setpts=PTS-STARTPTS,format=rgba`;
       return `${l.label}${src}${fin}${fout},setpts=PTS+${n3(l.start)}/TB[${tag}]`;
     }
     // The shade, drawn small, scaled back up to the frame (in the overlay's own format, so it's converted while small).

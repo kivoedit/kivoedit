@@ -28,7 +28,7 @@ import { claudeCost, jsonOnly, strictSchema } from "../engine/claude";
 import { AgentStopped, runAgent, type AgentLimits, type Message as AgentMessage, type Tool as AgentTool } from "../engine/agent";
 import { AiEditor } from "../engine/agent-tools";
 import { fillBeats } from "../engine/beats";
-import { DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SLAM_LAND, type Beat, type BeatKind, type Design, type DesignData } from "../engine/design";
+import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SCENE_FROM, SLAM_LAND, type Beat, type BeatKind, type ChromeWay, type Design, type DesignData } from "../engine/design";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
 import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { FORMATS } from "../lib/formats";
@@ -75,7 +75,7 @@ import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
 import { applyOps, type TimelineOp } from "../lib/timeline-ops";
-import { addUsages, CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { addUsages, CAPTION_STYLE_IDS, EditOptionsSchema, GRAPHIC_TYPES, GRAPHIC_VARIANTS, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -1412,10 +1412,12 @@ await test("looks.thin", async () => {
   const said = (text: string, from: number) => text.split(" ").map((w, i) => ({ text: w, start: from + i * 0.3, end: from + i * 0.3 + 0.24, assetId: "a1", src: from + i * 0.3 }));
   const talk = { ...lookTalk(W, H), words: [...said("Most people quit way too early.", 0.2), ...said("So keep posting every single day.", 2.5)], duration: D, graphics: [] as Graphic[] };
   const plan = designData(talk, "headline", null);
-  const { drawings, beats } = lookDrawings(plan, "headline", { width: W, height: H, fps });
+  // The first word's echo (a smaller outline, low in front) is a drawing of its own, left out here.
+  const { drawings, beats: all } = lookDrawings(plan, "headline", { width: W, height: H, fps });
+  const beats = all.filter((b) => b.beat.kind !== "echo");
   const jobOf = new Map(drawings.map((d) => [d.name, d.job]));
   const only = (name: string) => { const j = jobOf.get(name)!; return j.content.comp === "design" ? j.content.data.only : undefined; };
-  assert(plan.beats.length === 2 && beats.length === 4 && beats.map((b) => only(b.name)).join(",") === "big,thin,big,thin", `each phrase drawn as its giant word, then its thin line: ${beats.map((b) => only(b.name)).join(",")}`);
+  assert(plan.beats.filter((b) => b.kind === "big").length === 2 && beats.length === 4 && beats.map((b) => only(b.name)).join(",") === "big,thin,big,thin", `each phrase drawn as its giant word, then its thin line: ${beats.map((b) => only(b.name)).join(",")}`);
   const apart = beats.map((b) => ({ ...jobOf.get(b.name)!, out: path.join(dir, `thin-${b.name}.mov`) }));
   const together = beats.filter((b) => only(b.name) === "big").map((b) => {
     const j = jobOf.get(b.name)!;
@@ -1617,7 +1619,8 @@ await test("looks.lock", async () => {
  * then its first beat and its background or loop drawn in Chrome at half size, as prepareLook draws them.
  */
 const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
-  headline: ["big"],
+  headline: ["big", "echo"],
+  chrome: ["big", "say", "chip", "steps"],
   slam: ["big"],
   gold: ["big"],
   halo: ["title", "chip", "number", "list"],
@@ -1656,17 +1659,27 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const kinds = new Set(plan.beats.map((b) => b.kind));
   assert(LOOK_KINDS[look].every((k) => kinds.has(k)), `${look} should make ${LOOK_KINDS[look].join(", ")}; it made ${[...kinds].join(", ")}`);
   for (const b of plan.beats) assert(b.start >= 0 && b.end > b.start && b.end <= talk.duration + 1e-6, `"${b.text}" runs ${b.start}-${b.end}`);
+  // Captions a look draws itself (Chrome's "say") are a layer of their own, under the graphics: they never overlap each
+  // other, and make no sound.
   const overlapping = (bs: Beat[]) => bs.some((b, i) => i > 0 && b.start < bs[i - 1]!.end - 1e-6);
-  assert(!overlapping(plan.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap");
+  const front = (bs: Beat[]) => bs.filter((b) => b.z === "front" && b.kind !== "say");
+  assert(!overlapping(front(plan.beats)) && !overlapping(plan.beats.filter((b) => b.kind === "say")), "two beats in front of the person overlap");
   assert(plan.scenes.length >= 2 && plan.scenes.every((sc, i) => i === 0 || sc.variant !== plan.scenes[i - 1]!.variant), `the colours should change each section: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${sc.variant}`).join(", ")}`);
   assert(plan.captions && plan.captions.top >= 0.5, "the page should know where the captions are, to keep beats clear of them");
   const sfx = designSfx(plan.beats, plan.scenes, look);
   const heard = (t: number) => sfx.some((e) => e.t >= t - 0.05 && e.t <= t + 0.75);
-  assert(plan.beats.every((b) => heard(b.kind === "list" ? (b.items?.[0]?.at ?? b.start) : b.start)), `a beat lands without a sound: ${plan.beats.filter((b) => !heard(b.start)).map((b) => b.text).join(", ")}`);
+  const sounded = plan.beats.filter((b) => b.kind !== "say");
+  assert(sounded.every((b) => heard(b.kind === "list" ? (b.items?.[0]?.at ?? b.start) : b.start)), `a beat lands without a sound: ${sounded.filter((b) => !heard(b.start)).map((b) => b.text).join(", ")}`);
   if (info.word) {
-    assert(info.matte === "moments" && plan.beats.every((b) => b.kind === "big" && b.z === "behind"), "a word look puts giant words behind the person, cut out only then");
+    // Headline's echo (a smaller outline of a section's first word, low) is the one thing in front.
+    assert(info.matte === "moments" && plan.beats.every((b) => (b.kind === "big" && b.z === "behind") || b.kind === "echo"), "a word look puts giant words behind the person, cut out only then");
     const ranges = matteRanges(plan.beats);
     assert(plan.beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
+  } else if (look === "chrome") {
+    // Chrome cuts the person out only for its chrome words, the one thing behind them.
+    const ranges = matteRanges(plan.beats);
+    const behind = plan.beats.filter((b) => b.z === "behind");
+    assert(info.matte === "moments" && behind.length > 0 && behind.every((b) => b.kind === "big" && ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every chrome word");
   } else assert(info.matte === "always", "a scene look needs the person cut out the whole time");
   const jolts = joltTimes(look, plan.beats);
   if (look === "slam") {
@@ -1678,8 +1691,10 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   if (look === "gold") assert(plan.beats.every((b) => sfx.some((e) => e.kind === "shine" && Math.abs(e.t - b.start) < 0.01)), "every gold word should shine");
   // A tight close-up leaves no room above the head: headings move in front, onto the chest.
   const tight = designData(talk, look, CLOSE_UP);
-  assert(!overlapping(tight.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap on a close-up");
-  if (!info.word) {
+  assert(!overlapping(front(tight.beats)), "two beats in front of the person overlap on a close-up");
+  // Chrome's words stay behind the head however close the shot (it covers their lower part), like the word looks'.
+  if (look === "chrome") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
+  else if (!info.word) {
     assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
     // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
     // section's loop is drawn around where the head is then.
@@ -1701,12 +1716,14 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   assert(tweak.design === look && tweak.captions?.style === info.caption, `the chat should switch to ${look} with ${info.caption} captions`);
   // Drawn in Chrome at half size: the first beat, and the set, or one second of the loop and its still glow.
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
-  const { drawings, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
-  const beat = drawings.find((d) => d.name.startsWith("look-beat-"))!;
+  const { drawings, beats: parts, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
+  // Chrome draws one beat of each kind it makes (its words, captions, chips, charts, steps); the other looks their first.
+  const firsts = look === "chrome" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
+  const beatsDrawn = firsts.flatMap((p) => drawings.find((d) => d.name === p.name) ?? []);
   const scene = ["look-set-", "look-loop-", "look-glow-"].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
-  assert(beat && (info.word || scene.length), "nothing to draw");
+  assert(beatsDrawn.length && (info.word || look === "chrome" || scene.length), "nothing to draw");
   assert(glows.length === (info.glow ? loops.length : 0), `${glows.length} glows for ${loops.length} loops`);
-  const picked: LayerJob[] = [beat, ...scene].map((d) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${d.name.slice(5, 9)}.${d.ext}`) }));
+  const picked: LayerJob[] = [...beatsDrawn, ...scene].map((d, i) => ({ ...d.job, ...(d.ext === "mov" && d.name.startsWith("look-loop-") ? { fps: 6, duration: 1 } : {}), out: path.join(dir, `look-${look}-${i}-${d.name.slice(5, 9)}.${d.ext}`) }));
   const stats = await renderLayers(picked);
   picked.forEach((j, i) => {
     assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw the ${path.basename(j.out)}`);
@@ -1716,6 +1733,127 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   return `${kindsLine}; ${plan.scenes.length} sections, ${sfx.length} sounds${jolts.length ? `, ${jolts.length} jolts` : ""}; drew ${stats.reduce((t, x) => t + x.captured, 0)} frames`;
 }
 await test("looks.headline", () => lookCheck("headline"));
+// Headline's giant word is never a contraction ("you'll", "don't"), however Whisper writes the apostrophe; a figure with
+// its scale word goes giant as one token ("$2 million" → "$2M"), the scale word out of the thin line, never cut apart.
+await test("looks.headline-words", () => {
+  const beatsOf = (text: string, pauseBefore = -1, marks: Array<Partial<Graphic>> = []) => {
+    const said = text.split(" ");
+    let t = 0.4;
+    const words = said.map((x, i) => {
+      if (i === pauseBefore) t += 0.5;
+      const w = { text: x, start: t, end: t + 0.36, assetId: "a1", src: t };
+      t += 0.42;
+      return w;
+    });
+    const graphics = marks.map((g) => ({ type: "number", start: 0, end: t, text: "", ...g }) as Graphic);
+    const talk = { ...lookTalk(1080, 1920), duration: t + 1, words, graphics } as EDL;
+    return designBeats(talk, "headline").filter((b) => b.kind === "big");
+  };
+  const giant = (text: string) => beatsOf(text).map((b) => b.text);
+  const out: string[] = [];
+  for (const apostrophe of ["'", "’"]) {
+    const picks = giant("Do it for one week and you'll feel 10 times sharper.".replace("'", apostrophe));
+    assert(picks.includes("WEEK") && (picks.includes("SHARPER") || picks.includes("10")) && !picks.some((w) => /YOU.LL/.test(w)), `giant words: ${picks.join(", ")}`);
+    out.push(picks.join(" "));
+  }
+  const more = giant("I don’t think you'd believe how much they've changed and I can't stop");
+  assert(!more.some((w) => /['’]/.test(w)), `a contraction went giant: ${more.join(", ")}`);
+  const figures: Array<[string, string, number?]> = [
+    ["Last month we did $2 million in revenue.", "$2M"],
+    ["Last month we did $2 million in revenue.", "$2M", 5],
+    ["We hit 2.5 billion views on the channel this year", "2.5B"],
+    ["We sold 10 thousand copies in a week", "10K"],
+    ["Our revenue grew to 3 million", "3M"],
+  ];
+  for (const [said, want, pause] of figures) {
+    const bs = beatsOf(said, pause);
+    const b = bs.find((x) => x.text === want);
+    const thin = (b?.items ?? []).map((i) => i.text.toLowerCase());
+    assert(b && !thin.some((w) => /^(million|billion|thousand)$/.test(w)) && !bs.some((x) => /^(\$?\d[\d.]*|MILLION|BILLION|THOUSAND)$/.test(x.text)), `"${said}"${pause ? " (a pause in it)" : ""}: ${bs.map((x) => `${x.text} [${(x.items ?? []).map((i) => i.text).join(" ")}]`).join(" | ")}`);
+  }
+  // A number the edit marks goes giant, however it's written: "2.5" and "$1,000" as said (a longer word wins unmarked),
+  // "$2M" for "$2 million".
+  const marked: Array<[string, string, string]> = [
+    ["2.5 hours of unbelievable transformation", "2.5", "2.5"],
+    ["$1,000 bought an unbelievable transformation", "$1,000", "$1,000"],
+    ["Last month we did $2 million in revenue across every channel", "$2M", "$2M"],
+    ["We sold 10 thousand copies before the launch even started", "10K", "10K"],
+  ];
+  for (const [said, value, want] of marked) {
+    const picks = beatsOf(said, -1, [{ value }]).map((b) => b.text);
+    assert(picks.includes(want), `"${said}" marked ${value}: ${picks.join(", ")}`);
+  }
+  assert(!giant(marked[0]![0]).includes("2.5") && !giant(marked[1]![0]).includes("$1,000"), "the marks should be what makes those numbers giant");
+  // Every word said is on screen, in a thin line or giant, while its beat is up: phrases that run straight into the
+  // next keep their last words (a word said late comes in at once).
+  const line = "Most people waste the first hour of every day and then wonder why they feel tired.";
+  const tight = (() => {
+    const said = line.split(" ");
+    const words = said.map((x, i) => ({ text: x, start: 0.4 + i * 0.3, end: 0.68 + i * 0.3, assetId: "a1", src: 0.4 + i * 0.3 }));
+    return designBeats({ ...lookTalk(1080, 1920), duration: 1.4 + said.length * 0.3, words, graphics: [] } as EDL, "headline").filter((b) => b.kind === "big");
+  })();
+  const onScreen = (w: string) => tight.some((b) => b.text === w.toUpperCase() || (b.items ?? []).some((i) => i.text.toLowerCase() === w.toLowerCase() && i.at < b.end));
+  const lost = line.replace(/[.,]/g, "").split(" ").filter((w) => !onScreen(w));
+  assert(!lost.length, `words said but never on screen: ${lost.join(", ")} (${tight.map((b) => `${b.text} [${(b.items ?? []).map((i) => i.text).join(" ")}]`).join(" | ")})`);
+  return `${out[0]}; ${more.join(" ")}; ${figures.map((f) => f[1]).join(" ")}; marked ${marked.map((m) => m[2]).join(" ")}; all ${line.split(" ").length} words on screen`;
+});
+await test("looks.chrome", () => lookCheck("chrome"));
+// What Chrome draws for each graphic type and variant (the director's Chrome skill says the same), and its scenes: never
+// in the first 1.5 s, with nothing behind the person or in its captions under them, each on a still backdrop.
+await test("looks.chrome-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, ChromeWay | null]> = [
+    ["a hook", g("hook"), "word"],
+    ["an emphasis", g("emphasis", undefined, { text: "energy" }), "word"],
+    ["a callout", g("callout"), "chip"],
+    ["a number (a figure isn't a trend)", g("number", undefined, { text: "into savings", value: "20%" }), "chip"],
+    ["a number asked for as a chart", g("number", "chart", { text: "into savings", value: "20%" }), "chart"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "steps"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "chip"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "scene"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["a hook asked for as a scene", g("hook", "scene"), "scene"],
+    ["a callout asked for as a crowd", g("callout", "crowd", { text: "Most people do this" }), "crowd"],
+    ["an emphasis asked for as a chip", g("emphasis", "chip"), "chip"],
+    ["a callout asked for as steps", g("callout", "steps", { text: "Write one sentence, do one push up, start" }), "steps"],
+    ["steps with one thing in them", g("callout", "steps", { text: "Lesson learned" }), "chip"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => chromeWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${chromeWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = chromeWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew", variant: "scene" },
+      { type: "number", start: 4, end: 6, text: "minutes a day", value: "10", variant: "chart" },
+      { type: "callout", start: 7, end: 9.5, text: "Most people do this", variant: "crowd" },
+      { type: "emphasis", start: 10.5, end: 12.5, text: "Sleep early", variant: "scene" },
+      { type: "list", start: 13, end: 16, text: "Do this", items: ["Light", "Water", "Walk"] },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "chrome", MEDIUM_SHOT);
+  const scenes = plan.beats.filter((b) => b.kind === "scene");
+  assert(scenes.length === 3 && scenes.every((b) => b.start >= SCENE_FROM - 1e-9), `three scenes, none before ${SCENE_FROM} s: ${scenes.map((b) => `"${b.text}" at ${b.start}`).join(", ")}`);
+  assert(scenes[0]!.start === SCENE_FROM, `the hook's scene should wait until ${SCENE_FROM} s (at ${scenes[0]!.start})`);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(["chart", "crowd", "steps", "say", "big"].every((k) => kinds.has(k as BeatKind)), `made ${[...kinds].join(", ")}`);
+  const under = plan.beats.filter((b) => (b.kind === "big" || b.kind === "say") && scenes.some((sc) => b.start < sc.end + BEAT_TAIL - 1e-6 && b.end > sc.start + 1e-6));
+  assert(!under.length, `under a scene: ${under.map((b) => `${b.kind} "${b.text}" ${b.start}-${b.end}`).join(", ")}`);
+  const translated = designData({ ...asked, captions: { ...asked.captions, language: "es" } }, "chrome", MEDIUM_SHOT);
+  assert(!translated.beats.some((b) => b.kind === "say"), "Chrome should leave a translation's captions to the caption track");
+  // Each scene's lit backdrop is a still, drawn once per colour and held by FFmpeg under the scene's words.
+  const { drawings } = lookDrawings(designData({ ...asked, width: 540, height: 960 }, "chrome", MEDIUM_SHOT), "chrome", { width: 540, height: 960, fps: 10 });
+  const backdrops = drawings.filter((d) => d.name.startsWith("look-backdrop-"));
+  assert(backdrops.length >= 1 && backdrops.length <= 2 && backdrops.every((d) => d.ext === "png" && d.job.still), `${backdrops.length} backdrops`);
+  return `${ways.length} ways right; ${scenes.length} scenes from ${scenes[0]!.start} s with nothing under them; ${backdrops.length} still backdrop${backdrops.length === 1 ? "" : "s"}`;
+});
 await test("looks.slam", () => lookCheck("slam"));
 await test("looks.gold", () => lookCheck("gold"));
 await test("looks.halo", () => lookCheck("halo"));

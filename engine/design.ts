@@ -3,7 +3,7 @@ import { ICONS, guessIcon, type IconName } from "./icons";
 import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
-import type { CaptionStyleId, EDL, Graphic, Word } from "./types";
+import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types";
 
 /**
  * Designed looks: motion-graphics templates (our own HTML + CSS, drawn by Chrome: engine/design-page.ts) layered
@@ -14,7 +14,11 @@ import type { CaptionStyleId, EDL, Graphic, Word } from "./types";
  * seconds:
  *
  *  headline   a giant word behind the head on every phrase, the phrase's other words in thin type sliding in above
- *             it as they're said, and the camera locked to the head (engine/head-lock.ts)
+ *             it as they're said, and the camera locked to the head (engine/head-lock.ts). Words whip in and out
+ *             with a motion blur; the first of each section draws its outline, then fills, and leaves a smaller
+ *             outlined echo low in front
+ *  chrome     a chrome word behind the head on the key lines, with thin lines drawing around it; small captions low
+ *             with the strong word in italic serif; glass chips, a crowd, steps and charts; full-screen ribbed scenes
  *  depth      giant words behind the head, one per key phrase, the fill changing with each section
  *  slam       the same giant words slammed in hard, with a hit and a tiny camera jolt
  *  gold       one gold word behind the head per key phrase, with karaoke captions
@@ -79,6 +83,7 @@ const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis",
 
 export const DESIGN_INFO: Record<Design, DesignInfo> = {
   headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: false, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true },
+  chrome: { label: "Chrome", blurb: "A chrome word behind you on the key lines, small captions with one word in italic, glass chips and full-screen scenes", caption: "classic", matte: "moments", handles: ALL, variants: 2, live: false, says: true, shade: true },
   depth: { label: "Depth word", blurb: "Giant words behind your head on every key phrase", caption: "bold", matte: "moments", handles: ALL, variants: 4, live: true, word: "depth", shade: true },
   slam: { label: "Slam word", blurb: "Giant words slam in behind your head with a hit and a jolt", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: true, word: "slam", jolt: true, shade: true },
   gold: { label: "Gold word", blurb: "A gold word behind your head on every key phrase, karaoke captions", caption: "karaoke", matte: "moments", handles: ALL, variants: 4, live: true, word: "gold", shade: true },
@@ -96,7 +101,11 @@ export function isDesign(v: unknown): v is Design {
 /** Looks whose giant words are the whole design (Depth word and its variants). */
 export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
 
-export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta";
+/**
+ * What a beat draws. Chrome adds: say (its captions, a few words at a time), scene (a full-screen cutaway), crowd,
+ * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front).
+ */
+export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo";
 export type Slot = "top" | "chest" | "left" | "right" | "side" | "behind";
 
 export interface Beat {
@@ -120,6 +129,11 @@ export interface Beat {
   tone: number;
   /** Where the head is while this beat is up, when it was measured over time (designData's `heads`); else DesignData.head. */
   head?: HeadBox;
+  /** Headline: the first giant word of its section (it draws its outline, then fills, and leaves an echo). */
+  lead?: boolean;
+  /** Chrome scene: the small line over its headline (`text`), and the one under it. */
+  kicker?: string;
+  tail?: string;
 }
 
 export interface Scene {
@@ -143,7 +157,7 @@ export interface DesignData {
    * of a section's loop, "glow" = the still glow under a section's loop (DesignInfo.glow), "shade" = the shade alone
    * (below), for the beats' whole stretch.
    */
-  part: "beats" | "set" | "loop" | "glow" | "shade";
+  part: "beats" | "set" | "loop" | "glow" | "shade" | "backdrop";
   /**
    * Draw the look's shade with its beats (DesignInfo.shade). An export draws it once, on its own (part "shade", at a
    * quarter of the size: a soft gradient loses nothing), and leaves it out of the beats' drawings, whose frames it made
@@ -155,7 +169,7 @@ export interface DesignData {
    * word only as it comes and goes, so drawn apart the giant word's big frames are captured far fewer times.
    */
   only?: "big" | "thin";
-  /** set, loop and glow parts: the colour set to draw. */
+  /** set, loop, glow and backdrop parts: the colour set to draw. */
   variant?: number;
   W: number;
   H: number;
@@ -178,13 +192,18 @@ const STOP = new Set(
     "everything something nothing anything everyone someone always never really actually very much many more most thing things way ways " +
     "changes change makes make made gets goes going will can could would should about into over than then there here " +
     "whatever whenever wherever however whoever because although though through without within also even ever before " +
-    "here's there's that's what's let's who's i'm you're we're they're " +
+    "here's there's that's what's let's who's i'm you're we're they're he's she's " +
+    "you'll i'll we'll they'll he'll she'll it'll that'll i've you've we've they've i'd you'd we'd they'd he'd she'd " +
+    "don't can't won't isn't aren't wasn't weren't doesn't didn't haven't hasn't hadn't wouldn't couldn't shouldn't ain't " +
     "see saw seen say said says think thought know knew want wanted need go went come came take took give gave put feel felt look first"
   ).split(" "),
 );
+/** A word too common to stand for its phrase: any case, either apostrophe (Whisper writes "you’ll" too), punctuation around it ignored. */
+const isStop = (w: string) => STOP.has(w.toLowerCase().replace(/[’‘]/g, "'").replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ""));
+/** Its words, punctuation dropped; a comma or point inside a number stays ("10,000", "2.5"), so it matches as said. */
 const words = (t: string) =>
   t
-    .replace(/[^\p{L}\p{M}\p{N}'’$%₹€£\s-]/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}'’$%₹€£\s-]/gu, (ch, i: number, all: string) => ((ch === "," || ch === ".") && /\d/.test(all[i - 1] ?? "") && /\d/.test(all[i + 1] ?? "") ? ch : " "))
     .split(/\s+/)
     .filter(Boolean);
 
@@ -193,13 +212,13 @@ export function keyWord(text: string): string {
   const w = words(text.toUpperCase());
   if (!w.length) return "";
   if (w.length <= 2 && w.join(" ").length <= 12) return w.join(" ");
-  const meaningful = w.filter((x) => !STOP.has(x.toLowerCase()) && !/^\d+$/.test(x));
+  const meaningful = w.filter((x) => !isStop(x) && !/^\d+$/.test(x));
   return (meaningful.length ? meaningful : w).reduce((a, b) => (b.length > a.length ? b : a));
 }
 
 /** The word to colour in a label: its longest meaningful word. */
 function accentOf(text: string): string | undefined {
-  const w = words(text).filter((x) => !STOP.has(x.toLowerCase()) && x.length >= 3);
+  const w = words(text).filter((x) => !isStop(x) && x.length >= 3);
   return w.length ? w.reduce((a, b) => (b.length > a.length ? b : a)).toLowerCase() : undefined;
 }
 
@@ -212,7 +231,8 @@ function itemTimes(g: Graphic, spoken: Word[]): Array<{ text: string; at: number
   const step = Math.min(0.7, Math.max(0.3, (g.end - g.start - 0.8) / Math.max(1, items.length)));
   let after = g.start + 0.25;
   return items.map((text, i) => {
-    const key = words(text).map(clean).find((w) => w.length >= 3 && !STOP.has(w));
+    const first = words(text).find((w) => clean(w).length >= 3 && !isStop(w) && !STOP.has(clean(w)));
+    const key = first ? clean(first) : undefined;
     const hit = key ? spoken.find((w) => w.start >= after - 0.05 && w.start <= g.end + 0.5 && clean(w.text).startsWith(key.slice(0, 5))) : undefined;
     const at = hit ? hit.start : Math.max(after, g.start + 0.35 + i * step);
     after = at + 0.28;
@@ -220,7 +240,11 @@ function itemTimes(g: Graphic, spoken: Word[]): Array<{ text: string; at: number
   });
 }
 
-/** No two beats of one layer on screen at once: each ends just before the next begins (the later one goes if <0.9 s). */
+/**
+ * No two beats of one layer on screen at once: each ends just before the next begins (the later one goes if <0.9 s).
+ * A list cut short loses the items it no longer has time to show; a giant word's thin line keeps every word (each word
+ * said is on screen once: one said late comes in at once).
+ */
 function sequence(beats: Beat[]): Beat[] {
   const out: Beat[] = [];
   for (const b of [...beats].sort((a, c) => a.start - c.start)) {
@@ -228,7 +252,7 @@ function sequence(beats: Beat[]): Beat[] {
     if (prev && b.start < prev.end + 0.06) {
       if (b.start - prev.start < 0.9) continue;
       prev.end = b.start - 0.06;
-      if (prev.items) prev.items = prev.items.filter((x) => x.at < prev.end - 0.2);
+      if (prev.items && prev.kind !== "big") prev.items = prev.items.filter((x) => x.at < prev.end - 0.2);
     }
     out.push({ ...b });
   }
@@ -260,11 +284,13 @@ export function headlinePhrases(spoken: readonly Word[]): Word[][] {
   let cur: Word[] = [];
   for (const w of spoken) {
     const prev = cur[cur.length - 1];
-    if (prev && (w.start - prev.end >= PHRASE.gap || CLAUSE_END.test(prev.text))) {
+    if (prev && scaleAfter(prev, w)) {
+      // "$2 | million" stays together, a pause between them or not.
+    } else if (prev && (w.start - prev.end >= PHRASE.gap || CLAUSE_END.test(prev.text))) {
       out.push(cur);
       cur = [];
     } else if (prev && (w.end - cur[0]!.start > PHRASE.max || cur.length >= PHRASE.words)) {
-      const ok = (j: number) => !LEANS.has(low(cur[j - 1]!)) && !CARRIES.has(low(cur[j] ?? w));
+      const ok = (j: number) => !LEANS.has(low(cur[j - 1]!)) && !CARRIES.has(low(cur[j] ?? w)) && !cutsFigure(cur, j, w);
       let j = cur.length;
       while (j > Math.max(2, cur.length - 3) && !ok(j)) j--;
       if (!ok(j)) j = cur.length;
@@ -297,6 +323,25 @@ export function headlinePhrases(spoken: readonly Word[]): Word[][] {
 /** A spoken word as it's shown: its letters, numbers and money signs, without the punctuation around it. */
 const bare = (t: string) => t.replace(/^[^\p{L}\p{M}\p{N}$₹€£]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
 
+/**
+ * A number said with a scale word after it ("$2 million") is one figure: shown giant as one token ("$2M", "2.5B",
+ * "10K"), and never cut apart by a phrase or a caption break. The scale word of `w`, if `prev` is its number.
+ */
+const SCALES: Record<string, string> = { thousand: "K", million: "M", billion: "B", trillion: "T" };
+const scaleAfter = (prev: Word | undefined, w: Word | undefined): string | undefined =>
+  prev && w && /\d/.test(bare(prev.text)) && !/[.!?;:,]$/.test(prev.text.trim()) ? SCALES[clean(bare(w.text))] : undefined;
+/** Whether a break between p[j - 1] and p[j] would cut a figure from its scale word. */
+const cutsFigure = (p: readonly Word[], j: number, next?: Word) => Boolean(scaleAfter(p[j - 1], p[j] ?? next));
+/**
+ * A phrase's giant word at k as shown, and the words it takes: a number with its scale word ("$2M", both words), the
+ * scale word picked alone gives the same token; else the word itself.
+ */
+function giantAt(p: readonly Word[], k: number): { text: string; from: number; to: number } {
+  if (k > 0 && scaleAfter(p[k - 1], p[k])) k--;
+  const sc = scaleAfter(p[k], p[k + 1]);
+  return { text: (bare(p[k]!.text) + (sc ?? "")).toUpperCase(), from: k, to: sc ? k + 1 : k };
+}
+
 /** Words the planner marked in the edit's graphics while a phrase is said (its numbers, emphasis words, key words). */
 function phraseHints(edl: EDL, a: number, b: number): Set<string> {
   const out = new Set<string>();
@@ -319,17 +364,19 @@ function phraseKey(p: Word[], hints: Set<string>, last: string): number {
     const b = bare(w.text);
     const c = clean(b);
     if (!c) return;
+    const token = clean(giantAt(p, i).text);
     let v = Math.min(10, c.length) + (6 * i) / Math.max(1, p.length - 1);
-    if (STOP.has(b.toLowerCase()) || (c.length < 3 && !/\d/.test(c))) v -= 20;
-    if (/\d/.test(c)) v += 10;
-    if (hints.has(c)) v += 40;
-    if (c === last) v -= 30;
+    if (isStop(b) || (c.length < 3 && !/\d/.test(c))) v -= 20;
+    if (/\d/.test(token)) v += 10;
+    if (hints.has(c) || hints.has(token)) v += 40;
+    if (token === last) v -= 30;
     if (v >= top) {
       top = v;
       best = i;
     }
   });
-  return best;
+  // A scale word picked alone ("MILLION") goes giant with its number ("$2M").
+  return giantAt(p, best).from;
 }
 
 /**
@@ -337,10 +384,13 @@ function phraseKey(p: Word[], hints: Set<string>, last: string): number {
  * follow it (too few or too weak to be a phrase of their own), the whole phrase, it among them, marked.
  */
 function thinWords(p: Word[], k: number): NonNullable<Beat["items"]> {
-  const ends = k === p.length - 1;
-  return (ends ? p.slice(0, k) : p).flatMap((w, i) => {
-    const text = bare(w.text);
-    return text ? [{ text, at: w.start, ...(!ends && i === k ? { key: true } : {}) }] : [];
+  const g = giantAt(p, k);
+  const ends = g.to === p.length - 1;
+  return (ends ? p.slice(0, g.from) : p).flatMap((w, i) => {
+    // A figure with its scale word is one word here too ("$2M", marked), at the time its number is said.
+    if (i > g.from && i <= g.to) return [];
+    const text = i === g.from && g.to > g.from ? g.text : bare(w.text);
+    return text ? [{ text, at: w.start, ...(!ends && i === g.from ? { key: true } : {}) }] : [];
   });
 }
 
@@ -356,7 +406,7 @@ const SPLIT_MIN = 0.7;
 const strongWord = (w: Word) => {
   const b = bare(w.text);
   const c = clean(b);
-  return Boolean(c) && !STOP.has(b.toLowerCase()) && (c.length >= 3 || /\d/.test(c));
+  return Boolean(c) && !isStop(b) && (c.length >= 3 || /\d/.test(c));
 };
 
 /**
@@ -366,9 +416,10 @@ const strongWord = (w: Word) => {
  * too quick).
  */
 function splitAfter(p: Word[], k: number): number {
+  k = giantAt(p, k).to;
   const ok = (j: number) => {
     const tail = p.slice(j + 1);
-    return tail.some(strongWord) && tail[0]!.start - p[0]!.start >= SPLIT_MIN && tail[tail.length - 1]!.end - tail[0]!.start >= SPLIT_MIN;
+    return !cutsFigure(p, j + 1) && tail.some(strongWord) && tail[0]!.start - p[0]!.start >= SPLIT_MIN && tail[tail.length - 1]!.end - tail[0]!.start >= SPLIT_MIN;
   };
   if (k + 1 < p.length && ok(k)) return k;
   const later = Array.from({ length: Math.min(SPLIT_MORE, p.length - k - 2) }, (_, n) => k + 1 + n).filter((j) => !LEADS.has(clean(bare(p[j]!.text))) && ok(j));
@@ -393,11 +444,11 @@ function headlineBeats(edl: EDL): Beat[] {
     const at = splitAfter(p, k);
     if (at >= 0) queue.splice(i + 1, 0, p.slice(at + 1));
     shown.push({ p: at >= 0 ? p.slice(0, at + 1) : p, k });
-    last = clean(bare(p[k]!.text));
+    last = clean(giantAt(p, k).text);
   }
   const raw: RawBeat[] = [];
   shown.forEach(({ p, k }, i) => {
-    const text = bare(p[k]!.text).toUpperCase();
+    const text = giantAt(p, k).text;
     if (!text) return;
     const a = p[0]!.start;
     const b = p[p.length - 1]!.end;
@@ -410,11 +461,268 @@ function headlineBeats(edl: EDL): Beat[] {
   return sequence(raw.map((b, i) => ({ ...b, id: 0, scene: 0, variant: 0, tone: b.tone ?? i }) as Beat)).map((b, id) => ({ ...b, id }));
 }
 
+/* ---------- Chrome ---------- */
+
+/** Chrome's captions: the rows they sit in (fractions of the height), so its other graphics keep clear of them. */
+export const CHROME_SAYS = { top: 0.635, bottom: 0.745 };
+/** No full-screen scene before this (seconds): the face sells the first moment. A scene asked for earlier starts here. */
+export const SCENE_FROM = 1.5;
+/** A caption: a pause or a clause's end closes it, and it holds at most 4 words or 1.7 s. */
+const SAY = { gap: 0.25, max: 1.7, words: 4 };
+/** Where the edit marked no chrome word for this long either side (seconds), the look picks one itself. */
+const WORD_EVERY = 6;
+
+/** How Chrome draws a graphic: "word" (the chrome word behind the head) or a variant. */
+export type ChromeWay = "word" | GraphicVariant;
+
+/** A number a chart can draw to: the graphic's value, else a number in its text. */
+function chartValue(g: Graphic): string | undefined {
+  if (g.value && /\d/.test(g.value)) return g.value.trim();
+  return g.text?.match(/[-−]?[$₹€£]?\d[\d,.]*\s?(?:%|[KMBkmb]\b)?/)?.[0]?.trim() || undefined;
+}
+
+/** Steps: a list's items, else its text cut at commas or arrows ("Answer → The urge → Stay stuck"). */
+function stepItems(g: Graphic): string[] {
+  const items = (g.items ?? []).map((s) => s.trim()).filter(Boolean);
+  const from = items.length ? items : (g.text ?? "").split(/\s*(?:,|→|->|\bthen\b)\s*/i).map((s) => s.trim()).filter(Boolean);
+  return from.slice(0, 5);
+}
+
+/** A number's label without the number in it ("30" + "30 days" → "days"; "30 days" + "30 days" → none). */
+function numberLabel(g: Graphic, value = g.value): string {
+  const text = (g.text ?? "").trim();
+  if (!value) return text;
+  const v = value.toLowerCase().trim();
+  const lt = text.toLowerCase();
+  if (!lt || v.includes(lt)) return "";
+  if (lt.startsWith(v)) return text.slice(value.trim().length).trim();
+  const at = lt.indexOf(v);
+  return at >= 0 ? `${text.slice(0, at)} ${text.slice(at + v.length)}`.replace(/\s{2,}/g, " ").trim() : text;
+}
+
+/**
+ * How Chrome draws a graphic: the variant asked for, when the graphic has what it needs (steps need two items, a chart
+ * a number); else its type's way. A hook or an emphasis is the chrome word behind the head (the face sells the first
+ * seconds), a callout a chip, a number a chip with the figure and its label (a chart only when asked for: a figure like
+ * "$500" isn't a trend, and the planners never set variants), a list steps, a cta the end scene. A scene only where one
+ * is asked for, and for the cta.
+ */
+export function chromeWay(g: Graphic): ChromeWay | null {
+  if (g.type === "progress") return null;
+  const v = g.variant;
+  if (v === "scene" || v === "chip" || v === "crowd") return v;
+  if (v === "steps" && stepItems(g).length >= 2) return "steps";
+  if (v === "chart" && chartValue(g)) return "chart";
+  switch (g.type) {
+    case "hook":
+    case "emphasis":
+      return "word";
+    case "callout":
+    case "number":
+      return "chip";
+    case "list":
+      return stepItems(g).length >= 2 ? "steps" : "chip";
+    case "cta":
+      return "scene";
+  }
+  return null;
+}
+
+const tidy = (s: string) => s.trim().replace(/[.,;:]+$/, "");
+
+/**
+ * A scene's words: a small line, the headline (the strongest word, and the word beside it when the two make a short
+ * phrase: "STOP CHASING"), and what follows in small type. Three words or fewer are all headline.
+ */
+export function sceneSplit(text: string): { kicker: string; head: string; tail: string } {
+  const w = tidy(text).split(/\s+/).filter(Boolean);
+  if (w.length <= 3 && w.join(" ").length <= 24) return { kicker: "", head: w.join(" "), tail: "" };
+  const weak = (x: string) => isStop(x) || clean(bare(x)).length < 3;
+  let k = w.length - 1;
+  let top = -Infinity;
+  w.forEach((x, i) => {
+    const c = clean(bare(x));
+    if (!c) return;
+    let v = Math.min(10, c.length) + (6 * i) / Math.max(1, w.length - 1);
+    if (weak(x) && !/\d/.test(c)) v -= 20;
+    if (/\d/.test(c)) v += 8;
+    if (v >= top) {
+      top = v;
+      k = i;
+    }
+  });
+  const short = (i: number, j: number) => w.slice(i, j + 1).join(" ").length <= 15;
+  let a = k;
+  let b = k;
+  if (k > 0 && !weak(w[k - 1]!) && short(k - 1, k)) a = k - 1;
+  else if (k + 1 < w.length && !weak(w[k + 1]!) && short(k, k + 1)) b = k + 1;
+  return { kicker: tidy(w.slice(0, a).join(" ")), head: tidy(w.slice(a, b + 1).join(" ")), tail: tidy(w.slice(b + 1).join(" ")) };
+}
+
+/**
+ * Chrome's captions, a few words at a time: a pause (a quarter second) or a clause's end closes one, and one never runs
+ * past 4 words or 1.7 s; a long one breaks a word early rather than end on a word that leans on the next ("the", "of").
+ */
+function sayChunks(spoken: readonly Word[]): Word[][] {
+  const low = (w: Word) => bare(w.text).toLowerCase();
+  const out: Word[][] = [];
+  let cur: Word[] = [];
+  for (const w of spoken) {
+    const prev = cur[cur.length - 1];
+    if (prev && scaleAfter(prev, w)) {
+      // "$2 million" stays in one caption.
+    } else if (prev && (w.start - prev.end >= SAY.gap || CLAUSE_END.test(prev.text))) {
+      out.push(cur);
+      cur = [];
+    } else if (prev && (cur.length >= SAY.words || w.end - cur[0]!.start > SAY.max)) {
+      const j = cur.length > 1 && LEANS.has(low(cur[cur.length - 1]!)) ? cur.length - 1 : cur.length;
+      out.push(cur.slice(0, j));
+      cur = cur.slice(j);
+    }
+    cur.push(w);
+  }
+  if (cur.length) out.push(cur);
+  return out;
+}
+
+/**
+ * Chrome's beats. From the edit's graphics, as chromeWay says: chrome words behind the head, and in front glass chips,
+ * crowds, steps, charts and full-screen scenes (never in the first 1.5 s). Where the edit marked no chrome word for a
+ * while, the look puts one on the strongest word of a phrase. And from the words said, its captions: a few words at a
+ * time, low, the strong last word of every other one or so in italic serif. Nothing runs under a scene but the scene.
+ */
+function chromeBeats(edl: EDL): Beat[] {
+  const D = edl.duration;
+  const spoken = (edl.words ?? []).filter((w) => w.end > 0 && w.start < D && bare(w.text));
+  const asBeat = (b: RawBeat, i: number) => ({ ...b, id: 0, scene: 0, variant: 0, tone: b.tone ?? i }) as Beat;
+  const wordBeats: RawBeat[] = [];
+  const front: RawBeat[] = [];
+  let side = 0;
+  const chipSlot = (): Slot => (["chest", "right", "left"] as Slot[])[side++ % 3]!;
+  const iconOf = (g: Graphic) => guessIcon(`${g.text ?? ""} ${g.value ?? ""}`);
+  const wordOf = (t: string) => {
+    const up = tidy(t).toUpperCase();
+    return up.split(/\s+/).length <= 2 && up.length <= 14 ? up : keyWord(t);
+  };
+
+  for (const g of edl.graphics ?? []) {
+    const way = chromeWay(g);
+    if (!way) continue;
+    const start = Math.max(0, g.start);
+    const end = Math.min(D, Math.max(g.end, start + 1));
+    const text = (g.text ?? "").trim();
+    const label = text.replace(NUMBERED, "");
+    switch (way) {
+      case "word": {
+        const w = g.type === "emphasis" ? wordOf(text) : keyWord(label);
+        if (w) wordBeats.push({ kind: "big", z: "behind", slot: "behind", text: w, start, end: Math.min(D, Math.max(end, start + 1.4), start + 3) });
+        break;
+      }
+      case "scene": {
+        const s = Math.max(SCENE_FROM, start);
+        const e = Math.min(D, Math.max(g.end, s + 1.4), s + 3.2);
+        if (e - s < 0.8) break;
+        const value = g.type === "number" ? chartValue(g) : undefined;
+        if (value) front.push({ kind: "scene", z: "front", slot: "chest", text: "", value, kicker: numberLabel(g, value), start: s, end: e });
+        else if (g.type === "cta") front.push({ kind: "scene", z: "front", slot: "chest", text: tidy(text), icon: "arrow", start: s, end: e });
+        else {
+          const p = sceneSplit(label || stepItems(g).join(", "));
+          if (p.head) front.push({ kind: "scene", z: "front", slot: "chest", text: p.head, kicker: p.kicker, tail: p.tail, start: s, end: e });
+        }
+        break;
+      }
+      case "chip": {
+        const value = g.type === "number" ? g.value : undefined;
+        const t = g.type === "number" ? numberLabel(g) : label || stepItems(g).join(" · ");
+        if (t || value) front.push({ kind: "chip", z: "front", slot: chipSlot(), text: t || value!, ...(t && value ? { value } : {}), icon: iconOf(g), accent: accentOf(t), start, end: Math.min(D, Math.max(end, start + 1.4)) });
+        break;
+      }
+      case "crowd":
+        front.push({ kind: "crowd", z: "front", slot: "chest", text: g.type === "number" ? numberLabel(g) : label, ...(g.value ? { value: g.value } : {}), start, end: Math.min(D, Math.max(end, start + 1.8)) });
+        break;
+      case "steps": {
+        const items = itemTimes({ ...g, items: stepItems(g) }, spoken);
+        front.push({ kind: "steps", z: "front", slot: "chest", text: g.type === "list" ? text : "", items, start, end: Math.min(D, Math.max(end, (items[items.length - 1]?.at ?? start) + 1.2)) });
+        break;
+      }
+      case "chart": {
+        const value = chartValue(g)!;
+        front.push({ kind: "chart", z: "front", slot: "chest", text: numberLabel(g, value), value, start, end: Math.min(D, Math.max(end, start + 2)) });
+        break;
+      }
+    }
+  }
+
+  const fronts = sequence(front.map(asBeat));
+  const scenes = fronts.filter((b) => b.kind === "scene");
+  // A scene covers the whole picture, its exit included: a chrome word that would run under one is cut short before it
+  // (and dropped when that leaves too little), and none starts under it.
+  const clear = (b: RawBeat): RawBeat | null => {
+    const s = scenes.find((x) => b.start < x.end + BEAT_TAIL && b.end > x.start);
+    if (!s) return b;
+    if (b.start >= s.start - 0.3) return null;
+    return { ...b, end: s.start - 0.02 };
+  };
+  const marked = wordBeats.map(clear).filter((b): b is RawBeat => Boolean(b) && b!.end - b!.start >= 0.8);
+  const picks: RawBeat[] = [];
+  let last = "";
+  for (const p of headlinePhrases(spoken)) {
+    const a = p[0]!.start;
+    const e = p[p.length - 1]!.end;
+    if ([...marked, ...picks].some((b) => Math.abs(b.start - a) < WORD_EVERY)) continue;
+    const k = phraseKey(p, phraseHints(edl, a, e), last);
+    const giant = giantAt(p, k).text;
+    const c = clean(giant);
+    if (c.length < 5 && !/\d/.test(c)) continue;
+    const b = clear({ kind: "big", z: "behind", slot: "behind", text: giant, start: Math.max(0, a - 0.08), end: Math.min(D, Math.max(e + 0.45, a + 1.4), a + 2.8) });
+    if (!b || b.end - b.start < 0.8) continue;
+    picks.push(b);
+    last = c;
+  }
+  const behind = sequence([...marked, ...picks].map(asBeat)).map((b, i) => ({ ...b, tone: i }));
+
+  // Its captions follow the caption switch (off when the footage has its own burned in), and give way to a translation.
+  const says: Beat[] = [];
+  if (spoken.length && edl.captions?.enabled !== false && !edl.captions?.language) {
+    const chunks = sayChunks(spoken);
+    let accented = false;
+    chunks.forEach((c, i) => {
+      const first = c[0]!;
+      const lastWord = c[c.length - 1]!;
+      let a = Math.max(0, first.start - 0.06);
+      // Off just before the next one comes in (it starts a moment before its first word).
+      let e = Math.min(D, lastWord.end + 0.45, (chunks[i + 1]?.[0]?.start ?? Infinity) - 0.1);
+      const s = scenes.find((x) => a < x.end + BEAT_TAIL && e > x.start);
+      if (s) {
+        if (a < s.start) e = Math.min(e, s.start - 0.04);
+        else a = s.end + BEAT_TAIL;
+      }
+      if (e - a < 0.3) return;
+      // The strong last word in italic serif, on every other caption or so (always when it's long or the edit marked
+      // it), never the word the chrome word behind the head shows just then.
+      const lw = bare(lastWord.text);
+      const lc = clean(lw);
+      const strong = (lc.length >= 5 && !isStop(lw)) || (/\d/.test(lc) && lc.length >= 2);
+      const hinted = phraseHints(edl, first.start, lastWord.end).has(lc);
+      const shown = behind.some((b) => b.start < lastWord.end && b.end > lastWord.start && clean(b.text) === lc);
+      const key = strong && !shown && (lc.length >= 7 || hinted || !accented);
+      accented = key;
+      const items = c.flatMap((w, j) => {
+        const t = bare(w.text);
+        return t ? [{ text: t, at: w.start, ...(key && j === c.length - 1 ? { key: true } : {}) }] : [];
+      });
+      says.push({ kind: "say", z: "front", slot: "chest", text: items.map((x) => x.text).join(" "), items, start: a, end: e, id: 0, scene: 0, variant: 0, tone: says.length });
+    });
+  }
+  return [...behind, ...fronts, ...says].sort((a, b) => a.start - b.start).map((b, id) => ({ ...b, id }));
+}
+
 /**
  * Every beat a look draws, from the edit's graphics (Depth word when no look is given). Headline's come from the words
- * said; with nothing said, from the graphics like the other word looks.
+ * said; with nothing said, from the graphics like the other word looks. Chrome's from both.
  */
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
+  if (look === "chrome") return chromeBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -511,7 +819,9 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
 export function designScenes(spoken: Word[], duration: number, look: Design = "depth", beats: Beat[] = []): Scene[] {
   const marks = isWordLook(look)
     ? []
-    : beats.filter((b) => b.kind === "heading" || b.kind === "list" || (b.kind === "card" && b.value) || (look === "ribbon" && b.kind === "big") || (look === "halo" && b.kind === "number")).map((b) => b.start);
+    : look === "chrome"
+      ? beats.filter((b) => b.kind === "scene").map((b) => b.start)
+      : beats.filter((b) => b.kind === "heading" || b.kind === "list" || (b.kind === "card" && b.value) || (look === "ribbon" && b.kind === "big") || (look === "halo" && b.kind === "number")).map((b) => b.start);
   const cuts = [...new Set(marks.filter((t) => t > 2.5 && t < duration - 2.5).map((t) => Math.round(t * 100) / 100))].sort((a, b) => a - b);
   // Sentence starts (after a pause or end punctuation): where a long section can be split.
   const starts = spoken.filter((w, i) => i > 0 && (/[.!?।]$/.test(spoken[i - 1]!.text) || w.start - spoken[i - 1]!.end > 0.45)).map((w) => w.start);
@@ -611,7 +921,8 @@ export function medianHead(samples: HeadSample[]): HeadBox {
  * title instead.
  */
 function fitHead(beats: Beat[], look: Design, tight: (b: Beat) => boolean): Beat[] {
-  if (isWordLook(look)) return beats;
+  // Word looks (and Chrome's words) sit behind the head however little room there is: it covers their lower part.
+  if (isWordLook(look) || look === "chrome") return beats;
   const lists = beats.filter((b) => b.kind === "list");
   const out: Beat[] = [];
   let moved = false;
@@ -651,13 +962,34 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
     const inside = heads.filter((x) => x.t >= s.start && x.t < s.end);
     return inside.length ? { ...s, head: medianHead(inside) } : s;
   });
-  const beats = fitHead(all, look, (b) => roomAbove(during(b), edl.width, edl.height) < 0.085).map((b) => {
+  let beats = fitHead(all, look, (b) => roomAbove(during(b), edl.width, edl.height) < 0.085).map((b) => {
     const scene = sceneAt(scenes, b.start);
     return { ...b, scene, variant: scenes[scene]?.variant ?? 0, ...(heads.length ? { head: during(b) } : {}) };
   });
+  if (look === "headline") beats = headlineLeads(beats);
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
-  return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions: captionBand(edl), icons, shade: Boolean(DESIGN_INFO[look].shade) };
+  // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows.
+  const captions = look === "chrome" && edl.words?.length && !edl.captions?.language ? CHROME_SAYS : captionBand(edl);
+  return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions, icons, shade: Boolean(DESIGN_INFO[look].shade) };
+}
+
+/**
+ * Headline's first giant word of each section draws itself (its outline, then the fill) and leaves a smaller outlined
+ * echo low in front of the person; so does a word with a number in it. The rest whip in and out.
+ */
+function headlineLeads(beats: Beat[]): Beat[] {
+  const seen = new Set<number>();
+  const marked = beats.map((b) => {
+    if (b.kind !== "big" || seen.has(b.scene)) return b;
+    seen.add(b.scene);
+    return { ...b, lead: true };
+  });
+  const echoes = marked
+    .filter((b) => b.kind === "big" && (b.lead || /\d/.test(b.text)) && b.end - b.start >= 0.9)
+    .map(({ items: _items, ...b }) => ({ ...b, kind: "echo" as const, z: "front" as const, slot: "chest" as const }));
+  if (!echoes.length) return marked;
+  return [...marked, ...echoes].sort((a, b) => a.start - b.start || (a.kind === "echo" ? 1 : -1)).map((b, id) => ({ ...b, id }));
 }
 
 /** Where the person needs cutting out (seconds): while a beat is behind them, gaps under a second merged. */
@@ -716,10 +1048,14 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"
         else if (look === "gold") ev.push({ t: b.start, kind: "shine", intensity: "medium", why: `gold word ${b.text}` });
         else if (look === "depth") ev.push({ t: b.start, kind: "impact", intensity: "medium", why: `giant word ${b.text}` });
         else if (look === "headline") {
-          // A soft whoosh as each word comes in, and a low hit under the first word of each section.
-          const first = !beats.some((o) => o.scene === b.scene && o.start < b.start - 1e-6);
-          ev.push({ t: b.start, kind: "whoosh", intensity: "soft", gain: first ? 0.85 : 0.32, why: `giant word ${b.text}` });
+          // A whoosh as each word whips in, and a low hit under the first word of each section (it draws itself).
+          const first = b.lead ?? !beats.some((o) => o.kind === "big" && o.scene === b.scene && o.start < b.start - 1e-6);
+          ev.push({ t: b.start, kind: "whoosh", intensity: "soft", gain: first ? 0.85 : 0.45, why: `giant word ${b.text}` });
           if (first) ev.push({ t: b.start + 0.03, kind: "boom", intensity: "soft", priority: 3, why: `new section: ${b.text}` });
+        } else if (look === "chrome") {
+          // A soft whoosh as the chrome word rises, and a shimmer as the light runs across it.
+          ev.push({ t: b.start, kind: "whoosh", intensity: "soft", gain: 0.7, why: `chrome word ${b.text}` });
+          ev.push({ t: b.start + 0.32, kind: "shine", intensity: "soft", gain: 0.6, priority: 1, why: `light across ${b.text}` });
         }
         else ev.push({ t: b.start, kind: look === "ribbon" ? "impact" : "boom", intensity: look === "ribbon" ? "medium" : "soft", why: `giant word ${b.text}` });
         break;
@@ -733,6 +1069,25 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"
       case "list":
         (b.items ?? []).forEach((it, i) => ev.push({ t: it.at, kind: look === "explainer" ? "check" : "step", index: i, why: `list item ${i + 1}` }));
         break;
+      // Chrome's: a riser into each full-screen scene and a hit as it lands, a glassy pop for a chip or a crowd (and a
+      // shimmer as its one figure lights), a count-up along a chart's line, a step as the slider reaches each item.
+      case "scene":
+        ev.push({ t: b.start + 0.1, kind: "riser", span: 0.9, intensity: "soft", priority: 3, why: `scene: ${b.text || b.value}` });
+        ev.push({ t: b.start + 0.3, kind: "impact", intensity: "soft", gain: 0.8, priority: 3, why: "scene lands" });
+        break;
+      case "crowd":
+        ev.push({ t: b.start, kind: "pop", intensity: "soft", why: "crowd" });
+        ev.push({ t: b.start + CROWD_LIGHT, kind: "shine", intensity: "soft", gain: 0.7, why: "one of them lights up" });
+        break;
+      case "chart":
+        ev.push({ t: b.start, kind: "swoosh", intensity: "soft", gain: 0.8, why: "chart" });
+        ev.push({ t: b.start + 0.25, kind: "countup", span: CHART_DRAW - 0.25, why: "the line climbs" });
+        ev.push({ t: b.start + CHART_DRAW, kind: "number-land", why: "the value lands" });
+        break;
+      case "steps":
+        ev.push({ t: b.start, kind: "swipe", intensity: "soft", why: "steps" });
+        (b.items ?? []).forEach((it, i) => ev.push({ t: it.at, kind: "step", index: i, why: `step ${i + 1}` }));
+        break;
     }
   }
   for (const s of scenes.slice(1)) {
@@ -743,6 +1098,18 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"
 
 /** Crossfade between sections (seconds). */
 export const SCENE_FADE = 0.4;
+
+/** Chrome: how long a chart's line takes to draw to its value, and when a crowd's one figure lights (seconds in). */
+export const CHART_DRAW = 1.1;
+export const CROWD_LIGHT = 0.75;
+/**
+ * Chrome's scenes: the lit backdrop is a still (drawn once, held by FFmpeg: drawn into every frame it made the scene's
+ * frames megabytes each, and the final pass stalled on them). The scene's own drawing has the blinds (the same glass,
+ * unlit, cheap to draw) and the words. The backdrop comes in under the blinds once they're open (`in` seconds after the
+ * scene's start, over `fadeIn`), then the blinds fade off it; at the end the blinds fade back over it, and it goes `out`
+ * seconds after the scene's end, under them.
+ */
+export const BACKDROP = { in: 0.4, fadeIn: 0.06, out: 0.12 };
 
 /** How long a beat stays drawn after its end (its exit), by look: the drawn clip runs from its start to end + this. */
 export const BEAT_TAIL = 0.45;
@@ -764,8 +1131,9 @@ export function lookMenu(): string {
  * "text behind me", "no look"), or null. Word looks go first, so "gold words behind me" is Gold word.
  */
 const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
-  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
   ["headline", /\bheadline (look|style|edit|template|design)\b/],
+  ["chrome", /\bchrome (look|style|edit|template|design|words?|text|titles?)\b|\blayered (talking )?(reel|look|edit|style)\b/],
   ["slam", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
   ["gold", /\bgold(en)? (words?|text|titles?)\b|\bgold (word |words )?(look|style)\b/],
   ["depth", /\b(text|words?|titles?) behind (me|my head|the (speaker|person|head)|you|your head|him|her|them)\b|\bdepth (words?|look|text|effect|style)\b/],

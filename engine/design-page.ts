@@ -11,6 +11,8 @@
  * Pure: no Node imports (the editor's preview loads it too).
  */
 
+import { CHROME_CSS, CHROME_JS } from "./looks/chrome-page";
+
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
 #root{position:absolute;left:0;top:0;overflow:hidden}
@@ -43,17 +45,20 @@ svg{display:block;overflow:visible}
 .g-big.v1 span{background-image:linear-gradient(104deg,rgba(255,255,255,0) 42%,rgba(255,253,240,.95) 50%,rgba(255,255,255,0) 58%),linear-gradient(180deg,#FFFBEA 0%,#F3E2B0 28%,#CDB173 52%,#F6E9C4 70%,#A88A4E 100%)}
 .g-big.v2 span{background-image:linear-gradient(104deg,rgba(255,255,255,0) 42%,rgba(255,240,236,.95) 50%,rgba(255,255,255,0) 58%),linear-gradient(180deg,#FFE9E0 0%,#F4BFA6 28%,#C98466 52%,#F6D2BF 70%,#9C5A40 100%)}
 .g-big.v3 span{background-image:linear-gradient(104deg,rgba(255,255,255,0) 42%,rgba(255,244,214,.95) 50%,rgba(255,255,255,0) 58%),linear-gradient(180deg,#FFE8A8 0%,#F2B940 26%,#B9781A 50%,#F0C55A 68%,#8A5208 100%)}
-/* Headline: a giant word behind the head on every phrase, the phrase's other words in thin type over it */
+/* Headline: a giant word behind the head on every phrase, the phrase's other words in thin type over it. One accent,
+   a hot orange-red that reads on a bright wall as well as a dark room. */
 .hl-big{left:0;width:100%;text-align:center;font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:.9;white-space:nowrap}
-.hl-big span{display:inline-block;-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 14px 30px rgba(0,0,0,.32))}
-.hl-big.v0 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#D6E2FF 100%)}
-.hl-big.v1 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#FFDDB0 100%)}
-.hl-big.v2 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#FFCCDF 100%)}
-.hl-big.v3 span{background-image:linear-gradient(180deg,#FFFFFF 0%,#FFFFFF 46%,#C4F4E2 100%)}
+.hl-big span{display:inline-block}
+.hl-big .f{-webkit-background-clip:text;background-clip:text;color:transparent;background-repeat:no-repeat;background-position:0 100%;background-size:100% 100%;filter:drop-shadow(0 .012em 0 rgba(80,14,0,.5)) drop-shadow(0 .05em .09em rgba(0,0,0,.34))}
+.hl-big.v0 .f,.hl-big.v2 .f{background-image:linear-gradient(180deg,#FF8150 0%,#FF5222 50%,#EC3A0C 100%)}
+.hl-big.v1 .f,.hl-big.v3 .f{background-image:linear-gradient(180deg,#FF6A3A 0%,#FF4A1A 50%,#E0300A 100%)}
+.hl-big .o{position:absolute;left:0;top:0;width:100%;color:transparent}
+.hl-echo{left:0;width:100%;text-align:center;font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:1;white-space:nowrap;letter-spacing:.16em}
+.hl-echo span{display:inline-block;padding-left:.16em;color:transparent;filter:drop-shadow(0 2px 6px rgba(0,0,0,.4))}
 .hl-thin{left:6%;width:88%;text-align:center;font-family:'Inter','Noto Sans Devanagari';font-weight:300;letter-spacing:.26em;text-transform:uppercase;color:#fff;line-height:1.2;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.4),0 3px 22px rgba(0,0,0,.45)}
 .hl-thin>span{display:inline-block;padding-left:.26em}
 .hl-thin.two{white-space:normal;text-wrap:balance}
-.hl-thin .k{font-weight:600}
+.hl-thin .k{font-weight:600;color:#FF7347}
 .hl-thin .w{display:inline-block}
 .g-rule{height:3px;border-radius:2px;background:linear-gradient(90deg,rgba(246,212,124,0),#F6D47C 30%,#FFF4C9 50%,#F6D47C 70%,rgba(246,212,124,0));transform-origin:50% 50%}
 
@@ -387,7 +392,8 @@ function starburst(points, inner) {
 /* ---------- beats ---------- */
 function build(b) {
   var L = D.look;
-  if (L === "headline") return headline(b);
+  if (L === "headline") return b.kind === "echo" ? headlineEcho(b) : headline(b);
+  if (L === "chrome") return chrome(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -411,8 +417,8 @@ var SLAM = .13;
    screen. */
 function bigLife(L, b, t) {
   var l = L === "slam" ? life(t, b.start, b.end, SLAM, .2) : L === "gold" ? life(t, b.start, b.end, .7, .35)
-    : L === "headline" ? life(t, b.start, b.end, .42, .16) : life(t, b.start, b.end, .45, .3);
-  if (l) l.o = (L === "slam" ? clamp(l.t / .05) : L === "gold" ? clamp(l.t / .32) : L === "headline" ? clamp(l.t / .16) : E.out(l.p)) * l.q;
+    : L === "headline" ? life(t, b.start, b.end, .42, .16) : L === "chrome" ? life(t, b.start, b.end, .5, .3) : life(t, b.start, b.end, .45, .3);
+  if (l) l.o = (L === "slam" ? clamp(l.t / .05) : L === "gold" ? clamp(l.t / .32) : L === "headline" ? clamp(l.t / .16) : L === "chrome" ? clamp(l.t / .2) : E.out(l.p)) * l.q;
   return l;
 }
 /* The soft shadow around the head while a word is up, so the word reads against any background. */
@@ -422,10 +428,11 @@ function shadeEl(h) {
   hide(e);
   return e;
 }
-/* The shade alone, for an export (part "shade"): one per place the head is, as solid as its most solid word. */
+/* The shade alone, for an export (part "shade"): one per place the head is, as solid as its most solid word (the
+   giant words behind the head only: not Chrome's captions and glass, nor Headline's echo). */
 function buildShade() {
   var at = {};
-  (D.beats || []).forEach(function (b) {
+  (D.beats || []).filter(function (b) { return b.kind === "big" && b.z !== "front"; }).forEach(function (b) {
     var h = b.head || D.head, k = r3(h.x) + "," + r3(h.y);
     (at[k] = at[k] || { head: h, beats: [] }).beats.push(b);
   });
@@ -508,12 +515,21 @@ function metrics(family, weight) {
 function capTop(f, lh) { return (lh - f.asc - f.desc) / 2 + f.asc - f.cap; }
 
 /* Headline: a giant word behind the head on every phrase, and the phrase's other words in thin type over it, sliding in
-   one at a time as they're said. The giant words take turns coming in: settling from a little larger, rising from
-   behind the head, their letters closing in. */
+   one at a time as they're said. The giant words whip in and out sideways under a motion blur, each whip the other way
+   from the last, like a whip pan; the first of each section instead draws its outline, then fills from the bottom up. */
+var WHIP = .16;
+/* A horizontal motion blur for one beat's word, its strength set every frame. */
+function whipBlur(id) {
+  var s = svgEl("svg", { width: 0, height: 0 }); root.appendChild(s);
+  var f = svgEl("filter", { id: "whip" + id, x: "-50%", y: "-20%", width: "200%", height: "140%", "color-interpolation-filters": "sRGB" }, s);
+  return svgEl("feGaussianBlur", { stdDeviation: "0 0" }, f);
+}
 function headline(b) {
-  var v = (b.variant || 0) % 4, way = (b.tone || 0) % 3, g = G.head;
+  var v = (b.variant || 0) % 4, dir = (b.tone || 0) % 2 ? 1 : -1, g = G.head, lead = Boolean(b.lead);
   var A = metrics("Anton", 400), I = metrics("Inter", 300);
-  var box = el("div", "hl-big v" + v), span = el("span", "", box); span.textContent = b.text;
+  var box = el("div", "hl-big v" + v), span = el("span", "f", box); span.textContent = b.text;
+  var ol = lead ? el("span", "o", box) : null;
+  if (ol) ol.textContent = b.text;
   var line = null, inner = null, ws = [], rows = 1;
   if (b.items && b.items.length) {
     line = el("div", "hl-thin"); inner = el("span", "", line);
@@ -539,9 +555,9 @@ function headline(b) {
       rows = Math.max(1, Math.round(inner.getBoundingClientRect().height / (thin * 1.2)));
     }
   }
-  var lead = (rows - 1) * thin * 1.2;
+  var lead2 = (rows - 1) * thin * 1.2;
   var thinCap = thin * I.cap, gap = thin ? Math.max(10 * U, thin * .55) : 0, floor = D.H * .03;
-  var above = thin ? thinCap + gap + lead : 0;
+  var above = thin ? thinCap + gap + lead2 : 0;
   // The head covers the giant word's lower third: its capitals start two thirds of their height above the head's top,
   // as big as the room above the head allows (the thin line over them), never too small to read.
   var room = g.top - floor - above;
@@ -549,31 +565,49 @@ function headline(b) {
   var capH = size * A.cap;
   var letters = Math.max(floor + above, g.top - capH * 2 / 3);
   box.style.top = r3(letters - size * capTop(A, .9)) + "px";
-  if (line) line.style.top = r3(letters - gap - lead - thinCap - thin * capTop(I, 1.2)) + "px";
-  var rise = Math.min(capH * .3, 110 * U);
+  if (line) line.style.top = r3(letters - gap - lead2 - thinCap - thin * capTop(I, 1.2)) + "px";
+  if (ol) ol.style.webkitTextStroke = r3(Math.max(2, size * .02)) + "px #FF5222";
   // An export draws the giant word and the thin line apart (D.only): the line changes with every word said, the giant
   // word only as it comes and goes, so its big frames are captured a few times a phrase instead of with every word.
   var big = D.only !== "thin";
   if (!big) box.remove();
   if (line && D.only === "big") { line.remove(); line = null; }
+  var blur = big ? whipBlur(b.id) : null, far = D.W * .45;
   return function (t) {
     var l = bigLife("headline", b, t); if (!l) { if (big) hide(box); if (line) hide(line); return ""; }
     var key = "";
     if (big) {
-      var p = E.out5(l.p), o = l.o, ls = -.005, tf;
-      if (way === 0) tf = "scale(" + r3(1.16 - .16 * p) + ")";
-      else if (way === 1) tf = "translateY(" + r3((1 - p) * rise) + "px)";
-      else { tf = "scale(" + r3(1.04 - .04 * p) + ")"; ls = r3(.3 * (1 - p) - .005); }
+      var o = l.o, x = 0, bl = 0, sc = 1, wipe = 1, flood = 1;
+      if (lead) {
+        // Its outline draws across, then the colour floods up from the bottom.
+        wipe = E.inOut(clamp(l.t / .34));
+        flood = E.inOut(clamp((l.t - .36) / .36));
+        sc = 1.05 - .05 * E.out(clamp(l.t / .9));
+      } else {
+        // In with the whip: from the side it moves away from, blurred along the way it moves, settling as it lands.
+        var w = E.out(clamp(l.t / WHIP));
+        x = -dir * (1 - w) * far; bl = (1 - w) * 46 * U;
+        sc = 1.04 - .04 * E.out(clamp((l.t - WHIP * .5) / .45));
+      }
+      // Out with the next whip (the next word moves the other way: this one leaves that way).
+      var ex = 1 - l.q;
+      if (ex > 0) { var xe = ex * ex; x += -dir * xe * far; bl = Math.max(bl, xe * 46 * U); }
       show(box, r3(o));
-      box.style.transform = "translateY(" + r3((1 - l.q) * -14 * U) + "px) " + tf;
-      box.style.letterSpacing = ls + "em";
-      key = r3(o) + ":" + r3(p);
+      box.style.transform = "translateX(" + r3(x) + "px) translateY(" + r3(ex * -10 * U) + "px) scale(" + r3(sc) + ")";
+      if (bl > .4) { blur.setAttribute("stdDeviation", r3(bl) + " 0"); box.style.filter = "url(#whip" + b.id + ")"; } else box.style.filter = "none";
+      if (ol) {
+        ol.style.clipPath = wipe < 1 ? "inset(-30% " + r3((1 - wipe) * 100) + "% -30% -10%)" : "none";
+        ol.style.opacity = r3(1 - flood);
+        span.style.backgroundSize = "100% " + r3(flood * 100) + "%";
+      }
+      key = r3(o) + ":" + r3(x) + ":" + r3(bl) + ":" + r3(sc) + ":" + r3(wipe) + ":" + r3(flood);
     }
     if (line) {
       show(line, r3(l.q));
       key += ":" + r3(l.q);
       ws.forEach(function (w) {
-        var a = E.out(clamp((t - w.at) / .3));
+        // Each word slides in as it's said; one said just before the phrase goes comes in faster, at once at the end.
+        var a = E.out(clamp((t - w.at) / clamp(b.end - w.at, .06, .3)));
         w.e.style.opacity = r3(a);
         w.e.style.transform = "translateX(" + r3((1 - a) * -28 * U) + "px)";
         key += ":" + r3(a);
@@ -581,6 +615,26 @@ function headline(b) {
     }
     G.shadeO = Math.max(G.shadeO, l.o);
     return key;
+  };
+}
+/* Headline's echo: a section's first word again, smaller and outlined, low in front of the person, drawing across just
+   after it and drifting the way the next whip goes, then whipping out with it. */
+function headlineEcho(b) {
+  var A = metrics("Anton", 400), dir = (b.tone || 0) % 2 ? 1 : -1;
+  var e = el("div", "hl-echo"), span = el("span", "", e); span.textContent = b.text;
+  var size = fit(e, D.W * .78, D.W * .19, D.W * .08, span);
+  span.style.webkitTextStroke = r3(Math.max(1.6, size * .016)) + "px rgba(255,98,52,.95)";
+  var Z = zone(), capH = size * A.cap, base = Z.bottom - D.H * .012;
+  e.style.top = r3(base - capH - size * capTop(A, 1)) + "px";
+  return function (t) {
+    var l = life(t, b.start, b.end, .5, WHIP); if (!l) { hide(e); return ""; }
+    var d = E.inOut(clamp((l.t - .16) / .45)), o = clamp((l.t - .16) / .08), ex = 1 - l.q;
+    if (o <= 0) { hide(e); return "wait"; }
+    show(e, r3(o * l.q));
+    span.style.clipPath = d < 1 ? "inset(-30% " + r3((1 - d) * 100) + "% -30% -10%)" : "none";
+    var x = -dir * l.t * 16 * U - dir * ex * ex * D.W * .45;
+    e.style.transform = "translateX(" + r3(x) + "px)";
+    return r3(o * l.q) + ":" + r3(d) + ":" + r3(x);
   };
 }
 
@@ -1097,13 +1151,14 @@ window.__init = function (data) {
   if (D.part === "set") return buildSet();
   if (D.part === "loop" || D.part === "glow") return buildLoop();
   if (D.part === "shade") return buildShade();
+  if (D.part === "backdrop") return crBackdrop(root, D.variant % 2 === 1, true);
   var shade = D.shade ? shadeEl(D.head) : null;
   (D.beats || []).forEach(function (b) { var f = build(b); if (f) items.push(f); });
   if (shade) items.push(function () { var o = r3(G.shadeO * .9); if (o <= 0) { hide(shade); return ""; } show(shade, o); return "sh" + o; });
 };
 /* The rows this drawing ever uses (plus room for movement and shadows), so the capture can skip the rest. */
 window.__bounds = function () {
-  if (!D || D.part === "set") return null;
+  if (!D || D.part === "set" || D.part === "backdrop") return null;
   var y0 = Infinity, y1 = -Infinity, kids = root.children;
   for (var i = 0; i < kids.length; i++) {
     var k = kids[i];
@@ -1126,7 +1181,7 @@ window.__bounds = function () {
 };
 window.__frame = function (t) {
   if (!D) return "empty";
-  if (D.part === "set" || D.part === "glow") return "still";
+  if (D.part === "set" || D.part === "glow" || D.part === "backdrop") return "still";
   G.shadeO = 0;
   var k = [];
   for (var i = 0; i < items.length; i++) { var s = items[i](t); if (s) k.push(i + ":" + s); }
@@ -1149,6 +1204,8 @@ const FACES: Array<[family: string, file: string, weight: number | string]> = [
 ];
 const LOOK_FAMILIES: Record<string, string[]> = {
   headline: ["Anton", "Inter"],
+  // Its italic serif is the system's (Noto Serif in the image, Georgia on Windows): no bundled face.
+  chrome: ["Anton", "Inter"],
   depth: ["Anton"],
   slam: ["Anton"],
   gold: ["Anton"],
@@ -1174,5 +1231,7 @@ export function designPage(fontUrl: (file: string) => string, look?: string): st
 ${faces}
 ${deva}
 ${CSS}
-</style></head><body><div id="root"></div><script>${JS}</script></body></html>`;
+${CHROME_CSS}
+</style></head><body><div id="root"></div><script>${JS}
+${CHROME_JS}</script></body></html>`;
 }
