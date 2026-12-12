@@ -87,7 +87,7 @@ export function gildedWay(g: Graphic): GildedWay | null {
  * "percent": alone they say nothing; a figure written as one, "40%", still can be the word).
  */
 const NOT_A_PICK = new Set(
-  ("them they this that these those there their theirs your yours mine ours instead already really actually literally " +
+  ("them they this that these those there their theirs your yours mine ours instead already really actually literally cannot might must " +
     "basically probably honestly seriously totally still even just percent dollar dollars bucks minute minutes second " +
     "seconds hour hours times zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
     "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand " +
@@ -205,7 +205,9 @@ export function gildedBeats(edl: EDL): Beat[] {
         break;
       case "cards": {
         const items = itemTimes({ ...g, items: stepItems(g) }, spoken);
-        front.push({ kind: "list", z: "front", slot: "chest", text: g.type === "list" ? text : "", items, start, end: Math.min(D, Math.max(end, (items[items.length - 1]?.at ?? start) + 1.2)) });
+        // It waits for its first card when that's said well after the graphic starts.
+        const a = items[0] && items[0].at - start > 1.5 ? items[0].at - 0.5 : start;
+        front.push({ kind: "list", z: "front", slot: "chest", text: g.type === "list" ? text : "", items, start: a, end: Math.min(D, Math.max(end, (items[items.length - 1]?.at ?? a) + 1.2)) });
         break;
       }
       case "chart": {
@@ -248,7 +250,7 @@ export function gildedBeats(edl: EDL): Beat[] {
     if (e + 0.5 - from < 1.2 || busyDuring(fronts.filter((f) => !FULL.has(f.kind)), a, e)) return;
     const seen = pickable(p, fronts, [...marked, ...picks]);
     const k = phraseKey(seen, phraseHints(edl, a, e), last);
-    if (!seen[k]!.text) return;
+    if (!seen[k]!.text || isStop(seen[k]!.text)) return;
     const giant = giantAt(p, k).text;
     const c = clean(giant);
     if ((c.length < 4 && !/\d/.test(c)) || isStop(giant) || c === last) return;

@@ -105,7 +105,9 @@ export function phoneSplit(said: readonly string[], k?: number): { big: string; 
   if (k + 1 < w.length && !weak(w[k + 1]!) && len(k, k + 1) <= 16) b = k + 1;
   else if (k > 0 && !weak(w[k - 1]!) && len(k - 1, k) <= 16) a = k - 1;
   if (w.length - 1 - b <= 2 && len(a, w.length - 1) <= 16) b = w.length - 1;
-  const before = w.slice(Math.max(0, a - 4), a).filter(Boolean);
+  const from = Math.max(0, a - 4);
+  const cut = said.slice(from, a).reduce((c, x, i) => (/[,.;:!?]$/.test(x) ? from + i + 1 : c), from);
+  const before = w.slice(cut, a).filter(Boolean);
   const filler = /^(the|a|an|and|but|so|or|um|uh|like|just|okay|ok)$/i;
   const kicker = before.length >= 2 || before.some((x) => !weak(x) || !filler.test(x)) ? before.join(" ") : "";
   return { big: out(a, b).toLowerCase(), kicker };
@@ -195,7 +197,8 @@ export function velvetBeats(edl: EDL): Beat[] {
       }
       case "orb": {
         const items = itemTimes({ ...g, items: stepItems(g) }, spoken);
-        const a = Math.max(SCENE_FROM, start);
+        // It waits for its first item when that's said well after the graphic starts.
+        const a = Math.max(SCENE_FROM, start, items[0] && items[0].at - start > 1.5 ? items[0].at - 0.5 : start);
         const e = Math.min(D, Math.max(g.end, (items[items.length - 1]?.at ?? a) + 1.2, a + 2.2), a + 5);
         if (e - a < 1.4) break;
         const title = g.type === "list" ? text : "";
@@ -234,8 +237,10 @@ export function velvetBeats(edl: EDL): Beat[] {
   if (p0 && p0[0]!.start < 2 && !taken().some((b) => b.start < 3)) {
     const a = p0[0]!.start;
     const e = p0[p0.length - 1]!.end;
-    const ph = phoneSplit(p0.map((w) => w.text), giantAt(p0, phraseKey(p0, phraseHints(edl, a, e), "")).from);
-    const b = clear({ kind: "phone", z: "behind", slot: "behind", text: ph.big, ...(ph.kicker ? { kicker: ph.kicker } : {}), icon: guessIcon(p0.map((w) => w.text).join(" ")) ?? "check", start: Math.max(0, a - 0.1), end: Math.min(D, Math.max(e + 0.6, a + 2.2), a + 4) });
+    const seen = pickable(p0, fronts);
+    const k = phraseKey(seen, phraseHints(edl, a, e), "");
+    const ph = phoneSplit(p0.map((w) => w.text), giantAt(p0, k).from);
+    const b = !seen[k]!.text ? null : clear({ kind: "phone", z: "behind", slot: "behind", text: ph.big, ...(ph.kicker ? { kicker: ph.kicker } : {}), icon: guessIcon(p0.map((w) => w.text).join(" ")) ?? "check", start: Math.max(0, a - 0.1), end: Math.min(D, Math.max(e + 0.6, a + 2.2), a + 4) });
     if (b && b.end - b.start >= 1.2) picks.push(b);
   }
   // A heavy word of its own where nothing behind the head is marked for 8 s either side: a phrase's strongest word of
@@ -255,11 +260,12 @@ export function velvetBeats(edl: EDL): Beat[] {
     if (busyDuring(fronts.filter((f) => !FULL.has(f.kind)), a, e)) return;
     const seen = pickable(p, fronts, taken());
     const k = phraseKey(seen, phraseHints(edl, a, e), last);
-    if (!seen[k]!.text) return;
+    if (!seen[k]!.text || isStop(seen[k]!.text)) return;
     const g = giantAt(p, k);
     const c = clean(g.text);
     if (c.length < (closing ? 4 : 5) && !/\d/.test(c)) return;
-    const kicker = p.slice(Math.max(0, g.from - 3), g.from).map((w) => bare(w.text)).join(" ");
+    const lead = p.slice(Math.max(0, g.from - 3), g.from);
+    const kicker = lead.slice(lead.reduce((c, w, i) => (/[,.;:!?]$/.test(w.text) ? i + 1 : c), 0)).map((w) => bare(w.text)).filter(Boolean).join(" ");
     const b = clear({ kind: "big", z: "behind", slot: "behind", text: heavy(g.text), ...(kicker ? { kicker } : {}), start: Math.max(0, a - 0.08), end: Math.min(D, Math.max(e + 0.5, a + 1.4), a + 3, closing ? Infinity : closeAt - 0.5) });
     if (!b || b.end - b.start < 0.8) return;
     picks.push(b);

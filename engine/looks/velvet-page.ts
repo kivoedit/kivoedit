@@ -169,17 +169,17 @@ function vvWord(b) {
   var letters = Math.max(floor + kh, g.top - capH * .72);
   box.style.top = r3(letters - size * capTop(A, 1.05)) + "px";
   // A head so high (a lean in, a close-up) that it would hide most of the letters: the word (and its small words) move to
-  // the wider side of it, the word's end still behind the head, staying in the frame.
+  // the wider side of it, clear of it (hair or a scarf runs a little past the head as measured), staying in the frame.
   if ((letters + capH - g.top) / capH > .6) {
     var ww = span.getBoundingClientRect().width, hl = g.x - g.w * .5, hr = g.x + g.w * .5, shift;
-    var side = W - hr >= hl ? W * .96 - hr + g.w * .06 : hl + g.w * .06 - W * .04;
+    var side = W - hr >= hl ? W * .96 - hr - g.w * .06 : hl - g.w * .06 - W * .04;
     // Too wide for that side: smaller (to half, a figure further: it keeps every digit) so all of it shows beside the head.
     if (ww > side && side >= ww * (/\d/.test(b.text) ? .4 : .5)) {
       size *= side / ww; box.style.fontSize = r3(size) + "px"; ww = span.getBoundingClientRect().width; capH = size * A.cap;
       box.style.top = r3(letters - size * capTop(A, 1.05)) + "px";
     }
-    if (W - hr >= hl) shift = Math.max(0, Math.min(W * .96 - ww / 2, hr - g.w * .06 + ww / 2) - W / 2);
-    else shift = Math.min(0, Math.max(W * .04 + ww / 2, hl + g.w * .06 - ww / 2) - W / 2);
+    if (W - hr >= hl) shift = Math.max(0, Math.min(W * .96 - ww / 2, hr + g.w * .06 + ww / 2) - W / 2);
+    else shift = Math.min(0, Math.max(W * .04 + ww / 2, hl - g.w * .06 - ww / 2) - W / 2);
     box.style.left = r3(shift) + "px"; if (kick) kick.style.left = r3(shift) + "px";
   }
   if (kick) {
@@ -245,14 +245,17 @@ function vvPhone(b) {
   var isl = el("i", "", ph2); isl.style.cssText = "left:" + r3(pw * .35) + "px;top:" + r3(pw * .045) + "px;width:" + r3(pw * .3) + "px;height:" + r3(pw * .075) + "px;border-radius:" + r3(pw) + "px;background:rgba(10,0,4,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)";
   var glare = el("i", "", ph2); glare.style.cssText = "left:0;top:0;width:100%;height:100%;background:linear-gradient(115deg,rgba(255,255,255,0) 35%,rgba(255,255,255,.2) 45%,rgba(255,255,255,0) 55%);background-size:300% 100%;background-repeat:no-repeat";
   // The words: between the pill and the head (at least this room), the big line last, just over the head.
-  // With the head high (a lean in, a close-up) there's little room over it: the line keeps a readable size and the head
-  // covers its lower part, like the heavy word's.
+  // With the head high (a lean in, a close-up) there's little room over it: the pill gives way, the small words go and
+  // the line moves up to the card's top edge, over the head (at a readable size: a head leaning right up to the top
+  // can still touch its letters).
   var y0 = top + pw * .135, y1 = Math.max(y0 + W * .1, g.top - 12 * U), room = y1 - y0, inner = pw * .86;
+  var tight = g.top < y0 + W * .05;
+  if (tight) { isl.style.display = "none"; y0 = top + pw * .035; y1 = Math.max(y0 + W * .05, g.top + (g.top - y0) * .25); room = y1 - y0; }
   var big = el("div", "vv-pb", ph2), bsp = el("span", "", big); bsp.textContent = b.text;
-  var bs = fit(big, inner, Math.min(pw * .19, room * (b.kicker ? .58 : .9)), Math.max(12, W * .045), bsp);
+  var bs = fit(big, inner, Math.min(pw * .19, Math.max(tight ? W * .062 : 0, room * (b.kicker && !tight ? .58 : .9))), Math.max(12, W * .045), bsp);
   var bh = big.getBoundingClientRect().height, kick = null, kh = 0;
   big.style.top = r3(y1 - top - bh) + "px";
-  if (b.kicker) {
+  if (b.kicker && !tight) {
     kick = el("div", "vv-pk", ph2); var ksp = el("span", "", kick); ksp.textContent = b.kicker;
     fit(kick, inner, Math.max(12, Math.min(bs * .42, room * .3)), Math.max(10, W * .026), ksp);
     kh = kick.getBoundingClientRect().height;
@@ -473,8 +476,7 @@ function vvCrowd(b) {
   }
   var ring = svgEl("circle", { cx: r3(at(lit)[0]), cy: r3(at(lit)[1]), r: r3(cell * .4), fill: "none", stroke: P.hi, "stroke-width": r3(2.4 * U) }, svg);
   if (b.text) { var lb = el("div", "lab", e); lb.textContent = b.text; lb.style.fontSize = r3(W * .034) + "px"; fit(lb, W * .84, W * .034, W * .022, lb); }
-  place(e, "chest");
-  var Z = zone(); e.style.top = r3(Math.max(Z.top, Z.bottom - e.getBoundingClientRect().height)) + "px";
+  place(e, "chest"); gdLow(e); backShade(e, "20,0,8", .5);
   return function (t) {
     var l = life(t, b.start, b.end, .4, .26); if (!l) { hide(e); return ""; }
     var p = E.out(l.p), o = clamp(l.t / .2) * l.q, key = r3(o) + ":" + r3(p);

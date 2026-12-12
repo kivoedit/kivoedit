@@ -118,8 +118,19 @@ function gdArc(cx, cy, r, a0, a1) {
   return "M" + r3(x0) + " " + r3(y0) + "A" + r3(r) + " " + r3(r) + " 0 " + (a1 - a0 > Math.PI ? 1 : 0) + " 1 " + r3(x1) + " " + r3(y1);
 }
 /* Moves a front graphic down to the bottom of the room under the chin (just over the captions), as far from the face as
-   it can be. */
-function gdLow(e) { var Z = zone(), h = e.getBoundingClientRect().height; e.style.top = r3(Math.max(Z.top, Z.bottom - h)) + "px"; }
+   it can be. Velvet's crowd uses it too. */
+function gdLow(e) {
+  var Z = zone(), h = e.getBoundingClientRect().height, k = Math.max(.7, Math.min(1, (Z.bottom - Z.top) / h));
+  // Too tall for the room under the chin: smaller (to 70%) rather than run into the captions under it.
+  if (k < 1) { e.style.transformOrigin = "50% 0"; e.style.scale = String(r3(k)); }
+  e.style.top = r3(Math.max(Z.top, Z.bottom - h * k)) + "px";
+}
+/* A soft dark pool behind a front graphic, drawn with it, so it reads on a bright wall or a busy shirt. Velvet's crowd
+   uses it too. */
+function backShade(box, rgb, a) {
+  var w = box.offsetWidth, h = box.offsetHeight, s = el("i", "", box);
+  s.style.cssText = "position:absolute;z-index:-1;left:" + r3(-w * .18) + "px;top:" + r3(-h * .22) + "px;width:" + r3(w * 1.36) + "px;height:" + r3(h * 1.44) + "px;background:radial-gradient(closest-side,rgba(" + rgb + "," + a + "),rgba(" + rgb + "," + r3(a * .45) + ") 62%,rgba(" + rgb + ",0))";
+}
 /* Adds to an element's box-shadow (its class's, as computed). */
 function gdRim(e, extra) { var cs = getComputedStyle(e).boxShadow; e.style.boxShadow = (cs && cs !== "none" ? cs + "," : "") + extra; }
 function gdDraw(p, len, d) { p.setAttribute("stroke-dasharray", r3(len) + " " + r3(len + 2)); p.setAttribute("stroke-dashoffset", r3(len * (1 - d))); }
@@ -157,14 +168,14 @@ function gdWord(b) {
   var size = fit(box, W * .9, clamp(room / (A.cap * .62), W * .2, W * .36), W * .11, span);
   var capH = size * A.cap, letters = Math.max(floor, g.top - capH * .62);
   // A head so high (a lean in, a close-up) that it would hide most of the letters: the word moves to the wider side of
-  // it, its end still behind the head, staying in the frame.
+  // it, clear of it (hair or a scarf runs a little past the head as measured), staying in the frame.
   var ww = span.getBoundingClientRect().width, shift = 0;
   if ((letters + capH - g.top) / capH > .6) {
-    var hl = g.x - g.w * .5, hr = g.x + g.w * .5, side = W - hr >= hl ? W * .96 - hr + g.w * .06 : hl + g.w * .06 - W * .04;
+    var hl = g.x - g.w * .5, hr = g.x + g.w * .5, side = W - hr >= hl ? W * .96 - hr - g.w * .06 : hl - g.w * .06 - W * .04;
     // Too wide for that side: smaller (to half, a figure further) so all of it shows beside the head.
     if (ww > side && side >= ww * (num ? .4 : .5)) { size *= side / ww; box.style.fontSize = r3(size) + "px"; ww = span.getBoundingClientRect().width; capH = size * A.cap; }
-    if (W - hr >= hl) shift = Math.max(0, Math.min(W * .96 - ww / 2, hr - g.w * .06 + ww / 2) - W / 2);
-    else shift = Math.min(0, Math.max(W * .04 + ww / 2, hl + g.w * .06 - ww / 2) - W / 2);
+    if (W - hr >= hl) shift = Math.max(0, Math.min(W * .96 - ww / 2, hr + g.w * .06 + ww / 2) - W / 2);
+    else shift = Math.min(0, Math.max(W * .04 + ww / 2, hl - g.w * .06 - ww / 2) - W / 2);
     box.style.left = r3(shift) + "px";
   }
   var lh = .9, padTop = capH * .3, base = letters + capH;
@@ -619,7 +630,7 @@ function gdCrowd(b) {
       var cx = x0 + span * (i + .5) / n, sz = cell * .36 * s, g2 = svgEl("g", {}, svg);
       svgEl("circle", { cx: r3(cx), cy: r3(y - sz * .62), r: r3(sz * .36) }, g2);
       svgEl("path", { d: "M" + r3(cx - sz * .72) + " " + r3(y + sz * .95) + "C" + r3(cx - sz * .72) + " " + r3(y + sz * .02) + " " + r3(cx - sz * .4) + " " + r3(y - sz * .12) + " " + r3(cx) + " " + r3(y - sz * .12) + "C" + r3(cx + sz * .4) + " " + r3(y - sz * .12) + " " + r3(cx + sz * .72) + " " + r3(y + sz * .02) + " " + r3(cx + sz * .72) + " " + r3(y + sz * .95) + "Z" }, g2);
-      g2.setAttribute("fill", "rgba(246,236,214," + r3(.42 + r * .2) + ")");
+      g2.setAttribute("fill", "rgba(246,236,214," + r3(.6 + r * .15) + ")");
       var f = { g: g2, c: [cx, y], k: k++ };
       if (r === 2 && i === 4) lit = f;
       figs.push(f);
@@ -627,7 +638,7 @@ function gdCrowd(b) {
   });
   var ring = svgEl("circle", { cx: r3(lit.c[0]), cy: r3(lit.c[1]), r: r3(cell * .4), fill: "none", stroke: P.hi, "stroke-width": r3(2.4 * U) }, svg);
   if (b.text) { var lb = el("div", "lab", e); lb.textContent = b.text; lb.style.fontSize = r3(W * .034) + "px"; fit(lb, W * .84, W * .034, W * .022, lb); }
-  place(e, "chest"); gdLow(e);
+  place(e, "chest"); gdLow(e); backShade(e, "12,8,4", .62);
   return function (t) {
     var l = life(t, b.start, b.end, .4, .26); if (!l) { hide(e); return ""; }
     var p = E.out(l.p), o = clamp(l.t / .2) * l.q, key = r3(o) + ":" + r3(p);
@@ -640,7 +651,7 @@ function gdCrowd(b) {
       key += r3(a);
     });
     var on = E.out(clamp((l.t - .75) / .25)), pulse = clamp((l.t - .75) / .8);
-    lit.g.setAttribute("fill", on > .5 ? P.hi : "rgba(246,236,214,.82)");
+    lit.g.setAttribute("fill", on > .5 ? P.hi : "rgba(246,236,214,.9)");
     lit.g.style.filter = on > .5 ? "drop-shadow(0 0 " + r3(10 * U) + "px rgba(" + P.rgb + ",.95))" : "none";
     ring.style.opacity = r3(on * (1 - pulse)); ring.setAttribute("r", r3(cell * (.36 + .55 * E.out(pulse))));
     key += ":" + r3(on) + ":" + r3(pulse);
