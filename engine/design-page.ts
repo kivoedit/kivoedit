@@ -16,6 +16,8 @@ import { POSTER_CSS, POSTER_JS } from "./looks/poster-page";
 import { NOTEBOOK_CSS, NOTEBOOK_JS } from "./looks/notebook-page";
 import { GILDED_CSS, GILDED_JS } from "./looks/gilded-page";
 import { VELVET_CSS, VELVET_JS } from "./looks/velvet-page";
+import { GLASS_CSS, GLASS_JS } from "./looks/glass-page";
+import { PULSE_CSS, PULSE_JS } from "./looks/pulse-page";
 
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
@@ -402,6 +404,8 @@ function build(b) {
   if (L === "notebook") return notebook(b);
   if (L === "gilded") return gilded(b);
   if (L === "velvet") return velvet(b);
+  if (L === "pulse") return pulse(b);
+  if (L === "glass") return glass(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -1160,6 +1164,9 @@ window.__init = function (data) {
   G.head = headGeo();
   if (D.part === "set" && D.look === "velvet") return vvSet();
   if (D.part === "set") return buildSet();
+  if (D.look === "glass" && (D.part === "loop" || D.part === "glow")) return glRibbon();
+  if (D.look === "pulse" && D.part === "backdrop") return puBackdrop(root, D.variant, true);
+  if (D.look === "glass" && D.part === "backdrop") return glBackdrop(root, D.variant, true);
   if (D.part === "loop" || D.part === "glow") return buildLoop();
   if (D.part === "shade" && D.look === "gilded") return gdShade();
   if (D.part === "shade") return buildShade();
@@ -1241,6 +1248,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   notebook: ["Poppins", "Instrument Serif"],
   gilded: ["Bebas Neue", "Inter", "Instrument Serif"],
   velvet: ["Poppins", "Inter", "Great Vibes", "Instrument Serif"],
+  pulse: ["Archivo Black", "Poppins", "Instrument Serif"],
+  glass: ["Inter", "Instrument Serif"],
 };
 
 /**
@@ -1263,10 +1272,14 @@ ${POSTER_CSS}
 ${NOTEBOOK_CSS}
 ${GILDED_CSS}
 ${VELVET_CSS}
+${PULSE_CSS}
+${GLASS_CSS}
 </style></head><body><div id="root"></div><script>${JS}
 ${NOTEBOOK_JS}
 ${CHROME_JS}
 ${POSTER_JS}
 ${GILDED_JS}
-${VELVET_JS}</script></body></html>`;
+${VELVET_JS}
+${PULSE_JS}
+${GLASS_JS}</script></body></html>`;
 }

@@ -329,6 +329,21 @@ async function capture(cdp: CDPSession): Promise<Buffer> {
   return Buffer.from(data, "base64");
 }
 
+/**
+ * Two of the page's own frames (half a second at most), so Chrome has painted it as it now is. Captured straight after
+ * a new drawing and a resize, whole 256-px tiles could still be unpainted: see-through squares, held for a whole scene
+ * in a still (about 1 still in 8 before this).
+ */
+function settle(page: Page): Promise<void> {
+  return page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const late = setTimeout(done, 500);
+        requestAnimationFrame(() => requestAnimationFrame(() => (clearTimeout(late), done())));
+      }),
+  );
+}
+
 /* ---------------- writing frames ---------------- */
 
 /** One drawing's output: frames arrive in order, each written as many times as it lasts. */
@@ -437,6 +452,8 @@ async function drawJob(c: Chrome, job: LayerJob): Promise<{ captured: number; y:
       throwIfJobAborted();
       const f = changing[i]!;
       await p.page.evaluate((t) => void (window as unknown as LayerWindow).__frame(t), f / job.fps);
+      // The first picture follows a new drawing on the page, often at a new size.
+      if (i === 0) await settle(p.page);
       await out.write(await capture(p.cdp), (changing[i + 1] ?? frames) - f);
     }
     await out.end();

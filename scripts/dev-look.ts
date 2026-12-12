@@ -51,6 +51,11 @@ export const EVERY_GRAPHIC: Array<Graphic & { looks?: Design[] }> = [
   { type: "callout", start: 65.3, end: 67.9, text: "What's the best advice ever?", variant: "search", looks: ["notebook"] },
   { type: "list", start: 6.6, end: 10.7, text: "Before I touch my phone", items: ["No phone", "Water", "Step outside"], variant: "orb", looks: ["gilded", "velvet"] },
   { type: "hook", start: 65.3, end: 68, text: "The best advice I ever got", variant: "page", looks: ["gilded", "velvet"] },
+  // The variants Pulse and Glass added: a toggle, numbered cards, a button clicked, a search bar typing.
+  { type: "callout", start: 6.5, end: 8.3, text: "Phone off", variant: "toggle", looks: ["pulse", "glass"] },
+  { type: "list", start: 8.4, end: 10.7, text: "First thing", items: ["Water", "Outside"], variant: "stack", looks: ["pulse", "glass"] },
+  { type: "callout", start: 28.9, end: 30.8, text: "Savings first", variant: "click", looks: ["pulse", "glass"] },
+  { type: "callout", start: 65.3, end: 68, text: "the best advice I ever got", variant: "search", looks: ["pulse", "glass"] },
 ];
 
 const FRAMES = [1.2, 5.2, 12.4, 15.4, 18.9, 23.6, 27.6, 33, 37.4, 42.2, 45.4, 50.2, 53.4, 57.4, 71.6, 76.4, 81, 83.8];

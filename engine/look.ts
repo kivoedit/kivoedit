@@ -276,7 +276,8 @@ function loopHead(h: HeadBox): HeadBox {
 export function lookDrawings(plan: DesignData, look: Design, size: { width: number; height: number; fps: number }) {
   const info = DESIGN_INFO[look];
   // Named by the page itself too (and by the renderer): a change to how the look is drawn draws everything again.
-  const v = keyOf({ page: designPage((file) => file, look), renderer: "chrome-1" });
+  // chrome-2: the first capture waits for the page to paint (a still drawn before could have see-through squares).
+  const v = keyOf({ page: designPage((file) => file, look), renderer: "chrome-2" });
   const content = (data: DesignData) => ({ comp: "design" as const, look, data });
   const { width: W, height: H, fps } = size;
   const drawings: LookDrawing[] = [];
