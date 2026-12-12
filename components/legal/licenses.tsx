@@ -14,12 +14,13 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 export function LicensesDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const fonts: Array<[string, string]> = [
-    ["Anton, Archivo Black, Bangers, Bebas Neue, Inter, Noto Sans Devanagari, Poppins, Titan One", "SIL Open Font License 1.1"],
+    ["Anton, Archivo Black, Bangers, Bebas Neue, DM Serif Display, Great Vibes, Instrument Serif, Inter, Noto Sans Devanagari, Poppins, Titan One", "SIL Open Font License 1.1"],
     ["Luckiest Guy, Permanent Marker", "Apache License 2.0"],
   ];
   return (
     <Shell
       title="Open-source notices"
+      updated="13 December 2026"
       intro={<>KivoEdit is built with open-source software. These are the projects whose code or files reach your browser, and the licences they come under.</>}
     >
       <h2>Caption renderer (live preview)</h2>
@@ -73,7 +74,7 @@ export function LicensesDoc({ Shell }: { Shell: LegalShell }) {
 
       <h2>Fonts</h2>
       <p>
-        Caption and interface fonts come from Google Fonts (<a href="https://github.com/google/fonts">github.com/google/fonts</a>). Each font&apos;s copyright notice
+        Caption, look and interface fonts come from Google Fonts (<a href="https://github.com/google/fonts">github.com/google/fonts</a>). Each font&apos;s copyright notice
         and licence ship with it in that repository.
       </p>
       <table>
