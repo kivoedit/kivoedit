@@ -25,13 +25,14 @@ const STOP = new Set(
   (
     "the a an and or but to of in on for with my your i you we is are was this that it how what why when do did be so just at by from all get got me our its it's not no " +
     "everything something nothing anything everyone someone always never really actually very much many more most thing things way ways " +
-    "changes change makes make made gets goes going will can could would should about into over than then there here " +
+    "changes change changed makes make made gets goes going will can could would should about into over than then there here " +
     "whatever whenever wherever however whoever because although though through without within also even ever before " +
     "here's there's that's what's let's who's i'm you're we're they're he's she's " +
     "you'll i'll we'll they'll he'll she'll it'll that'll i've you've we've they've i'd you'd we'd they'd he'd she'd " +
     "don't can't won't isn't aren't wasn't weren't doesn't didn't haven't hasn't hadn't wouldn't couldn't shouldn't ain't " +
     "see saw seen say said says think thought know knew want wanted need go went come came take took give gave put feel felt look first " +
-    "like okay ok yeah um uh so if them they he she his her their these those one"
+    "like okay ok yeah um uh so if them they he she his her their these those one " +
+    "usually literally basically honestly probably definitely totally simply still only every almost already maybe pretty quite"
   ).split(" "),
 );
 /** A spoken word's letters, numbers and money signs, without the punctuation around it. */
@@ -89,12 +90,13 @@ function numberLabel(g: Graphic, value = g.value): string {
 /** When each item is said: the first spoken word matching the item's first strong word, else evenly spread. */
 function itemTimes(items: string[], g: Graphic, spoken: Word[]): Array<{ text: string; at: number }> {
   const step = Math.min(0.7, Math.max(0.3, (g.end - g.start - 0.8) / Math.max(1, items.length)));
-  let after = g.start + 0.25;
+  // A word said just before the graphic starts (the start of its line) still counts: that card lands at once.
+  let after = g.start - 0.15;
   return items.map((text, i) => {
     const first = words(text).find((w) => clean(w).length >= 3 && !isStop(w));
     const key = first ? clean(first) : undefined;
     const hit = key ? spoken.find((w) => w.start >= after - 0.05 && w.start <= g.end + 0.5 && clean(w.text).startsWith(key.slice(0, 5))) : undefined;
-    const at = hit ? hit.start : Math.max(after, g.start + 0.35 + i * step);
+    const at = hit ? Math.max(hit.start, g.start + 0.15) : Math.max(after, g.start + 0.35 + i * step);
     after = at + 0.28;
     return { text, at };
   });
@@ -262,10 +264,11 @@ export function pageRows(edl: EDL): Rows {
 
 /**
  * A spread's geometry, in fractions of the frame, within `rows`. `big`: the larger card, for an edit without the
- * look's type (captions off). Square and wide frames have no room above or below the card: their layouts are all
- * side by side (the layout it says is the one it took).
+ * look's type (captions off). `roomy`: a spread with a tall graphic, which takes all the room the card leaves. Square
+ * and wide frames have no room above or below the card: their layouts are all side by side (the layout it says is the
+ * one it took).
  */
-export function layoutOf(layout: Layout, flip: boolean, W: number, H: number, big: boolean, rows: Rows = { top: 0.115, bottom: 0.81 }): Pick<NotebookPage, "layout" | "card" | "area" | "side"> {
+export function layoutOf(layout: Layout, flip: boolean, W: number, H: number, big: boolean, rows: Rows = { top: 0.115, bottom: 0.81 }, roomy = false): Pick<NotebookPage, "layout" | "card" | "area" | "side"> {
   const pose = (cx: number, cy: number, w: number, h: number, a: number): CardPose => ({ x: r4(cx / W), y: r4(cy / H), w: r4(w / W), h: r4(h / H), a });
   const box = (x: number, y: number, w: number, h: number): Box => ({ x: r4(x / W), y: r4(y / H), w: r4(Math.max(1, w) / W), h: r4(Math.max(1, h) / H) });
   const T = rows.top * H;
@@ -292,9 +295,12 @@ export function layoutOf(layout: Layout, flip: boolean, W: number, H: number, bi
       }
       case "top":
       case "bottom": {
-        // The card centred above or below the type, its tilt one way or the other; a label sits on its lower part.
+        // The card centred above or below the type, its tilt one way or the other; a label sits on its lower part. The
+        // card and a usual block of type (a sixth of the frame) sit together in the middle of the rows; a tall graphic
+        // gets the room, the card by the edge.
         const top = layout === "top";
-        const cy = top ? T + h / 2 : B - 0.02 * H - h / 2;
+        const off = roomy ? 0.02 * H : Math.max(0.02 * H, (R - h - 0.035 * H - H / 6) / 2);
+        const cy = top ? T + (roomy ? 0 : off) + h / 2 : B - off - h / 2;
         const card = pose(W / 2, cy, w, h, flip ? -2.5 : 2.5);
         const side = box(W / 2 - w / 2, cy + h / 2 - 0.1 * H, w, 0.085 * H);
         if (top) {
@@ -344,7 +350,12 @@ export interface Spread {
   end: number;
   layout: Layout;
   flip: boolean;
+  /** It holds a graphic that needs height too (a stack, a comparison, a chart, a crowd): the card keeps to the edge. */
+  tall?: boolean;
 }
+
+/** The graphics that need the page's height as well as its width. */
+const TALL = new Set<Beat["kind"]>(["list", "versus", "chart", "crowd"]);
 
 /**
  * The page's layouts over the edit (pure, from the beats' kinds and times, so the drawings and FFmpeg's card agree):
@@ -430,7 +441,8 @@ export function notebookSpreads(edl: Pick<EDL, "duration" | "words">, beats: Bea
       if (layout === "right" || layout === "left") layout = layout === "right" ? "left" : "right";
       else flip = !flip;
     }
-    out.push({ start: s.start, end: s.end, layout, flip });
+    const tall = layout !== "page" && beats.some((b) => TALL.has(b.kind) && b.start >= s.start - 0.01 && b.start < s.end);
+    out.push({ start: s.start, end: s.end, layout, flip, ...(tall ? { tall } : {}) });
     if (layout !== "page") prev = { layout, flip };
   }
   return out;
@@ -444,7 +456,7 @@ function onPages(edl: EDL, beats: Beat[]): Beat[] {
   const at = (t: number) => spreads.find((s) => t >= s.start - 0.01 && t < s.end) ?? spreads[spreads.length - 1]!;
   return beats.flatMap((b) => {
     const s = at(b.start + 0.01);
-    const page: NotebookPage = layoutOf(s.layout, s.flip, edl.width, edl.height, big, rows);
+    const page: NotebookPage = layoutOf(s.layout, s.flip, edl.width, edl.height, big, rows, s.tall);
     if (b.kind === "chip") {
       // A label points at the card: it ends where the card moves on, and isn't drawn without one.
       if (!page.card) return [];
@@ -475,6 +487,22 @@ function sequence(beats: Beat[]): Beat[] {
     out.push({ ...b });
   }
   return out.filter((b) => b.end - b.start >= 0.6);
+}
+
+/** A title's word to circle: a figure in it, else its longest strong word (the later one on a tie: the payoff). */
+function titleKey(ws: string[]): number {
+  const figure = ws.findIndex((w) => /\d/.test(w));
+  if (figure >= 0) return figure;
+  let best = -1;
+  let size = 0;
+  ws.forEach((w, i) => {
+    const n = clean(w).length;
+    if (!isStop(w) && n >= size) {
+      best = i;
+      size = n;
+    }
+  });
+  return Math.max(0, best);
 }
 
 /**
@@ -530,7 +558,7 @@ export function notebookBeats(edl: EDL): Beat[] {
       case "title": {
         const ws = titleWords(text, spoken, start, end);
         if (!ws.length) break;
-        const k = Math.max(0, ws.findIndex((w) => clean(w.text) === clean(keyWord(text))));
+        const k = titleKey(ws.map((w) => w.text));
         const s = Math.max(0, Math.min(start, ws[0]!.at - 0.08));
         front("title", { text, items: ws.map((w, i) => (i === k ? { ...w, key: true } : w)), value: "circle", start: s, end: Math.min(D, Math.max(end, (ws[ws.length - 1]?.at ?? s) + 0.9, s + 1.6), s + 3.4) });
         break;
@@ -561,13 +589,18 @@ export function notebookBeats(edl: EDL): Beat[] {
         break;
       }
       case "stack": {
+        // Up a moment before its first card lands (its heading a little longer), not seconds of an empty page.
         const its = itemTimes(items, g, spoken);
-        front("list", { text: g.type === "list" ? label : "", items: its, start, end: Math.min(D, Math.max(end, (its[its.length - 1]?.at ?? start) + 1.2)) });
+        const text = g.type === "list" ? label : "";
+        const s = Math.max(start, (its[0]?.at ?? start) - (text ? 1 : 0.4));
+        front("list", { text, items: its, start: s, end: Math.min(D, Math.max(end, (its[its.length - 1]?.at ?? s) + 1.2)) });
         break;
       }
       case "versus": {
         const its = itemTimes(items.slice(0, 2), g, spoken);
-        front("versus", { text: g.type === "list" ? label : "", items: its, start, end: Math.min(D, Math.max(end, (its[1]?.at ?? start) + 1.3)) });
+        const text = g.type === "list" ? label : "";
+        const s = Math.max(start, (its[0]?.at ?? start) - (text ? 1 : 0.4));
+        front("versus", { text, items: its, start: s, end: Math.min(D, Math.max(end, (its[1]?.at ?? s) + 1.3)) });
         break;
       }
       case "crowd":
@@ -745,7 +778,7 @@ export function notebookCards(edl: EDL, beats: Beat[], head: HeadBox, heads: Hea
   const D = edl.duration;
   const big = !beats.some((b) => b.kind === "say");
   const rows = pageRows(edl);
-  const spreads = notebookSpreads(edl, beats).map((s) => ({ ...s, card: layoutOf(s.layout, s.flip, W, H, big, rows).card }));
+  const spreads = notebookSpreads(edl, beats).map((s) => ({ ...s, card: layoutOf(s.layout, s.flip, W, H, big, rows, s.tall).card }));
   const first = spreads.find((s) => s.card);
   if (!first) return null;
   const size = first.card!;

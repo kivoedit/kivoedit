@@ -91,16 +91,17 @@ function nbArrow(svg, x0, y0, x1, y1, bow, color, width) {
   var head = nbStroke(svg, "M" + r3(x1 + Math.cos(a + 2.6) * hl) + " " + r3(y1 + Math.sin(a + 2.6) * hl) + " L" + r3(x1) + " " + r3(y1) + " L" + r3(x1 + Math.cos(a - 2.5) * hl) + " " + r3(y1 + Math.sin(a - 2.5) * hl), color, width);
   return function (d) { nbDraw(line, d / .78); nbDraw(head, (d - .78) / .22); };
 }
-/* Where the speaker's face is on the page: the head over the beat (D.head, in the frame), through the window of the
-   frame the card shows (page.crop), turned with the card. Null when the card doesn't show it. */
-function nbFace(P) {
-  var c = P.card, cr = P.crop, h = D.head; if (!c || !cr || !h) return null;
-  var W = D.W, H = D.H, fw = h.w * W * .78, fh = fw * 1.3;
+/* Where the speaker's face is on the page: the head while the beat is up (b.head, else D.head, in the frame), through
+   the window of the frame the card shows (page.crop), turned with the card. Null when the card doesn't show it. The
+   face's middle is most of a head's width under the head's top (the hair or headscarf's). */
+function nbFace(P, b) {
+  var c = P.card, cr = P.crop, h = (b && b.head) || D.head; if (!c || !cr || !h) return null;
+  var W = D.W, H = D.H, hw = h.w * W;
   var top = (h.top !== undefined && h.top !== null ? h.top : h.y - h.w * W * .62 / H) * H;
-  var u = (h.x * W - cr.x * W) / (cr.w * W), v = (top + fh * .6 - cr.y * H) / (cr.h * H);
-  if (u < .1 || u > .9 || v < .08 || v > .85) return null;
+  var u = (h.x * W - cr.x * W) / (cr.w * W), v = (top + hw * .86 - cr.y * H) / (cr.h * H);
+  if (u < .1 || u > .9 || v < .1 || v > .82) return null;
   var cw = c.w * W, ch = c.h * H, s = cw / (cr.w * W), a = c.a * Math.PI / 180, lx = (u - .5) * cw, ly = (v - .5) * ch;
-  return { x: c.x * W + lx * Math.cos(a) - ly * Math.sin(a), y: c.y * H + lx * Math.sin(a) + ly * Math.cos(a), rx: Math.min(cw * .4, fw * s * .74), ry: Math.min(ch * .36, fh * s * .56) };
+  return { x: c.x * W + lx * Math.cos(a) - ly * Math.sin(a), y: c.y * H + lx * Math.sin(a) + ly * Math.cos(a), rx: Math.min(cw * .4, hw * s * .44), ry: Math.min(ch * .36, hw * s * .58) };
 }
 
 function notebook(b) {
@@ -148,6 +149,12 @@ function nbFit(box, big, kick, A, maxPx, minPx, lines) {
   for (var k = 0; k < 14; k++) { var mid = (lo + hi) / 2; if (ok(mid)) lo = mid; else hi = mid; }
   ok(lo); return lo;
 }
+/* Moves a left-aligned block of type so it sits in the middle of the room's width (its lines stay left-aligned). */
+function nbCentre(box, A) {
+  var o = box.getBoundingClientRect(), right = 0, ws = box.querySelectorAll(".nb-w");
+  for (var i = 0; i < ws.length; i++) right = Math.max(right, ws[i].getBoundingClientRect().right - o.left);
+  if (right > 0 && right < A.w) box.style.left = r3(A.x + (A.w - right) / 2) + "px";
+}
 /* A word's box inside an element (offset from it, unaffected by transforms). */
 function nbRect(w, e) { var r = w.getBoundingClientRect(), o = e.getBoundingClientRect(); return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }; }
 /* A heading over a graphic: grey, like the words that lead into a line. */
@@ -174,7 +181,7 @@ function nbType(b) {
     var o = { e: w, at: it.at };
     ws.push(o); if (isKey) keyW = o;
   });
-  var px = nbFit(box, big, kick, A, D.W * (side ? .11 : b.kind === "title" ? .13 : .11), D.W * .045, side ? 5 : 3);
+  var px = nbFit(box, big, kick, A, D.W * (side ? .11 : b.kind === "title" ? .13 : .125), D.W * .045, side ? 5 : 3);
   var bh = box.getBoundingClientRect().height;
   var top = nbPlace(box, P, A, bh, 0);
   // The key word's mark, drawn once it's in.
@@ -192,7 +199,7 @@ function nbType(b) {
         var s = nbStroke(ink, nbUnder(x0 + px * .02, x0 + r.w - px * .02, y0 + r.h * .93, b.id + 1), NB_TERRA, Math.max(3, px * .055));
         drawMark = function (d) { nbDraw(s, d); };
       } else {
-        var lp = nbStroke(ink, nbRing(x0 + r.w / 2, y0 + r.h * .52, r.w / 2 + px * .2, r.h * .5 + px * .06, b.id + 3), NB_INK, Math.max(3, px * .042));
+        var lp = nbStroke(ink, nbRing(x0 + r.w / 2, y0 + r.h * .52, r.w / 2 + px * .1, r.h * .46 + px * .04, b.id + 3), NB_INK, Math.max(3, px * .042));
         drawMark = function (d) { nbDraw(lp, d); };
       }
       hide(ink);
@@ -225,8 +232,8 @@ function nbWord(b) {
   var box = el("div", "nb-type"); box.style.left = r3(A.x) + "px"; box.style.width = r3(A.w) + "px"; box.style.textAlign = mid ? "center" : "left";
   var big = el("div", "nb-big", box), parts = String(b.text).split(/\s+/).filter(Boolean), ws = [];
   parts.forEach(function (p, i) { if (i) big.appendChild(document.createTextNode(" ")); var w = el("span", "nb-w", big); w.textContent = p; ws.push(w); });
-  var px = nbFit(box, big, null, A, D.W * .24, D.W * .07, 2);
-  var bh = box.getBoundingClientRect().height, top = nbPlace(box, P, A, bh, .3);
+  var px = nbFit(box, big, null, { x: A.x, y: A.y, w: A.w * .84, h: A.h }, D.W * .24, D.W * .07, 2);
+  var bh = box.getBoundingClientRect().height, top = nbPlace(box, P, A, bh, .4);
   var last = ws[ws.length - 1], r = nbRect(last, big), f = nbRect(ws[0], big);
   var hl = el("div", "nb-hlr", big);
   hl.style.left = r3(r.x - px * .06) + "px"; hl.style.top = r3(r.y + r.h * .38) + "px"; hl.style.width = r3(r.w + px * .14) + "px"; hl.style.height = r3(r.h * .5) + "px";
@@ -273,7 +280,7 @@ function nbLabel(b) {
   else y = S.y + Math.max(0, Math.min(S.h - r.height, D.H * .035));
   e.style.left = r3(x) + "px"; e.style.top = r3(y) + "px";
   var rot = (rnd(b.id + 7) - .5) * 4;
-  var face = nbFace(P), ink = nbInk(), loop = null, arrow = null;
+  var face = nbFace(P, b), ink = nbInk(), loop = null, arrow = null;
   var tx0 = x + r.width / 2, ty0 = y + r.height / 2;
   var aim = face || (c ? { x: c.x, y: c.y - c.h * .15, rx: c.w * .28, ry: c.h * .22 } : null);
   if (face) loop = nbStroke(ink, nbLoop(face.x, face.y, face.rx, face.ry, b.id + 11), NB_TERRA, Math.max(3, 7 * U));
@@ -283,7 +290,7 @@ function nbLabel(b) {
     var ex = Math.abs(dx) * r.height > Math.abs(dy) * r.width ? r.width / 2 / Math.abs(dx) : r.height / 2 / Math.abs(dy);
     var sx = tx0 + dx * Math.min(1, ex) + dx / d * 12 * U, sy = ty0 + dy * Math.min(1, ex) + dy / d * 12 * U;
     var k = 1 - (Math.max(aim.rx, aim.ry) * 1.06 + 12 * U) / d;
-    if (k * d - Math.hypot(sx - tx0, sy - ty0) > 40 * U) arrow = nbArrow(ink, sx, sy, tx0 + dx * k, ty0 + dy * k, (dx > 0 ? -1 : 1) * .2, NB_INK, Math.max(3, 6 * U));
+    if (k * d - Math.hypot(sx - tx0, sy - ty0) > 80 * U) arrow = nbArrow(ink, sx, sy, tx0 + dx * k, ty0 + dy * k, (dx > 0 ? -1 : 1) * .2, NB_INK, Math.max(3, 6 * U));
   }
   hide(ink);
   return function (t) {
@@ -380,11 +387,10 @@ function nbChart(b) {
   var line = nbStroke(ink, d, NB_TERRA, Math.max(4, 8 * U));
   var dots = pts.map(function (p, i) { return svgEl("circle", { cx: r3(p[0]), cy: r3(p[1]), r: r3((i === n - 1 ? 13 : 7) * U), fill: i === n - 1 ? NB_TERRA : "#FFFDF8", stroke: NB_TERRA, "stroke-width": r3(4 * U) }, ink); });
   var val = el("div", "nb-cnt"), vs = el("span", "", val); vs.textContent = b.value;
-  fit(val, pw * .45, D.W * .14, D.W * .06, vs);
+  fit(val, pw * .5, Math.min(D.W * .17, ph * .42), D.W * .06, vs);
   vs.style.display = "inline-block"; vs.style.minWidth = r3(vs.getBoundingClientRect().width) + "px";
-  var vr = val.getBoundingClientRect(), end = pts[n - 1];
-  var vy = end[1] - vr.height - 16 * U; if (vy < A.y - D.H * .01) vy = end[1] + 18 * U;
-  val.style.left = r3(clamp(end[0] - vr.width * .55, x0, x0 + pw - vr.width)) + "px"; val.style.top = r3(vy) + "px";
+  var vr = val.getBoundingClientRect();
+  val.style.left = r3(down ? x0 + pw - vr.width - pw * .04 : x0 + pw * .07) + "px"; val.style.top = r3(y0 - vr.height * .06) + "px";
   var count = counter(vs, b, 1.1);
   hide(ink); hide(val); if (lab) hide(lab);
   return function (t) {
@@ -509,9 +515,9 @@ function nbCrowd(b) {
 function nbFull(b) {
   var P = nbPage(b), A = nbPx(P.area);
   if (b.value) {
-    var e = el("div", "nb-num"); e.style.left = r3(A.x) + "px"; e.style.width = r3(A.w) + "px";
-    var kl = b.kicker ? el("div", "nb-label", e) : null; if (kl) { kl.textContent = b.kicker; kl.style.fontSize = r3(D.W * .06) + "px"; kl.style.whiteSpace = "normal"; }
+    var e = el("div", "nb-num"); e.style.left = r3(A.x) + "px"; e.style.width = r3(A.w) + "px"; e.style.alignItems = "center"; e.style.textAlign = "center";
     var v = el("div", "v", e), vs = el("span", "", v); vs.textContent = b.value;
+    var kl = b.kicker ? el("div", "nb-label", e) : null; if (kl) { kl.textContent = b.kicker; kl.style.fontSize = r3(D.W * .07) + "px"; kl.style.whiteSpace = "normal"; kl.style.color = "#17140F"; kl.style.fontWeight = "800"; kl.style.marginTop = ".1em"; }
     var px = fit(v, A.w * .9, D.W * .5, D.W * .14, vs);
     vs.style.display = "inline-block"; vs.style.minWidth = r3(vs.getBoundingClientRect().width) + "px";
     var top = nbPlace(e, P, A, e.getBoundingClientRect().height);
@@ -533,10 +539,12 @@ function nbFull(b) {
   add(big, b.text, .11);
   var lastBig = ws[ws.length - 1], hlAt = at + .02;
   if (tail) { at += .2; tail.style.display = "block"; tail.style.lineHeight = "1.05"; tail.style.marginTop = ".12em"; add(tail, b.tail, .07); }
-  var px = nbFit(box, big, kick, A, D.W * .17, D.W * .07, 3);
+  var short = String(b.text).split(/\s+/).length <= 2;
+  var px = nbFit(box, big, kick, A, D.W * (short ? .23 : .17), D.W * .07, 3);
   if (tail) tail.style.fontSize = r3(Math.max(D.W * .05, px * .62)) + "px";
   while (box.getBoundingClientRect().height > A.h && px > D.W * .06) { px *= .92; big.style.fontSize = r3(px) + "px"; if (tail) tail.style.fontSize = r3(Math.max(D.W * .045, px * .62)) + "px"; }
   nbPlace(box, P, A, box.getBoundingClientRect().height);
+  nbCentre(box, A);
   var r = nbRect(lastBig.e, big), hl = el("div", "nb-hlr", big);
   hl.style.left = r3(r.x - px * .06) + "px"; hl.style.top = r3(r.y + r.h * .4) + "px"; hl.style.width = r3(r.w + px * .14) + "px"; hl.style.height = r3(r.h * .48) + "px";
   return function (t) {
@@ -560,10 +568,11 @@ function nbEnd(b) {
     var w = el("span", "nb-w" + (isKey ? " nb-acc" : ""), big); w.textContent = p;
     var o = { e: w, at: .05 + i * .1 }; ws.push(o); if (isKey) keyW = o;
   });
-  var px = nbFit(box, big, null, A, D.W * .15, D.W * .07, 3);
+  var px = nbFit(box, big, null, A, D.W * .17, D.W * .07, 3);
   var top = nbPlace(box, P, A, box.getBoundingClientRect().height), bh = box.getBoundingClientRect().height;
-  var ink = nbInk(), under = null;
-  if (keyW) { var r = nbRect(keyW.e, box); under = nbStroke(ink, nbUnder(A.x + r.x, A.x + r.x + r.w, top + r.y + r.h * .93, b.id), NB_TERRA, Math.max(3, px * .055)); }
+  nbCentre(box, A);
+  var bx = parseFloat(box.style.left), ink = nbInk(), under = null;
+  if (keyW) { var r = nbRect(keyW.e, box); under = nbStroke(ink, nbUnder(bx + r.x, bx + r.x + r.w, top + r.y + r.h * .93, b.id), NB_TERRA, Math.max(3, px * .055)); }
   var sx = A.x + A.w * .5, sy = top + bh + D.H * .03, ex = D.W * .8, ey = Math.min(D.H * .82, sy + D.H * .13);
   var arrow = nbArrow(ink, sx, sy, ex, ey, .28, NB_INK, Math.max(3, 6 * U));
   hide(ink);
@@ -588,10 +597,19 @@ function nbSet() {
   else g.style.backgroundImage = "radial-gradient(circle,rgba(120,105,85,.26) " + r3(Math.max(1, 1.7 * U)) + "px,transparent " + r3(Math.max(1.4, 2.4 * U)) + "px)";
   g.style.backgroundSize = s + "px " + s + "px";
   g.style.backgroundPosition = r3(D.W / 2 % Number(s)) + "px " + r3(D.H * .1 % Number(s)) + "px";
-  var svg = svgEl("svg", { width: D.W, height: D.H, "class": "nb-fib" }); root.appendChild(svg);
-  var f = svgEl("filter", { id: "nbfib", x: "0", y: "0", width: "100%", height: "100%" }, svg);
-  svgEl("feTurbulence", { type: "fractalNoise", baseFrequency: r3(.8 / Math.max(.5, U)), numOctaves: "2", seed: String(3 + v), stitchTiles: "stitch" }, f);
-  svgEl("feColorMatrix", { type: "matrix", values: "0 0 0 0 .45  0 0 0 0 .38  0 0 0 0 .3  0 0 0 -1.15 .62" }, f);
-  svgEl("rect", { x: 0, y: 0, width: D.W, height: D.H, filter: "url(#nbfib)", opacity: ".55" }, svg);
+  // Fibres and specks in the paper, drawn once on a canvas: a noise filter over the whole page is slow to paint, and a
+  // page still being painted when it's captured comes out with holes.
+  var cv = el("canvas", "nb-fib"), k = 97 + 31 * v, n = Math.round(D.W * D.H / 2600);
+  cv.width = D.W; cv.height = D.H;
+  var c = cv.getContext("2d"); c.lineCap = "round";
+  for (var i = 0; i < n; i++) {
+    var x = rnd(k + i * 4.1) * D.W, y = rnd(k + i * 7.3 + 1) * D.H, a = rnd(k + i * 2.9 + 2) * Math.PI, l = (3 + rnd(k + i * 5.7 + 3) * 11) * U;
+    c.strokeStyle = "rgba(105,88,66," + r3(.035 + rnd(k + i * 3.3 + 4) * .06) + ")"; c.lineWidth = r3((.6 + rnd(k + i * 1.7 + 5) * .7) * U);
+    c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + Math.cos(a + .5) * l * .5, y + Math.sin(a + .5) * l * .5, x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
+  }
+  for (var j = 0; j < n / 2; j++) {
+    c.fillStyle = "rgba(95,80,60," + r3(.04 + rnd(k + j * 6.1 + 6) * .08) + ")";
+    c.beginPath(); c.arc(rnd(k + j * 8.3 + 7) * D.W, rnd(k + j * 9.7 + 8) * D.H, (.5 + rnd(k + j * 4.9 + 9) * .8) * U, 0, 6.2832); c.fill();
+  }
 }
 `;
