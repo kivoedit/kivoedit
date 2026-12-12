@@ -1872,46 +1872,120 @@ await test("skills.headline-examples", () => {
   return `${EXAMPLES.length} examples, ${out.join("+")} giant words as the look draws them`;
 });
 
-// Chrome's example edit (in its style skill) says what each graphic it adds draws, and where the look adds a chrome word
-// of its own. The look must draw exactly that; and its captions follow the caption switch.
-await test("skills.chrome-example", () => {
-  const lines: Array<[number, number, string]> = [
-    [0, 2.2, "You're losing money every single month."], [2.35, 4, "Not on rent. On subscriptions."], [4.15, 6.8, "The average person pays for twelve of them."],
-    [6.95, 8.9, "And forgets about half."], [9.05, 12.5, "Most people never check their statements."], [12.65, 18, "Here's what I do. First, list them. Then cancel two. Then set a reminder."],
-    [18.15, 21.5, "Last year that saved me four hundred dollars."], [21.65, 24.5, "That's a flight. For free."], [24.65, 29, "Follow for one money fix a day."],
+// Chrome's example edits (one in its style skill, five in chrome-examples) say what each graphic they add draws, and
+// where the look adds a chrome word of its own. The look must draw exactly that, in that order; and its captions follow
+// the caption switch.
+await test("skills.chrome-examples", () => {
+  type Example = { lines: Array<[number, number, string]>; graphics: Graphic[]; captions?: boolean };
+  const g = (type: Graphic["type"], text: string, start: number, end: number, more: Partial<Graphic> = {}) => ({ type, text, start, end, ...more }) as Graphic;
+  const examples: Array<[string, string, Example]> = [
+    ["chrome", "## 5.", {
+      lines: [
+        [0, 2.2, "You're losing money every single month."], [2.35, 4, "Not on rent. On subscriptions."], [4.15, 6.8, "The average person pays for twelve of them."],
+        [6.95, 8.9, "And forgets about half."], [9.05, 12.5, "Most people never check their statements."], [12.65, 18, "Here's what I do. First, list them. Then cancel two. Then set a reminder."],
+        [18.15, 21.5, "Last year that saved me four hundred dollars."], [21.65, 24.5, "That's a flight. For free."], [24.65, 29, "Follow for one money fix a day."],
+      ],
+      graphics: [
+        g("hook", "Losing money every month", 0, 2.2), g("emphasis", "subscriptions", 2.6, 4), g("number", "subscriptions", 4.6, 6.8, { value: "12" }),
+        g("emphasis", "Forgets about half", 6.8, 8.8, { variant: "scene" }), g("callout", "Never check statements", 9.4, 12.4, { variant: "crowd" }),
+        g("list", "My system", 12.8, 18, { items: ["List them", "Cancel two", "Set a reminder"] }), g("number", "saved last year", 18.4, 21.5, { value: "$400", variant: "chart" }),
+        g("emphasis", "flight", 21.8, 23.4), g("cta", "Follow for daily money fixes", 26.6, 29),
+      ],
+    }],
+    ["chrome-examples", "## 1.", {
+      lines: [
+        [0, 2.3, "I fall asleep in ten minutes every night."], [2.45, 4.4, "It took me years to figure out why."], [4.55, 7, "Most people scroll in bed until their eyes hurt."],
+        [7.15, 9.5, "Here's my routine. Phone out of the room."], [9.65, 11.9, "Lights down an hour before bed."], [12.05, 14.4, "Then write tomorrow's list on paper."],
+        [14.55, 17, "So your brain stops replaying it at midnight."], [17.15, 19.9, "My sleep score went from sixty to eighty-five."], [20.05, 21.6, "In three weeks."],
+        [21.75, 24.6, "Save this and try it tonight."],
+      ],
+      graphics: [
+        g("hook", "10 minutes", 0, 2.3), g("callout", "Most people scroll in bed", 4.8, 7, { variant: "crowd" }),
+        g("list", "My routine", 7.3, 14.4, { items: ["Phone out", "Lights down", "Write the list"] }), g("emphasis", "Your brain stops replaying", 14.6, 16.9, { variant: "scene" }),
+        g("number", "sleep score", 17.3, 19.9, { value: "85", variant: "chart" }), g("emphasis", "three weeks", 20.1, 21.6), g("cta", "Save this for tonight", 22.2, 24.6),
+      ],
+    }],
+    ["chrome-examples", "## 2.", {
+      lines: [
+        [0, 2.2, "My first video got twelve views."], [2.35, 4.3, "Three of them were my mom."], [4.45, 7, "I posted every day for four months."],
+        [7.15, 9.3, "Still under a hundred followers."], [9.45, 10.9, "I was ready to quit."], [11.05, 13.7, "Then I changed one thing. The first second."],
+        [13.85, 16.5, "I started every video with the ending."], [16.65, 19.3, "The next one did two hundred thousand views."], [19.45, 22.1, "I went from ninety followers to eleven thousand."],
+        [22.25, 23.9, "In one month."], [24.05, 27.3, "Follow if you're still at twelve views."],
+      ],
+      graphics: [
+        g("hook", "12 views", 0, 2.2), g("callout", "Three were my mom", 2.6, 4.3), g("number", "months, every day", 4.9, 7, { value: "4" }), g("emphasis", "quit", 9.9, 10.9),
+        g("emphasis", "one thing", 11.7, 13.7), g("callout", "Start with the ending", 14, 16.5), g("number", "views", 16.7, 19.1, { value: "200K", variant: "scene" }),
+        g("number", "followers", 19.6, 22.1, { value: "11K", variant: "chart" }), g("emphasis", "one month", 22.3, 23.9), g("cta", "Follow if you're still at 12 views", 24.9, 27.3),
+      ],
+    }],
+    ["chrome-examples", "## 3.", {
+      lines: [
+        [0, 2.4, "Posting every day is killing your channel."], [2.55, 4.5, "I know, everyone says the opposite."], [4.65, 7.2, "I posted daily for a year. My views fell forty percent."],
+        [7.35, 9.6, "Because every video was rushed."], [9.75, 12.3, "So I went to two videos a week."], [12.45, 15, "Each one got three days of work."],
+        [15.15, 17.8, "Views tripled in two months."], [17.95, 20.6, "Quality beats quantity. Every time."], [20.75, 23.8, "Comment two and I'll send you my schedule."],
+      ],
+      graphics: [
+        g("hook", "Posting every day", 0, 2.4), g("callout", "Everyone says the opposite", 2.7, 4.5, { variant: "crowd" }), g("number", "views", 5.9, 7.9, { value: "-40%", variant: "scene" }),
+        g("emphasis", "rushed", 8.4, 9.8), g("number", "videos a week", 10, 12.3, { value: "2" }), g("number", "views", 15.3, 17.8, { value: "3x", variant: "chart" }),
+        g("emphasis", "quality", 18, 19.6), g("cta", "Comment two for my schedule", 21.3, 23.8),
+      ],
+    }],
+    ["chrome-examples", "## 4.", {
+      captions: false,
+      lines: [
+        [0, 2.3, "I color graded a thousand videos last year."], [2.45, 4.6, "So I turned my looks into twelve presets."], [4.75, 7.2, "Drop one on your clip and you're done."],
+        [7.35, 10, "Import the pack, pick a look, export."], [10.15, 12.6, "It works on your phone and your laptop."], [12.75, 15.2, "Over two thousand editors use it already."],
+        [15.35, 17.9, "It's nineteen dollars. Once."], [18.05, 21.6, "Link in bio. Grab it before Friday."],
+      ],
+      graphics: [
+        g("hook", "1,000 videos", 0, 2.3), g("number", "presets", 2.8, 4.6, { value: "12" }), g("emphasis", "One drop. Done", 4.8, 7, { variant: "scene" }),
+        g("list", "How it works", 7.4, 10, { items: ["Import", "Pick a look", "Export"] }), g("callout", "Phone and laptop", 10.3, 12.6),
+        g("callout", "editors use it", 12.9, 15.2, { variant: "crowd", value: "2,000" }), g("number", "once", 15.6, 17.9, { value: "$19" }), g("cta", "Link in bio", 19.1, 21.6),
+      ],
+    }],
+    ["chrome-examples", "## 5.", {
+      lines: [
+        [0, 2.3, "Rent eats half your paycheck now."], [2.45, 4.9, "In 2010, it was about a third."], [5.05, 7.6, "Rents went up sixty percent since then."],
+        [7.75, 10.2, "Wages went up twenty-five percent."], [10.35, 12.8, "One in three renters spends half on rent."], [12.95, 15.6, "Here's how to fight back. Negotiate at renewal."],
+        [15.75, 18.2, "Ask for a longer lease."], [18.35, 20.8, "Or split it with a roommate."], [20.95, 23.3, "That alone saves most people six thousand a year."], [23.45, 26.2, "Follow for more money math."],
+      ],
+      graphics: [
+        g("hook", "Half your paycheck", 0, 2.3), g("number", "rent since 2010", 5.2, 7.6, { value: "60%", variant: "chart" }), g("emphasis", "wages", 7.8, 9.4),
+        g("number", "wages", 7.9, 10.2, { value: "25%", variant: "chart" }), g("callout", "renters", 10.5, 12.8, { variant: "crowd", value: "1 in 3" }),
+        g("list", "Fight back", 13.6, 20.8, { items: ["Negotiate", "Longer lease", "Roommate"] }), g("number", "a year", 21.4, 23.3, { value: "$6,000", variant: "scene" }),
+        g("cta", "Follow for money math", 23.9, 26.2, { variant: "chip" }),
+      ],
+    }],
   ];
-  const graphics = [
-    { type: "hook", text: "Losing money every month", start: 0, end: 2.2 },
-    { type: "emphasis", text: "subscriptions", start: 2.6, end: 4 },
-    { type: "number", value: "12", text: "subscriptions", start: 4.6, end: 6.8 },
-    { type: "emphasis", text: "Forgets about half", variant: "scene", start: 6.8, end: 8.8 },
-    { type: "callout", text: "Never check statements", variant: "crowd", start: 9.4, end: 12.4 },
-    { type: "list", text: "My system", items: ["List them", "Cancel two", "Set a reminder"], start: 12.8, end: 18 },
-    { type: "number", value: "$400", text: "saved last year", variant: "chart", start: 18.4, end: 21.5 },
-    { type: "emphasis", text: "flight", start: 21.8, end: 23.4 },
-    { type: "cta", text: "Follow for daily money fixes", start: 26.6, end: 29 },
-  ] as Graphic[];
-  const words = lines.flatMap(([a, b, text]) => {
-    const said = text.split(" ");
-    const step = (b - a) / said.length;
-    return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
-  });
-  const talk = (captions: boolean) => ({ ...lookTalk(1080, 1920), duration: 29.3, words, graphics, captions: { enabled: captions, style: "classic", position: "bottom" } }) as EDL;
-  const beats = designBeats(talk(true), "chrome");
-  const drawn = beats.filter((b) => b.kind !== "say").map((b) => (b.kind === "big" ? `chrome word ${b.text}` : b.kind));
-  // The example's "Draws" column: "chrome word LOSING, …" or a kind ("chip", "scene").
-  const part = (findSkill("chrome")?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith("## 5.")) ?? "";
-  const said = part.split("\n").flatMap((l) => {
-    const cells = l.split("|").map((c) => c.trim());
-    if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!)) return [];
-    const m = /^(chrome word [A-Z0-9$%,.' ]+?|chip|scene|crowd|steps|chart)(?=$|[,:])/.exec(cells[4]!);
-    return [m ? m[1]!.trim() : `? ${cells[4]}`];
-  });
-  assert(said.length >= 8 && drawn.join(" | ") === said.join(" | "), `the look draws ${drawn.join(" | ")}; the example says ${said.join(" | ")}`);
-  const says = beats.filter((b) => b.kind === "say").length;
-  const off = designBeats(talk(false), "chrome").filter((b) => b.kind === "say").length;
+  const talk = (x: Example, captions = x.captions ?? true) => {
+    const words = x.lines.flatMap(([a, b, text]) => {
+      const said = text.split(" ");
+      const step = (b - a) / said.length;
+      return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+    });
+    const duration = Math.max(...x.lines.map((l) => l[1])) + 0.3;
+    return { ...lookTalk(1080, 1920), duration, words, graphics: x.graphics, captions: { enabled: captions, style: "classic", position: "bottom" } } as EDL;
+  };
+  // An example's Draws column: "chrome word 10 MINUTES: …", or a kind ("chip", "scene: …"); "nothing" rows draw nothing.
+  const wrong: string[] = [];
+  let drawings = 0;
+  for (const [skill, head, x] of examples) {
+    const drawn = designBeats(talk(x), "chrome").filter((b) => b.kind !== "say").map((b) => (b.kind === "big" ? `chrome word ${b.text}` : b.kind));
+    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const said = part.split("\n").flatMap((l) => {
+      const cells = l.split("|").map((c) => c.trim());
+      if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
+      const m = /^(chrome word [^:]+?|chip|scene|crowd|steps|chart)\s*(?=$|:)/.exec(cells[4]!);
+      return [m ? m[1]! : `? ${cells[4]}`];
+    });
+    drawings += said.length;
+    if (said.length < 6 || drawn.join(" | ") !== said.join(" | ")) wrong.push(`${skill} ${head} the look draws ${drawn.join(" | ")}; the example says ${said.join(" | ")}`);
+  }
+  assert(!wrong.length, wrong.join("\n"));
+  const says = designBeats(talk(examples[0]![2]), "chrome").filter((b) => b.kind === "say").length;
+  const off = designBeats(talk(examples[0]![2], false), "chrome").filter((b) => b.kind === "say").length;
   assert(says > 10 && off === 0, `captions on: ${says}, off: ${off}`);
-  return `${said.length} things drawn as the example says; ${says} captions, none with captions off`;
+  return `${examples.length} examples, ${drawings} drawings as the look draws them; ${says} captions, none with captions off`;
 });
 
 await test("looks.chrome", () => lookCheck("chrome"));
@@ -2584,6 +2658,7 @@ await test("agent.director", () =>
       const tools = (body.tools as Array<{ name: string }>).map((t) => t.name);
       // Its instructions: the grammar, the check and the Headline style in full; the general skills by name.
       assert(system.includes('<skill name=\\"grammar\\">') && system.includes('<skill name=\\"headline\\">') && system.includes('<skill name=\\"review\\">') && system.includes('<skill name=\\"headline-examples\\">'), "the grammar, review and headline skills, and Headline's example edits, should be in its instructions");
+      assert(!system.includes("chrome-examples"), "Chrome's example edits shouldn't be in a Headline edit's instructions, even by name");
       assert(!system.includes('<skill name=\\"chrome\\">') && !system.includes('<skill name=\\"cutting\\">') && system.includes("- cutting: ") && system.includes("- hook: "), "other skills should be listed by name only");
       assert(tools.includes("read_skill") && tools.includes("finish") && !tools.includes("restyle"), `its tools: ${tools.join(", ")}`);
       assert(at(body, "output_config", "effort") === "high" && body.max_tokens === 20_000, `settings: ${JSON.stringify([body.output_config, body.max_tokens])}`);

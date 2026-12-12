@@ -12,7 +12,7 @@ A layered, designed reel. The speaker stays the star, and the screen keeps build
 ## 1. Design kit: what the look draws
 
 - **The room:** warm orange footage, with silver and blue accents.
-- **The chrome word:** a big condensed silver word behind the speaker (they're cut out), with thin lines drawing around it. It appears on the hook and on the key phrases you mark, not on every phrase. Where nothing is marked for 6 s either side, the look picks a strong word itself.
+- **The chrome word:** a big condensed silver word behind the speaker (they're cut out), with thin lines drawing around it. It appears on the hook and on the key phrases you mark, not on every phrase. Where nothing is marked for 6 s either side, the look picks a word itself: a phrase's strongest word of 5 letters or more, or a figure, never under a scene. To steer a pick, mark a word in that stretch.
 - **Captions:** the look draws its own small captions low: 1–4 words in small capitals, with the strong last word in italic serif under them. They follow the caption switch. Keep captions on, and turn them off only when the footage has captions burned in. Their style is the look's.
 - **Glass chip:** a small glass notification card with a short title.
 - **Scene:** a full-screen dark ribbed scene with a stacked headline, a big condensed line plus an italic serif line, and optionally a big number. While it's up the speaker is hidden, so it acts as a cutaway. The voice carries on underneath.
@@ -24,8 +24,8 @@ What each graphic becomes:
 
 | You add | It draws |
 |---|---|
-| hook | the chrome word: the text itself when it's 1–2 words, else its longest strong word |
-| emphasis | the chrome word, chosen the same way |
+| hook | the chrome word: the text as written when it's 1–2 words of 12 characters or fewer ("10 minutes"), else its longest word that isn't a common word or a bare number |
+| emphasis | the chrome word, chosen the same way, as written up to 14 characters ("three weeks") |
 | callout | a glass chip |
 | number | a glass chip with the figure, or a chart with variant chart |
 | list | steps with two or more items (at most 5 show); a chip with one |
@@ -39,7 +39,7 @@ What each graphic becomes:
 
 | What the line does | Add | Notes |
 |---|---|---|
-| The opening promise (first 1–3 s) | hook, text = the promise in 6 words or fewer | The chrome word is its longest strong word, with the face on screen. For a word of your choosing, write just that word or two ("Losing money"). |
+| The opening promise (first 1–3 s) | hook, text = the promise in 6 words or fewer | The chrome word is its longest strong word, with the face on screen. For words of your choosing, write just those one or two ("Losing money"). |
 | A key phrase (every 4–8 s) | emphasis, text = the hero word as said | The chrome word. Not on every phrase: that's Headline. |
 | A fact, tip, name, tool or quote | callout (chip), title in 2–6 words | Hold 1.5–3 s from the moment it's said. |
 | A plain figure ("$500", "3 hours") | number (chip), value + 1–3 word label | The value as said, written as a figure. |
@@ -74,11 +74,11 @@ What each graphic becomes:
 
 ## 5. Example edit, second by second
 
-The raw take (38 s) is about saving money. The cut, in one turn: tighten with max_pause 0.25 and fillers true, and cut_range over a repeated sentence. Then get_transcript: it runs 29 s.
+The raw take (38 s) is about saving money. chrome-examples has five more edits like this one. The cut, in one turn: tighten with max_pause 0.25 and fillers true, and cut_range over a repeated sentence. Then get_transcript: it runs 29 s.
 
 | Time | Line | Add | Draws |
 |---|---|---|---|
-| 0.0–2.2 | "You're losing money every single month." | hook "Losing money every month", 0.0–2.2 | chrome word LOSING, the hook's longest strong word, behind the face |
+| 0.0–2.2 | "You're losing money every single month." | hook "Losing money every month", 0.0–2.2 | chrome word LOSING: the hook's longest strong word, behind the face |
 | 2.4–4.0 | "Not on rent. On subscriptions." | emphasis "subscriptions", 2.6–4.0 | chrome word SUBSCRIPTIONS |
 | 4.2–6.8 | "The average person pays for twelve of them." | number value "12", text "subscriptions", 4.6–6.8 | chip |
 | 7.0–8.9 | "And forgets about half." | emphasis "Forgets about half" with variant scene, 6.8–8.8 | scene |
