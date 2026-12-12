@@ -64,7 +64,7 @@ import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "..
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
 import { BUDDY_IDS, buddyFor, buddySvg, STYLE_BUDDIES } from "../components/brand/buddy-art";
-import { TRIAL, trialSteps, trialTerms } from "../lib/plans";
+import { onTrialPeriod, TRIAL, trialSteps, trialTerms } from "../lib/plans";
 import { PRO_STYLES } from "../lib/styles";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
@@ -389,6 +389,17 @@ await test("plans.trial", () => {
   assert(steps[0]!.when === "Today" && steps[0]!.what === "$1", `today: ${JSON.stringify(steps[0])}`);
   assert(steps[1]!.when === "Days 1–3" && steps[1]!.what === "1 video", `the trial: ${JSON.stringify(steps[1])}`);
   assert(steps[2]!.when === "Day 4" && steps[2]!.what === "$19/month" && steps[2]!.detail.includes("30 videos"), `then: ${JSON.stringify(steps[2])}`);
+  // The quota holds a trial to its video (lib/usage.ts): Whop's trialing, or the trial plan still in its 3-day period
+  // (a paid-$1 trial can come back active); its first full month, any other plan, or no plan at all is not the trial.
+  const day = 86_400_000;
+  const t0 = new Date("2026-12-13T00:00:00Z");
+  const sub = (status: string, productId: string, days: number) => ({ status, productId, start: t0, end: new Date(t0.getTime() + days * day) });
+  assert(onTrialPeriod([sub("trialing", "plan_creator", 3)], "plan_trial"), "Whop's trialing is the trial");
+  assert(onTrialPeriod([sub("active", "plan_trial", 3)], "plan_trial"), "the $1 plan's first 3 days are the trial");
+  assert(!onTrialPeriod([sub("active", "plan_trial", 31)], "plan_trial"), "its first month is Creator");
+  assert(!onTrialPeriod([sub("active", "plan_creator", 3)], "plan_trial"), "a plain Creator month is not the trial");
+  assert(!onTrialPeriod([sub("trialing", "plan_trial", 3), sub("active", "plan_pro", 30)], "plan_trial"), "a paid plan beside it wins");
+  assert(!onTrialPeriod([], "plan_trial") && !onTrialPeriod([sub("active", "plan_trial", 3)], undefined), "no plan, or no trial plan set up");
   return terms;
 });
 

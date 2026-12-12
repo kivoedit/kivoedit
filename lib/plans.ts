@@ -139,6 +139,27 @@ export const yearlySavingsPct = () =>
 export const trialTerms = () =>
   `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} with ${videosWord(TRIAL.videos)} to make, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel any time in those ${TRIAL.days} days and you won't be charged again.`;
 
+/** A subscription as the trial rule sees it (db/schema.ts subscriptions). */
+export interface TrialFacts {
+  status: string;
+  productId: string;
+  start: Date | null;
+  end: Date | null;
+}
+
+/**
+ * On the $1 trial: every subscription that keeps paid features on is the trial, still in its first, trial-length
+ * period. Whop may report a paid-$1 trial as trialing or as active, so for the trial plan (`trialVariant`, the Whop
+ * plan id behind WHOP_PLAN_TRIAL) the period's length decides; its first full month is no longer the trial.
+ */
+export function onTrialPeriod(subs: TrialFacts[], trialVariant: string | undefined): boolean {
+  const trialLength = (TRIAL.days + 1) * 86_400_000;
+  return (
+    subs.length > 0 &&
+    subs.every((s) => s.status === "trialing" || (trialVariant !== undefined && s.productId === trialVariant && s.start !== null && s.end !== null && s.end.getTime() - s.start.getTime() <= trialLength))
+  );
+}
+
 /** The trial in three steps, the same on every card that offers it (the site, Billing, the paywall). */
 export const trialSteps = (): Array<{ when: string; what: string; detail: string }> => {
   const p = PLANS[TRIAL.plan];

@@ -4,7 +4,7 @@ import { subscriptions, usage, user } from "@/db/schema";
 import { effectivePlan, isFounder } from "./access";
 import { trialPlanId } from "./billing-config";
 import { newId } from "./id";
-import { planOf, PLANS, TRIAL, type Plan } from "./plans";
+import { onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
 
 export const currentPeriod = (d = new Date()) => d.toISOString().slice(0, 7);
 
@@ -48,21 +48,13 @@ export async function quota(userId: string, exec: Exec = db) {
 /** Statuses that keep paid features on (lib/billing.ts ENTITLED; that module loads the Whop SDK, so not imported). */
 const PAID_UP = ["active", "trialing", "past_due", "canceling"];
 
-/**
- * On the $1 trial: every subscription that keeps paid features on is the trial, still in its first, trial-length
- * period (Whop may report a paid-$1 trial as trialing or as active, so the period's length decides either way).
- */
+/** On the $1 trial (lib/plans.ts onTrialPeriod), from the subscriptions that keep paid features on. */
 async function onTrial(userId: string, exec: Exec): Promise<boolean> {
   const subs = await exec
     .select({ status: subscriptions.status, productId: subscriptions.productId, start: subscriptions.currentPeriodStart, end: subscriptions.currentPeriodEnd })
     .from(subscriptions)
     .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, PAID_UP)));
-  const variant = trialPlanId();
-  const trialLength = (TRIAL.days + 1) * 86_400_000;
-  return (
-    subs.length > 0 &&
-    subs.every((s) => s.status === "trialing" || (variant !== undefined && s.productId === variant && s.start !== null && s.end !== null && s.end.getTime() - s.start.getTime() <= trialLength))
-  );
+  return onTrialPeriod(subs, trialPlanId());
 }
 
 /** Reserve videos when a job is queued; refunded automatically if the job fails. */

@@ -161,6 +161,8 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
   const st = sub ? (STATUS[sub.status] ?? STATUS.drafted!) : null;
   const live = Boolean(sub && LIVE.includes(sub.status));
   const resets = me.usage.period === "month" ? fmtDate(sub?.interval === "month" ? me.usage.renewsAt : null) ?? "the 1st of next month" : null;
+  /** On the $1 trial: held to its own videos until the plan's first paid month (lib/usage.ts). */
+  const trial = me.usage.trial;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
@@ -183,7 +185,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         <div>
           <p className="text-sm text-fog">Current plan</p>
           <div className="mt-1 flex items-center gap-3">
-            <p className="text-4xl font-semibold tracking-tight">{me.founder ? `Founder access (${me.plan.name})` : me.plan.name}</p>
+            <p className="text-4xl font-semibold tracking-tight">{me.founder ? `Founder access (${me.plan.name})` : trial ? `${me.plan.name} trial` : me.plan.name}</p>
             {st && <span className={cx("rounded-full px-2.5 py-0.5 text-xs", st.cls)}>{st.label}</span>}
           </div>
           {me.founder && <p className="mt-2 text-sm text-fog">{me.plan.name}&apos;s limits at no charge while checkout is off.</p>}
@@ -191,9 +193,11 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             <p className="mt-2 text-sm text-fog">
               {sub.status === "canceling"
                 ? `Ends on ${fmtDate(sub.currentPeriodEnd) ?? "the end of this period"} — you keep ${me.plan.name} until then${sub.next ? `, then ${planName(sub.next.plan)} takes over` : ", then you move to Free"}.`
-                : sub.currentPeriodEnd
-                  ? `Renews ${sub.interval === "year" ? "yearly" : "monthly"} on ${fmtDate(sub.currentPeriodEnd)}.`
-                  : "Active."}
+                : trial
+                  ? `Your trial ends ${sub.currentPeriodEnd ? `on ${fmtDate(sub.currentPeriodEnd)}` : "soon"}. ${me.plan.name} starts then at $${me.plan.usd.monthly}/month with ${me.plan.videos} videos a month. Cancel before then and you pay nothing more.`
+                  : sub.currentPeriodEnd
+                    ? `Renews ${sub.interval === "year" ? "yearly" : "monthly"} on ${fmtDate(sub.currentPeriodEnd)}.`
+                    : "Active."}
             </p>
           )}
           {sub?.status === "past_due" && <p className="mt-2 text-sm text-danger">Your last payment didn&apos;t go through. Update your card in Manage billing to keep your plan.</p>}
@@ -221,7 +225,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             <span>
               {me.usage.used} of {me.usage.limit} videos used
             </span>
-            <span className="text-fog">{me.usage.period === "month" ? `resets ${resets}` : "free videos in total"}</span>
+            <span className="text-fog">{trial ? "in your trial" : me.usage.period === "month" ? `resets ${resets}` : "free videos in total"}</span>
           </div>
           <Progress value={me.usage.limit ? me.usage.used / me.usage.limit : 0} />
         </div>
