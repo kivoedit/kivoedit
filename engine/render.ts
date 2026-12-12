@@ -461,7 +461,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   picture.push(`${cv}${[modernGrade(edl.grade), bars].filter(Boolean).join(",") || "null"}[graded]`);
   let pic = "[graded]";
   if (look && lookInputs) {
-    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
+    const lk = lookGraph({ video: pic, matte: lookInputs.matte, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, hide: look.hide, finish: look.finish, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     picture.push(...lk.graph);
     pic = lk.out;
     // Slam word: the picture jolts as each word lands (text drawn after stays steady).

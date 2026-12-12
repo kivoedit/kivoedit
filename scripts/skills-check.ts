@@ -32,6 +32,7 @@ import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScene
 import { allSkills, findSkill } from "../engine/editor-skills";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
 import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
+import { POSTER_SETS, posterWay, type PosterWay } from "../engine/looks/poster";
 import { FORMATS } from "../lib/formats";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
@@ -1629,6 +1630,7 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   explainer: ["heading", "card", "number", "list"],
   ribbon: ["title", "chip", "number", "list"],
   collage: ["heading", "card", "number", "list"],
+  poster: ["big", "say", "chip", "number", "list"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -1703,7 +1705,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     const leaned = designData(talk, look, MEDIUM_SHOT, lean);
     const late = leaned.beats.filter((b) => b.start >= 12.4);
     assert(late.length > 0 && late.every((b) => b.z === "front" && b.head && b.head.top! <= CLOSE_UP.top + 1e-9), `beats up after leaning in should come in front, around the closer head: ${late.map((b) => `${b.kind}/${b.z}@${b.start.toFixed(1)} top ${b.head?.top}`).join(", ")}`);
-    assert(!overlapping(leaned.beats.filter((b) => b.z === "front")), "two beats in front of the person overlap after leaning in");
+    assert(!overlapping(front(leaned.beats)), "two beats in front of the person overlap after leaning in");
     const lastScene = leaned.scenes[leaned.scenes.length - 1]!;
     assert(lastScene.start < 12 || lastScene.head?.w === CLOSE_UP.w, "a section after leaning in should draw its loop around the closer head");
   }
@@ -2052,6 +2054,224 @@ await test("looks.studio", () => lookCheck("studio"));
 await test("looks.explainer", () => lookCheck("explainer"));
 await test("looks.ribbon", () => lookCheck("ribbon"));
 await test("looks.collage", () => lookCheck("collage"));
+await test("looks.poster", () => lookCheck("poster"));
+// What Poster draws for each graphic type and variant (the director's Poster skill says the same); its full posters:
+// never in the first 1.5 s, nothing else under them, each on a poster of its own with the speaker hidden, two close
+// together held as one; and its grain, vignette and bars over the finished look.
+await test("looks.poster-ways", async () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, PosterWay | null]> = [
+    ["a hook", g("hook"), "headline"],
+    ["an emphasis", g("emphasis", undefined, { text: "energy" }), "headline"],
+    ["a callout", g("callout"), "strip"],
+    ["a number", g("number", undefined, { text: "into savings", value: "20%" }), "counter"],
+    ["a number with no figure", g("number", undefined, { text: "Lots of savings" }), "strip"],
+    ["a number asked for as a chart", g("number", "chart", { text: "into savings", value: "20%" }), "counter"],
+    ["a list of three", g("list", undefined, { text: "Do this", items: ["Light", "Water", "Walk"] }), "cards"],
+    ["a list of one", g("list", undefined, { text: "Start small", items: ["Write one line"] }), "strip"],
+    ["a cta", g("cta", undefined, { text: "Save this video" }), "scene"],
+    ["a progress bar", g("progress", "scene"), null],
+    ["a hook asked for as a scene", g("hook", "scene"), "scene"],
+    ["a crowd with a count", g("callout", "crowd", { text: "Most people do this", value: "9 in 10" }), "counter"],
+    ["a crowd with no count", g("callout", "crowd", { text: "Most people do this" }), "strip"],
+    ["an emphasis asked for as a chip", g("emphasis", "chip"), "strip"],
+    ["a callout asked for as steps", g("callout", "steps", { text: "Write one sentence, do one push up, start" }), "cards"],
+    ["steps with one thing in them", g("callout", "steps", { text: "Lesson learned" }), "strip"],
+    ["a chart with no number", g("emphasis", "chart", { text: "pizza" }), "headline"],
+  ];
+  const wrong = ways.filter(([, x, want]) => posterWay(x) !== want);
+  assert(!wrong.length, wrong.map(([what, x, want]) => `${what} should draw as ${want}, not ${posterWay(x)}`).join("; "));
+  for (const t of GRAPHIC_TYPES) for (const v of [undefined, ...GRAPHIC_VARIANTS]) {
+    const way = posterWay(g(t, v, { value: "20%", items: ["Light", "Water"] }));
+    assert(t === "progress" ? way === null : way !== null, `${t}${v ? `/${v}` : ""} draws ${way}`);
+  }
+
+  const talk = lookTalk(1080, 1920);
+  const asked: EDL = {
+    ...talk,
+    graphics: [
+      { type: "hook", start: 0, end: 2.4, text: "3 things I wish I knew", variant: "scene" },
+      { type: "number", start: 4, end: 6, text: "minutes a day", value: "10" },
+      { type: "callout", start: 7, end: 9.5, text: "Most people do this" },
+      { type: "emphasis", start: 10.5, end: 12.5, text: "Sleep early", variant: "scene" },
+      { type: "list", start: 13, end: 16, text: "Do this", items: ["Light", "Water", "Walk"] },
+      { type: "cta", start: 17, end: 19.5, text: "Follow for part two" },
+    ] as Graphic[],
+  };
+  const plan = designData(asked, "poster", MEDIUM_SHOT);
+  const scenes = plan.beats.filter((b) => b.kind === "scene");
+  assert(scenes.length === 3 && scenes.every((b) => b.start >= SCENE_FROM - 1e-9), `three full posters, none before ${SCENE_FROM} s: ${scenes.map((b) => `"${b.text}" at ${b.start}`).join(", ")}`);
+  assert(scenes[0]!.start === SCENE_FROM, `the hook's full poster should wait until ${SCENE_FROM} s (at ${scenes[0]!.start})`);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(["number", "chip", "list", "say", "big"].every((k) => kinds.has(k as BeatKind)), `made ${[...kinds].join(", ")}`);
+  // Nothing under a full poster: no headline until it has gone, no captions until a moment after.
+  const under = plan.beats.filter((b) => (b.kind === "big" || b.kind === "say") && scenes.some((sc) => b.start < sc.end + (b.kind === "say" ? BEAT_TAIL : 0.2) - 1e-6 && b.end > sc.start + 1e-6));
+  assert(!under.length, `under a full poster: ${under.map((b) => `${b.kind} "${b.text}" ${b.start}-${b.end}`).join(", ")}`);
+  const own = scenes.every((sc) => plan.scenes.some((s) => Math.abs(s.start - sc.start) < 0.02 && s.variant >= POSTER_SETS));
+  assert(own, `each full poster should start a poster of its own: ${plan.scenes.map((s) => `${s.start}=${s.variant}`).join(", ")}`);
+  // A headline never repeats what a graphic around it shows ("10" before the counter that shows 10).
+  const shows = (b: Beat) => [b.text, b.value ?? "", ...(b.items ?? []).map((x) => x.text)].join(" ").toLowerCase().replace(/[^\p{L}\p{N} ]/gu, "").split(" ");
+  const echo = plan.beats.filter((b) => b.kind === "big" && plan.beats.some((x) => x.z === "front" && x.kind !== "say" && x.kind !== "big" && Math.abs(x.start - b.start) < 3 && shows(x).includes(b.text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ""))));
+  assert(!echo.length, `a headline repeats a graphic: ${echo.map((b) => b.text).join(", ")}`);
+  const translated = designData({ ...asked, captions: { ...asked.captions, language: "es" } }, "poster", MEDIUM_SHOT);
+  assert(!translated.beats.some((b) => b.kind === "say"), "Poster should leave a translation's captions to the caption track");
+  // Two full posters close together: the first holds until the second comes, which still starts a poster of its own,
+  // and no captions show in between.
+  const twice = designData({ ...asked, graphics: [{ type: "callout", start: 10, end: 12, text: "Start small", variant: "scene" }, { type: "cta", start: 12.4, end: 14.5, text: "Save this video" }] as Graphic[] }, "poster", MEDIUM_SHOT);
+  const [s1, s2] = twice.beats.filter((b) => b.kind === "scene");
+  assert(s1 && s2 && s2.start - s1.end < 0.1 && twice.scenes.some((s) => Math.abs(s.start - s2.start) < 0.02 && s.variant >= POSTER_SETS), `two full posters close together: ${twice.beats.filter((b) => b.kind === "scene").map((b) => `${b.start}-${b.end}`).join(", ")}; posters ${twice.scenes.map((s) => `${s.start}=${s.variant}`).join(", ")}`);
+  assert(!twice.beats.some((b) => b.kind === "say" && b.start < s2!.end && b.end > s1!.start), "captions between two full posters");
+  // Full posters are drawn alone: no lit backdrop under them (that's Chrome's), only the poster's own set.
+  const { drawings } = lookDrawings(designData({ ...asked, width: 540, height: 960 }, "poster", MEDIUM_SHOT), "poster", { width: 540, height: 960, fps: 10 });
+  assert(!drawings.some((d) => d.name.startsWith("look-backdrop-")), "Poster's full posters shouldn't have Chrome's backdrops");
+
+  // FFmpeg: the person hidden while a full poster is up, then back; the bars over the finished look. Without them, the
+  // graph is as it was for every other look.
+  const W = 108, H = 192, fps = 10;
+  const set = path.join(dir, "poster-set.png");
+  await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=gray:s=${W}x${H}`, "-frames:v", "1", set]);
+  const layers: LookLayer[] = [{ kind: "set", z: "bg", file: set, y: 0, start: 0, end: 1.5 }];
+  const finish = DESIGN_INFO.poster.finish!;
+  const plain = lookGraph({ video: "[0:v]", matte: "[1:v]", layers: layers.map((l, i) => ({ ...l, label: `[${i + 2}:v]` })), person: { shadow: true }, always: true, width: W, height: H, fps, duration: 1.5 });
+  assert(!plain.graph.join(";").includes("enable=") && plain.out === "[lk_comp]", "a look that hides nothing and has no finish should build the graph it always did");
+  const { graph, out } = lookGraph({ video: "[0:v]", matte: "[1:v]", layers: layers.map((l, i) => ({ ...l, label: `[${i + 2}:v]` })), person: { shadow: true }, always: true, hide: [[0.5, 1]], finish, width: W, height: H, fps, duration: 1.5 });
+  const raw = path.join(dir, "poster-hide.rgb");
+  await ffmpeg([
+    "-v", "error", "-y",
+    "-f", "lavfi", "-i", `color=c=red:s=${W}x${H}:r=${fps}:d=1.5`,
+    "-f", "lavfi", "-i", `color=c=black:s=27x48:r=${fps}:d=1.5,drawbox=x=9:y=16:w=9:h=16:color=white:t=fill`,
+    ...layers.flatMap((l) => layerInputArgs(l, dir)),
+    "-filter_complex", `${graph.join(";")};${out}format=rgb24[v]`, "-map", "[v]", "-frames:v", "15", "-f", "rawvideo", raw,
+  ], { cwd: dir });
+  const px = readFileSync(raw);
+  const at = (frame: number, x: number, y: number) => Array.from(px.subarray((frame * W * H + y * W + x) * 3, (frame * W * H + y * W + x) * 3 + 3));
+  const red = (f: number) => at(f, 54, 96)[0]! - at(f, 54, 96)[1]!;
+  assert(px.length === 15 * W * H * 3, `expected 15 frames, got ${px.length / (W * H * 3)}`);
+  assert(red(2) > 100 && red(7) < 30 && red(12) > 100, `the person should show, hide under the full poster, then show: ${red(2)}, ${red(7)}, ${red(12)}`);
+  const bar = Math.max(...at(7, 54, 3), ...at(7, 54, H - 3));
+  assert(bar < 50, `the letterbox bars: ${at(7, 54, 3).join(",")} / ${at(7, 54, H - 3).join(",")}`);
+  return `${ways.length} ways right; ${scenes.length} full posters from ${scenes[0]!.start} s with nothing under them; person ${red(2)} -> ${red(7)} -> ${red(12)} (red over grey), bars ${bar}`;
+});
+// Poster's example edits (in its style skill and its examples skill) say what the look draws on each line, headlines
+// included. The look must draw exactly those, in that order, so Claude never learns from an example that isn't true.
+await test("skills.poster-examples", () => {
+  type Example = { lines: Array<[number, number, string]>; graphics: Graphic[]; captions?: boolean };
+  const g = (type: Graphic["type"], text: string, start: number, end: number, more: Partial<Graphic> = {}) => ({ type, text, start, end, ...more }) as Graphic;
+  const examples: Array<[string, string, Example]> = [
+    ["poster", "## 5.", {
+      lines: [
+        [0, 2.3, "I read fifty-two books last year."], [2.45, 4.3, "I used to finish maybe two."], [4.45, 6.6, "The trick isn't speed reading."],
+        [6.75, 8.6, "It's where you keep the book."], [8.75, 10.9, "I put one on my pillow,"], [11.05, 12.3, "one in my bag,"],
+        [12.45, 14.4, "and one by the coffee machine."], [14.55, 16.4, "Ten pages each, every day."], [16.55, 19, "That's thirty pages a day without trying."],
+        [19.15, 21.2, "Most people wait for free time."], [21.35, 23.2, "Free time never comes."], [23.35, 25.8, "Follow for the reading list."],
+      ],
+      graphics: [
+        g("hook", "52 books", 0, 2.3), g("emphasis", "maybe two", 2.45, 4.3), g("emphasis", "The trick isn't speed reading", 4.45, 6.6, { variant: "scene" }),
+        g("list", "Three books", 8.9, 14.4, { items: ["Pillow", "Bag", "Coffee machine"] }), g("emphasis", "every day", 14.55, 16.4),
+        g("number", "pages a day", 16.7, 19, { value: "30" }), g("callout", "Waiting for free time", 19.3, 21.2), g("emphasis", "never comes", 21.35, 23.2),
+        g("cta", "Follow for the reading list", 23.6, 25.8),
+      ],
+    }],
+    ["poster-examples", "## 1.", {
+      lines: [
+        [0, 2.4, "Your phone photos look flat for one reason."], [2.55, 3.8, "It's the light."], [3.95, 6.1, "Most people shoot at noon."],
+        [6.25, 8.9, "Shoot in the first hour after sunrise instead."], [9.05, 10.9, "Here's my setup. Turn on the grid."], [11.05, 13, "Tap to focus on the face."],
+        [13.15, 15.4, "Then pull the exposure down a touch."], [15.55, 17.9, "My photos got three times more likes."], [18.05, 19.4, "In two weeks."],
+        [19.55, 22, "Save this for your next trip."],
+      ],
+      graphics: [
+        g("hook", "Flat photos", 0, 2.4), g("emphasis", "light", 2.55, 3.8), g("callout", "Most people shoot at noon", 4.1, 6.1),
+        g("callout", "The first hour after sunrise", 6.3, 8.6, { variant: "scene" }),
+        g("list", "My setup", 9.2, 15.4, { items: ["Grid on", "Tap to focus", "Exposure down"] }), g("number", "more likes", 15.7, 17.9, { value: "3x" }),
+        g("emphasis", "two weeks", 18.05, 19.4), g("cta", "Save this for your next trip", 20, 22),
+      ],
+    }],
+    ["poster-examples", "## 2.", {
+      lines: [
+        [0, 1.9, "I got fired on a Tuesday."], [2.05, 3.3, "No warning."], [3.45, 5.9, "I had three hundred dollars in the bank."],
+        [6.05, 8.1, "So I did the one thing I knew."], [8.25, 9.5, "I made websites."], [9.65, 12.3, "For free. For five local shops."],
+        [12.45, 14.2, "One of them told a friend."], [14.35, 16.8, "That friend paid me two thousand dollars."], [16.95, 19.8, "A year later I run a studio with six people."],
+        [19.95, 22.8, "Getting fired was the best thing that happened to me."], [22.95, 24.8, "Follow for part two."],
+      ],
+      graphics: [
+        g("hook", "Got fired", 0, 1.9), g("number", "in the bank", 3.6, 5.9, { value: "$300" }), g("emphasis", "one thing", 6.05, 8.1),
+        g("callout", "Free sites for 5 shops", 9.8, 12.3), g("number", "paid me", 14.5, 16.8, { value: "$2,000", variant: "scene" }),
+        g("callout", "A studio of six", 17.1, 19.8), g("emphasis", "best thing", 19.95, 22.8), g("cta", "Follow for part two", 23, 24.8),
+      ],
+    }],
+    ["poster-examples", "## 3.", {
+      lines: [
+        [0, 2.5, "To-do lists are making you less productive."], [2.65, 5.1, "I wrote one every morning for five years."], [5.25, 7.4, "I finished maybe forty percent."],
+        [7.55, 9.6, "Because a list has no time in it."], [9.75, 11.6, "So I switched to time blocks."], [11.75, 14, "Every task gets a slot on my calendar."],
+        [14.15, 16, "Now I finish almost everything."], [16.15, 18, "Ninety percent, most weeks."], [18.15, 20, "Stop listing. Start scheduling."],
+        [20.15, 22.9, "Comment block and I'll send my template."],
+      ],
+      graphics: [
+        g("hook", "To-do lists", 0, 2.5), g("emphasis", "five years", 2.65, 5.1), g("number", "finished", 5.4, 7.4, { value: "40%" }),
+        g("emphasis", "A list has no time in it", 7.55, 9.6, { variant: "scene" }), g("callout", "Every task gets a slot", 11.9, 14),
+        g("number", "finished, most weeks", 14.3, 18, { value: "90%" }), g("emphasis", "Start scheduling", 18.15, 20),
+        g("cta", "Comment BLOCK for my template", 20.6, 22.9),
+      ],
+    }],
+    ["poster-examples", "## 4.", {
+      captions: false,
+      lines: [
+        [0, 2.4, "I spent two years making this hot sauce."], [2.55, 4.9, "Seven peppers, smoked for twelve hours."], [5.05, 6.2, "Zero sugar."],
+        [6.35, 7.9, "Zero preservatives."], [8.05, 10.6, "Put it on eggs, tacos, pizza, anything."], [10.75, 13.2, "Our first batch sold out in three days."],
+        [13.35, 14.9, "Three thousand bottles."], [15.05, 16.6, "It's twelve dollars."], [16.75, 19.6, "Link in bio. Get it before batch two is gone."],
+      ],
+      graphics: [
+        g("hook", "Hot sauce", 0, 2.4), g("callout", "Seven peppers, smoked 12 hours", 2.7, 4.9), g("emphasis", "zero sugar", 5.05, 6.2),
+        g("list", "Put it on", 8.1, 10.6, { items: ["Eggs", "Tacos", "Pizza"] }), g("emphasis", "Sold out in 3 days", 10.75, 13, { variant: "scene" }),
+        g("emphasis", "3,000 bottles", 13.35, 14.9), g("number", "", 15.1, 16.6, { value: "$12" }), g("cta", "Link in bio", 17.4, 19.6),
+      ],
+    }],
+    ["poster-examples", "## 5.", {
+      lines: [
+        [0, 2.4, "Three habits that doubled my income."], [2.55, 3.8, "Number three."], [3.95, 6.5, "I read for thirty minutes before work."],
+        [6.65, 7.9, "Number two."], [8.05, 11, "I say no to every meeting without an agenda."], [11.15, 12.6, "Number one."],
+        [12.75, 14.6, "And this one changed everything."], [14.75, 17, "I send one cold email a day."], [17.15, 19.9, "That's three hundred sixty-five chances a year."],
+        [20.05, 22.6, "Which one are you starting? Tell me below."],
+      ],
+      graphics: [
+        g("hook", "3 habits", 0, 2.4), g("emphasis", "No. 3", 2.55, 3.8), g("callout", "Read 30 minutes before work", 4.1, 6.5),
+        g("emphasis", "No. 2", 6.65, 7.9), g("callout", "No agenda, no meeting", 8.2, 11), g("emphasis", "Number one", 11.15, 12.6, { variant: "scene" }),
+        g("emphasis", "everything", 12.75, 14.6), g("callout", "One cold email a day", 14.9, 17), g("number", "chances a year", 17.3, 19.9, { value: "365" }),
+        g("cta", "Which one are you starting?", 20.6, 22.6),
+      ],
+    }],
+  ];
+  const talk = (x: Example, captions = x.captions ?? true) => {
+    const words = x.lines.flatMap(([a, b, text]) => {
+      const said = text.split(" ");
+      const step = (b - a) / said.length;
+      return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+    });
+    const duration = Math.max(...x.lines.map((l) => l[1])) + 0.3;
+    return { ...lookTalk(1080, 1920), duration, words, graphics: x.graphics, captions: { enabled: captions, style: "cinema", position: "bottom" } } as EDL;
+  };
+  // An example's Draws column: "headline 52 BOOKS: …", or a kind ("strip", "full poster: …"); "nothing" rows draw nothing.
+  const NAMES: Partial<Record<BeatKind, string>> = { chip: "strip", number: "counter", list: "cards", scene: "full poster" };
+  const wrong: string[] = [];
+  let drawings = 0;
+  for (const [skill, head, x] of examples) {
+    const drawn = designBeats(talk(x), "poster").filter((b) => b.kind !== "say").map((b) => (b.kind === "big" ? `headline ${b.text}` : (NAMES[b.kind] ?? b.kind)));
+    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const said = part.split("\n").flatMap((l) => {
+      const cells = l.split("|").map((c) => c.trim());
+      if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
+      const m = /^(headline [^:]+?|strip|counter|cards|full poster)\s*(?=$|:)/.exec(cells[4]!);
+      return [m ? m[1]! : `? ${cells[4]}`];
+    });
+    drawings += said.length;
+    if (said.length < 6 || drawn.join(" | ") !== said.join(" | ")) wrong.push(`${skill} ${head} the look draws ${drawn.join(" | ")}; the example says ${said.join(" | ")}`);
+  }
+  assert(!wrong.length, wrong.join("\n"));
+  const says = designBeats(talk(examples[0]![2]), "poster").filter((b) => b.kind === "say").length;
+  const off = designBeats(talk(examples[0]![2], false), "poster").filter((b) => b.kind === "say").length;
+  assert(says > 10 && off === 0, `captions on: ${says}, off: ${off}`);
+  return `${examples.length} examples, ${drawings} drawings as the look draws them; ${says} captions, none with captions off`;
+});
 
 await test("captions.translate", () => {
   // The words of a request, the sentence split and the timing: offline (the translation itself is an AI call).

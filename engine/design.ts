@@ -4,6 +4,7 @@ import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
 import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types";
+import { POSTER_SAYS, posterBeats, posterScenes, posterSfx } from "./looks/poster";
 
 /**
  * Designed looks: motion-graphics templates (our own HTML + CSS, drawn by Chrome: engine/design-page.ts) layered
@@ -28,6 +29,9 @@ import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types
  *  ribbon     two scrolling word ribbons cross behind the person; bold slabs slam in
  *  collage    paper cut-outs behind the person, who gets a white sticker outline; ransom-note headings, torn labels
  *             and stamps
+ *  poster     a new 1980s poster behind the person on every phrase, its hero word a chunky headline; tiny caps
+ *             captions, script on torn paper strips, counters, numbered cards and full-screen posters; film grain,
+ *             a vignette and letterbox bars (engine/looks/poster.ts)
  */
 
 export { DESIGNS };
@@ -77,9 +81,21 @@ export interface DesignInfo {
   person?: { shadow?: boolean; outline?: boolean };
   /** FFmpeg filters for the footage behind the person (darker and calmer, so the graphics glow). */
   bgGrade?: string;
+  /**
+   * Full-screen scenes show the section's set alone: the person (and their shadow) is hidden while one is up, and the
+   * scene draws only its words over the set, no backdrop of its own (Poster's full-screen posters; Chrome's scenes
+   * bring a lit backdrop instead).
+   */
+  alone?: boolean;
+  /** Seconds the sections' sets crossfade (SCENE_FADE when unset; 0 cuts). */
+  fade?: number;
+  /** FFmpeg filters over the finished look, person and graphics included (Poster's film grain, vignette, letterbox). */
+  finish?: string;
 }
 
 const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"];
+/** Poster's film: moving grain over everything, a soft vignette, and thin letterbox bars in warm black (5% each). */
+const POSTER_FINISH = "format=yuv420p,noise=alls=7:allf=t+u,vignette=angle=PI/5,drawbox=x=0:y=0:w=iw:h=ih*0.05:color=0x16110D:t=fill,drawbox=x=0:y=ih*0.95:w=iw:h=ih*0.051:color=0x16110D:t=fill";
 
 export const DESIGN_INFO: Record<Design, DesignInfo> = {
   headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: false, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true },
@@ -92,6 +108,7 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
   collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
+  poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, live: false, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -723,6 +740,7 @@ function chromeBeats(edl: EDL): Beat[] {
  */
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "chrome") return chromeBeats(edl);
+  if (look === "poster") return posterBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -817,6 +835,7 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
  * so the colours never sit unchanged for more than ~9 s. Each takes the next colour set.
  */
 export function designScenes(spoken: Word[], duration: number, look: Design = "depth", beats: Beat[] = []): Scene[] {
+  if (look === "poster") return posterScenes(spoken, duration, beats);
   const marks = isWordLook(look)
     ? []
     : look === "chrome"
@@ -940,8 +959,9 @@ function fitHead(beats: Beat[], look: Design, tight: (b: Beat) => boolean): Beat
     out.push({ ...b, z: "front", slot: "chest" });
   }
   if (!moved) return beats;
-  const front = sequence(out.filter((b) => b.z === "front"));
-  return [...out.filter((b) => b.z === "behind"), ...front].sort((a, b) => a.start - b.start).map((b, id) => ({ ...b, id }));
+  // Captions a look draws itself (Poster's "say") are a layer of their own: they stay as they are.
+  const front = sequence(out.filter((b) => b.z === "front" && b.kind !== "say"));
+  return [...out.filter((b) => b.z === "behind" || b.kind === "say"), ...front].sort((a, b) => a.start - b.start).map((b, id) => ({ ...b, id }));
 }
 
 /**
@@ -969,8 +989,9 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
   if (look === "headline") beats = headlineLeads(beats);
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
-  // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows.
-  const captions = look === "chrome" && edl.words?.length && !edl.captions?.language ? CHROME_SAYS : captionBand(edl);
+  // Chrome draws its own captions (lookSays), low: its other graphics keep clear of those rows. So does Poster, in its own.
+  const says = look === "chrome" ? CHROME_SAYS : look === "poster" ? POSTER_SAYS : null;
+  const captions = says && edl.words?.length && !edl.captions?.language ? says : captionBand(edl);
   return { look, part: "beats", W: edl.width, H: edl.height, duration: edl.duration, head: h, beats, scenes, captions, icons, shade: Boolean(DESIGN_INFO[look].shade) };
 }
 
@@ -1023,6 +1044,7 @@ export const SLAM_LAND = 0.13;
  * change with nothing else on it.
  */
 export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"): SfxEvent[] {
+  if (look === "poster") return posterSfx(beats, scenes);
   const ev: SfxEvent[] = [];
   const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
@@ -1142,9 +1164,15 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["explainer", /\bexplainer[- ](look|style|template|design|edit|video)\b|\b(make it|turn it into|switch to|use|try|go with|as|like) (an? |the )?explainer\b|\bwhiteboard\b|\bsticky notes?\b|\bpaper and marker\b/],
   ["ribbon", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
   ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (retro )?posters?( look| style| edit)?\b/],
+  ["poster", /\bposters? (look|style|edit|template|design|backgrounds?|backdrops?)\b|\b(retro|80s|1980s|eighties) posters?\b|\bretro (look|edit)\b|\b(make it|turn it into) (a |the )?poster\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();
   for (const [look, re] of LOOK_WORDS) if (re.test(t)) return look;
   return null;
 }
+
+/** The helpers the looks in engine/looks/ build their beats with (Poster's: engine/looks/poster.ts). */
+export { accentOf, bare, chartValue, clean, giantAt, isStop, itemTimes, NUMBERED, numberLabel, phraseHints, sayChunks, sequence, stepItems, tidy };
+export type { RawBeat };
