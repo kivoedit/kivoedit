@@ -11,7 +11,7 @@ export const MUSIC_MODES = ["auto", "none", "original"] as const;
  * word and its slam and gold variants put giant words behind the head; halo, studio, explainer, ribbon and collage put
  * a whole designed scene behind and around the person.
  */
-export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage"] as const;
+export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage", "poster"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;

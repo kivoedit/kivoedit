@@ -74,6 +74,10 @@ export interface PreparedLook {
   reused: number;
   /** Cut-out frames whose picture an earlier version had already been through the model (MatteMemo). */
   matteReused: number;
+  /** When the person is hidden (seconds): a look whose full-screen scenes show its set alone (DesignInfo.alone). */
+  hide?: Array<[number, number]>;
+  /** FFmpeg filters over the finished look (DesignInfo.finish). */
+  finish?: string;
 }
 
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -306,7 +310,7 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
   // Chrome's scenes: each colour's lit backdrop, a still drawn once (the scene's own drawing has its words and blinds).
   const backdropName = (variant: number) => `look-backdrop-${keyOf({ v, look, variant: variant % 2, W, H })}`;
   for (const b of plan.beats) {
-    if (b.kind !== "scene") continue;
+    if (b.kind !== "scene" || info.alone) continue;
     const data: DesignData = { ...plan, part: "backdrop", variant: b.variant % 2, duration: 1, beats: [], scenes: [], captions: null, icons: {} };
     add({ name: backdropName(b.variant), ext: "png", job: { content: content(data), width: W, height: H, fps: 1, duration: 1, still: true } });
   }
@@ -515,7 +519,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
 
   // 6. Where each drawing goes on the timeline.
   const D = edl.duration;
-  const F = SCENE_FADE;
+  const F = info.fade ?? SCENE_FADE;
   const layers: LookLayer[] = [];
   const span = (i: number) => ({ start: i === 0 ? 0 : Math.max(0, scenes[i]!.start - F / 2), end: i === scenes.length - 1 ? D : Math.min(D, scenes[i]!.end + F / 2) });
   if (info.set) {
@@ -538,13 +542,20 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   if (shadeName) layers.push({ kind: "shade", z: "behind", file: found.get(shadeName)!.file, y: 0, start: 0, end: D });
   for (const { beat, name, len } of beatAt) {
     const d = found.get(name)!;
-    if (beat.kind === "scene") {
+    if (beat.kind === "scene" && !info.alone) {
       // Its lit backdrop under it, from when its blinds are open until they start to close.
       const bd = found.get(backdropName(beat.variant))!;
       const start = Math.min(D, beat.start + BACKDROP.in);
       layers.push({ kind: "backdrop", z: "front", file: bd.file, y: 0, start, end: Math.min(D, Math.max(start + 0.2, beat.end + BACKDROP.out)), fadeIn: BACKDROP.fadeIn });
     }
     layers.push({ kind: "beat", z: beat.z, file: d.file, y: d.y, start: beat.start, end: Math.min(D, beat.start + len) });
+  }
+  // A look whose full-screen scenes show its set alone hides the person while one is up (two close together as one).
+  const hide: Array<[number, number]> = [];
+  for (const b of info.alone ? plan.beats.filter((x) => x.kind === "scene").sort((x, y) => x.start - y.start) : []) {
+    const last = hide[hide.length - 1];
+    if (last && b.start - last[1] < 0.25) last[1] = Math.max(last[1], Math.min(D, b.end));
+    else hide.push([b.start, Math.min(D, b.end)]);
   }
   return {
     look,
@@ -562,6 +573,8 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     drawn: missing.length,
     reused: drawings.length - missing.length,
     matteReused,
+    ...(hide.length ? { hide } : {}),
+    ...(info.finish ? { finish: info.finish } : {}),
   };
 }
 
@@ -598,6 +611,10 @@ export function lookGraph(o: {
   always?: boolean;
   /** The camera locked to the head: this crop of the picture, scaled back up to the frame (no sets, shadow or outline). */
   lock?: HeadLock;
+  /** When the person (and their shadow and outline) is hidden, seconds: a set alone under a full-screen scene. */
+  hide?: Array<[number, number]>;
+  /** Filters over the finished look (grain, vignette, bars). */
+  finish?: string;
   width: number;
   height: number;
   fps: number;
@@ -606,6 +623,8 @@ export function lookGraph(o: {
   const g: string[] = [];
   const { width: W, height: H, fps, duration: D } = o;
   const u = Math.min(W, H) / 1080;
+  // The person's overlays switched off while hidden (nothing added when nothing is hidden).
+  const personOn = o.hide?.length ? `:enable=${quote(`not(${ffSum(o.hide.map(([a, b]) => `between(t,${n3(a)},${n3(b)})`))})`)}` : "";
   const sets = o.layers.filter((l) => l.z === "bg");
   const behind = o.layers.filter((l) => l.z === "behind");
   const front = o.layers.filter((l) => l.z === "front");
@@ -717,13 +736,13 @@ export function lookGraph(o: {
   if (person.shadow) {
     g.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n3(D)},format=rgba[lk_blk]`);
     g.push(`[lk_blk][lk_shm]alphamerge,colorchannelmixer=aa=${person.outline ? 0.4 : 0.32}[lk_sh]`);
-    g.push(`${base}[lk_sh]overlay=${Math.round((person.outline ? 12 : 18) * u)}:${Math.round((person.outline ? 16 : 26) * u)}:format=auto:eof_action=pass[lk_bsh]`);
+    g.push(`${base}[lk_sh]overlay=${Math.round((person.outline ? 12 : 18) * u)}:${Math.round((person.outline ? 16 : 26) * u)}:format=auto:eof_action=pass${personOn}[lk_bsh]`);
     base = "[lk_bsh]";
   }
   if (person.outline) {
     g.push(`color=c=white:s=${W}x${H}:r=${fps}:d=${n3(D)},format=rgba[lk_wht]`);
     g.push(`[lk_wht][lk_om]alphamerge[lk_ol]`);
-    g.push(`${base}[lk_ol]overlay=0:0:format=auto:eof_action=pass[lk_bol]`);
+    g.push(`${base}[lk_ol]overlay=0:0:format=auto:eof_action=pass${personOn}[lk_bol]`);
     base = "[lk_bol]";
   }
 
@@ -747,12 +766,16 @@ export function lookGraph(o: {
     g.push(place(l, `lk_b${i}`), `${base}[lk_b${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_bb${i}]`);
     base = `[lk_bb${i}]`;
   });
-  g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass[lk_comp]`);
+  g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass${personOn}[lk_comp]`);
   let out = "[lk_comp]";
   front.forEach((l, i) => {
     g.push(place(l, `lk_f${i}`), `${out}[lk_f${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_ff${i}]`);
     out = `[lk_ff${i}]`;
   });
+  if (o.finish) {
+    g.push(`${out}${o.finish}[lk_fin]`);
+    out = "[lk_fin]";
+  }
   return { graph: g, out };
 }
 
