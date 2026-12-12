@@ -31,7 +31,7 @@ export const POSTER_CSS = String.raw`
 .po-say{text-align:center;line-height:1}
 .po-tag{display:inline-block;font-family:'Bebas Neue','Noto Sans Devanagari';font-weight:400;letter-spacing:.075em;color:#F6EBD2;background:#1B1511;padding:.2em .5em .12em .58em;white-space:nowrap;line-height:1;box-shadow:.07em .07em 0 rgba(27,21,17,.3)}
 .po-sw{position:relative;display:inline-block;filter:drop-shadow(.05em .07em 0 rgba(27,21,17,.38))}
-.po-strip{padding:.28em .95em .36em;background:linear-gradient(176deg,#FCF4E1 0%,#F3E6C7 62%,#EBDCB8 100%);color:#1B1511;font-family:'Great Vibes','Instrument Serif','Noto Serif',Georgia,serif;font-style:italic;font-weight:400;line-height:1.14;white-space:nowrap;letter-spacing:-.005em}
+.po-strip{padding:.28em .95em .36em;background:linear-gradient(176deg,#FCF4E1 0%,#F3E6C7 62%,#EBDCB8 100%);color:#1B1511;font-family:'Great Vibes','Instrument Serif','Noto Serif','Noto Sans Devanagari',Georgia,serif;font-style:italic;font-weight:400;line-height:1.14;white-space:nowrap;letter-spacing:0}
 .po-strip .w{display:inline}
 .po-hl{color:var(--d)}
 .po-tape{position:absolute;left:-.5em;top:-.24em;width:2.1em;height:.58em;background:rgba(246,214,148,.82);transform:rotate(-27deg);box-shadow:0 .02em .04em rgba(27,21,17,.18)}
@@ -40,7 +40,7 @@ export const POSTER_CSS = String.raw`
 .po-num{font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:1;white-space:nowrap;text-transform:uppercase}
 .po-lab{margin-top:-.1em;transform:rotate(-2.5deg)}
 .po-cards{display:flex;flex-direction:column;align-items:stretch}
-.po-ctitle{align-self:center;margin-bottom:.42em;font-size:.86em}
+.po-ctitle{align-self:center;margin-bottom:.42em;font-size:1.1em}
 .po-card{display:flex;align-items:center;gap:.5em;padding:0 .8em 0 0;margin-top:.16em;border:.055em solid #1B1511;box-shadow:.1em .1em 0 #1B1511;white-space:nowrap}
 .po-cn{flex:none;align-self:stretch;display:flex;align-items:center;justify-content:center;min-width:1.6em;padding:.12em .28em .08em;background:#1B1511;color:#F6EBD2;font-family:'Anton','Noto Sans Devanagari';font-size:1.05em;line-height:1}
 .po-ct{font-family:'Bebas Neue','Noto Sans Devanagari';letter-spacing:.045em;color:#1B1511;font-size:1.16em;line-height:1;padding:.2em 0 .1em}
@@ -176,6 +176,13 @@ function poPaper(parent, text, accent, deep, seed) {
   el("div", "po-tape", wrap);
   return wrap;
 }
+/* A front graphic's tape or starburst reaches above its box, and a strip is tilted: moved down (as far as the room
+   allows) so what it draws stays clear of the chin, not only its box. over: how far it draws above its box. */
+function poClear(e, over) {
+  var Z = zone(), y = parseFloat(e.style.top) || 0, h = e.getBoundingClientRect().height;
+  var dy = Math.min(G.head.chin + D.H * .045 - (y - over), Z.bottom - (y + h));
+  if (dy > 0) e.style.top = r3(y + dy) + "px";
+}
 /* Fits a strip to maxW, onto two lines when one would be too small. */
 function poFitPaper(wrap, maxW, maxPx, minPx) {
   var px = fit(wrap, maxW, maxPx, minPx, wrap);
@@ -189,8 +196,9 @@ function poFitPaper(wrap, maxW, maxPx, minPx) {
 /* A script line on a torn strip, slid in from its side and tilted; then still. */
 function poStrip(b) {
   var S = poS(b), W = D.W, wrap = poPaper(root, b.text, b.accent, S.deep, b.id * 7 + 3);
-  poFitPaper(wrap, W * .84, W * .074, W * .042);
+  var px = poFitPaper(wrap, W * .84, W * .09, W * .05);
   place(wrap, b.slot === "behind" ? "chest" : b.slot);
+  poClear(wrap, px * .5);
   var dir = b.slot === "right" ? 1 : -1, rot = dir * (2.2 + rnd(b.id + 5) * 1.6);
   return function (t) {
     var l = life(t, b.start, b.end, .3, .18); if (!l) { hide(wrap); return ""; }
@@ -208,10 +216,10 @@ function poCounter(b) {
   var star = el("div", "po-star", box), num = el("div", "po-num", box), ns = el("span", "", num); ns.textContent = b.value;
   var lab = b.text ? poPaper(box, b.text, null, S.deep, b.id * 5 + 2) : null;
   if (lab) lab.className += " po-lab";
-  var cap = W * .3, px = 0;
+  var cap = W * .36, px = 0;
   for (var k = 0; k < 8; k++) {
     px = fit(num, W * .74, cap, W * .08, ns);
-    if (lab) poFitPaper(lab, W * .8, Math.min(W * .062, px * .3), W * .032);
+    if (lab) poFitPaper(lab, W * .8, Math.min(W * .074, px * .36), W * .04);
     if (box.getBoundingClientRect().height <= room || px <= W * .08 + 1) break;
     cap = px * .86;
   }
@@ -221,6 +229,7 @@ function poCounter(b) {
   star.style.left = r3(nr.left - br.left + nr.width / 2 - sw / 2) + "px"; star.style.top = r3(nr.top - br.top + nr.height / 2 - sh / 2) + "px";
   star.style.clipPath = starburst(18, 40); star.style.background = S.burst;
   place(box, "chest");
+  poClear(box, Math.max(0, box.getBoundingClientRect().top - star.getBoundingClientRect().top));
   var count = counter(ns, b, PO_COUNT);
   return function (t) {
     var l = life(t, b.start, b.end, .3, .18); if (!l) { hide(box); return ""; }
@@ -247,6 +256,7 @@ function poCards(b) {
   fit(box, W * .8, W * .074, W * .036, box);
   fitHeight(box, W * .03);
   place(box, "chest");
+  poClear(box, title ? parseFloat(getComputedStyle(title).fontSize) * .5 : 0);
   return function (t) {
     var l = life(t, b.start, b.end, .2, .2); if (!l) { hide(box); return ""; }
     show(box, r3(l.q));
@@ -282,7 +292,7 @@ function poScene(b) {
   parts.push({ e: big, at: .03, slam: true });
   if (b.tail) {
     var tl = poPaper(stack, b.tail, null, S.deep, b.id * 11 + 4);
-    poFitPaper(tl, W * .8, W * .07, W * .04);
+    poFitPaper(tl, W * .8, W * .084, W * .048);
     tl.style.marginTop = r3(W * .06) + "px";
     parts.push({ e: tl, at: .34, side: true });
   }

@@ -91,6 +91,11 @@ export interface DesignInfo {
   fade?: number;
   /** FFmpeg filters over the finished look, person and graphics included (Poster's film grain, vignette, letterbox). */
   finish?: string;
+  /**
+   * The room above the head (a share of the frame's height, over the top 4.5%) a word behind the head needs, or it moves
+   * to the chest (0.085 when unset). Poster's letterbox bar takes the top of that room, so it asks for more.
+   */
+  room?: number;
 }
 
 const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis", "cta", "progress"];
@@ -108,7 +113,7 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
   collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
-  poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, live: false, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH },
+  poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, live: false, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH, room: 0.125 },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -982,7 +987,7 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
     const inside = heads.filter((x) => x.t >= s.start && x.t < s.end);
     return inside.length ? { ...s, head: medianHead(inside) } : s;
   });
-  let beats = fitHead(all, look, (b) => roomAbove(during(b), edl.width, edl.height) < 0.085).map((b) => {
+  let beats = fitHead(all, look, (b) => roomAbove(during(b), edl.width, edl.height) < (DESIGN_INFO[look].room ?? 0.085)).map((b) => {
     const scene = sceneAt(scenes, b.start);
     return { ...b, scene, variant: scenes[scene]?.variant ?? 0, ...(heads.length ? { head: during(b) } : {}) };
   });
