@@ -53,7 +53,8 @@ export interface LookLayer {
 
 export interface PreparedLook {
   look: Design;
-  matte: string;
+  /** The cut-out; null for a look with no one on screen (DesignInfo.matte "none": its drawings are the whole picture). */
+  matte: string | null;
   layers: LookLayer[];
   /** Graphics the look drew itself (left out of the caption layer). */
   handled: Set<Graphic["type"]>;
@@ -344,6 +345,7 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   if (!look) throw new Error("no look on this edit");
   // Edits saved before a look was retired keep their name; they render with the classic graphics.
   if (!isDesign(look)) throw new Error(`the ${String(look)} look is no longer available`);
+  if (DESIGN_INFO[look].matte === "none") return prepareDrawnLook(edl, look, dir, cache, report);
   if (!matteAvailable()) throw new Error("the cut-out model isn't installed (assets/models/modnet.onnx)");
   const info = DESIGN_INFO[look];
   const always = info.matte === "always";
@@ -565,6 +567,77 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
   };
 }
 
+/**
+ * A look with no one on screen (DesignInfo.matte "none": Archive, a story film from a voiceover). There's no one to cut
+ * out and no head to find: its drawings are the whole picture, the stages (sets) under everything and the beats over
+ * them, and lookGraph leaves the edit's own picture out (an audio file comes in as a plain picture, engine/ingest.ts).
+ */
+async function prepareDrawnLook(edl: EDL, look: Design, dir: string, cache: { dir: string; cut: string }, report: Report): Promise<PreparedLook> {
+  const info = DESIGN_INFO[look];
+  const timings: Record<string, number> = {};
+  const t = stepTimer(timings, report.onStep);
+  const plan = designData(edl, look, null);
+  if (!plan.beats.length && !info.set) throw new Error("nothing to draw for this look");
+  const { drawings, beats: beatAt, setName } = lookDrawings(plan, look, { width: edl.width, height: edl.height, fps: edl.fps });
+  const found = new Map<string, { file: string; y: number }>();
+  await Promise.all(
+    drawings.map(async (d) => {
+      const got = await fromCache(cache.dir, [`${d.name}.json`, `${d.name}.${d.ext}`]);
+      const meta = got ? await readCachedJson<{ y: number }>(got[0]!) : null;
+      if (got && meta) found.set(d.name, { file: got[1]!, y: meta.y });
+    }),
+  );
+  const missing = drawings.filter((d) => !found.has(d.name));
+  const jobs: LayerJob[] = missing.map((d) => ({ ...d.job, out: path.join(dir, `${d.name}.${d.ext}`) }));
+  report.onProgress?.(jobs.length ? 0 : 1, "Drawing the look");
+  const stats = jobs.length
+    ? await t("draw", (tick) =>
+        renderLayers(jobs, (d, n) => {
+          tick(d, n);
+          report.onProgress?.(d / n, `Drawing the look (${d} of ${n})`);
+        }),
+      )
+    : [];
+  await Promise.all(
+    missing.map(async (d, i) => {
+      const y = stats[i]?.y ?? 0;
+      const file = await fileIntoCache(cache.dir, `${d.name}.${d.ext}`, jobs[i]!.out);
+      await jsonIntoCache(cache.dir, `${d.name}.json`, { y });
+      found.set(d.name, { file, y });
+    }),
+  );
+  const D = edl.duration;
+  const F = SCENE_FADE;
+  const scenes = plan.scenes;
+  const layers: LookLayer[] = [];
+  const span = (i: number) => ({ start: i === 0 ? 0 : Math.max(0, scenes[i]!.start - F / 2), end: i === scenes.length - 1 ? D : Math.min(D, scenes[i]!.end + F / 2) });
+  if (info.set) {
+    scenes.forEach((s, i) => {
+      const w = span(i);
+      layers.push({ kind: "set", z: "bg", file: found.get(setName(s.variant))!.file, y: 0, start: w.start, end: w.end, ...(i ? { fadeIn: F } : {}) });
+    });
+  }
+  for (const { beat, name, len } of beatAt) {
+    const d = found.get(name)!;
+    layers.push({ kind: "beat", z: beat.z, file: d.file, y: d.y, start: beat.start, end: Math.min(D, beat.start + len) });
+  }
+  return {
+    look,
+    matte: null,
+    layers,
+    handled: new Set(info.handles),
+    sfx: designSfx(plan.beats, scenes, look),
+    person: {},
+    always: false,
+    jolts: [],
+    timings,
+    captured: stats.reduce((s, x) => s + x.captured, 0),
+    drawn: missing.length,
+    reused: drawings.length - missing.length,
+    matteReused: 0,
+  };
+}
+
 /** FFmpeg input options for a look layer (paths relative to the render folder): sets and glows are one image, loops repeat. */
 export function layerInputArgs(l: LookLayer, dir: string): string[] {
   const file = path.relative(dir, l.file);
@@ -591,7 +664,8 @@ const frameRate = (fps: number) => (Number.isInteger(fps) ? String(fps) : `${Mat
  */
 export function lookGraph(o: {
   video: string;
-  matte: string;
+  /** The cut-out; null for a look with no one on screen: its sets replace the picture, and no one is laid over them. */
+  matte: string | null;
   layers: Array<LookLayer & { label: string }>;
   person?: { shadow?: boolean; outline?: boolean };
   bgGrade?: string;
@@ -623,18 +697,21 @@ export function lookGraph(o: {
 
   // The person, and the background: the edit itself (graded down for looks that glow), unless sets replace it. With the
   // camera locked to the head, the background is the person's picture (below) with the cut-out dropped.
-  if (lock?.pad) g.push(`${o.video}format=yuv420p[lk_fg]`);
+  // No one on screen (Archive): the sets are the whole picture, and the edit's own picture isn't used.
+  const faceless = !o.matte;
+  if (faceless) g.push(sets.length ? `${o.video}nullsink` : `${o.video}null[lk_bg]`);
+  else if (lock?.pad) g.push(`${o.video}format=yuv420p[lk_fg]`);
   else if (lock || sets.length) g.push(`${o.video}format=yuva420p[lk_fg]`);
   else if (o.bgGrade) g.push(`${o.video}split=2[lk_bg0][lk_fg0]`, `[lk_bg0]${o.bgGrade}[lk_bg]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   else g.push(`${o.video}split=2[lk_bg][lk_fg0]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   // The matte, split for the shadow and the outline (cut from it at its own small size, which is cheap).
   const ownShadow = Boolean(person.shadow && !person.outline);
   const extra = (ownShadow ? 1 : 0) + (person.outline ? 1 : 0);
-  g.push(`${o.matte}format=gray${extra ? `,split=${extra + 1}[lk_m0]${ownShadow ? "[lk_m1]" : ""}${person.outline ? "[lk_m2]" : ""}` : "[lk_m0]"}`);
+  if (!faceless) g.push(`${o.matte}format=gray${extra ? `,split=${extra + 1}[lk_m0]${ownShadow ? "[lk_m1]" : ""}${person.outline ? "[lk_m2]" : ""}` : "[lk_m0]"}`);
   // Feathered, scaled up, then tightened so no rim of the old background shows (firmer for a person on a new
   // background). Tightened after scaling: the curve follows the smooth upscaled edge instead of the matte's pixels.
   const tighten = o.always ? "lut=y='clip((val-46)*1.3,0,255)'" : "lut=y='clip((val-28)*1.14,0,255)'";
-  g.push(`[lk_m0]gblur=sigma=${o.always ? 0.7 : 0.6},scale=${W}:${H}:flags=bicubic,${tighten},fps=${fps}[lk_m]`);
+  if (!faceless) g.push(`[lk_m0]gblur=sigma=${o.always ? 0.7 : 0.6},scale=${W}:${H}:flags=bicubic,${tighten},fps=${fps}[lk_m]`);
   if (lock) {
     // The cut-out goes into the picture's alpha first, so the crop that follows the head moves both as one. The alpha
     // is pinned before the split: a split hands every branch one format, and the background's (no alpha) would win,
@@ -678,7 +755,7 @@ export function lookGraph(o: {
         `[lk_bg1][lk_fade]overlay=x=${quote(`-(${lock.x})*${sx.toFixed(5)}`)}:y=${quote(`(${P}-(${lock.y}))*${sy.toFixed(5)}-${lip}`)}:eval=frame${o.bgGrade ? `,${o.bgGrade}` : ""}[lk_bg]`,
       );
     }
-  } else g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
+  } else if (!faceless) g.push(`[lk_fg][lk_m]alphamerge[lk_person]`);
 
   let base = "[lk_bg]";
   if (sets.length) {
@@ -701,7 +778,7 @@ export function lookGraph(o: {
       cur = `[lk_sx${i}]`;
     }
     // A still per section: moving film grain keeps it alive.
-    g.push(`${cur}format=yuv420p,noise=alls=8:allf=t+u[lk_set]`);
+    g.push(`${cur}format=yuv420p${faceless ? "" : ",noise=alls=8:allf=t+u"}[lk_set]`);
     base = "[lk_set]";
   }
 
@@ -747,12 +824,17 @@ export function lookGraph(o: {
     g.push(place(l, `lk_b${i}`), `${base}[lk_b${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_bb${i}]`);
     base = `[lk_bb${i}]`;
   });
-  g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass[lk_comp]`);
-  let out = "[lk_comp]";
+  if (!faceless) g.push(`${base}[lk_person]overlay=0:0:format=auto:eof_action=pass[lk_comp]`);
+  let out = faceless ? base : "[lk_comp]";
   front.forEach((l, i) => {
     g.push(place(l, `lk_f${i}`), `${out}[lk_f${i}]overlay=0:${l.y}:format=auto:eof_action=pass[lk_ff${i}]`);
     out = `[lk_ff${i}]`;
   });
+  // A drawn picture: one moving grain over all of it, so its stills and what moves over them are the same paper.
+  if (faceless) {
+    g.push(`${out}format=yuv420p,noise=alls=7:allf=t+u[lk_grain]`);
+    out = "[lk_grain]";
+  }
   return { graph: g, out };
 }
 

@@ -9,9 +9,10 @@ export const MUSIC_MODES = ["auto", "none", "original"] as const;
 /**
  * Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. Headline, Depth
  * word and its slam and gold variants put giant words behind the head; halo, studio, explainer, ribbon and collage put
- * a whole designed scene behind and around the person.
+ * a whole designed scene behind and around the person. Archive has no person: it draws a whole story film from a
+ * voiceover (a paper world that builds itself, maps, charts and huge serif words).
  */
-export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage"] as const;
+export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage", "archive"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
@@ -22,9 +23,11 @@ export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "
  * classic graphics layer, draw the type as usual. scene: a full-screen cutaway, the text as a stacked headline (value: a
  * big number). chip: a small glass notification card. crowd: a group of people, one lit up, joined by lines (one among
  * many, an audience, a network; value: a count). steps: a step slider moving through the items as they're said. chart:
- * a line rising to the value (falling when the value starts with "-").
+ * a line rising to the value (falling when the value starts with "-"). Archive adds map (a map with a pin on each place
+ * and a route between them), timeline (a timeline bar to the year), pie (a pie chart of the share) and height (a height
+ * chart of the figures).
  */
-export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart"] as const;
+export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart", "map", "timeline", "pie", "height"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
 /** Languages captions can be translated into (engine/translate.ts): the ones the caption fonts can draw. */
 export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"] as const;

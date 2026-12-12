@@ -3,7 +3,7 @@
  * variant, then pull frames from it to look at. No AI calls: the clip's words come from the transcript cache (an edit of
  * the clip made once, or .volt/bench's words script, puts them there).
  *
- *   npx tsx scripts/dev-look.ts <clip> [--design chrome] [--from 0] [--to 85] [-o out.mp4] [--frames 1,5.2,12] [--png dir]
+ *   npx tsx scripts/dev-look.ts <clip> [--design chrome] [--from 0] [--to 85] [-o out.mp4] [--frames 1,5.2,12] [--png dir] [--graphics none]
  *
  * The graphics are timed for the 85 s talk in .volt/bench/talk2 (talk85.mp4); on another clip they still cover every type
  * and variant, at the same times.
@@ -58,6 +58,8 @@ async function main() {
       out: { type: "string", short: "o" },
       frames: { type: "string" },
       png: { type: "string" },
+      // none: the words alone, no hand-made graphics (what a look makes of the talk by itself).
+      graphics: { type: "string" },
     },
   });
   const clip = positionals[0];
@@ -72,7 +74,7 @@ async function main() {
   const to = Math.min(a.duration, Number(values.to ?? a.duration));
   const D = Math.round((to - from) * 1000) / 1000;
   const words: TimelineWord[] = said.filter((w) => w.start >= from && w.end <= to).map((w) => ({ ...w, start: w.start - from, end: w.end - from, assetId: a.id, src: w.start }));
-  const graphics = EVERY_GRAPHIC.filter((g) => g.end > from && g.start < to).map((g) => ({ ...g, start: Math.max(0, g.start - from), end: Math.min(D, g.end - from) }));
+  const graphics = (values.graphics === "none" ? [] : EVERY_GRAPHIC).filter((g) => g.end > from && g.start < to).map((g) => ({ ...g, start: Math.max(0, g.start - from), end: Math.min(D, g.end - from) }));
   const edl: EDL = {
     version: 1,
     width: 1080,

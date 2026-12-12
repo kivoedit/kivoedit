@@ -1,5 +1,6 @@
 import { lockedHead } from "./head-lock";
 import { ICONS, guessIcon, type IconName } from "./icons";
+import { archiveBeats, archiveScenes, archiveSfx } from "./looks/archive";
 import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
@@ -28,6 +29,9 @@ import type { CaptionStyleId, EDL, Graphic, GraphicVariant, Word } from "./types
  *  ribbon     two scrolling word ribbons cross behind the person; bold slabs slam in
  *  collage    paper cut-outs behind the person, who gets a white sticker outline; ransom-note headings, torn labels
  *             and stamps
+ *  archive    no person: a story film from a voiceover (engine/looks/archive.ts). A huge navy serif word or number on
+ *             every phrase with a paper label, and a paper world that acts the words out: a city that builds itself,
+ *             maps with pins and routes, a timeline, a pie chart, a height chart
  */
 
 export { DESIGNS };
@@ -37,8 +41,11 @@ export interface DesignInfo {
   label: string;
   blurb: string;
   caption: CaptionStyleId;
-  /** Where the person must be cut out: only while a word is behind them, or the whole video. */
-  matte: "moments" | "always";
+  /**
+   * Where the person must be cut out: only while a word is behind them, or the whole video. "none": nobody is cut out,
+   * the look draws the whole frame over the footage (Archive, a story told by a voiceover: the picture isn't shown).
+   */
+  matte: "moments" | "always" | "none";
   /** Graphics the look draws (or, like the progress bar, leaves out); the rest stay in the caption layer. */
   handles: Graphic["type"][];
   /** Colour sets the look cycles through, one per section. */
@@ -92,6 +99,9 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
   ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
   collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
+  // No one on screen: its sets are its stages (paper, sky, city, dusk, sea chart, street plan: ARCHIVE_STAGES), and it
+  // shows the words itself (one huge word a phrase), so captions only come back for a translation.
+  archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, live: false, says: true, set: true },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -103,9 +113,10 @@ export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
 
 /**
  * What a beat draws. Chrome adds: say (its captions, a few words at a time), scene (a full-screen cutaway), crowd,
- * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front).
+ * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front). Archive
+ * adds its pictures: world (the paper city building itself, and what acts a line out in it), map, timeline, pie, height.
  */
-export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo";
+export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo" | "world" | "map" | "timeline" | "pie" | "height";
 export type Slot = "top" | "chest" | "left" | "right" | "side" | "behind";
 
 export interface Beat {
@@ -199,7 +210,7 @@ const STOP = new Set(
   ).split(" "),
 );
 /** A word too common to stand for its phrase: any case, either apostrophe (Whisper writes "you’ll" too), punctuation around it ignored. */
-const isStop = (w: string) => STOP.has(w.toLowerCase().replace(/[’‘]/g, "'").replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ""));
+export const isStop = (w: string) => STOP.has(w.toLowerCase().replace(/[’‘]/g, "'").replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ""));
 /** Its words, punctuation dropped; a comma or point inside a number stays ("10,000", "2.5"), so it matches as said. */
 const words = (t: string) =>
   t
@@ -245,7 +256,7 @@ function itemTimes(g: Graphic, spoken: Word[]): Array<{ text: string; at: number
  * A list cut short loses the items it no longer has time to show; a giant word's thin line keeps every word (each word
  * said is on screen once: one said late comes in at once).
  */
-function sequence(beats: Beat[]): Beat[] {
+export function sequence(beats: Beat[]): Beat[] {
   const out: Beat[] = [];
   for (const b of [...beats].sort((a, c) => a.start - c.start)) {
     const prev = out[out.length - 1];
@@ -321,7 +332,7 @@ export function headlinePhrases(spoken: readonly Word[]): Word[][] {
 }
 
 /** A spoken word as it's shown: its letters, numbers and money signs, without the punctuation around it. */
-const bare = (t: string) => t.replace(/^[^\p{L}\p{M}\p{N}$₹€£]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
+export const bare = (t: string) => t.replace(/^[^\p{L}\p{M}\p{N}$₹€£]+|[^\p{L}\p{M}\p{N}%]+$/gu, "");
 
 /**
  * A number said with a scale word after it ("$2 million") is one figure: shown giant as one token ("$2M", "2.5B",
@@ -336,14 +347,14 @@ const cutsFigure = (p: readonly Word[], j: number, next?: Word) => Boolean(scale
  * A phrase's giant word at k as shown, and the words it takes: a number with its scale word ("$2M", both words), the
  * scale word picked alone gives the same token; else the word itself.
  */
-function giantAt(p: readonly Word[], k: number): { text: string; from: number; to: number } {
+export function giantAt(p: readonly Word[], k: number): { text: string; from: number; to: number } {
   if (k > 0 && scaleAfter(p[k - 1], p[k])) k--;
   const sc = scaleAfter(p[k], p[k + 1]);
   return { text: (bare(p[k]!.text) + (sc ?? "")).toUpperCase(), from: k, to: sc ? k + 1 : k };
 }
 
 /** Words the planner marked in the edit's graphics while a phrase is said (its numbers, emphasis words, key words). */
-function phraseHints(edl: EDL, a: number, b: number): Set<string> {
+export function phraseHints(edl: EDL, a: number, b: number): Set<string> {
   const out = new Set<string>();
   for (const g of edl.graphics ?? []) {
     if (g.end <= a || g.start >= b || g.type === "progress") continue;
@@ -357,7 +368,7 @@ function phraseHints(edl: EDL, a: number, b: number): Set<string> {
  * The word of a phrase that goes giant: one the planner marked, else a number, else its strongest word (longer, and
  * later: a phrase's stress falls near its end), and not the word the last phrase used.
  */
-function phraseKey(p: Word[], hints: Set<string>, last: string): number {
+export function phraseKey(p: Word[], hints: Set<string>, last: string): number {
   let best = 0;
   let top = -Infinity;
   p.forEach((w, i) => {
@@ -723,6 +734,7 @@ function chromeBeats(edl: EDL): Beat[] {
  */
 export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "chrome") return chromeBeats(edl);
+  if (look === "archive") return archiveBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -817,6 +829,7 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
  * so the colours never sit unchanged for more than ~9 s. Each takes the next colour set.
  */
 export function designScenes(spoken: Word[], duration: number, look: Design = "depth", beats: Beat[] = []): Scene[] {
+  if (look === "archive") return archiveScenes(beats, duration);
   const marks = isWordLook(look)
     ? []
     : look === "chrome"
@@ -1023,6 +1036,7 @@ export const SLAM_LAND = 0.13;
  * change with nothing else on it.
  */
 export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"): SfxEvent[] {
+  if (look === "archive") return archiveSfx(beats, scenes);
   const ev: SfxEvent[] = [];
   const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
@@ -1131,7 +1145,7 @@ export function lookMenu(): string {
  * "text behind me", "no look"), or null. Word looks go first, so "gold words behind me" is Gold word.
  */
 const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
-  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|archive( look| style)?|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
   ["headline", /\bheadline (look|style|edit|template|design)\b/],
   ["chrome", /\bchrome (look|style|edit|template|design|words?|text|titles?)\b|\blayered (talking )?(reel|look|edit|style)\b/],
   ["slam", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
@@ -1142,6 +1156,7 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["explainer", /\bexplainer[- ](look|style|template|design|edit|video)\b|\b(make it|turn it into|switch to|use|try|go with|as|like) (an? |the )?explainer\b|\bwhiteboard\b|\bsticky notes?\b|\bpaper and marker\b/],
   ["ribbon", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
   ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
+  ["archive", /\barchive (look|style|edit|template|design|film|video)\b|\b(story|documentary) (film|video|edit) from (a|my|the|this) voice-?over\b|\bvox[- ]style\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();

@@ -428,7 +428,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   let picInputs = n;
   const lookInputs = look
     ? {
-        matte: (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`),
+        matte: look.matte ? (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`) : null,
         layers: look.layers.map((l) => (picArgs.push(...layerInputArgs(l, dir)), { ...l, label: `[${picInputs++}:v]` })),
       }
     : null;
@@ -559,7 +559,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   // version that keeps it (new captions, text, graphics, emojis, music or sound) starts from that file, about half the
   // pass, instead of compositing it all again. It's named by everything it's made from, so only files the cache names
   // by their content may go into it (a shot left out of the cache, say, means the picture isn't kept).
-  const picFiles = [...segFiles, ...(look ? [look.matte, ...look.layers.map((l) => l.file)] : []), ...(cutfx ? [cutfx.matte] : []), ...cutaways.map((c) => c.file)];
+  const picFiles = [...segFiles, ...(look ? [...(look.matte ? [look.matte] : []), ...look.layers.map((l) => l.file)] : []), ...(cutfx ? [cutfx.matte] : []), ...cutaways.map((c) => c.file)];
   // About 4.4 MB a second at 1080x1920 (130 MB for 30 s): one that would take over a quarter of all projects' render
   // caches (RENDER_CACHE_GB, lib/retention.ts) isn't kept, it would push out everything else.
   const pictureBytes = T * 4.4e6 * ((edl.width * edl.height) / (1080 * 1920));

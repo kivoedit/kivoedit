@@ -1629,6 +1629,8 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   explainer: ["heading", "card", "number", "list"],
   ribbon: ["title", "chip", "number", "list"],
   collage: ["heading", "card", "number", "list"],
+  // No one on screen: its own check (archiveCheck), from a voiceover about a city.
+  archive: ["big", "number", "world", "map", "timeline", "pie", "height"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
