@@ -1231,9 +1231,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   explainer: ["Permanent Marker", "Poppins"],
   ribbon: ["Archivo Black"],
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
-  // Their italic serif (and Velvet's script, which falls back to it) is the system's, like Chrome's.
-  gilded: ["Bebas Neue", "Inter"],
-  velvet: ["Poppins", "Inter"],
+  gilded: ["Bebas Neue", "Inter", "Instrument Serif"],
+  velvet: ["Poppins", "Inter", "Great Vibes", "Instrument Serif"],
 };
 
 /**

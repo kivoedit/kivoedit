@@ -38,7 +38,7 @@ import {
   type Scene,
   type Slot,
 } from "../design";
-import { thoughts } from "./gilded";
+import { busyDuring, pickable, thoughts } from "./gilded";
 
 /** Where Velvet's captions sit (fractions of the height), so its other graphics keep clear of them. */
 export const VELVET_SAYS = { top: 0.675, bottom: 0.765 };
@@ -106,7 +106,8 @@ export function phoneSplit(said: readonly string[], k?: number): { big: string; 
   else if (k > 0 && !weak(w[k - 1]!) && len(k - 1, k) <= 16) a = k - 1;
   if (w.length - 1 - b <= 2 && len(a, w.length - 1) <= 16) b = w.length - 1;
   const before = w.slice(Math.max(0, a - 4), a).filter(Boolean);
-  const kicker = before.length >= 2 || before.some((x) => !weak(x)) ? before.join(" ") : "";
+  const filler = /^(the|a|an|and|but|so|or|um|uh|like|just|okay|ok)$/i;
+  const kicker = before.length >= 2 || before.some((x) => !weak(x) || !filler.test(x)) ? before.join(" ") : "";
   return { big: out(a, b).toLowerCase(), kicker };
 }
 
@@ -220,6 +221,7 @@ export function velvetBeats(edl: EDL): Beat[] {
   const clear = (b: RawBeat): RawBeat | null => {
     const s = covers.find((x) => b.start < x.end + BEAT_TAIL && b.end > x.start);
     if (!s) return b;
+    if (b.start >= s.end - 0.3 && b.end - (s.end + BEAT_TAIL) >= 0.8) return clear({ ...b, start: s.end + BEAT_TAIL });
     if (b.start >= s.start - 0.3) return null;
     return { ...b, end: s.start - 0.02 };
   };
@@ -237,19 +239,28 @@ export function velvetBeats(edl: EDL): Beat[] {
     if (b && b.end - b.start >= 1.2) picks.push(b);
   }
   // A heavy word of its own where nothing behind the head is marked for 8 s either side: a phrase's strongest word of
-  // 5 letters or more, or a figure; and one on the last line, to close.
+  // 5 letters or more, or a figure; and one on the last line, to close (kept first: a pick before it ends in time).
   let last = "";
-  phrases.forEach((p, i) => {
+  const fin = phrases[phrases.length - 1];
+  const closeAt = fin && D - fin[fin.length - 1]!.end < 1.5 && !taken().some((b) => b.end > fin[0]!.start - 0.5) ? fin[0]!.start : Infinity;
+  phrases.forEach((said, i) => {
+    // A phrase begun under a full-screen beat: its word comes from what's said after that has gone.
+    const under = covers.find((x) => said[0]!.start < x.end + BEAT_TAIL && said[0]!.start >= x.start - 0.3);
+    const p = under ? said.filter((w) => w.start >= under.end + BEAT_TAIL - 0.2) : said;
+    if (!p.length) return;
     const a = p[0]!.start;
     const e = p[p.length - 1]!.end;
     const closing = i === phrases.length - 1 && D - e < 1.5;
     if (closing ? taken().some((b) => b.end > a - 0.5) : taken().some((b) => Math.abs(b.start - a) < VELVET_EVERY)) return;
-    const k = phraseKey(p, phraseHints(edl, a, e), last);
+    if (busyDuring(fronts.filter((f) => !FULL.has(f.kind)), a, e)) return;
+    const seen = pickable(p, fronts, taken());
+    const k = phraseKey(seen, phraseHints(edl, a, e), last);
+    if (!seen[k]!.text) return;
     const g = giantAt(p, k);
     const c = clean(g.text);
     if (c.length < (closing ? 4 : 5) && !/\d/.test(c)) return;
     const kicker = p.slice(Math.max(0, g.from - 3), g.from).map((w) => bare(w.text)).join(" ");
-    const b = clear({ kind: "big", z: "behind", slot: "behind", text: heavy(g.text), ...(kicker ? { kicker } : {}), start: Math.max(0, a - 0.08), end: Math.min(D, Math.max(e + 0.5, a + 1.4), a + 3) });
+    const b = clear({ kind: "big", z: "behind", slot: "behind", text: heavy(g.text), ...(kicker ? { kicker } : {}), start: Math.max(0, a - 0.08), end: Math.min(D, Math.max(e + 0.5, a + 1.4), a + 3, closing ? Infinity : closeAt - 0.5) });
     if (!b || b.end - b.start < 0.8) return;
     picks.push(b);
     last = c;
@@ -266,8 +277,9 @@ export function velvetBeats(edl: EDL): Beat[] {
       const lastWord = c[c.length - 1]!;
       let a = Math.max(0, first.start - 0.06);
       let e = Math.min(D, lastWord.end + 0.45, (chunks[i + 1]?.[0]?.start ?? Infinity) - 0.1);
-      const s = covers.find((x) => a < x.end + BEAT_TAIL && e > x.start);
-      if (s) {
+      // Clear of every full-screen beat it meets (in order: one ending as it starts, the next starting as it ends).
+      for (const s of covers) {
+        if (!(a < s.end + BEAT_TAIL && e > s.start)) continue;
         if (a < s.start) e = Math.min(e, s.start - 0.04);
         else a = s.end + BEAT_TAIL;
       }

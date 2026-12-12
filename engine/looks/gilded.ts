@@ -83,6 +83,46 @@ export function gildedWay(g: Graphic): GildedWay | null {
 }
 
 /**
+ * Words a look's own pick never puts behind the head: pronouns, fillers, and a figure's words said out ("forty",
+ * "percent": alone they say nothing; a figure written as one, "40%", still can be the word).
+ */
+const NOT_A_PICK = new Set(
+  ("them they this that these those there their theirs your yours mine ours instead already really actually literally " +
+    "basically probably honestly seriously totally still even just percent dollar dollars bucks minute minutes second " +
+    "seconds hour hours times zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen " +
+    "fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand " +
+    "million billion").split(" "),
+);
+
+/** A graphic is up for most of a thought (a chip, a card, a chart): it's the thought's picture, the look adds no word. */
+export function busyDuring(fronts: ReadonlyArray<Pick<Beat, "start" | "end">>, a: number, e: number): boolean {
+  return fronts.some((f) => Math.min(f.end, e) - Math.max(f.start, a) > 0.4 * (e - a));
+}
+
+/**
+ * A thought's words as Gilded's (and Velvet's) own pick sees them: a pronoun, a unit or a filler, a word a graphic up
+ * then already shows (a chip's, a card's, a chart's), or one already behind the head earlier (`used`), is blanked, so
+ * the strongest of the rest goes behind the head and no word is said twice on screen. The same length as `p`: an index
+ * into it is one into `p`.
+ */
+export function pickable(p: readonly Word[], fronts: ReadonlyArray<Pick<Beat, "start" | "end" | "text" | "value" | "kicker" | "tail" | "items">>, used: ReadonlyArray<{ text: string }> = []): Word[] {
+  const a = p[0]?.start ?? 0;
+  const e = p[p.length - 1]?.end ?? 0;
+  const shown = new Set<string>();
+  for (const f of fronts) {
+    if (f.start >= e + 0.3 || f.end <= a - 0.3) continue;
+    for (const t of [f.text, f.value, f.kicker, f.tail, ...(f.items ?? []).map((x) => x.text)]) {
+      for (const w of (t ?? "").split(/\s+/)) if (clean(bare(w))) shown.add(clean(bare(w)));
+    }
+  }
+  for (const u of used) for (const w of u.text.split(/\s+/)) if (clean(bare(w))) shown.add(clean(bare(w)));
+  return p.map((w) => {
+    const c = clean(bare(w.text));
+    return NOT_A_PICK.has(c) || shown.has(c) ? { ...w, text: "" } : w;
+  });
+}
+
+/**
  * Gilded's thoughts, one hero word each: Headline's phrases, a short one (under 2.2 s) joined to the next when they
  * run together (up to 4 s), so a word holds about 2 to 4 seconds.
  */
@@ -179,10 +219,12 @@ export function gildedBeats(edl: EDL): Beat[] {
   const fronts = sequence(front.map(asBeat));
   const covers = fronts.filter((b) => FULL.has(b.kind));
   // A full-screen beat covers the whole picture, its exit included: a word that would run under one is cut short
-  // before it (and dropped when that leaves too little), and none starts under it.
+  // before it (and dropped when that leaves too little), and none starts under it: one said as it leaves comes in just
+  // after it.
   const clear = (b: RawBeat): RawBeat | null => {
     const s = covers.find((x) => b.start < x.end + BEAT_TAIL && b.end > x.start);
     if (!s) return b;
+    if (b.start >= s.end - 0.3 && b.end - (s.end + BEAT_TAIL) >= 0.8) return clear({ ...b, start: s.end + BEAT_TAIL });
     if (b.start >= s.start - 0.3) return null;
     return { ...b, end: s.start - 0.02 };
   };
@@ -192,15 +234,21 @@ export function gildedBeats(edl: EDL): Beat[] {
   const picks: RawBeat[] = [];
   const ts = thoughts(spoken);
   let last = "";
-  ts.forEach((p, i) => {
+  ts.forEach((said, i) => {
+    // A thought begun under a full-screen beat: its word comes from what's said after that has gone.
+    const under = covers.find((x) => said[0]!.start < x.end + BEAT_TAIL && said[0]!.start >= x.start - 0.3);
+    const p = under ? said.filter((w) => w.start >= under.end + BEAT_TAIL - 0.2) : said;
+    if (!p.length) return;
     const a = p[0]!.start;
     const e = p[p.length - 1]!.end;
     // A word the edit marked in this thought is its word; one still up from the thought before holds, and this one
     // comes in after it (when there's still time to read it).
     if (marked.some((b) => b.start >= a - 0.3 && b.start < e)) return;
     const from = Math.max(a - 0.08, ...marked.filter((b) => b.start < a && b.end > a - 0.08).map((b) => b.end + 0.06));
-    if (e + 0.5 - from < 1.2) return;
-    const k = phraseKey(p, phraseHints(edl, a, e), last);
+    if (e + 0.5 - from < 1.2 || busyDuring(fronts.filter((f) => !FULL.has(f.kind)), a, e)) return;
+    const seen = pickable(p, fronts, [...marked, ...picks]);
+    const k = phraseKey(seen, phraseHints(edl, a, e), last);
+    if (!seen[k]!.text) return;
     const giant = giantAt(p, k).text;
     const c = clean(giant);
     if ((c.length < 4 && !/\d/.test(c)) || isStop(giant) || c === last) return;
@@ -233,8 +281,9 @@ export function gildedBeats(edl: EDL): Beat[] {
       const lastWord = c[c.length - 1]!;
       let a = Math.max(0, first.start - 0.06);
       let e = Math.min(D, lastWord.end + 0.45, (chunks[i + 1]?.[0]?.start ?? Infinity) - 0.1);
-      const s = covers.find((x) => a < x.end + BEAT_TAIL && e > x.start);
-      if (s) {
+      // Clear of every full-screen beat it meets (in order: one ending as it starts, the next starting as it ends).
+      for (const s of covers) {
+        if (!(a < s.end + BEAT_TAIL && e > s.start)) continue;
         if (a < s.start) e = Math.min(e, s.start - 0.04);
         else a = s.end + BEAT_TAIL;
       }

@@ -35,7 +35,7 @@ export const GILDED_CSS = String.raw`
 .gd-say{text-align:center;color:#F7F0E2;line-height:1}
 .gd-line{display:inline-block;font-family:'Inter','Noto Sans Devanagari';font-weight:600;letter-spacing:.2em;text-transform:uppercase;white-space:nowrap;line-height:1.25;text-shadow:0 1px 2px rgba(0,0,0,.66),0 2px 14px rgba(0,0,0,.55)}
 .gd-line .w{display:inline-block}
-.gd-line .gd-acc{font-family:'Instrument Serif','Noto Serif',Georgia,serif;font-style:italic;font-weight:400;text-transform:none;letter-spacing:-.01em;font-size:2.25em;line-height:.8;padding:0 .06em;text-shadow:0 2px 4px rgba(0,0,0,.45),0 4px 22px rgba(0,0,0,.5)}
+.gd-line .gd-acc{font-family:'Instrument Serif','Noto Serif',Georgia,serif;font-style:italic;font-weight:400;text-transform:none;letter-spacing:-.01em;font-size:2.25em;line-height:.8;padding:0 .06em;text-shadow:0 0 3px rgba(0,0,0,.5),0 2px 5px rgba(0,0,0,.5),0 4px 22px rgba(0,0,0,.5)}
 .gd-it{font-family:'Instrument Serif','Noto Serif',Georgia,serif;font-style:italic;font-weight:400;font-size:1.18em;letter-spacing:0}
 .gd-glass{background:linear-gradient(180deg,rgba(255,236,200,.13),rgba(255,236,200,.02) 46%,rgba(255,236,200,0) 56%,rgba(255,236,200,.04)),linear-gradient(140deg,rgba(38,29,20,.86),rgba(14,11,8,.9));box-shadow:0 .5em 1.2em rgba(0,0,0,.45),inset 0 1px 0 rgba(255,240,210,.32),inset 0 -1px 0 rgba(0,0,0,.45)}
 .gd-sheen{position:absolute;left:0;top:0;width:100%;height:100%;border-radius:inherit;background:linear-gradient(105deg,rgba(255,220,150,0) 38%,rgba(255,220,150,.22) 48%,rgba(255,220,150,0) 58%);background-size:300% 100%;background-repeat:no-repeat;pointer-events:none}
@@ -160,7 +160,9 @@ function gdWord(b) {
   // it, its end still behind the head, staying in the frame.
   var ww = span.getBoundingClientRect().width, shift = 0;
   if ((letters + capH - g.top) / capH > .6) {
-    var hl = g.x - g.w * .5, hr = g.x + g.w * .5;
+    var hl = g.x - g.w * .5, hr = g.x + g.w * .5, side = W - hr >= hl ? W * .96 - hr + g.w * .06 : hl + g.w * .06 - W * .04;
+    // Too wide for that side: smaller (to half, a figure further) so all of it shows beside the head.
+    if (ww > side && side >= ww * (num ? .4 : .5)) { size *= side / ww; box.style.fontSize = r3(size) + "px"; ww = span.getBoundingClientRect().width; capH = size * A.cap; }
     if (W - hr >= hl) shift = Math.max(0, Math.min(W * .96 - ww / 2, hr - g.w * .06 + ww / 2) - W / 2);
     else shift = Math.min(0, Math.max(W * .04 + ww / 2, hl + g.w * .06 - ww / 2) - W / 2);
     box.style.left = r3(shift) + "px";
@@ -332,6 +334,14 @@ function gdShade() {
   });
 }
 
+/* A soft dark shade behind a caption line, fading out on every side (no box), so it reads on light or busy footage.
+   rgb: the shade's colour. Gilded's and Velvet's captions. */
+function capShade(box, line, rgb) {
+  var lr = line.getBoundingClientRect(), br = box.getBoundingClientRect(), h = lr.height;
+  var s = el("i", "", box);
+  s.style.cssText = "position:absolute;z-index:-1;left:" + r3(lr.left - br.left - h * 1.3) + "px;top:" + r3(lr.top - br.top - h * .95) + "px;width:" + r3(lr.width + h * 2.6) + "px;height:" + r3(h * 2.9) + "px;background:radial-gradient(closest-side,rgba(" + rgb + ",.5),rgba(" + rgb + ",.24) 58%,rgba(" + rgb + ",0))";
+}
+
 /* Captions: a few words in spaced capitals, each in as it's said, the strong word big in gold italic serif among them. */
 function gdSay(b) {
   var items = b.items || [], c = D.captions || { top: .655, bottom: .745 }, P = gdPal(b);
@@ -340,12 +350,13 @@ function gdSay(b) {
   items.forEach(function (it, i) {
     if (i) line.appendChild(document.createTextNode(" "));
     var w = el("span", it.key ? "w gd-acc" : "w", line); w.textContent = it.key ? it.text.toLowerCase() : it.text;
-    if (it.key) { w.style.color = P.hi; hasKey = true; }
+    if (it.key) { w.style.color = P.a; hasKey = true; }
     ws.push({ e: w, at: it.at, k: Boolean(it.key) });
   });
   fit(line, D.W * .9, D.W * (hasKey ? .036 : .041), D.W * .024, line);
   var hgt = box.getBoundingClientRect().height, top = c.top * D.H, room = (c.bottom - c.top) * D.H;
   box.style.top = r3(top + Math.max(0, (room - hgt) / 2)) + "px";
+  capShade(box, line, "12,8,4");
   return function (t) {
     var l = life(t, b.start, b.end, .2, .14); if (!l) { hide(box); return ""; }
     show(box, r3(l.q));

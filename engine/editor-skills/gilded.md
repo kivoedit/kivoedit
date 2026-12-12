@@ -1,0 +1,122 @@
+---
+name: gilded
+kind: style
+looks: gilded
+description: Gilded style. A black-and-gold talking reel cut like a film's title sequence, with a cream word behind the speaker on nearly every thought, small spaced captions with a gold italic word, gold glass chips, a deck of cards, a 3D app page flying over and full-screen gold scenes.
+---
+
+# Gilded
+
+A film-like reel in black and warm gold. The speaker stays in front, a cream word stands behind them on nearly every thought, and every 5 to 8 seconds the screen goes full gold for the line that matters. Your job is the cut and the choice of what to show on each line.
+
+## 1. Design kit: what the look draws
+
+- **The room:** the footage graded like film (warm, soft contrast, grain, a vignette), with black and gold around it.
+- **The cream word:** a giant condensed cream word behind the speaker (they're cut out while it's up), under a dark gold dusk over the top of the frame, with an instrument drawn around the head: a radar sweep, an art-deco fan or a dial. A figure counts up while the dial's needle swings to it. The hook and the words you mark get it, and the look adds one on its own to nearly every other thought: the thought's strongest word (4 letters or more, or a figure). It never picks a pronoun, a filler or a figure's spelled-out words ("forty", "percent"), never a word a chip, card or chart on screen already shows, and adds none while a graphic is up for most of the thought. On a close-up (the head high in the frame) the word moves beside the head, smaller, so it reads whole. The closing word rains gold confetti when there's no end card.
+- **Captions:** the look draws its own: 1–4 words in small spaced capitals, low, with the strong word big in gold italic serif among them, over a soft shade. They follow the caption switch. Keep captions on, and turn them off only when the footage has captions burned in. Their style is the look's.
+- **Gold chip:** a dark glass pill with a gold rim, a gold coin icon, the title (its key word in italic serif) and the figure in gold, beside or under the face.
+- **Deck of cards:** glass cards dealt one on top of another as each item is said, numbered in gold, under a dark title tab.
+- **Crowd:** rows of figures going back in perspective; one in front lights gold, the count over them.
+- **Chart:** a glass card of gold bars rising one after another to the value, counting up with the last bar (falling, for a value that starts with "-").
+- **Scene:** full screen. A gold-rimmed iris opens onto black and gold: a small spaced line between two stars, a stacked cream headline the light gilds once, the rest of the line in italic serif on a pill; or a big gold figure counting up. While it's up the speaker is hidden, so it acts as a cutaway, and the voice carries on underneath.
+- **Page:** full screen. A tall glass app page flies up through the iris, tilted back in 3D, lands and holds: its headline (a small italic line over big gold capitals), a row switching on for each item as it's said, a slider, tiles; then it flies on up and away.
+- **End card:** a scene with the ask and a gold coin button, gold confetti falling.
+
+What each graphic becomes:
+
+| You add | It draws |
+|---|---|
+| hook | the cream word: the text as written when it's 1–2 words of 12 characters or fewer ("7 figures"), else its longest word that isn't a common word or a bare number |
+| emphasis | the cream word, chosen the same way, as written up to 14 characters ("seven thirty") |
+| number | the cream word with the figure, counting up on the dial ("10", "9 hours") |
+| callout | a gold chip |
+| list | a deck of cards with two or more items (at most 5 show); a chip with one |
+| cta | a scene: the end card |
+| any type with variant scene | a scene (never before 1.5 s); with a number, the figure counting up |
+| any type with variant page | a page: the text as its headline, its items as rows (at most 3) |
+| any type with variant chip or crowd | a chip, or a crowd |
+| any type with variant steps | a deck of cards, when it has two or more items: its items, or its text split at commas, arrows or "then" |
+| any type with variant chart | a chart, when its value or text holds a number; otherwise it draws as its type does |
+
+## 2. Graphics kit: line kind → graphic
+
+| What the line does | Add | Notes |
+|---|---|---|
+| The opening promise (first 1–3 s) | hook, text = the promise in 1–2 words ("7 figures", "Fired") | The cream word, behind the face from the first frame. |
+| A key phrase | emphasis, text = the hero word or two as said | Mark the word you want: otherwise the look picks one per thought itself. |
+| A plain figure ("10 minutes", "8 hours") | number, value + 1–3 word label | The cream word counts up on the dial. Write the value as a figure. |
+| A fact, tip, name, tool or quote | callout (chip), title in 2–6 words | Hold 1.5–3 s from the moment it's said. |
+| Steps, a how-to, a sequence, "first… then…" | list (cards), items of 1–4 words | Each card is dealt when its first strong word is said. |
+| A product, an app, a tool, "here's how it works" | callout with variant page, text = its headline in 2–5 words, items = up to 3 features | 2–3.6 s; the rows switch on as the features are said. |
+| One among many, "most people", an audience | callout with variant crowd, value = the count if said ("1 in 4", "3,000") | Text: what the crowd is ("people every morning"). |
+| Growth, decline, a trend, "from X to Y" | number with variant chart, value = the end figure | Use "-30%" for a fall. |
+| The big line: a bold claim, the turn of the story, a strong feeling, the biggest number | any type with variant scene | 1.5–2.5 s; text 7 words or fewer, written as a headline. |
+| The ending ask | cta (scene) | The last 1.5–2.5 s. |
+
+## 3. Rhythm
+
+- **Something changes on screen every 1.5–3 s:** a cream word, a chip, cards, a page or a scene.
+- **Full screen (scenes and pages):**
+  - one every 5–8 s, never two in a row;
+  - never in the first 1.5 s;
+  - scenes 1.5–2.5 s, a page 2–3.6 s;
+  - a 30 s reel usually has 3–4, the end card counted.
+- **One centre graphic at a time.** Chips, cards, crowds and charts don't overlap one another. The cream word shares the screen with them.
+- **Tight cut:** pauses at most 0.25 s, fillers out, retakes out.
+- **Motion:**
+  - a punch-in on every other jump cut, hiding the cut (set_shot effect punch_in);
+  - a blur or zoom transition into the shot after a scene or a page;
+  - set_finish with zooms false (your punch-ins replace them) and emojis false.
+- **B-roll:** keep it off. The scenes and the page are the cutaways here.
+
+## 4. Picking rules
+
+- **Spend the graphics on the lines with the most to show:** numbers, steps, a product, groups of people, a bold claim. Lines with nothing to show get the cream word the look picks, and the captions.
+- **Mark the cream word where the look's pick would be weak** (it repeats a chip, or the thought's strongest word is a filler): an emphasis with the word you want.
+- **Every graphic uses the speaker's own words, or the obvious short form of them.** Never invent a fact, a figure or a name.
+- **Text:** title-like, no full sentences, no hashtags or emojis, no ending full stop. A scene headline breaks into 2–3 short lines on its own; give it the words in reading order.
+- **The scene goes to the line people would screenshot; the page to the product or the way it works.**
+
+## 5. Example edit, second by second
+
+The raw take (36 s) is a founder showing the one app they run the business from. gilded-examples has five more edits like this one. The cut, in one turn: tighten with max_pause 0.25 and fillers true, and cut_range over a repeated line. Then get_transcript: it runs 28 s.
+
+| Time | Line | Add | Draws |
+|---|---|---|---|
+| 0.0–2.3 | "I run a seven figure business from one app." | hook "7 figures", 0.0–2.3 | cream word 7 FIGURES: a short hook shows as written |
+| 2.45–4.6 | "No team. No office. Just this." | nothing | cream word OFFICE: the look's own |
+| 4.75–7.3 | "Every morning it plans my day in ten minutes." | number value "10", text "minutes a morning", 4.9–7.3 | cream word 10: it counts up on the dial |
+| 7.45–10.2 | "It tracks my sales, my content and my sleep." | callout "One app runs it all" with variant page, items ["Sales", "Content", "Sleep"], 7.45–10.2 | page: "One" over APP RUNS, a row switching on for each |
+| 10.35–12.8 | "Most founders juggle six tools for this." | callout "Most founders" with variant crowd, 10.4–12.8 | crowd: the look adds no word while it's up |
+| 12.95–15.6 | "I cut it down to one. Here's how." | emphasis "Down to one" with variant scene, 12.95–15.2 | scene |
+| 15.75–18.9 | "First, one inbox. Then one calendar. Then one dashboard." | list "The setup", items ["One inbox", "One calendar", "One dashboard"], 15.8–18.9 | cards: one dealt as each is said |
+| 19.05–21.8 | "My revenue went up forty percent in a year." | number value "40%", text "revenue in a year", with variant chart, 19.1–21.8 | chart |
+| 21.95–24.6 | "Simple beats busy. Every single time." | emphasis "simple", 22.0–23.6 | cream word SIMPLE |
+| 24.75–28.0 | "Comment app and I'll send you my setup." | cta "Comment app for my setup", 25.2–28.0 | scene: the end card |
+
+Motion:
+- set_shot punch_in on every other shot;
+- set_shot transition blur on the shots right after 10.2 s and 15.2 s.
+
+Finish:
+- captions stay on (the look draws them);
+- set_finish with zooms false, emojis false, broll false;
+- set_audio with music true and sfx true;
+- finish.
+
+## 6. Check: the frames after the render
+
+- **First frame:** the speaker's face, the cream word behind them, captions low.
+- **The cream word:** readable (the head covers only its lower part, or it sits beside the head), and never the same word as the chip or card on screen.
+- **Scenes and the page:** full screen, headline readable and not cut off, spaced as above, none cutting into the first word of a point.
+- **Chips and cards:** not over the face, not cut off at an edge, not on top of each other.
+- **Captions:** low, short, with the gold italic word visible.
+- **Content:** every graphic matches what's said at that moment, and every figure is one the speaker said.
+
+## Mistakes to avoid
+
+- Full-screen beats too often, so the reel feels like a slideshow, or too long (a scene over 3 s), so the face disappears.
+- Invented numbers, or labels that say more than the speaker did.
+- Two centre graphics at once, or a chip stacked on cards.
+- A page for a line that isn't about a product, a tool or how something works: use a scene or a chip.
+- Graphics placed before the final cut. Cut, then get_transcript, then place.

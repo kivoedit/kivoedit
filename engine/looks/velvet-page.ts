@@ -30,7 +30,7 @@ export const VELVET_CSS = String.raw`
 .vv-say{text-align:center;color:#FFFFFF;line-height:1}
 .vv-line{display:inline-block;font-family:'Poppins','Noto Sans Devanagari';font-weight:800;white-space:nowrap;line-height:1.2;letter-spacing:-.01em;text-shadow:0 2px 3px rgba(30,0,8,.55),0 4px 18px rgba(30,0,8,.5)}
 .vv-line .w{display:inline-block}
-.vv-line .vv-acc{font-size:1.42em;line-height:.8;padding:0 .08em;text-shadow:none;filter:drop-shadow(0 .04em .08em rgba(30,0,8,.6))}
+.vv-line .vv-acc{font-size:1.75em;line-height:.8;padding:0 .08em;text-shadow:none;filter:drop-shadow(0 0 .025em rgba(18,0,6,.95)) drop-shadow(0 .04em .12em rgba(18,0,6,.75))}
 .vv-phone{overflow:hidden}
 .vv-phone>i{position:absolute;display:block}
 .vv-pk{position:absolute;left:0;width:100%;text-align:center;font-family:'Poppins','Noto Sans Devanagari';font-weight:600;color:rgba(255,255,255,.86);white-space:nowrap;line-height:1.15}
@@ -172,6 +172,12 @@ function vvWord(b) {
   // the wider side of it, the word's end still behind the head, staying in the frame.
   if ((letters + capH - g.top) / capH > .6) {
     var ww = span.getBoundingClientRect().width, hl = g.x - g.w * .5, hr = g.x + g.w * .5, shift;
+    var side = W - hr >= hl ? W * .96 - hr + g.w * .06 : hl + g.w * .06 - W * .04;
+    // Too wide for that side: smaller (to half, a figure further: it keeps every digit) so all of it shows beside the head.
+    if (ww > side && side >= ww * (/\d/.test(b.text) ? .4 : .5)) {
+      size *= side / ww; box.style.fontSize = r3(size) + "px"; ww = span.getBoundingClientRect().width; capH = size * A.cap;
+      box.style.top = r3(letters - size * capTop(A, 1.05)) + "px";
+    }
     if (W - hr >= hl) shift = Math.max(0, Math.min(W * .96 - ww / 2, hr - g.w * .06 + ww / 2) - W / 2);
     else shift = Math.min(0, Math.max(W * .04 + ww / 2, hl + g.w * .06 - ww / 2) - W / 2);
     box.style.left = r3(shift) + "px"; if (kick) kick.style.left = r3(shift) + "px";
@@ -211,6 +217,7 @@ function vvSay(b) {
   fit(line, D.W * .9, D.W * (hasKey ? .058 : .064), D.W * .036, line);
   var hgt = box.getBoundingClientRect().height, top = c.top * D.H, room = (c.bottom - c.top) * D.H;
   box.style.top = r3(top + Math.max(0, (room - hgt) / 2)) + "px";
+  capShade(box, line, "20,0,8");
   return function (t) {
     var l = life(t, b.start, b.end, .16, .14); if (!l) { hide(box); return ""; }
     show(box, r3(l.q));
@@ -231,7 +238,7 @@ function vvPhone(b) {
   var g = G.head, W = D.W, H = D.H, P = vvPal(b);
   var pw = clamp(g.w * 1.7, W * .5, W * .76), ph = Math.min(H * .74, pw * 2.05);
   var cx = clamp(g.x, pw / 2 + W * .03, W - pw / 2 - W * .03);
-  var want = pw * (b.kicker ? .5 : .4), top = clamp(g.top - want, H * .03, Math.max(H * .03, g.top - pw * .26));
+  var want = pw * (b.kicker ? .5 : .4), top = clamp(g.top - want, H * .022, Math.max(H * .022, g.top - pw * .26));
   var ph2 = el("div", "vv-phone"); vvBox(ph2, cx - pw / 2, top, pw, ph); ph2.style.borderRadius = r3(pw * .14) + "px";
   ph2.style.background = "linear-gradient(168deg,rgba(255,255,255,.27) 0%,rgba(255,255,255,.09) 24%,rgba(255,255,255,.035) 56%,rgba(255,255,255,.1) 100%),radial-gradient(ellipse 80% 40% at 50% 0%,rgba(" + P.glow + ",.18),rgba(" + P.glow + ",0) 70%)";
   ph2.style.boxShadow = "0 " + r3(26 * U) + "px " + r3(60 * U) + "px rgba(25,0,8,.45),inset 0 0 0 " + r3(Math.max(1.5, 2 * U)) + "px rgba(255,255,255,.4),inset 0 " + r3(3 * U) + "px 0 rgba(255,255,255,.32),inset 0 0 " + r3(40 * U) + "px rgba(255,255,255,.06)";
@@ -240,7 +247,7 @@ function vvPhone(b) {
   // The words: between the pill and the head (at least this room), the big line last, just over the head.
   // With the head high (a lean in, a close-up) there's little room over it: the line keeps a readable size and the head
   // covers its lower part, like the heavy word's.
-  var y0 = top + pw * .16, y1 = Math.max(y0 + W * .1, g.top - 12 * U), room = y1 - y0, inner = pw * .86;
+  var y0 = top + pw * .135, y1 = Math.max(y0 + W * .1, g.top - 12 * U), room = y1 - y0, inner = pw * .86;
   var big = el("div", "vv-pb", ph2), bsp = el("span", "", big); bsp.textContent = b.text;
   var bs = fit(big, inner, Math.min(pw * .19, room * (b.kicker ? .58 : .9)), Math.max(12, W * .045), bsp);
   var bh = big.getBoundingClientRect().height, kick = null, kh = 0;
@@ -252,7 +259,7 @@ function vvPhone(b) {
     kick.style.top = r3(y1 - top - bh - kh - bs * .02) + "px";
   }
   var badge = el("div", "vv-badge"), bw = Math.max(34 * U, pw * .13);
-  vvBox(badge, cx + pw / 2 - bw * .72, top + pw * .11, bw, bw); badge.innerHTML = icon(b.icon) || icon("check");
+  vvBox(badge, cx + pw / 2 - bw * .7, top - bw * .25, bw, bw); badge.innerHTML = icon(b.icon) || icon("check");
   badge.style.background = vvCoin(P); badge.style.boxShadow = "0 0 " + r3(18 * U) + "px rgba(" + P.rgb + ",.65),0 " + r3(6 * U) + "px " + r3(14 * U) + "px rgba(25,0,8,.4)";
   return function (t) {
     var l = life(t, b.start, b.end, .55, .32); if (!l) { hide(ph2); hide(badge); return ""; }
@@ -344,7 +351,8 @@ function vvTrend(b) {
 }
 
 /* A full-screen gold orb: it swells in, a thin orbit drawing round it, and each item comes out on a glass label as it's
-   said, orbiting (behind the orb on the far side); its title over it, the key word in gold script. */
+   said, flying along the orbit from behind the orb to its own place in front (left to right, as said) and drifting on
+   slowly there, never hidden; its title over it, the key word in gold script. */
 function vvOrb(b) {
   var W = D.W, H = D.H, P = vvPal(b), items = b.items || [];
   var sc = el("div", "vv-scene"); vvBox(sc, 0, 0, W, H);
@@ -366,16 +374,16 @@ function vvOrb(b) {
     var e = el("div", "vv-tag", sc); e.textContent = it.text; e.style.fontSize = r3(W * .036) + "px";
     fit(e, W * .5, W * .036, W * .024, e);
     var r = e.getBoundingClientRect();
-    return { e: e, w: r.width, h: r.height, at: it.at, a0: -Math.PI / 2 + Math.PI * 2 * i / Math.max(1, items.length) + .35 };
+    return { e: e, w: r.width, h: r.height, at: it.at, slot: Math.PI + .3 - (Math.PI + .6) * (i + .5) / Math.max(1, items.length) };
   });
   var title = null;
   if (b.text) {
     title = el("div", "vv-ot", sc); var tsp = el("span", "", title); words(tsp, b.text, b.accent, "vv-acc vv-script vv-gold");
-    var ac = title.querySelector(".vv-acc"); if (ac) { ac.style.backgroundImage = vvGold(P); ac.style.fontSize = "1.5em"; }
+    var ac = title.querySelector(".vv-acc"); if (ac) { ac.style.backgroundImage = vvGold(P); ac.style.fontSize = "1.8em"; }
     fit(title, W * .86, W * .052, W * .03, tsp);
     title.style.top = r3(cy - R - ry * .4 - W * .07 - title.getBoundingClientRect().height) + "px";
   }
-  var cur = vvCurtain(sc, b, flat), spin = .42;
+  var cur = vvCurtain(sc, b, flat), spin = .05;
   return function (t) {
     var s = cur(t); if (!s) return "";
     var lt = s.lt, key = s.key, op = E.out5(clamp((lt - .22) / .6));
@@ -385,15 +393,16 @@ function vvOrb(b) {
     key += ":" + r3(op) + ":" + r3(rd);
     if (title) { var to = E.out(clamp((lt - .3) / .4)); title.style.opacity = r3(to * s.fade); title.style.transform = "translateY(" + r3((1 - to) * 16 * U) + "px)"; key += ":" + r3(to); }
     tags.forEach(function (g) {
-      var a = clamp((t - g.at + .05) / .45);
+      var a = clamp((t - g.at + .05) / .7);
       if (a <= 0) { g.e.style.opacity = 0; return; }
-      var th = g.a0 + spin * lt, x = Math.cos(th) * rx, y = Math.sin(th) * ry, out = E.out5(a);
-      var px = cx + (x * Math.cos(tilt) - y * Math.sin(tilt)) * out, py = cy + (x * Math.sin(tilt) + y * Math.cos(tilt)) * out, depth = (Math.sin(th) + 1) / 2;
+      var out = E.out5(a), th = g.slot + 1.1 * (1 - E.inOut(a)) - spin * Math.max(0, t - g.at - .65);
+      var x = Math.cos(th) * rx, y = Math.sin(th) * ry, depth = (Math.sin(th) + 1) / 2;
+      var px = cx + x * Math.cos(tilt) - y * Math.sin(tilt), py = cy + x * Math.sin(tilt) + y * Math.cos(tilt);
       px = clamp(px, g.w / 2 + W * .03, W - g.w / 2 - W * .03);
       g.e.style.left = r3(px - g.w / 2) + "px"; g.e.style.top = r3(py - g.h / 2) + "px";
-      g.e.style.zIndex = depth > .5 ? "3" : "1";
-      g.e.style.opacity = r3(clamp(a * 2) * (.6 + .4 * depth) * s.fade);
-      g.e.style.transform = "scale(" + r3((.78 + .22 * depth) * (.5 + .5 * out)) + ")";
+      g.e.style.zIndex = depth > .5 || Math.abs(x) > R + g.w * .45 ? "3" : "1";
+      g.e.style.opacity = r3(clamp(a * 2.5) * (.72 + .28 * depth) * s.fade);
+      g.e.style.transform = "scale(" + r3((.86 + .14 * depth) * (.6 + .4 * out)) + ")";
       key += ":" + r3(px) + "," + r3(py);
     });
     orb.style.zIndex = "2";
