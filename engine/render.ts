@@ -15,7 +15,7 @@ import { renderBroll } from "./broll";
 import { emojiFile } from "./emoji-files";
 import { emojiPlacement, emojiPop } from "./finish";
 import { config } from "./config";
-import { chain, CommandError, expr, ffmpeg, type FfmpegProgress, hdrToSdr, LIMITED_RANGE } from "./ffmpeg";
+import { chain, CommandError, expr, ffmpeg, type FfmpegProgress, graphValue, hdrToSdr, LIMITED_RANGE } from "./ffmpeg";
 import { motionFilters, shotFraming, shotMotion, velocityPts, type BeatFx, type LocalZoom } from "./motion";
 import { qcGraph, type QcStills } from "./qc";
 import { modernGrade } from "./presets";
@@ -439,7 +439,9 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
 
   const fontsDir = config.fontsDir;
   const hasFonts = existsSync(fontsDir) && readdirSync(fontsDir).some((f) => /\.(ttf|otf)$/i.test(f));
-  const fontsOpt = hasFonts ? `:fontsdir=${path.relative(dir, fontsDir).replace(/\\/g, "/")}` : "";
+  // From the render folder. With the work folder on another drive the path stays absolute: escaped, its colon (and a
+  // space, comma or apostrophe in a folder name) can't break the graph.
+  const fontsOpt = hasFonts ? `:fontsdir=${graphValue(path.relative(dir, fontsDir).replace(/\\/g, "/"))}` : "";
 
   // The picture: the shots joined, the cutaways, the grade, the look and the outline or trail.
   const frames = shotFrames(edl.shots, edl.fps);

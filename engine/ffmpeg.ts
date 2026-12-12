@@ -131,6 +131,13 @@ export function ffmpeg(args: string[], opts: FfmpegOptions = {}) {
 /** Quote an FFmpeg filter expression: wrap in single quotes and escape commas (tested on FFmpeg 9). */
 export { quote as expr } from "./ffexpr";
 
+/**
+ * A filter option's value written into a filter graph (a file or folder path), escaped at both of FFmpeg's levels: for
+ * the filter's options (`:` separators, quotes, backslashes), then for the graph (brackets, commas, semicolons, quotes,
+ * backslashes). A drive's colon, a comma or an apostrophe in a path then stays part of it.
+ */
+export const graphValue = (v: string) => v.replace(/[\\':]/g, "\\$&").replace(/[\\'[\],;]/g, "\\$&");
+
 export interface ProbeResult {
   duration: number;
   /** Display width/height (after rotation metadata is applied). */

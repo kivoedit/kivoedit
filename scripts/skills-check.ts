@@ -12,7 +12,7 @@ import path from "node:path";
 import { buildAss } from "../engine/captions";
 import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
 import { config, loadEnv } from "../engine/config";
-import { ffmpeg, probe } from "../engine/ffmpeg";
+import { ffmpeg, graphValue, probe } from "../engine/ffmpeg";
 import { graphicsEvents, sanitizeGraphics } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { estimateCost, runEdit } from "../engine/pipeline";
@@ -849,6 +849,38 @@ await test("captions.fonts", () => {
     assert(Math.abs(measured - (LINE_HEIGHTS[family] ?? 0)) < 0.001, `${family}: line height ${measured}, engine/fonts.ts says ${LINE_HEIGHTS[family]}`);
   }
   return `${Object.keys(BUNDLED_FONTS).length} fonts bundled, line heights match`;
+});
+await test("captions.fontsdir", async () => {
+  // The captions pass names the bundled fonts folder inside the filter graph. With the work folder on another drive the
+  // path is absolute (a drive's colon on Windows), and a folder's name may hold a space, comma, apostrophe, brackets or a
+  // semicolon: escaped, the graph still parses and libass loads the fonts from that very folder, absolute or relative.
+  const name = "fonts dir, it's [odd]; ok";
+  const odd = path.join(dir, name);
+  await mkdir(odd, { recursive: true });
+  writeFileSync(path.join(odd, "Anton-Regular.ttf"), readFileSync(path.join(config.fontsDir, BUNDLED_FONTS.Anton!)));
+  writeFileSync(
+    path.join(dir, "fontsdir.ass"),
+    [
+      "[Script Info]",
+      "ScriptType: v4.00+",
+      "PlayResX: 320",
+      "PlayResY: 180",
+      "",
+      "[V4+ Styles]",
+      "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+      "Style: Default,Anton,40,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,5,10,10,10,1",
+      "",
+      "[Events]",
+      "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
+      "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,Hello",
+    ].join("\n"),
+  );
+  for (const p of [odd, path.relative(dir, odd)]) {
+    const { stderr } = await ffmpeg(["-v", "verbose", "-f", "lavfi", "-i", "color=c=black:s=320x180:d=0.2", "-vf", `ass=fontsdir.ass:fontsdir=${graphValue(p.replace(/\\/g, "/"))}`, "-f", "null", "-"], { cwd: dir });
+    const loaded = stderr.split(/\r?\n/).find((l) => l.includes("Loading font file") && l.includes("Anton-Regular.ttf"));
+    assert(loaded?.includes(name), `libass didn't load the font from ${p}`);
+  }
+  return `the fonts folder, absolute${process.platform === "win32" ? " (with its drive's colon)" : ""} and relative, survives the graph with a space, comma, apostrophe, brackets and a semicolon in its name`;
 });
 await test("graphics.cap", () => {
   // A 72 s talking video with a point every 3 s: the cap grows with the length and is spread over the whole video,
