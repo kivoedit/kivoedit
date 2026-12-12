@@ -22,7 +22,7 @@
  * word. Without graphics the look reads the words: a named place makes a map, a year a timeline, a share a pie, a word
  * of growth a height chart, the rest the world.
  */
-import { bare, giantAt, headlinePhrases, isStop, keyWord, phraseHints, phraseKey, sequence, type Beat, type Scene } from "../design";
+import { bare, giantAt, isStop, keyWord, phraseHints, sequence, type Beat, type Scene } from "../design";
 // engine/design.ts dispatches to this file and this file uses its phrase tools: only ever inside functions (never while
 // the modules load), so the two can import each other.
 import type { SfxEvent } from "../sfx";
@@ -101,6 +101,19 @@ export function shareOf(text: string): { value: number; label: string } | null {
 const RISE = /\b(doubled|doubles|tripled|triples|soared|soars|surged|surges|jumped|skyrocketed|climbed|climbs|rose|increased|increases|outgrew|grew(?! up)|growth)\b/;
 /** A comparison by size: a height chart only with figures to compare ("the tallest at 1,046 feet"). */
 const BIGGER = /\b(tallest|taller|highest|higher|biggest|bigger|largest|larger)\b/;
+/** How long, not how big: a figure with one of these after it is no bar ("for almost 40 years"). */
+const DURATION = /^(years?|months?|weeks?|days?|hours?|minutes?|seconds?|decades?|centuries)$/;
+/**
+ * A height chart's bars, when a phrase acts one out: growth (its figures, or rising bars of its own when it has no
+ * figure or says "doubled"), or a comparison by size with a figure to show ("the tallest at 381 meters"); a year or a
+ * length of time is never a bar.
+ */
+function heightOf(p: readonly Word[], text: string): Word[] | null {
+  const lower = text.toLowerCase();
+  const figures = p.filter((w, i) => /\d/.test(bare(w.text)) && !YEAR.test(bare(w.text)) && !DURATION.test(clean(p[i + 1]?.text ?? "")));
+  const plainRise = RISE.test(lower) && (figures.length > 0 || /\b(doubled|doubles|tripled|triples)\b/.test(lower) || !/\d/.test(lower.replace(/\b(1[5-9]\d\d|20\d\d)\b/g, "")));
+  return plainRise || (BIGGER.test(lower) && figures.length) ? figures : null;
+}
 /** A named place after one of these ("in Paris", "to New York", "on Fifth Avenue"). */
 const PLACE_PREP = new Set("in to from at across near through into toward towards around via on".split(" "));
 const NOT_PLACE = new Set(
@@ -121,7 +134,10 @@ function placesIn(p: readonly Word[]): Array<{ text: string; at: number }> {
       if (/[.!?;:,]$/.test(p[j]!.text.trim())) break;
       j++;
     }
-    if (name.length) out.push({ text: name.map((w) => bare(w.text)).join(" "), at: name[0]!.start });
+    // "Bend, Oregon": the larger place said after it, past its comma, is part of its name.
+    const more = p[j + 1];
+    if (name.length && /,$/.test(name[name.length - 1]!.text.trim()) && more && /^\p{Lu}/u.test(bare(more.text)) && !NOT_PLACE.has(clean(more.text)) && !isStop(bare(more.text))) name.push(more);
+    if (name.length) out.push({ text: name.map((w, k) => bare(w.text) + (k < name.length - 1 && /,$/.test(w.text.trim()) ? "," : "")).join(" "), at: name[0]!.start });
   }
   return out;
 }
@@ -218,6 +234,9 @@ function trimWords(ws: readonly Word[], n: number, chars: number, fromEnd = fals
       const next = ws[pick.length];
       while (pick.length && capital(next) && capital(pick[pick.length - 1])) pick = pick.slice(0, -1);
     }
+    // Cut short, it doesn't hang on a small word ("into savings the day you"): those go from the cut end.
+    if (fromEnd) while (pick.length > 1 && LEAN.has(clean(pick[0]!.text)) && !/^(a|an|the)$/i.test(clean(pick[0]!.text))) pick = pick.slice(1);
+    else while (pick.length > 1 && (isStop(clean(pick[pick.length - 1]!.text)) || LEAN.has(clean(pick[pick.length - 1]!.text)))) pick = pick.slice(0, -1);
   }
   const s = plain(pick);
   return s.length > chars ? "" : s;
@@ -242,6 +261,27 @@ function graphicOf(gs: Graphic[], a: number, b: number): Graphic | undefined {
 }
 
 /** The words before and after a phrase's word (from..to), as its paper label and its italic line. */
+/** Words a phrase can't be cut right after ("Three | quarters", "the | beans"), and words it can't start on ("them"). */
+const DETERMINER = new Set("a an the this that these those every each no my your his her its our their one two three four five six seven eight nine ten".split(" "));
+const OBJECT = new Set("them it him her us me".split(" "));
+/**
+ * The label over a word: the words said before it in its clause, whole when they fit (6 words, 32 letters), else the
+ * longest end of them that starts a phrase ("dry in the sun for", not "beans dry in the sun for").
+ */
+function labelOf(ws: readonly Word[]): string {
+  const fits = (x: readonly Word[]) => x.length <= 6 && plain(x).length <= 32;
+  if (fits(ws)) return plain(ws);
+  for (let s = 1; s < ws.length; s++) {
+    let k = s;
+    while (k < ws.length - 1 && LEAN.has(clean(ws[k]!.text)) && !/^(a|an|the)$/.test(clean(ws[k]!.text))) k++;
+    const x = ws.slice(k);
+    const prev = clean(ws[k - 1]!.text);
+    if (!fits(x) || x.length < 2 || DETERMINER.has(prev) || /^\d/.test(prev) || OBJECT.has(clean(ws[k]!.text)) || (capital(ws[k - 1]) && capital(ws[k]))) continue;
+    return plain(x);
+  }
+  return trimWords(ws, 4, 30, true);
+}
+
 function around(p: readonly Word[], from: number, to: number): { kicker: string; tail: string } {
   // Within its own clause: the label starts after the last stop before the word, the line ends at the first after it.
   const ends = (w: Word) => /[,.;:!?]["')\]]?$/.test(w.text.trim());
@@ -253,11 +293,39 @@ function around(p: readonly Word[], from: number, to: number): { kicker: string;
   const place = after.findIndex((w, i) => PLACE_PREP.has(clean(w.text)) && capital(after[i + 1]));
   if (place >= 0) stop = Math.min(stop, place);
   // Words that say nothing alone make no label ("the", "and so"), nor one small word a line ("it").
-  const says = (t: string) => (t.split(/\s+/).some((w) => w && !isStop(clean(w))) ? t : "");
-  const tail = trimWords(after.slice(0, stop), 5, 30);
-  return { kicker: says(trimWords(before.slice(cut), 4, 26, true)), tail: tail.includes(" ") ? tail : says(tail) };
+  const says = (t: string) => (t.split(/\s+/).some((w) => w && !isStop(clean(w)) && !LEAN.has(clean(w))) ? t : "");
+  const tail = trimWords(after.slice(0, stop), 6, 32);
+  let kicker = says(labelOf(before.slice(cut)));
+  if (!kicker && cut > 0) {
+    // Words that say nothing before it ("In one year, that's over 6,000"): a short clause before is its label.
+    const from = before.slice(0, cut - 1).reduce((c, w, i) => (ends(w) ? i + 1 : c), 0);
+    if (cut - from <= 4) kicker = says(trimWords(before.slice(from, cut), 4, 30, true));
+  }
+  return { kicker, tail: tail.includes(" ") ? tail : says(tail) };
 }
-const WEAK = /^(off|up|out|on|in|no|yes|too|now|all|got|get|did|was|way|lot|bit|own|end|ok|okay)$/i;
+/** Small words that say little huge on their own ("off", "like", "one", "almost"). */
+const WEAK = /^(off|up|out|on|in|no|yes|too|now|all|got|get|did|was|way|lot|bit|own|end|ok|okay|like|one|both|almost|nearly|about|around|over|under|just|still|even|also|some|much|very|really|said|says|say)$/i;
+/** The phrase's word, as Headline picks it (a marked word, a figure, else a strong word late in it), never a small one. */
+function archiveKey(p: readonly Word[], hints: Set<string>, last: string): number {
+  let best = 0;
+  let top = -Infinity;
+  p.forEach((w, i) => {
+    const b = bare(w.text);
+    const c = clean(b);
+    if (!c) return;
+    const token = clean(giantAt(p, i).text);
+    let v = Math.min(10, c.length) + (6 * i) / Math.max(1, p.length - 1);
+    if (isStop(b) || WEAK.test(b) || (c.length < 3 && !/\d/.test(c))) v -= 20;
+    if (/\d/.test(token)) v += 10;
+    if (hints.has(c) || hints.has(token)) v += 40;
+    if (token === last) v -= 30;
+    if (v >= top) {
+      top = v;
+      best = i;
+    }
+  });
+  return giantAt(p, best).from;
+}
 
 /** When each of a graphic's items is said: the first word that starts like the item's first strong word, else spread. */
 function itemTimes(g: Graphic, items: string[], spoken: readonly Word[]): Array<{ text: string; at: number }> {
@@ -283,33 +351,52 @@ function ideaOf(edl: EDL, p: Word[], g: Graphic | undefined, last: string, spoke
   let tail = "";
   let value: string | undefined;
   if (p.length) {
-    let k = phraseKey(p, phraseHints(edl, a, b), last);
-    // A small word ("off", "up", "no") says little on its own, huge: the longest strong word of the phrase instead.
-    if (WEAK.test(bare(p[k]!.text))) {
-      const strong = p.map((w, i) => ({ i, n: bare(w.text).length, w: clean(bare(w.text)) })).filter((x) => x.n >= 4 && !isStop(x.w)).sort((x, y) => y.n - x.n)[0];
-      if (strong) k = strong.i;
-    }
+    const hints = phraseHints(edl, a, b);
+    let k = archiveKey(p, hints, last);
     let at = giantAt(p, k);
+    // A place said with no figure is the word, as the map shows it ("from New York", "in Bend, Oregon").
+    const hinted = p.some((w) => hints.has(clean(bare(w.text))));
+    const place = (!g || way === "map") && !hinted && !/\d/.test(said) ? placesIn(p)[0] : undefined;
+    const from = place ? p.findIndex((w) => w.start === place.at) : -1;
+    if (place && from >= 0) {
+      const n = place.text.split(/\s+/).length;
+      at = { text: place.text, from, to: from + n - 1 };
+      k = from;
+    }
+    // A length of time said in words is one ("two weeks", "twelve minutes").
+    if (DURATION.test(clean(p[k]!.text)) && at.to === at.from && k > 0 && NUM_WORDS[clean(p[k - 1]!.text)] && !/[.!?;:,]$/.test(p[k - 1]!.text.trim())) {
+      at = { text: `${bare(p[k - 1]!.text)} ${bare(p[k]!.text)}`, from: k - 1, to: k };
+    }
+    // A share said in words is shown as one ("98 percent" → "98%").
+    if (/^\d[\d.,]*$/.test(at.text) && /^percent$/.test(clean(p[at.to + 1]?.text ?? ""))) at = { text: `${at.text}%`, from: at.from, to: at.to + 1 };
     // A name said in a few words shows whole ("Fifth Avenue", "New York").
     if (!/\d/.test(at.text) && capital(p[k])) {
       const open = (i: number) => !/[.!?;:,]$/.test(p[i]!.text.trim());
       let i = k;
       let j = k;
-      while (i > 0 && capital(p[i - 1]) && open(i - 1)) i--;
+      while (i > 0 && capital(p[i - 1]) && open(i - 1) && !isStop(bare(p[i - 1]!.text))) i--;
       while (j < p.length - 1 && capital(p[j + 1]) && open(j)) j++;
       const name = p.slice(i, j + 1).map((w) => bare(w.text)).join(" ");
-      if (j > i && name.length <= 18) at = { text: name, from: i, to: j };
+      if (j > i && name.length <= 22) at = { text: name, from: i, to: j };
     }
     const raw = at.to > at.from ? at.text : bare(p[k]!.text);
     hero = /\d/.test(at.text) ? at.text : shown(raw);
     ({ kicker, tail } = around(p, at.from, at.to));
     if (/\d/.test(hero)) value = hero;
   }
+  // A graphic's word or figure goes on the phrase that says it (or its first phrase, when no phrase does); the other
+  // phrases under a long graphic keep their own words.
+  const under = g ? spoken.filter((w) => w.end > g.start - 0.3 && w.start < g.end + 0.3) : [];
+  const mine = (match: (w: Word) => boolean) => {
+    if (!p.length || !under.length) return true;
+    const hit = under.find(match);
+    return p.includes(hit ?? under[0]!);
+  };
   // The edit's own word for the phrase: an emphasis or a callout of a few words shows whole, a longer one its key word.
   if (g && (way === "word" || way === "number") && (g.type !== "number" || !g.value)) {
     const w = gText.split(/\s+/).filter(Boolean);
     const own = w.length && w.length <= 3 && gText.length <= 18 ? gText : keyWord(gText);
-    if (own) {
+    if (own && mine((x) => clean(bare(x.text)) === clean(own.split(/\s+/)[0]!))) {
       const first = clean(own.split(/\s+/)[0]!);
       const k = p.findIndex((x) => clean(bare(x.text)) === first);
       hero = shown(own.length > 3 && own === own.toUpperCase() ? own.toLowerCase() : own);
@@ -319,7 +406,8 @@ function ideaOf(edl: EDL, p: Word[], g: Graphic | undefined, last: string, spoke
       else kicker = tail = "";
     }
   }
-  if (g?.type === "number" && g.value && /\d/.test(g.value)) {
+  const v0 = clean(g?.value ?? "");
+  if (g?.type === "number" && g.value && /\d/.test(g.value) && mine((x) => clean(bare(x.text)) === v0 || (Boolean(v0) && clean(bare(x.text)).startsWith(v0)))) {
     value = g.value.trim();
     hero = value;
     const v = clean(value);
@@ -365,10 +453,9 @@ function ideaOf(edl: EDL, p: Word[], g: Graphic | undefined, last: string, spoke
   } else if (shareOf(text)) {
     picture = "pie";
     share = shareOf(text)!.label;
-  } else if (RISE.test(text.toLowerCase()) || (BIGGER.test(text.toLowerCase()) && /\d/.test(said.replace(/\b(1[5-9]\d\d|20\d\d)\b/g, "")))) {
+  } else if (heightOf(p, text)) {
     picture = "height";
-    const figures = p.filter((w) => /\d/.test(bare(w.text)) && !YEAR.test(bare(w.text)));
-    for (const w of figures.slice(0, 4)) marks.push({ text: bare(w.text), at: w.start });
+    for (const w of heightOf(p, text)!.slice(0, 4)) marks.push({ text: bare(w.text), at: w.start });
   }
   const things = picture === "world" ? heroesOf(text) : [];
   return {
@@ -383,7 +470,7 @@ function ideaOf(edl: EDL, p: Word[], g: Graphic | undefined, last: string, spoke
     picture,
     marks,
     ...(share ? { share } : {}),
-    ...(gText && gWay && gWay !== "world" ? { label: gText } : {}),
+    ...(gText && gWay && gWay !== "world" && g?.type !== "number" ? { label: gText } : {}),
     ...(street ? { street } : {}),
     ...(things.length ? { things } : {}),
     ...(DUSK.test(text.toLowerCase()) ? { dusk: true } : {}),
@@ -402,17 +489,131 @@ function beat(kind: Beat["kind"], z: Beat["z"], start: number, end: number, more
  * draws both). Ideas next to each other that act out the same thing share one picture: the world goes on building,
  * one map takes every place said, one timeline every year.
  */
+/**
+ * An idea's length: a clause of 1.4 s or more (an opening year or name said alone from .6 s: "In 1927,"), a sentence of
+ * a second or more, at most 3.8 s or 11 words.
+ */
+const IDEA = { pause: 0.3, clause: 1.4, min: 1, alone: 0.6, max: 3.8, words: 11 };
+const SENTENCE_END = /[.!?;:…]["'”’)\]]*$/;
+const COMMA = /,["'”’)\]]*$/;
+/** Words a long sentence splits before ("… | and the ocean felt smaller"), and words a part shouldn't end or start on. */
+const JOINS = new Set("and but so then because until while when where which who after before".split(" "));
+const LEAN = new Set("a an the of to in on at for with from by into onto as and or but so than that if my your his her its our their is are was were be been will would can could should have has had do does did very not no".split(" "));
+const CARRY = new Set("is are was were will would can could should have has had do does did than of".split(" "));
+
+/**
+ * The voiceover cut into Archive's ideas, one picture each: sentences (to a sentence's end or a pause), then clauses
+ * (to a comma) of a second or more; a shorter clause joins its neighbour in the sentence unless it's a year, a figure or
+ * a name said on its own ("In 1927,", "in Bend,"), and a sentence too long for one idea splits near its middle, at a
+ * comma or before a joining word if it can.
+ */
+export function archivePhrases(spoken: readonly Word[]): Word[][] {
+  const len = (p: readonly Word[]) => p[p.length - 1]!.end - p[0]!.start;
+  const sentences: Word[][] = [];
+  let cur: Word[] = [];
+  for (const w of spoken) {
+    const prev = cur[cur.length - 1];
+    if (prev && (w.start - prev.end >= IDEA.pause || SENTENCE_END.test(prev.text.trim()))) {
+      sentences.push(cur);
+      cur = [];
+    }
+    cur.push(w);
+  }
+  if (cur.length) sentences.push(cur);
+  const out: Word[][] = [];
+  for (const s of sentences) {
+    // Its clauses, the short ones joined to a neighbour.
+    const parts: Word[][] = [];
+    let c: Word[] = [];
+    for (const w of s) {
+      c.push(w);
+      if (COMMA.test(w.text.trim())) {
+        parts.push(c);
+        c = [];
+      }
+    }
+    if (c.length) parts.push(c);
+    const alone = (p: readonly Word[], first: boolean) =>
+      len(p) >= IDEA.alone && COMMA.test(p[p.length - 1]!.text.trim()) && p.some((w, i) => /\d/.test(w.text) || ((i > 0 || !first) && capital(w)));
+    for (let i = 0; i < parts.length && parts.length > 1; i++) {
+      const p = parts[i]!;
+      if (len(p) >= IDEA.clause || alone(p, i === 0)) continue;
+      const next = parts[i + 1];
+      const prev = parts[i - 1];
+      const fitsNext = next && len([...p, ...next]) <= IDEA.max + 0.4;
+      const fitsPrev = prev && len([...prev, ...p]) <= IDEA.max + 0.4 && (len(p) < IDEA.min || !alone(prev, i === 1));
+      if (!fitsNext && prev && !fitsPrev && len(p) >= IDEA.min) continue;
+      // An opening clause ("Then food,") leads into the next; a closing one ("Oregon.") ends the last.
+      if (fitsNext && (COMMA.test(p[p.length - 1]!.text.trim()) || !fitsPrev)) {
+        parts.splice(i, 2, [...p, ...next]);
+        i--;
+      } else if (fitsPrev) {
+        parts.splice(i - 1, 2, [...prev, ...p]);
+        i -= 2;
+      }
+    }
+    // Clauses too long for one idea split near their middle.
+    const split = (p: Word[]): void => {
+      if (len(p) <= IDEA.max && p.length <= IDEA.words) {
+        out.push(p);
+        return;
+      }
+      let best = -1;
+      let top = -Infinity;
+      for (let j = 1; j < p.length; j++) {
+        const before = p.slice(0, j);
+        const after = p.slice(j);
+        if (len(before) < IDEA.min || len(after) < IDEA.min || giantAt(p, j - 1).to >= j) continue;
+        const ends = clean(p[j - 1]!.text);
+        const starts = clean(p[j]!.text);
+        let v = -Math.abs(len(before) - len(after));
+        if (JOINS.has(starts)) v += 1.2;
+        if (LEAN.has(ends) || CARRY.has(starts)) v -= 3;
+        if (v > top) {
+          top = v;
+          best = j;
+        }
+      }
+      if (best < 0) {
+        out.push(p);
+        return;
+      }
+      split(p.slice(0, best));
+      split(p.slice(best));
+    };
+    parts.forEach(split);
+  }
+  // A short sentence left alone ("Yes.") joins the closer neighbour a moment away.
+  for (let i = 0; i < out.length; i++) {
+    const p = out[i]!;
+    if (len(p) >= IDEA.min || out.length < 2 || COMMA.test(p[p.length - 1]!.text.trim())) continue;
+    const next = out[i + 1];
+    const prev = out[i - 1];
+    const toNext = next ? next[0]!.start - p[p.length - 1]!.end : Infinity;
+    const toPrev = prev ? p[0]!.start - prev[prev.length - 1]!.end : Infinity;
+    if (next && toNext <= toPrev && toNext < 0.6 && len([...p, ...next]) <= IDEA.max + 0.4) {
+      out.splice(i, 2, [...p, ...next]);
+      i--;
+    } else if (prev && toPrev < 0.6 && len([...prev, ...p]) <= IDEA.max + 0.4) {
+      out.splice(i - 1, 2, [...prev, ...p]);
+      i -= 2;
+    }
+  }
+  return out;
+}
+
 export function archiveBeats(edl: EDL): Beat[] {
   const D = edl.duration;
   const spoken = (edl.words ?? []).filter((w) => w.end > 0 && w.start < D && bare(w.text));
   const gs = (edl.graphics ?? []).filter((g) => g.type !== "progress" && g.start < D);
-  const phrases = headlinePhrases(spoken);
+  const phrases = archivePhrases(spoken);
   const ideas: Idea[] = [];
   let last = "";
   for (const p of phrases) {
     const a = p[0]!.start;
     const b = p[p.length - 1]!.end;
-    const idea = ideaOf(edl, p, graphicOf(gs, a, b), last, spoken);
+    // A word isn't the next phrase's too, but a figure can be ("over 100 meters", then "over 100 kilometers").
+    const idea = ideaOf(edl, p, graphicOf(gs, a, b), p.some((w) => /\d/.test(w.text)) ? "" : last, spoken);
     ideas.push(idea);
     last = clean(idea.hero);
   }
@@ -429,7 +630,9 @@ export function archiveBeats(edl: EDL): Beat[] {
   ideas.forEach((x, i) => {
     if (!x.hero) return;
     const next = ideas[i + 1];
-    const start = Math.max(0, x.a - ARCHIVE.lead);
+    // A word said right after a short one ("In 1927, | no one…") waits until that one has had its moment.
+    const before = fronts[fronts.length - 1];
+    const start = Math.max(0, x.a - ARCHIVE.lead, before ? before.start + 0.95 : 0);
     const end = Math.min(D, next ? Math.min(next.a - ARCHIVE.lead - 0.04, x.b + 2.2) : x.b + 1.4);
     const count = x.value && x.value === x.hero;
     fronts.push(
@@ -441,6 +644,10 @@ export function archiveBeats(edl: EDL): Beat[] {
         tone: i,
       }),
     );
+  });
+  fronts.forEach((f, i) => {
+    const next = fronts[i + 1];
+    if (next && f.end < next.start - 0.06 && next.start - f.end < 0.4) f.end = r3(next.start - 0.06);
   });
 
   // The pictures, behind: runs of ideas acting out the same thing, each held until the next.
@@ -460,9 +667,27 @@ export function archiveBeats(edl: EDL): Beat[] {
     if (r.picture !== "world" && next.picture === "world" && next.a < want) {
       const after = runs[i + 2]?.a ?? D;
       if (after - want < READ.world) {
+        r.ideas.push(...next.ideas);
         runs.splice(i + 1, 1);
         i--;
       } else next.a = want;
+    } else if (r.picture !== "world" && next.picture !== "world" && next.a < want) {
+      // Chart after chart ("In 1927," then a map): the first stays up as long as the next still has its time.
+      const after = runs[i + 2]?.a ?? D;
+      const at = Math.min(want, after - READ[next.picture]);
+      if (at >= r.a + 1.2) next.a = Math.max(next.a, at);
+      else if (next.a - r.a < 1.2) {
+        next.a = r.a;
+        next.ideas.unshift(...r.ideas);
+        runs.splice(i, 1);
+        i = Math.max(-1, i - 2);
+      }
+    } else if (r.picture === "world" && next.picture !== "world" && next.a - r.a < 1.2) {
+      // A moment of city before a chart: the chart comes in at once.
+      next.a = r.a;
+      next.ideas.unshift(...r.ideas);
+      runs.splice(i, 1);
+      i = Math.max(-1, i - 2);
     }
   }
   const years = [...new Set(ideas.filter((x) => x.picture === "timeline").flatMap((x) => x.marks.map((m) => m.text)).filter((t) => /^\d{4}$/.test(t)).map(Number))].sort((x, y) => x - y);
@@ -540,7 +765,7 @@ export function archiveBeats(edl: EDL): Beat[] {
         behind.push(beat("pie", "behind", start, end, { tone: r.ideas.some((x) => x.dusk) ? 1 : 0, text: first.label ?? "", value: first.share ?? "50%" }));
         break;
       case "height":
-        behind.push(beat("height", "behind", start, end, { text: first.label ?? first.hero, items: marks.slice(0, 4).map((m, k) => ({ text: m.text, at: r3(Math.max(start + 0.35 + k * 0.28, m.at)) })) }));
+        behind.push(beat("height", "behind", start, end, { text: first.label ?? "", items: marks.slice(0, 4).map((m, k) => ({ text: m.text, at: r3(Math.max(start + 0.35 + k * 0.28, m.at)) })) }));
         break;
     }
   });
@@ -553,10 +778,7 @@ export function archiveBeats(edl: EDL): Beat[] {
 function decades(years: number[]): [number, number] {
   let lo = Math.floor(years[0]! / 10) * 10 - 10;
   let hi = Math.ceil(years[years.length - 1]! / 10) * 10 + 10;
-  while (hi - lo < 30) {
-    lo -= 5;
-    hi += 5;
-  }
+  while (hi - lo < 30) lo -= 10;
   return [lo, hi];
 }
 

@@ -1226,8 +1226,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   explainer: ["Permanent Marker", "Poppins"],
   ribbon: ["Archivo Black"],
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
-  // Its serifs are the system's, like Chrome's italic (Noto Serif in the image, Georgia on Windows).
-  archive: ["Inter"],
+  // Its huge words and years in DM Serif Display, its lines in Instrument Serif italic, its labels in Inter.
+  archive: ["Inter", "DM Serif Display", "Instrument Serif"],
 };
 
 /**

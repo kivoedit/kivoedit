@@ -34,7 +34,7 @@ export const ARCHIVE_CSS = String.raw`
 .ar-rule{height:4px;border-radius:2px;transform-origin:0 50%}
 .ar-tag{white-space:nowrap;font-family:'Inter',sans-serif;font-weight:700;text-transform:uppercase;letter-spacing:.1em;line-height:1;padding:.55em .8em .5em;border-radius:.3em;box-shadow:0 3px 8px rgba(30,20,10,.25)}
 .ar-num{white-space:nowrap;font-family:'Inter',sans-serif;font-weight:700;letter-spacing:.06em;line-height:1}
-.ar-cap{white-space:nowrap;font-family:'Instrument Serif','Noto Serif',Georgia,serif;font-style:italic;line-height:1.1}
+.ar-cap{white-space:nowrap;font-family:'Instrument Serif','Noto Serif',Georgia,serif;font-style:italic;font-weight:400;font-synthesis:none;line-height:1.1}
 .ar-year{white-space:nowrap;font-family:'DM Serif Display','Noto Serif',Georgia,serif;font-weight:700;font-synthesis:none;line-height:1}
 `;
 
@@ -52,7 +52,7 @@ function arP(x) { return r3(x); }
 function arGeo() {
   if (G.ar) return G.ar;
   var W = D.W, H = D.H, wide = W > H * 1.15, sq = !wide && H < W * 1.3, g = { W: W, H: H, wide: wide, sq: sq };
-  g.word = wide ? { cx: W * .5, cy: H * .19, w: W * .66, px: H * .19 } : sq ? { cx: W * .5, cy: H * .18, w: W * .86, px: H * .16 } : { cx: W * .5, cy: H * .19, w: W * .86, px: H * .142 };
+  g.word = wide ? { cx: W * .5, cy: H * .19, w: W * .66, px: H * .21 } : sq ? { cx: W * .5, cy: H * .18, w: W * .86, px: H * .17 } : { cx: W * .5, cy: H * .19, w: W * .86, px: H * .158 };
   g.sky = wide ? { x: W * .024, y: H * .035, w: W * .952, h: H * .645 } : { x: W * .036, y: H * .026, w: W * .928, h: H * (sq ? .66 : .644) };
   g.horizon = wide ? H * .668 : sq ? H * .675 : H * .656;
   g.street = { y: g.horizon - H * .012, b: wide ? H * .958 : sq ? H * .955 : H * .936 };
@@ -396,7 +396,7 @@ function arWord(b) {
     tail = el("div", "ar-tail");
     tail.textContent = tailText;
     tail.style.color = ink;
-    tail.style.fontSize = arP(Math.max(30 * U, Math.min(56 * U, size * .24))) + "px";
+    tail.style.fontSize = arP(Math.max(32 * U, Math.min(64 * U, size * .27))) + "px";
     var tr = tail.getBoundingClientRect(); tw = tr.width;
     var tx = Math.max(W * .06, Math.min(hx + hw - tw - hw * .02, W * .94 - tw)), ty = hy + ink1 + 2 * U;
     tail.style.left = arP(tx) + "px"; tail.style.top = arP(ty) + "px";
@@ -410,23 +410,25 @@ function arWord(b) {
     var l = life(t, b.start, b.end, .5, .16);
     if (!l) { [hero, kick, tail, rule].forEach(function (e) { if (e) hide(e); }); return ""; }
     var lt = l.t, out = 1 - l.q, k = "";
-    // The label first (the words said before the word), then the word, then its line.
+    // The label first (the words said before the word), then the word, then its line; all after the last word has gone
+    // (it leaves within .1 s of this one's start), so two labels never cross.
+    var hd = kick ? .18 : .1;
     if (kick) {
-      var pk = E.out(clamp(lt / .32));
+      var pk = E.out(clamp((lt - .1) / .32));
       show(kick, r3(pk * l.q));
       kick.style.transform = "translate(" + arP(-26 * U * (1 - pk)) + "px," + arP(-8 * U * out) + "px) rotate(" + arP(-1.8 - 4 * (1 - pk)) + "deg)";
       k += "k" + r3(pk);
     }
-    var ph = E.out(clamp((lt - .1) / .46)), o = clamp((lt - .1) / .26);
+    var ph = E.out(clamp((lt - hd) / .46)), o = clamp((lt - hd) / .26);
     show(hero, r3(o * l.q));
     hero.style.transform = "translateY(" + arP(H * .014 * (1 - ph) - H * .008 * out) + "px) scale(" + r3(1.035 - .035 * ph) + ")";
     k += "h" + r3(ph) + "," + r3(o);
-    if (countTo) k += countTo(lt - .1);
+    if (countTo) k += countTo(lt - hd);
     if (tail) {
-      var pt = E.out(clamp((lt - .32) / .34));
+      var pt = E.out(clamp((lt - hd - .22) / .34));
       show(tail, r3(pt * l.q));
       tail.style.transform = "translateY(" + arP(12 * U * (1 - pt) - H * .008 * out) + "px)";
-      var pr = E.inOut(clamp((lt - .46) / .4));
+      var pr = E.inOut(clamp((lt - hd - .36) / .4));
       show(rule, r3(l.q * (pr > 0 ? 1 : 0)));
       rule.style.transform = "translateY(" + arP(-H * .008 * out) + "px) scaleX(" + r3(pr) + ")";
       k += "t" + r3(pt) + "," + r3(pr);
@@ -886,7 +888,7 @@ function arHeight(b) {
   axis.innerHTML = ax + '</svg>';
   var best = vals.indexOf(top), cols = [];
   items.forEach(function (m, i) {
-    var h = c.h * .9 * vals[i] / top, x = x0 + i * (cw + gap), blue = i === best;
+    var h = Math.max(c.h * .9 * vals[i] / top, 26 * U), x = x0 + i * (cw + gap), blue = i === best;
     var fill = blue ? AR.blue : ["#B98D5F", "#C9A77C", "#A66F4C", "#D2B48A"][i % 4];
     var svg = '<path d="M0 ' + arP(h) + 'V' + arP(cw * .2) + 'H' + arP(cw * .18) + 'V0H' + arP(cw * .82) + 'V' + arP(cw * .2) + 'H' + arP(cw) + 'V' + arP(h) + 'Z" fill="' + fill + '" stroke="' + AR.rim + '" stroke-width="' + arP(5 * U) + '" stroke-linejoin="round"/>';
     for (var y = cw * .34; y < h - 12 * U; y += 22 * U) svg += '<path d="M' + arP(cw * .16) + ' ' + arP(y) + 'H' + arP(cw * .84) + '" stroke="' + (blue ? "#BFD0EC" : "#6E5440") + '" stroke-width="' + arP(5 * U) + '" stroke-dasharray="' + arP(9 * U) + ' ' + arP(7 * U) + '" opacity=".5"/>';
