@@ -2321,12 +2321,13 @@ await test("looks.glass-ways", () => {
   // The italic words: behind the head, one at a time, each up long enough to read.
   const words = designData(lookTalk(1080, 1920), "glass", MEDIUM_SHOT).beats.filter((b) => b.kind === "big");
   assert(words.length >= 2 && words.every((b, i) => b.z === "behind" && b.end - b.start >= 0.8 - 1e-9 && (i === 0 || b.start >= words[i - 1]!.end - 1e-6)), `italic words: ${words.map((b) => `${b.text} ${b.start.toFixed(2)}-${b.end.toFixed(2)}`).join(", ")}`);
-  // A caption's accent is its last word, never the word behind the head just then.
+  // A caption's accent is its last word, never a word on screen just then (the word behind the head, or a card's).
   const says = plan.beats.filter((b) => b.kind === "say");
+  const shows = (x: Beat) => [x.text, x.value ?? "", ...(x.items ?? []).map((i) => i.text)].join(" ").toLowerCase().split(/\s+/);
   const bad = says.filter((b) => {
     const items = b.items ?? [];
     const k = items.findIndex((i) => i.key);
-    return k >= 0 && (k !== items.length - 1 || plan.beats.some((x) => x.kind === "big" && x.start <= items[k]!.at && x.end >= items[k]!.at && x.text.toLowerCase().split(/\s+/).includes(items[k]!.text.toLowerCase())));
+    return k >= 0 && (k !== items.length - 1 || plan.beats.some((x) => x.kind !== "say" && x.start <= items[k]!.at && x.end >= items[k]!.at && shows(x).includes(items[k]!.text.toLowerCase())));
   });
   assert(says.some((b) => (b.items ?? []).some((i) => i.key)) && !bad.length, `caption accents: ${bad.map((b) => b.text).join(" | ") || "none"}`);
   // The ribbon: a loop per section over a still glow.

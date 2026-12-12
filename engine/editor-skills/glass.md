@@ -19,7 +19,7 @@ A calm, premium reel. A neon ribbon behind the speaker, one big italic word behi
   - It comes from a hook or an emphasis you add: the text as written up to two words, else its key word. Where you mark none for 4.5 s, the look picks one: a phrase's strongest word of 5 letters or more, or a figure with its unit.
   - The look's own pick skips a word a graphic in front shows then, a number while a figure counts in front, a word it showed in the last 12 s, and fillers ("cannot", "maybe").
 - **Captions:** the look draws its own captions, low: a few words at a time in a small frosted pill.
-  - The strong last word goes big in italic serif under the pill as it's said (a little sooner on a short caption). That's on every other caption, or any time the word is long or marked, on captions up long enough to read it.
+  - The strong last word goes big in italic serif under the pill as it's said (a little sooner on a short caption). That's on every other caption, or any time the word is long or marked, on captions up long enough to read it, and never a word already on screen (the big word's, or a card's).
   - They follow the caption switch. Keep them on, and turn them off only when the footage has captions burned in.
 - **Frosted card:** a light frosted card beside the head (right, then left, in turn): an icon, three dots, and the words with the longest in italic serif. A sheen crosses it.
 - **Glass pill:** a small frosted pill on the chest, an icon and the words (a number's figure first).

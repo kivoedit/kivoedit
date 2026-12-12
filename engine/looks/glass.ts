@@ -251,12 +251,14 @@ export function glassBeats(edl: EDL): Beat[] {
       }
       if (e - a < 0.3 || underScene(scenes, a, e)) return;
       // The strong last word big in italic serif, on every other caption or so (always when it's long or the edit
-      // marked it), on a caption up long enough to read it; never the word the big word behind the head shows then.
+      // marked it), on a caption up long enough to read it; never a word on screen then: the big word behind the
+      // head's, or one a card, chip or count in front shows.
       const lw = bare(lastWord.text);
       const lc = clean(lw);
       const strong = (lc.length >= 4 && !isStop(lw)) || (/\d/.test(lc) && lc.length >= 2);
       const hinted = phraseHints(edl, first.start, lastWord.end).has(lc);
-      const shown = behind.some((b) => b.start < lastWord.end && b.end > lastWord.start && wordsOf(b.text).some((w) => clean(w) === lc));
+      const shows = (b: Beat) => wordsOf([b.text, b.value ?? "", ...(b.items ?? []).map((x) => x.text)].join(" "));
+      const shown = [...behind, ...fronts].some((b) => b.start < lastWord.end && b.end > lastWord.start && shows(b).some((w) => clean(w) === lc));
       const key = strong && !shown && e - a >= 0.6 && (lc.length >= 7 || hinted || !accented);
       accented = key;
       const items = c.flatMap((w, j) => {
