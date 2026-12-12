@@ -40,6 +40,7 @@ import { POSTER_SETS, posterWay, type PosterWay } from "../engine/looks/poster";
 import { FORMATS } from "../lib/formats";
 import { cardGraph } from "../engine/look";
 import { layoutOf, notebookCards, notebookCrops, notebookSpreads, notebookWay, type NotebookWay } from "../engine/looks/notebook";
+import { ARCHIVE_HEROES, ARCHIVE_STAGES, archiveWay, type ArchiveWay } from "../engine/looks/archive";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
@@ -1739,6 +1740,8 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   velvet: ["phone", "big", "say", "chip", "orb"],
   pulse: ["big", "say", "chip", "number", "stack"],
   glass: ["big", "say", "card", "number", "stack"],
+  // No one on screen: its own check (archiveCheck), from a voiceover about a city.
+  archive: ["big", "number", "world", "map", "timeline", "pie", "height"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -3341,6 +3344,264 @@ await test("skills.glass-examples", () =>
     (b) => (b.kind === "big" ? `italic word ${b.text.split(" ").map((w) => (/\d/.test(w) ? w : w.toLowerCase())).join(" ")}` : b.kind),
     /^(italic word \S.*|card|chip|search|number|chart|stack|steps|crowd|toggle|click|scene)$/,
   ),
+);
+
+/* ------------------------------ Archive: a story film from a voiceover ------------------------------ */
+// No one on screen, so the shared look check (about a person, a matte and a head) isn't Archive's: it has its own.
+const ARCHIVE_STORY: Array<[number, number, string]> = [
+  [0, 2.6, "In 1883 a bridge opened in New York."], [2.75, 4.9, "It took 14 years to build."], [5.05, 7.4, "Twenty workers died on it."],
+  [7.55, 9.9, "By 1950 the city had doubled."], [10.05, 12.4, "Half of the offices stood empty."], [12.55, 15.2, "Rents jumped from 300 to 900 dollars."],
+  [15.35, 18.6, "Today a plane flies from London to New York in 7 hours."],
+];
+/** A voiceover's lines (start, end, text) as an Archive edit: the words spread evenly over each line. */
+function archiveStory(lines: Array<[number, number, string]>, graphics: Graphic[] = [], width = 1080, height = 1920): EDL {
+  const words = lines.flatMap(([a, b, text]) => {
+    const said = text.split(" ");
+    const step = (b - a) / said.length;
+    return said.map((w, i) => ({ text: w, start: a + i * step, end: a + (i + 1) * step - 0.04, assetId: "a1", src: a + i * step }));
+  });
+  const duration = Math.max(...lines.map((l) => l[1])) + 0.3;
+  return { ...lookTalk(width, height), duration, words, graphics, design: "archive", captions: { enabled: true, style: "cinema", position: "bottom" } } as EDL;
+}
+await test("looks.archive", async () => {
+  const info = DESIGN_INFO.archive;
+  const story = archiveStory(ARCHIVE_STORY);
+  const plan = designData(story, "archive", null);
+  const kinds = new Set(plan.beats.map((b) => b.kind));
+  assert(LOOK_KINDS.archive.every((k) => kinds.has(k)), `archive should make ${LOOK_KINDS.archive.join(", ")}; it made ${[...kinds].join(", ")}`);
+  for (const b of plan.beats) assert(b.start >= 0 && b.end > b.start && b.end <= story.duration + 1e-6, `"${b.text}" runs ${b.start}-${b.end}`);
+  // One word at a time in front, one picture at a time behind, and a word up for every word said.
+  const overlapping = (bs: Beat[]) => bs.some((b, i) => i > 0 && b.start < bs[i - 1]!.end - 1e-6);
+  const fronts = plan.beats.filter((b) => b.z === "front");
+  const behind = plan.beats.filter((b) => b.z === "behind");
+  assert(!overlapping(fronts) && !overlapping(behind), "two words, or two pictures, are up at once");
+  assert(fronts.every((b) => (b.kind === "big" && b.text) || (b.kind === "number" && b.value)), "a word with nothing to show");
+  const unseen = (story.words ?? []).filter((w) => !fronts.some((b) => b.start < w.end && b.end > w.start));
+  assert(!unseen.length, `words said with no word up: ${unseen.map((w) => w.text).join(" ")}`);
+  // The type is the caption: no captions, no person, no camera jolts.
+  assert(info.says && lookSays(story) && plan.captions === null, "Archive shows the words itself: no captions under it");
+  assert(info.matte === "none" && !joltTimes("archive", plan.beats).length, "no one is cut out, and nothing jolts");
+  // The stage changes under the pictures (paper, sky, city, dusk, a map's sea, a street plan).
+  assert(plan.scenes.length >= 3 && plan.scenes.every((sc, i) => sc.variant >= 0 && sc.variant < ARCHIVE_STAGES.length && (i === 0 || sc.variant !== plan.scenes[i - 1]!.variant)), `the stages: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${ARCHIVE_STAGES[sc.variant]}`).join(", ")}`);
+  assert(plan.scenes.some((sc) => ARCHIVE_STAGES[sc.variant] === "dusk"), "a dark line (\"stood empty\") should turn the city to dusk");
+  // Every word and picture lands with a sound.
+  const sfx = designSfx(plan.beats, plan.scenes, "archive");
+  const heard = (t: number) => sfx.some((e) => e.t >= t - 0.05 && e.t <= t + 0.75);
+  assert(plan.beats.every((b) => heard(b.start)), `a beat lands without a sound: ${plan.beats.filter((b) => !heard(b.start)).map((b) => `${b.kind} ${b.text}`).join(", ")}`);
+  // Its card and the words that ask for it in the chat.
+  const card = FORMATS.find((f) => f.design === "archive");
+  assert(card && card.captions === info.caption && card.clip === "look-archive" && card.category && card.vibe === "talking" && card.musicMood && /voice-?over/i.test(card.brief) && /no one on screen/i.test(card.brief), "the Archive card is missing or doesn't match the look");
+  for (const ask of ["make it the Archive look", "a story film from my voiceover", "make it vox style"]) assert(lookRequest(ask) === "archive", `"${ask}" wasn't understood`);
+  const base = EditOptionsSchema.parse({ vibe: "talking", length: 30, animation: "medium", captions: { enabled: true, style: "bold" }, music: "auto", graphics: "subtle" });
+  const tweak = quickTweaks("make it the Archive look", base).patch;
+  assert(tweak.design === "archive" && tweak.captions?.style === info.caption, `the chat should switch to archive with ${info.caption} captions`);
+  // Drawn in Chrome at half size: one beat of each kind and the stages, tall; a word, a map and the city, wide.
+  const tall = designData(archiveStory(ARCHIVE_STORY, [], 540, 960), "archive", null);
+  const wide = designData(archiveStory(ARCHIVE_STORY, [], 960, 540), "archive", null);
+  const picked: LayerJob[] = [];
+  for (const [d, w, h, want] of [[tall, 540, 960, null], [wide, 960, 540, ["big", "map", "world"]]] as const) {
+    const { drawings, beats: parts } = lookDrawings(d, "archive", { width: w, height: h, fps: 10 });
+    const firsts = parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i && (!want || (want as readonly string[]).includes(p.beat.kind)));
+    const sets = drawings.filter((x) => x.name.startsWith("look-set-")).slice(0, want ? 1 : 6);
+    assert(firsts.length === (want ? want.length : kinds.size) && sets.length, `nothing to draw at ${w}x${h}`);
+    for (const x of [...firsts.flatMap((p) => drawings.find((y) => y.name === p.name) ?? []), ...sets]) picked.push({ ...x.job, out: path.join(dir, `look-archive-${w}-${picked.length}-${x.name.slice(5, 9)}.${x.ext}`) });
+  }
+  const stats = await renderLayers(picked);
+  picked.forEach((j, i) => {
+    assert(existsSync(j.out) && statSync(j.out).size > (j.still ? 20_000 : 3000), `Chrome didn't draw ${path.basename(j.out)}`);
+    assert(stats[i]!.captured > 0, `${path.basename(j.out)}: nothing captured`);
+  });
+  const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");
+  return `${kindsLine}; ${plan.scenes.length} stages, ${sfx.length} sounds; drew ${picked.length} layers (${stats.reduce((t, x) => t + x.captured, 0)} frames), tall and wide`;
+});
+
+// What Archive draws for each graphic type and variant (its skill says the same), and the pictures the words call for
+// by themselves.
+await test("looks.archive-ways", () => {
+  const g = (type: Graphic["type"], variant?: Graphic["variant"], more: Partial<Graphic> = {}): Graphic => ({ type, start: 3, end: 5, text: "Wake up at 6", ...(variant ? { variant } : {}), ...more }) as Graphic;
+  const ways: Array<[string, Graphic, ArchiveWay | null]> = [
+    ["a hook", g("hook"), "word"],
+    ["an emphasis", g("emphasis", undefined, { text: "Thousands" }), "word"],
+    ["a callout", g("callout"), "word"],
+    ["a number", g("number", undefined, { text: "days", value: "410" }), "number"],
+    ["a number with no figure", g("number", undefined, { text: "days", value: "many" }), "word"],
+    ["a list", g("list", undefined, { text: "The steps", items: ["Pick", "Dry", "Roast"] }), "timeline"],
+    ["a cta", g("cta", undefined, { text: "Follow for more" }), "word"],
+    ["a progress bar", g("progress", "map"), null],
+    ["a callout as a map", g("callout", "map", { text: "New York to Paris", items: ["New York", "Paris"] }), "map"],
+    ["a number as a timeline", g("number", "timeline", { text: "the year", value: "1927" }), "timeline"],
+    ["a list as steps", g("list", "steps", { items: ["Pick", "Dry"] }), "timeline"],
+    ["a number as a height chart", g("number", "height", { value: "381", items: ["283", "319", "381"] }), "height"],
+    ["a number as a chart", g("number", "chart", { value: "40%" }), "height"],
+    ["a share as a pie", g("emphasis", "pie", { text: "Rent", value: "33%" }), "pie"],
+    ["a crowd with a share", g("callout", "crowd", { text: "1 in 3 renters" }), "pie"],
+    ["a pie with no share", g("emphasis", "pie", { text: "Rent" }), "word"],
+    ["a number as the world", g("number", "scene", { text: "better every day", value: "1%" }), "world"],
+    ["a callout as a chip", g("callout", "chip"), "word"],
+  ];
+  const wrong = ways.filter(([, x, want]) => archiveWay(x) !== want).map(([what, x, want]) => `${what}: ${archiveWay(x)} (wanted ${want})`);
+  assert(!wrong.length, wrong.join("; "));
+  // Every variant means something here.
+  const unused = GRAPHIC_VARIANTS.filter((v) => !archiveWay(g("callout", v, { text: "1 in 3 renters", value: "50%", items: ["Paris", "Rome"] })));
+  assert(!unused.length, `variants Archive ignores: ${unused.join(", ")}`);
+  // The pictures a phrase calls for by itself, the first that matches: a place, a year, a share, growth or a size with
+  // a figure, else the world (a length of time is no height).
+  const pictures: Array<[string, string]> = [
+    ["We landed in Paris late at night.", "map"],
+    ["It all started in 1927 with one idea.", "timeline"],
+    ["Half of the town moved away.", "pie"],
+    ["Sales jumped to 400 a week.", "height"],
+    ["The tallest tower stood 381 meters high.", "height"],
+    ["It stayed the tallest for almost 40 years.", "world"],
+    ["Coffee keeps the whole city awake.", "world"],
+  ];
+  const off = pictures.flatMap(([line, want]) => {
+    const got = designBeats(archiveStory([[0, 2.8, line]]), "archive").filter((b) => b.z === "behind").map((b) => b.kind).join("+");
+    return got === want ? [] : [`"${line}": ${got || "nothing"} (wanted ${want})`];
+  });
+  assert(!off.length, off.join("; "));
+  // The skill's table names every variant.
+  const table = findSkill("archive")?.body ?? "";
+  const missing = GRAPHIC_VARIANTS.filter((v) => !new RegExp(`variant[^|]*\\b${v}\\b`).test(table));
+  assert(!missing.length, `the archive skill doesn't say what these variants draw: ${missing.join(", ")}`);
+  // A call to action shows only where it's said: the rule-based "Follow for more" over the last line leaves it its word.
+  const ask = (line: string) => designBeats(archiveStory([[0, 2.4, line]], [g("cta", undefined, { start: 0.1, end: 2.4, text: "Follow for more" })]), "archive").filter((b) => b.z === "front").map((b) => b.text).join(" | ");
+  assert(ask("Start this Friday.") === "Friday" && ask("Follow for more.") === "Follow for more", `a call to action: "${ask("Start this Friday.")}" over a line that doesn't say it, "${ask("Follow for more.")}" over one that does`);
+  return `${ways.length} type and variant ways, ${pictures.length} pictures from the words, a call to action only where it's said`;
+});
+
+// Archive's example edits (archive.md's and archive-examples'): their Draws column is what the look really draws on
+// those words: each phrase's word or figure in order, each new picture in order, the things that come into the world
+// and the dusk where they say so.
+await test("skills.archive-examples", () => {
+  type Example = { lines: Array<[number, number, string]>; graphics: Graphic[] };
+  const g = (type: Graphic["type"], text: string, start: number, end: number, more: Partial<Graphic> = {}) => ({ type, text, start, end, ...more }) as Graphic;
+  const examples: Array<[string, string, Example]> = [
+    ["archive", "## 5.", {
+      lines: [
+        [0, 2.05, "You get paid on Friday."], [2.2, 5, "By Monday, half of it is gone."], [5.15, 7.2, "Rent takes the first third."],
+        [7.35, 10.5, "Then food, your phone and a few coffees."], [10.65, 12.15, "Here's the fix."], [12.3, 16.2, "Move 20 percent into savings the day you get paid."],
+        [16.35, 19.15, "In one year, that's over 6,000 dollars."], [19.3, 22.45, "In ten years, with interest, it's over 75,000."], [22.6, 24.1, "Start this Friday."],
+      ],
+      graphics: [g("emphasis", "Rent", 5.15, 7.2, { variant: "pie", value: "33%" }), g("number", "in ten years", 19.3, 22.45, { value: "75,000", variant: "height", items: ["6,000", "75,000"] })],
+    }],
+    ["archive-examples", "## 1.", {
+      lines: [
+        [0, 3.9, "In 1927, no one had flown alone across the Atlantic."], [4.05, 7.6, "A prize of 25,000 dollars waited for the first."], [7.75, 10.15, "Charles Lindbergh was 25 years old."],
+        [10.3, 13.85, "He took off from New York with no radio."], [14, 16.8, "He flew for 33 hours without sleep."], [16.95, 19.75, "Then the lights of Paris came up."],
+        [19.9, 22.7, "Thousands of people ran onto the field."], [22.85, 25.65, "One flight, and the ocean felt smaller."],
+      ],
+      graphics: [g("callout", "New York to Paris", 10.3, 19.75, { variant: "map", items: ["New York", "Paris"] }), g("emphasis", "Thousands", 19.9, 22.7)],
+    }],
+    ["archive-examples", "## 2.", {
+      lines: [
+        [0, 3.55, "In 1930, New York was racing to the sky."], [3.7, 7.25, "On Wall Street, a tower rose to 283 meters."], [7.4, 11.3, "Then the Chrysler Building raised a hidden spire to 319."],
+        [11.45, 15.7, "A year later, on Fifth Avenue, the Empire State reached 381."], [15.85, 18.25, "It went up in 410 days."], [18.4, 20.45, "But the Depression had hit."],
+        [20.6, 23.4, "Three quarters of its offices stood empty."], [23.55, 26.7, "New Yorkers called it the Empty State Building."], [26.85, 30, "It stayed the tallest for almost 40 years."],
+      ],
+      graphics: [g("emphasis", "racing", 1, 3.55), g("number", "meters", 4.8, 15.7, { value: "381", variant: "height", items: ["283", "319", "381"] })],
+    }],
+    ["archive-examples", "## 3.", {
+      lines: [
+        [0, 3.55, "In 1985, Blockbuster opened its first store in Dallas."], [3.7, 6.85, "Twenty years later, it had 9,000 of them."], [7, 10.9, "In 2000, a small company asked for 50 million dollars."],
+        [11.05, 12.75, "Its name was Netflix."], [12.9, 15.7, "Blockbuster laughed them out of the room."], [15.85, 18.65, "Then people stopped driving to rent movies."],
+        [18.8, 20.85, "In 2010, Blockbuster went bankrupt."], [21, 24.15, "Today, one store is left, in Bend, Oregon."],
+      ],
+      graphics: [g("number", "stores", 3.7, 6.85, { value: "9,000", variant: "height", items: ["1", "9,000"] }), g("emphasis", "laughed", 12.9, 15.7)],
+    }],
+    ["archive-examples", "## 4.", {
+      lines: [
+        [0, 2.4, "Get 1 percent better every day."], [2.55, 4.25, "It sounds like nothing."], [4.4, 7.95, "After a year, you are not 365 percent better."],
+        [8.1, 10.15, "You are 37 times better."], [10.3, 13.1, "Each day builds on the one before."], [13.25, 16.8, "Now flip it. Get 1 percent worse every day."],
+        [16.95, 20.5, "After a year, you are down to almost zero."], [20.65, 22.7, "Small habits grow, both ways."],
+      ],
+      graphics: [
+        g("number", "better every day", 0, 2.4, { value: "1%", variant: "scene" }), g("emphasis", "nothing", 2.55, 4.25),
+        g("number", "times better", 8.1, 10.15, { value: "37", variant: "height", items: ["1", "37"] }), g("number", "worse every day", 14.2, 16.8, { value: "1%", variant: "scene" }),
+      ],
+    }],
+    ["archive-examples", "## 5.", {
+      lines: [
+        [0, 3.15, "Every cup of coffee starts on a farm."], [3.3, 6.1, "A third of it grows in Brazil."], [6.25, 8.3, "Pickers fill baskets by hand."],
+        [8.45, 12, "The beans dry in the sun for two weeks."], [12.15, 15.7, "A ship carries them across the ocean to Hamburg."], [15.85, 18.65, "A roaster heats them to 200 degrees."],
+        [18.8, 21.2, "In twelve minutes, green turns brown."], [21.35, 23.75, "Your cup is 98 percent water."], [23.9, 26.7, "The other 2 percent traveled 10,000 kilometers."],
+      ],
+      graphics: [g("callout", "Brazil to Hamburg", 12.15, 15.7, { variant: "map", items: ["Brazil", "Hamburg"] })],
+    }],
+  ];
+  const wrong: string[] = [];
+  let rows = 0;
+  for (const [skill, head, x] of examples) {
+    const d = designData(archiveStory(x.lines, x.graphics), "archive", null);
+    const items = d.beats.filter((b) => b.kind === "world").flatMap((b) => b.items ?? []);
+    const drawnWords = d.beats.filter((b) => b.z === "front").map((b) => (b.kind === "number" ? `number ${b.value}` : `word ${b.text}`));
+    const drawnPictures = d.beats.filter((b) => b.z === "behind").map((b) => b.kind);
+    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const saidWords: string[] = [];
+    const saidPictures: string[] = [];
+    for (const l of part.split("\n")) {
+      const cells = l.split("|").map((c) => c.trim());
+      const time = /^(\d+(?:\.\d+)?)–(\d+(?:\.\d+)?)$/.exec(cells[1] ?? "");
+      if (cells.length < 6 || !time) continue;
+      rows++;
+      const [a, b] = [Number(time[1]), Number(time[2])];
+      for (const p of cells[4]!.split(" + ")) {
+        const lead = p.split(":")[0]!.trim();
+        const about = p.includes(":") ? p.slice(p.indexOf(":") + 1) : "";
+        if (/^(word .+|number \S+)$/.test(lead)) saidWords.push(lead);
+        else if (/^(world|map|timeline|pie|height)$/.test(lead)) saidPictures.push(lead);
+        else wrong.push(`${skill} ${head} ${cells[1]}: "${p}" isn't a drawing`);
+        // What it says comes into the world, and the dusk, are there at that moment.
+        for (const h of ARCHIVE_HEROES) if (new RegExp(`\\b${h}\\b`, "i").test(about) && !items.some((it) => it.text === h && it.at >= a - 0.5 && it.at <= b + 0.5)) wrong.push(`${skill} ${head} ${cells[1]}: no ${h} comes in`);
+        if (/\bbuilds\b/.test(about) && !d.beats.some((w) => w.kind === "world" && w.value === "build" && w.start >= a - 0.5 && w.start <= b && (!/at once/.test(about) || !w.items?.some((it) => it.text === "sky")))) wrong.push(`${skill} ${head} ${cells[1]}: the city doesn't build there as it says`);
+        if (/\bdusk\b/.test(about) && !d.scenes.some((sc) => ARCHIVE_STAGES[sc.variant] === "dusk" && sc.start >= a - 0.5 && sc.start <= b + 0.5)) wrong.push(`${skill} ${head} ${cells[1]}: no dusk`);
+      }
+    }
+    if (saidWords.join(" | ") !== drawnWords.join(" | ")) wrong.push(`${skill} ${head} words: the look draws ${drawnWords.join(" | ")}; the example says ${saidWords.join(" | ")}`);
+    if (saidPictures.join(" | ") !== drawnPictures.join(" | ")) wrong.push(`${skill} ${head} pictures: the look draws ${drawnPictures.join(" | ")}; the example says ${saidPictures.join(" | ")}`);
+  }
+  assert(!wrong.length, wrong.join("\n"));
+  return `${examples.length} examples, ${rows} phrases drawn as the look draws them`;
+});
+
+// A voiceover alone (an audio file, no picture) makes an Archive film end to end: read and wrapped in a still picture
+// for the cut, its words known (as after a first upload), the look drawn with no one cut out, the voice kept.
+await test("looks.archive-voice", () =>
+  withEnv({ ...AI_DEFAULTS }, async () => {
+    const file = path.join(dir, "voiceover.m4a");
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", VOICE_LIKE, "-t", "9", "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "1", file]);
+    const sha = await sha256File(file);
+    const cache = path.join(config.workDir, "cache");
+    await mkdir(cache, { recursive: true });
+    const said: Array<[string, number]> = [
+      ["In", 0.3], ["1927,", 0.65], ["no", 1.2], ["one", 1.5], ["had", 1.8], ["flown", 2.1], ["across", 2.4], ["the", 2.7], ["Atlantic.", 3.0],
+      ["A", 4.1], ["prize", 4.4], ["of", 4.7], ["25,000", 5.0], ["dollars", 5.4], ["waited.", 5.8],
+      ["Then", 6.9], ["thousands", 7.2], ["ran", 7.6], ["onto", 7.9], ["the", 8.2], ["field.", 8.4],
+    ];
+    writeFileSync(path.join(cache, `words-${sha}.json`), JSON.stringify(said.map(([text, start]) => ({ text, start, end: Number((start + 0.28).toFixed(2)) }))));
+    writeFileSync(path.join(cache, `voice-v2-${sha}.json`), JSON.stringify({ phrases: [{ start: 0.3, end: 3.3 }, { start: 4.1, end: 6.1 }, { start: 6.9, end: 8.7 }], ratio: 0.75, speechLike: true }));
+    const options = { vibe: "talking", length: 30, animation: "medium", graphics: "rich", design: "archive", captions: { enabled: true, style: "cinema" }, music: "original", resolution: "720p" } as const;
+    const logs: string[] = [];
+    const [log, warn] = [console.log, console.warn];
+    console.log = (...a: unknown[]) => void logs.push(a.join(" "));
+    console.warn = (...a: unknown[]) => void logs.push(a.join(" "));
+    let r: Awaited<ReturnType<typeof runEdit>>;
+    try {
+      r = await runEdit({ files: [file], jobDir: path.join(dir, "job-archive-voice"), options });
+    } finally {
+      console.log = log;
+      console.warn = warn;
+    }
+    assert(existsSync(r.output) && r.edl.design === "archive" && (r.edl.words?.length ?? 0) >= said.length - 2, `the film: design ${r.edl.design}, ${r.edl.words?.length ?? 0} words; ${r.warnings.join(" | ")}`);
+    assert(logs.some((l) => l.startsWith("[look] archive:")) && !logs.some((l) => l.includes("left off")), `the look wasn't drawn: ${logs.filter((l) => l.startsWith("[look]")).join(" | ")}`);
+    const out = await probe(r.output);
+    assert(out.hasAudio && out.width === 720 && out.height === 1280 && out.duration > 6 && out.duration < 9.5, `the film is ${out.width}x${out.height}, ${out.duration.toFixed(1)} s, sound ${out.hasAudio}`);
+    // Its picture is drawn (paper, words, the city), not the still it was cut on.
+    const frame = path.join(dir, "archive-voice-frame.png");
+    await ffmpeg(["-v", "error", "-y", "-ss", "4.5", "-i", r.output, "-frames:v", "1", frame]);
+    assert(statSync(frame).size > 60_000, `the frame at 4.5 s looks flat (${statSync(frame).size} bytes)`);
+    return `${out.duration.toFixed(1)} s from ${said.length} words of voiceover, 720x1280 with sound, no one cut out`;
+  }),
 );
 
 await test("captions.translate", () => {

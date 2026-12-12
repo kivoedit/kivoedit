@@ -9,9 +9,10 @@ export const MUSIC_MODES = ["auto", "none", "original"] as const;
 /**
  * Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. Headline, Depth
  * word and its slam and gold variants put giant words behind the head; halo, studio, explainer, ribbon and collage put
- * a whole designed scene behind and around the person.
+ * a whole designed scene behind and around the person. Archive has no person: it draws a whole story film from a
+ * voiceover (a paper world that builds itself, maps, charts and huge serif words).
  */
-export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage", "poster", "notebook", "gilded", "velvet", "pulse", "glass"] as const;
+export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage", "poster", "notebook", "gilded", "velvet", "pulse", "glass", "archive"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;
@@ -25,11 +26,13 @@ export const GRAPHIC_TYPES = ["hook", "callout", "number", "list", "emphasis", "
  * a line rising to the value (falling when the value starts with "-"). page: a 3D app page flying over the screen,
  * the text as its headline (Gilded). phone: a glass phone card behind the speaker, the text on it (Velvet). orb: a gold
  * orb with the items orbiting it as they're said (Velvet).
- * versus: two cards side by side, one per item (a comparison). search: a search bar typing the text (a question).
- * search: a search bar typing the words (a question, something looked up). toggle: a switch flipping on (a choice, a
- * yes or no). stack: numbered cards stacking up as the items are said. click: a cursor clicking a button with the words.
+ * versus: two cards side by side, one per item (a comparison). search: a search bar typing the words (a question,
+ * something looked up). toggle: a switch flipping on (a choice, a yes or no). stack: numbered cards stacking up as the
+ * items are said. click: a cursor clicking a button with the words.
+ * map: a map with a pin on each place and a route between them. timeline: a timeline bar to the year. pie: a pie
+ * chart of the share. height: a height chart of the figures (Archive).
  */
-export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart", "versus", "search", "page", "phone", "orb", "toggle", "stack", "click"] as const;
+export const GRAPHIC_VARIANTS = ["scene", "chip", "crowd", "steps", "chart", "versus", "search", "page", "phone", "orb", "toggle", "stack", "click", "map", "timeline", "pie", "height"] as const;
 export const CAPTION_POSITIONS = ["bottom", "middle", "top"] as const;
 /** Languages captions can be translated into (engine/translate.ts): the ones the caption fonts can draw. */
 export const CAPTION_LANGUAGES = ["en", "es", "pt", "fr", "de", "it", "id", "hi"] as const;

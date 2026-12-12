@@ -209,6 +209,29 @@ export async function probe(file: string, opts: { remote?: boolean } = {}): Prom
   };
 }
 
+/** The containers a voiceover (an audio file alone, no picture) may come in. */
+const VOICE_CONTAINERS = new Set(["mp3", "wav", "aac", "ogg", "flac", "mov", "mp4", "m4a", "matroska", "webm"]);
+
+/**
+ * A local audio file with no picture (a voiceover): its length, or null when it isn't one (it has a picture or no
+ * sound, or isn't a plain audio container). Only local files and those containers are opened, so nothing it names
+ * elsewhere is read.
+ */
+export async function probeVoice(file: string): Promise<{ duration: number } | null> {
+  const { stdout } = await runCommand(
+    config.ffprobe,
+    ["-v", "error", "-protocol_whitelist", "file", "-format_whitelist", [...VOICE_CONTAINERS].join(","), "-print_format", "json", "-show_format", "-show_streams", file],
+    { timeoutMs: 60_000 },
+  );
+  const data = JSON.parse(stdout) as { streams?: FfprobeStream[]; format?: { duration?: string; format_name?: string } };
+  if (!(data.format?.format_name ?? "").split(",").some((f) => VOICE_CONTAINERS.has(f))) return null;
+  const streams = data.streams ?? [];
+  // A cover picture (an attached picture, as an MP3 often has) isn't a video.
+  if (streams.some((s) => s.codec_type === "video" && s.disposition?.attached_pic !== 1) || !streams.some((s) => s.codec_type === "audio")) return null;
+  const duration = Number(data.format?.duration ?? 0);
+  return Number.isFinite(duration) && duration > 0 ? { duration } : null;
+}
+
 /**
  * Every file the engine writes is standard (limited) range. Phones and stock sites often deliver full range (yuvj420p),
  * and format=yuv420p alone keeps a frame's range, so a full-range source came out as full-range H.264, which some

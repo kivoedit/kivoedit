@@ -1,5 +1,8 @@
+import { existsSync } from "node:fs";
+import { mkdir, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-import { chain, ffmpeg, hdrToSdr, probe } from "./ffmpeg";
+import { config } from "./config";
+import { chain, ffmpeg, hdrToSdr, probe, probeVoice } from "./ffmpeg";
 import type { Asset } from "./types";
 import { errorMessage, limiter, sha256File } from "./util";
 
@@ -24,14 +27,19 @@ export async function ingestFiles(files: string[], concurrency: number): Promise
       run(async (): Promise<Asset | null> => {
         const name = path.basename(file);
         try {
-          const [info, sha256] = await Promise.all([probe(file), sha256File(file)]);
+          const [probed, sha256] = await Promise.all([probe(file).then((info) => ({ info }), (error: unknown) => ({ error })), sha256File(file)]);
+          // A voiceover alone (an audio file) comes in as a plain picture with its sound (voicePicture), so every step
+          // after this sees a video. It keeps the file's own hash, so its words are the file's.
+          const voice = "error" in probed ? await voicePicture(file, sha256).catch(() => null) : null;
+          if ("error" in probed && !voice) throw probed.error;
+          const info = voice ? await probe(voice) : (probed as { info: Awaited<ReturnType<typeof probe>> }).info;
           if (info.duration < LIMITS.minClipSeconds) {
             warnings.push(`${name}: shorter than ${LIMITS.minClipSeconds}s, skipped.`);
             return null;
           }
           return {
             id: `a${i + 1}`,
-            path: path.resolve(file),
+            path: voice ?? path.resolve(file),
             name,
             sha256,
             duration: info.duration,
@@ -56,6 +64,34 @@ export async function ingestFiles(files: string[], concurrency: number): Promise
     throw new Error(`Too much footage (${Math.round(total / 60)} min). The limit is ${LIMITS.maxTotalSeconds / 60} min.`);
   }
   return { assets, warnings };
+}
+
+/** The plain picture a voiceover gets: paper-coloured, portrait, small (a look with no one on screen draws over all of it). */
+export const VOICE_PICTURE = { width: 360, height: 640, color: "0xE9E1D0" };
+
+/**
+ * An audio file with no picture (probeVoice) as a video: the plain picture for as long as it plays, the sound kept at a
+ * high AAC rate. Made once per file (by its hash) in the cache. Null when the file isn't a voiceover.
+ */
+export async function voicePicture(file: string, sha256: string): Promise<string | null> {
+  if (!(await probeVoice(file))) return null;
+  const dir = path.join(config.workDir, "cache");
+  const out = path.join(dir, `voice-picture-v1-${sha256}.mp4`);
+  if (existsSync(out)) return out;
+  await mkdir(dir, { recursive: true });
+  // Written under a name of its own, then moved into place: two jobs with the same file never read half a picture.
+  const part = path.join(dir, `voice-picture-v1-${sha256}-${process.pid}-${Date.now()}.part.mp4`);
+  const { width, height, color } = VOICE_PICTURE;
+  try {
+    await ffmpeg(["-v", "error", "-y", "-f", "lavfi", "-i", `color=c=${color}:s=${width}x${height}:r=30`, "-i", path.resolve(file), "-map", "0:v", "-map", "1:a:0", "-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "stillimage", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", part]);
+    await rename(part, out);
+  } catch (e) {
+    await unlink(part).catch(() => undefined);
+    // Another job made it at the same time.
+    if (existsSync(out)) return out;
+    throw e;
+  }
+  return out;
 }
 
 /** Small, low-fps copy used only for analysis (fast to scan, cheap to cut contact sheets from). */

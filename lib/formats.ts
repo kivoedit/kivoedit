@@ -471,6 +471,25 @@ export const FORMATS: Format[] = [
     sfx: true,
     brief: "Calm, premium talking reel with a neon ribbon behind the speaker: remove pauses and filler words, a big italic word behind the head on the hook and the strongest lines, small captions with the key word in italic serif, a frosted card for each point, numbered cards for a list, a checklist for steps, a search bar for a question, a toggle for a choice, a cursor clicking a button for an action, a count-up or a chart for a number, and a full-screen scene only for the one or two biggest lines and the closing call to action.",
   },
+  {
+    // No one on screen: a voiceover alone (an audio file, or a video whose picture is ignored) becomes the film.
+    id: "archive",
+    label: "Archive",
+    blurb: "A story film from your voiceover: a paper city, maps, charts and huge serif words",
+    clip: "look-archive",
+    vibe: "talking",
+    length: "auto",
+    animation: "medium",
+    graphics: "rich",
+    captions: "cinema",
+    captionNote: "No captions: the big words tell the story",
+    mode: "edit",
+    category: "edits",
+    design: "archive",
+    musicMood: "cinematic",
+    sfx: true,
+    brief: "Story film made from a voiceover, with no one on screen: cut the voiceover tight (no pauses, filler or retakes); every phrase gets one huge navy serif word or a number counting up, the words said before it on a paper label and the words after it in italic, and no captions. Behind the words a paper world acts out what is said: a city that builds itself layer by layer with the things each line is about appearing in it, an old map with a pin for every place named and a route between places, a timeline for a year, a pie chart for a share, a height chart for a rise or a comparison, and dusk over the city on a dark line.",
+  },
   { id: "polish", label: "Add captions", blurb: "Keep your cut, add captions and zooms", clip: "skate", vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "enhance", brief: "" },
 ];
 

@@ -428,7 +428,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   let picInputs = n;
   const lookInputs = look
     ? {
-        matte: look.matte ? (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`) : undefined,
+        matte: look.matte ? (picArgs.push("-i", rel(look.matte)), `[${picInputs++}:v]`) : null,
         layers: look.layers.map((l) => (picArgs.push(...layerInputArgs(l, dir)), { ...l, label: `[${picInputs++}:v]` })),
       }
     : null;

@@ -18,6 +18,7 @@ import { GILDED_CSS, GILDED_JS } from "./looks/gilded-page";
 import { VELVET_CSS, VELVET_JS } from "./looks/velvet-page";
 import { GLASS_CSS, GLASS_JS } from "./looks/glass-page";
 import { PULSE_CSS, PULSE_JS } from "./looks/pulse-page";
+import { ARCHIVE_CSS, ARCHIVE_JS } from "./looks/archive-page";
 
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
@@ -406,6 +407,7 @@ function build(b) {
   if (L === "velvet") return velvet(b);
   if (L === "pulse") return pulse(b);
   if (L === "glass") return glass(b);
+  if (L === "archive") return archive(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -1042,6 +1044,7 @@ function paperList(b) {
 /* ---------- sets (one still per colour) ---------- */
 function buildSet() {
   if (D.look === "poster") return poSet();
+  if (D.look === "archive") return arSet();
   var v = (D.variant || 0) % 4, P = palOf(v), g = G.head;
   if (D.look === "notebook") return nbSet();
   if (D.look === "studio") {
@@ -1250,6 +1253,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   velvet: ["Poppins", "Inter", "Great Vibes", "Instrument Serif"],
   pulse: ["Archivo Black", "Poppins", "Instrument Serif"],
   glass: ["Inter", "Instrument Serif"],
+  // Its huge words and years in DM Serif Display, its lines in Instrument Serif italic, its labels in Inter.
+  archive: ["Inter", "DM Serif Display", "Instrument Serif"],
 };
 
 /**
@@ -1274,6 +1279,7 @@ ${GILDED_CSS}
 ${VELVET_CSS}
 ${PULSE_CSS}
 ${GLASS_CSS}
+${ARCHIVE_CSS}
 </style></head><body><div id="root"></div><script>${JS}
 ${NOTEBOOK_JS}
 ${CHROME_JS}
@@ -1281,5 +1287,6 @@ ${POSTER_JS}
 ${GILDED_JS}
 ${VELVET_JS}
 ${PULSE_JS}
-${GLASS_JS}</script></body></html>`;
+${GLASS_JS}
+${ARCHIVE_JS}</script></body></html>`;
 }

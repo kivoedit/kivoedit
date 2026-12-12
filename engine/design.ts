@@ -2,6 +2,7 @@ import { lockedHead } from "./head-lock";
 import { ICONS, guessIcon, type IconName } from "./icons";
 import { GILDED_SAYS, gildedBeats, gildedSfx } from "./looks/gilded";
 import { VELVET_SAYS, velvetBeats, velvetSfx } from "./looks/velvet";
+import { archiveBeats, archiveScenes, archiveSfx } from "./looks/archive";
 import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
@@ -43,6 +44,9 @@ import { pulseBeats, pulseSfx } from "./looks/pulse";
  *  glass      a neon ribbon and a big italic serif word behind the head; small glass captions with the key word big in
  *             italic serif; frosted cards, numbered card stacks, a search bar typing, a toggle flipping, a cursor
  *             clicking, and full-screen scenes (engine/looks/glass.ts)
+ *  archive    no person: a story film from a voiceover (engine/looks/archive.ts). A huge navy serif word or number on
+ *             every phrase with a paper label, and a paper world that acts the words out: a city that builds itself,
+ *             maps with pins and routes, a timeline, a pie chart, a height chart
  */
 
 export { DESIGNS };
@@ -52,8 +56,11 @@ export interface DesignInfo {
   label: string;
   blurb: string;
   caption: CaptionStyleId;
-  /** Where the person must be cut out: only while a word is behind them, or the whole video. */
-  matte: "moments" | "always";
+  /**
+   * Where the person must be cut out: only while a word is behind them, or the whole video. "none": nobody is cut out,
+   * the look draws the whole frame over the footage (Archive, a story told by a voiceover: the picture isn't shown).
+   */
+  matte: "moments" | "always" | "none";
   /** Graphics the look draws (or, like the progress bar, leaves out); the rest stay in the caption layer. */
   handles: Graphic["type"][];
   /** Colour sets the look cycles through, one per section. */
@@ -140,6 +147,9 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, live: false, says: true, set: true, person: { shadow: true } },
   pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, live: false, says: true, sayBand: { top: 0.655, bottom: 0.755 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
   glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, live: false, says: true, sayBand: { top: 0.645, bottom: 0.765 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
+  // No one on screen: its sets are its stages (paper, sky, city, dusk, sea chart, street plan: ARCHIVE_STAGES), and it
+  // shows the words itself (one huge word a phrase), so captions only come back for a translation.
+  archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, live: false, says: true, set: true },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -153,11 +163,12 @@ export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
  * What a beat draws. Chrome adds: say (its captions, a few words at a time), scene (a full-screen cutaway), crowd,
  * steps and chart. Headline adds echo (a smaller outlined copy of a section's first giant word, low in front). Pulse and
  * Glass add search (a search bar typing), toggle (a switch flipping on), click (a cursor clicking a button) and stack
- * (numbered cards stacking up).
- * Notebook adds search (a search bar typing a question) and versus (two cards side by side).
+ * (numbered cards stacking up). Notebook adds search (a search bar typing a question) and versus (two cards side by
+ * side). Gilded and Velvet add page, phone, orb and trend. Archive adds its pictures: world (the paper city building
+ * itself, and what acts a line out in it), map, timeline, pie, height.
  */
 export type BeatKind = "title" | "heading" | "chip" | "card" | "big" | "number" | "list" | "cta" | "say" | "scene" | "crowd" | "steps" | "chart" | "echo"
-  | "search" | "versus" | "page" | "phone" | "orb" | "trend" | "toggle" | "click" | "stack";
+  | "search" | "versus" | "page" | "phone" | "orb" | "trend" | "toggle" | "click" | "stack" | "world" | "map" | "timeline" | "pie" | "height";
 export type Slot = "top" | "chest" | "left" | "right" | "side" | "behind";
 /**
  * Beats that cover the whole picture (Chrome's and Gilded's scenes, Gilded's page fly-over, Velvet's trend line and
@@ -789,6 +800,7 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "velvet") return velvetBeats(edl);
   if (look === "pulse") return pulseBeats(edl);
   if (look === "glass") return glassBeats(edl);
+  if (look === "archive") return archiveBeats(edl);
   if (look === "headline") {
     const phrases = headlineBeats(edl);
     if (phrases.length) return phrases;
@@ -884,6 +896,7 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
  */
 export function designScenes(spoken: Word[], duration: number, look: Design = "depth", beats: Beat[] = []): Scene[] {
   if (look === "poster") return posterScenes(spoken, duration, beats);
+  if (look === "archive") return archiveScenes(beats, duration);
   const marks = isWordLook(look)
     ? []
     : look === "chrome" || look === "gilded" || look === "velvet"
@@ -1103,6 +1116,7 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"
   if (look === "velvet") return velvetSfx(beats, scenes);
   if (look === "pulse") return pulseSfx(beats, scenes);
   if (look === "glass") return glassSfx(beats, scenes);
+  if (look === "archive") return archiveSfx(beats, scenes);
   const ev: SfxEvent[] = [];
   const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
@@ -1211,7 +1225,7 @@ export function lookMenu(): string {
  * "text behind me", "no look"), or null. Word looks go first, so "gold words behind me" is Gold word.
  */
 const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
-  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome|pulse|glass) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
+  ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|archive( look| style)?|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome|pulse|glass) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
   ["headline", /\bheadline (look|style|edit|template|design)\b/],
   ["chrome", /\bchrome (look|style|edit|template|design|words?|text|titles?)\b|\blayered (talking )?(reel|look|edit|style)\b/],
   ["slam", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
@@ -1231,6 +1245,7 @@ const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["velvet", /\bvelvet\b/],
   ["pulse", /\bpulse (look|style|edit|template|design)\b|\b(glowing|electric|neon) blue (words?|text|marquee)\b/],
   ["glass", /\bglass (look|style|edit|template|design)\b|\bfrosted (glass|cards?)\b/],
+  ["archive", /\barchive (look|style|edit|template|design|film|video)\b|\b(story|documentary) (film|video|edit) from (a|my|the|this) voice-?over\b|\bvox[- ]style\b/],
 ];
 export function lookRequest(text: string): Design | "none" | null {
   const t = text.toLowerCase();
