@@ -1,0 +1,12 @@
+[Unit]
+Description=Check GitHub for a new KivoEdit main every minute
+
+[Timer]
+OnActiveSec=30s
+OnBootSec=2min
+# A minute after the last check (or deploy) ended, so they never overlap.
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

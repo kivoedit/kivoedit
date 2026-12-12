@@ -155,7 +155,7 @@ punch-in, flash and jolt, without a cut-out.
 
 ## Updating
 
-The server can't reach GitHub, so you push the commit to it, then deploy it:
+By hand (or let [auto-deploy](#auto-deploy) do it on every push to `main`): push the commit to the server, then deploy it:
 
 ```bash
 git push kivoedit-vps:/opt/kivoedit <commit>:refs/heads/next-deploy
@@ -176,6 +176,22 @@ switches back to the previous image on its own. Everything goes to `/var/log/kiv
   one and two more are kept). Only the containers change; the database keeps what the newer version added.
 - **Migrations only add** (new tables, new nullable or defaulted columns), never drop or rename in the same deploy, so
   an older image always runs on the newer database. Remove something in a later deploy, once nothing reads it.
+
+### Auto-deploy
+
+Once it's on, every push to `main` on GitHub goes live by itself. The server checks `main` every minute
+(`kivoedit-autodeploy.timer` runs [deploy/autodeploy.sh](../deploy/autodeploy.sh)), fetches a new commit with its own
+read-only deploy key, and runs `deploy.sh` as above. No secret is stored on GitHub, and the key's private half never
+leaves the server. The trade-off: whoever can push to `main` can run code on the server, with no sudo password.
+
+- **Turn it on** (once): `sudo bash deploy/setup-autodeploy.sh`, then add the public key it prints to the repo's
+  **Settings → Deploy keys**, with "Allow write access" off.
+- **What it did**: `/var/log/kivoedit-autodeploy.log` (its decisions) and `/var/log/kivoedit-deploy.log` (the deploys).
+- **A failed deploy** isn't tried again: `deploy.sh` alerts and keeps or restores the version before, and the next push
+  is tried. Local edits to tracked files in `/opt/kivoedit`, or a `main` that was rewritten, stop it with an alert:
+  deploy those by hand, as above.
+- **Pause**: `sudo systemctl stop kivoedit-autodeploy.timer` (until the next reboot). **Off**: `sudo systemctl disable
+  --now kivoedit-autodeploy.timer`.
 
 ## Capacity (one 2 vCPU / 8 GB server)
 
