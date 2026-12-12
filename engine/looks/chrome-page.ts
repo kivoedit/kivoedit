@@ -29,7 +29,7 @@ export const CHROME_CSS = String.raw`
 .cr-say{text-align:center;color:#fff;line-height:1}
 .cr-caps{font-family:'Inter','Noto Sans Devanagari';font-weight:600;letter-spacing:.17em;text-transform:uppercase;white-space:nowrap;line-height:1.3;text-shadow:0 1px 2px rgba(0,0,0,.62),0 2px 16px rgba(0,0,0,.5)}
 .cr-caps>span{display:inline-block;padding-left:.17em}
-.cr-acc{font-family:'Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;white-space:nowrap;line-height:1.08;letter-spacing:-.012em;text-shadow:0 2px 4px rgba(0,0,0,.38),0 6px 28px rgba(0,0,0,.5)}
+.cr-acc{font-family:'Instrument Serif','Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;white-space:nowrap;line-height:1.08;letter-spacing:-.012em;text-shadow:0 2px 4px rgba(0,0,0,.38),0 6px 28px rgba(0,0,0,.5)}
 .cr-acc>span{display:inline-block;padding:0 .08em}
 .cr-say .w{display:inline-block}
 .cr-glass{background:linear-gradient(180deg,rgba(255,255,255,.17),rgba(255,255,255,.03) 44%,rgba(255,255,255,0) 56%,rgba(255,255,255,.05)),repeating-linear-gradient(90deg,rgba(255,255,255,.07) 0,rgba(255,255,255,.07) 1px,rgba(255,255,255,0) 1px,rgba(255,255,255,0) 7px),linear-gradient(135deg,rgba(52,55,63,.8),rgba(17,19,24,.86));border:1px solid rgba(255,255,255,.26);box-shadow:0 .45em 1.1em rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.42),inset 0 -1px 0 rgba(0,0,0,.4)}
@@ -38,7 +38,7 @@ export const CHROME_CSS = String.raw`
 .cr-chip.noic{padding-left:.95em}
 .cr-ic{flex:none;width:1.6em;height:1.6em;border-radius:50%;padding:.34em;color:#141A22;background:radial-gradient(circle at 34% 28%,#FFFFFF 0%,#EEF1F4 30%,#A9B3BE 70%,#727D8A 100%);box-shadow:0 0 .55em rgba(77,163,255,.6),0 0 0 1px rgba(255,255,255,.5),inset 0 -.1em .2em rgba(0,0,0,.25)}
 .cr-ic svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.cr-it{font-family:'Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;font-size:1.14em;letter-spacing:0}
+.cr-it{font-family:'Instrument Serif','Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;font-size:1.14em;letter-spacing:0}
 .cr-val{font-family:'Anton','Noto Sans Devanagari';font-weight:400;font-size:1.3em;letter-spacing:.01em;line-height:1}
 .cr-card{padding:.7em .85em .55em;border-radius:.75em;color:#fff;font-family:'Inter','Noto Sans Devanagari'}
 .cr-card .row{display:flex;align-items:flex-end;justify-content:space-between;gap:.6em;margin-bottom:.35em}
@@ -71,7 +71,7 @@ export const CHROME_CSS = String.raw`
 .cr-kick span{padding-left:.34em}
 .cr-head{font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:.94;white-space:nowrap;filter:drop-shadow(0 .012em 0 rgba(0,0,0,.7)) drop-shadow(0 .06em .1em rgba(0,0,0,.45))}
 .cr-head .cr-chrome{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.cr-tail{font-family:'Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;color:#F6EEE7;line-height:1.1;white-space:nowrap;text-shadow:0 .05em .3em rgba(0,0,0,.5)}
+.cr-tail{font-family:'Instrument Serif','Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;color:#F6EEE7;line-height:1.1;white-space:nowrap;text-shadow:0 .05em .3em rgba(0,0,0,.5)}
 .cr-scene.cool .cr-tail{color:#EEF4FF}
 .cr-big{font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:1;white-space:nowrap;filter:drop-shadow(0 .012em 0 rgba(0,0,0,.7)) drop-shadow(0 .06em .12em rgba(0,0,0,.45))}
 .cr-go{display:flex;align-items:center;justify-content:center;width:1.9em;height:1.9em;border-radius:50%;color:#fff}
