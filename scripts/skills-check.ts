@@ -33,6 +33,8 @@ import { allSkills, findSkill } from "../engine/editor-skills";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
 import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { FORMATS } from "../lib/formats";
+import { cardGraph, prepareLook } from "../engine/look";
+import { layoutOf, notebookCards, notebookCrops, notebookSpreads, notebookWay, type NotebookWay } from "../engine/looks/notebook";
 import { previewUrl, steadyExpiry, verifyLocalSignature } from "../lib/storage";
 import { captionLanguageRequest, translateInternals } from "../engine/translate";
 import { usableSentences } from "../engine/plan-speech";
@@ -1629,6 +1631,7 @@ const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
   explainer: ["heading", "card", "number", "list"],
   ribbon: ["title", "chip", "number", "list"],
   collage: ["heading", "card", "number", "list"],
+  notebook: ["title", "say", "chip", "big", "number", "list"],
 };
 function lookTalk(width: number, height: number): EDL {
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
@@ -1666,7 +1669,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const front = (bs: Beat[]) => bs.filter((b) => b.z === "front" && b.kind !== "say");
   assert(!overlapping(front(plan.beats)) && !overlapping(plan.beats.filter((b) => b.kind === "say")), "two beats in front of the person overlap");
   assert(plan.scenes.length >= 2 && plan.scenes.every((sc, i) => i === 0 || sc.variant !== plan.scenes[i - 1]!.variant), `the colours should change each section: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${sc.variant}`).join(", ")}`);
-  assert(plan.captions && plan.captions.top >= 0.5, "the page should know where the captions are, to keep beats clear of them");
+  assert(look === "notebook" || (plan.captions && plan.captions.top >= 0.5), "the page should know where the captions are, to keep beats clear of them");
   const sfx = designSfx(plan.beats, plan.scenes, look);
   const heard = (t: number) => sfx.some((e) => e.t >= t - 0.05 && e.t <= t + 0.75);
   const sounded = plan.beats.filter((b) => b.kind !== "say");
@@ -1681,6 +1684,9 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     const ranges = matteRanges(plan.beats);
     const behind = plan.beats.filter((b) => b.z === "behind");
     assert(info.matte === "moments" && behind.length > 0 && behind.every((b) => b.kind === "big" && ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every chrome word");
+  } else if (look === "notebook") {
+    // Notebook cuts nobody out: the footage goes in a card on the page.
+    assert(info.cards && !plan.beats.some((b) => b.z === "behind") && !matteRanges(plan.beats).length, "Notebook puts the footage in a card and cuts nobody out");
   } else assert(info.matte === "always", "a scene look needs the person cut out the whole time");
   const jolts = joltTimes(look, plan.beats);
   if (look === "slam") {
@@ -1695,7 +1701,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   assert(!overlapping(front(tight.beats)), "two beats in front of the person overlap on a close-up");
   // Chrome's words stay behind the head however close the shot (it covers their lower part), like the word looks'.
   if (look === "chrome") assert(tight.beats.filter((b) => b.kind === "big").every((b) => b.z === "behind"), "Chrome's words should stay behind the head on a close-up");
-  else if (!info.word) {
+  else if (!info.word && look !== "notebook") {
     assert(!tight.beats.some((b) => (b.kind === "heading" || b.kind === "big") && b.z === "behind"), "a close-up has no room above the head for a heading or a giant word");
     // Someone who leans in halfway through: what's up then comes in front, laid out around the closer head; the
     // section's loop is drawn around where the head is then.
@@ -1719,7 +1725,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
   const half = designData(lookTalk(540, 960), look, MEDIUM_SHOT);
   const { drawings, beats: parts, loops, glows } = lookDrawings(half, look, { width: 540, height: 960, fps: 10 });
   // Chrome draws one beat of each kind it makes (its words, captions, chips, charts, steps); the other looks their first.
-  const firsts = look === "chrome" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
+  const firsts = look === "chrome" || look === "notebook" ? parts.filter((p, i) => parts.findIndex((q) => q.beat.kind === p.beat.kind) === i) : parts.slice(0, 1);
   const beatsDrawn = firsts.flatMap((p) => drawings.find((d) => d.name === p.name) ?? []);
   const scene = ["look-set-", "look-loop-", "look-glow-"].flatMap((k) => drawings.find((d) => d.name.startsWith(k)) ?? []);
   assert(beatsDrawn.length && (info.word || look === "chrome" || scene.length), "nothing to draw");
@@ -2052,6 +2058,7 @@ await test("looks.studio", () => lookCheck("studio"));
 await test("looks.explainer", () => lookCheck("explainer"));
 await test("looks.ribbon", () => lookCheck("ribbon"));
 await test("looks.collage", () => lookCheck("collage"));
+await test("looks.notebook", () => lookCheck("notebook"));
 
 await test("captions.translate", () => {
   // The words of a request, the sentence split and the timing: offline (the translation itself is an AI call).

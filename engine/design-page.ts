@@ -12,6 +12,7 @@
  */
 
 import { CHROME_CSS, CHROME_JS } from "./looks/chrome-page";
+import { NOTEBOOK_CSS, NOTEBOOK_JS } from "./looks/notebook-page";
 
 const CSS = String.raw`
 html,body{margin:0;padding:0;background:transparent;overflow:hidden}
@@ -394,6 +395,7 @@ function build(b) {
   var L = D.look;
   if (L === "headline") return b.kind === "echo" ? headlineEcho(b) : headline(b);
   if (L === "chrome") return chrome(b);
+  if (L === "notebook") return notebook(b);
   if (L === "depth" || L === "slam" || L === "gold") return giant(b);
   switch (b.kind) {
     case "title": return L === "ribbon" ? slabTitle(b) : haloTitle(b);
@@ -1030,6 +1032,7 @@ function paperList(b) {
 /* ---------- sets (one still per colour) ---------- */
 function buildSet() {
   var v = (D.variant || 0) % 4, P = palOf(v), g = G.head;
+  if (D.look === "notebook") return nbSet();
   if (D.look === "studio") {
     el("div", "sbg").style.background = "radial-gradient(ellipse 95% 58% at 50% 36%," + P.set[0] + " 0%," + P.set[1] + " 38%," + P.set[2] + " 72%," + P.set[3] + " 100%)";
     var spots = v % 2 ? [[.02, .3], [.4, .22], [.66, .32]] : [[-.05, .32], [.42, .26], [.7, .3]];
@@ -1214,6 +1217,8 @@ const LOOK_FAMILIES: Record<string, string[]> = {
   explainer: ["Permanent Marker", "Poppins"],
   ribbon: ["Archivo Black"],
   collage: ["Archivo Black", "Titan One", "Anton", "Bebas Neue", "Poppins"],
+  // Its italic serif is the system's, as Chrome's.
+  notebook: ["Poppins"],
 };
 
 /**
@@ -1232,6 +1237,8 @@ ${faces}
 ${deva}
 ${CSS}
 ${CHROME_CSS}
+${NOTEBOOK_CSS}
 </style></head><body><div id="root"></div><script>${JS}
+${NOTEBOOK_JS}
 ${CHROME_JS}</script></body></html>`;
 }
