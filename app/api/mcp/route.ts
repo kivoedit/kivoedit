@@ -136,13 +136,13 @@ const TOOLS = [
     name: "kivoedit_upload_files",
     title: "Upload local video files",
     description:
-      "For videos on the user's computer: creates a project and returns one upload URL per file. Upload each file with an HTTP PUT (e.g. curl), then call kivoedit_start_video with the project_id.",
+      "For videos on the user's computer: creates a project and returns one upload URL per file. Upload each file with an HTTP PUT (e.g. curl), then call kivoedit_start_video with the project_id. A voiceover alone (one .mp3, .m4a, .wav, .aac, .ogg or .flac file, and nothing else) makes a story film in the archive look.",
     inputSchema: {
       type: "object",
       properties: {
         files: {
           type: "array",
-          items: { type: "object", properties: { name: { type: "string", description: "File name, e.g. 'clip1.mp4'." }, size_bytes: { type: "integer", description: "Exact file size in bytes." } }, required: ["name", "size_bytes"] },
+          items: { type: "object", properties: { name: { type: "string", description: "File name, e.g. 'clip1.mp4' (or 'voiceover.mp3' alone, for the archive look)." }, size_bytes: { type: "integer", description: "Exact file size in bytes." } }, required: ["name", "size_bytes"] },
           minItems: 1,
           maxItems: 30,
         },

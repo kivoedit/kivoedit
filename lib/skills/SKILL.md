@@ -51,6 +51,9 @@ Never print, log or commit the API key.
    The link only accepts the declared size and type and expires after 3 hours.
 4. Call `kivoedit_start_video` with the `project_id` and the brief.
 
+A voiceover alone (one `.mp3`, `.m4a`, `.wav`, `.aac`, `.ogg` or `.flac` file, and nothing else) is uploaded the same way
+and made in the `archive` look: a story film with no one on screen. Any other look needs footage of someone.
+
 **Links**: call `kivoedit_create_video` with `video_urls` and the brief. Files must be shared publicly ("anyone with the link").
 
 **Waiting.** A plain edit usually takes a few minutes. A designed look takes longer: often 5 to 15 minutes for a

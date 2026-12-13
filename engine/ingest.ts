@@ -48,6 +48,7 @@ export async function ingestFiles(files: string[], concurrency: number): Promise
             fps: info.fps,
             hasAudio: info.hasAudio,
             hdr: info.hdr,
+            ...(voice ? { voice: true } : {}),
           };
         } catch (e) {
           warnings.push(`${name}: could not be read (${errorMessage(e).split("\n")[0]}), skipped.`);

@@ -20,6 +20,12 @@ const TYPES: Record<string, string> = {
   ".m4v": "video/mp4",
   ".webm": "video/webm",
   ".mkv": "video/x-matroska",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".wav": "audio/wav",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+  ".flac": "audio/flac",
   ".jpg": "image/jpeg",
   ".png": "image/png",
 };

@@ -542,6 +542,9 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       }
     }
     if (!reply && r.patch) reply = r.patch.aspect && Object.keys(r.patch).length === 1 ? `Switched to ${r.patch.aspect}.` : `Done: ${settingsLabel(r.patch)}.`;
+    // A voiceover alone is made in Archive, the style with no one on screen: every other look draws around a person.
+    if (patch.design && patch.design !== "archive" && assets.every((a) => a.voice))
+      throw new RevisionNotUnderstood("This video is a voiceover alone, so it stays in Archive: the other styles draw around someone on screen. Ask me for any other change.");
     const captionsWereAuto = options.captionsAuto;
     options = EditOptionsSchema.parse(applyPatch(options, patch));
     // A new style brings its own captions unless the user chose a caption style.

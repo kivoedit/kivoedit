@@ -270,5 +270,135 @@
         "page": "https://www.pexels.com/video/11212682/"
       }
     ]
+  },
+  {
+    "id": "look-headline",
+    "label": "Headline",
+    "scene": null,
+    "src": "/showcase/look-headline.mp4",
+    "poster": "/showcase/look-headline.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-chrome",
+    "label": "Chrome",
+    "scene": null,
+    "src": "/showcase/look-chrome.mp4",
+    "poster": "/showcase/look-chrome.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-gilded",
+    "label": "Gilded",
+    "scene": null,
+    "src": "/showcase/look-gilded.mp4",
+    "poster": "/showcase/look-gilded.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-pulse",
+    "label": "Pulse",
+    "scene": null,
+    "src": "/showcase/look-pulse.mp4",
+    "poster": "/showcase/look-pulse.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-glass",
+    "label": "Glass",
+    "scene": null,
+    "src": "/showcase/look-glass.mp4",
+    "poster": "/showcase/look-glass.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-velvet",
+    "label": "Velvet",
+    "scene": null,
+    "src": "/showcase/look-velvet.mp4",
+    "poster": "/showcase/look-velvet.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-notebook",
+    "label": "Notebook",
+    "scene": null,
+    "src": "/showcase/look-notebook.mp4",
+    "poster": "/showcase/look-notebook.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-poster",
+    "label": "Poster",
+    "scene": null,
+    "src": "/showcase/look-poster.mp4",
+    "poster": "/showcase/look-poster.jpg",
+    "shots": 3,
+    "narrated": true,
+    "credits": [
+      {
+        "author": "cottonbro studio",
+        "page": "https://www.pexels.com/video/3403281/"
+      }
+    ]
+  },
+  {
+    "id": "look-archive",
+    "label": "Archive",
+    "scene": null,
+    "src": "/showcase/look-archive.mp4",
+    "poster": "/showcase/look-archive.jpg",
+    "shots": 2,
+    "narrated": true,
+    "credits": []
   }
 ]

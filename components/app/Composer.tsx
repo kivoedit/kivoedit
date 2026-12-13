@@ -13,7 +13,7 @@ import { aboutLabel } from "@/lib/job-status";
 import { buddyOfFormat } from "@/lib/styles";
 import { Kivo } from "../brand/Kivo";
 import { MicButton } from "../MicButton";
-import { IconArrowUp, IconCheck, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconX } from "../icons";
+import { IconArrowUp, IconCheck, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconWave, IconX } from "../icons";
 import { Spinner, cx } from "../ui";
 import { Menu, Popover, Seg, Toggle } from "../ui-client";
 
@@ -22,6 +22,8 @@ interface Clip {
   file: File;
   url: string;
   duration: number | null;
+  /** A voiceover alone (an audio file): Archive makes the whole video from it. */
+  audio: boolean;
 }
 
 /** "Edit like this video": a video whose editing style the edit copies (a file to upload, or a link). */
@@ -87,7 +89,16 @@ export interface ComposerHandle {
 }
 
 const fmtDur = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-const isVideo = (f: File) => f.type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/i.test(f.name);
+const VIDEO_NAME = /\.(mp4|mov|m4v|webm|mkv|3gp|avi)$/i;
+const AUDIO_NAME = /\.(mp3|m4a|wav|aac|ogg|flac)$/i;
+/**
+ * A voiceover (an audio file the engine reads): in AI edit, Archive makes the whole video from it, with no one on
+ * screen. The name decides (a browser may call an .m4a or .ogg a video), as on the server (lib/actions.ts).
+ */
+const isAudio = (f: File) => AUDIO_NAME.test(f.name);
+const isVideo = (f: File) => !isAudio(f) && (f.type.startsWith("video/") || VIDEO_NAME.test(f.name));
+const VIDEO_ACCEPT = "video/*,.mov,.mkv";
+const AUDIO_ACCEPT = "audio/*,.mp3,.m4a,.wav,.aac,.ogg,.flac";
 
 function readDuration(url: string): Promise<number | null> {
   return new Promise((resolve) => {
@@ -117,7 +128,7 @@ const QUICK: Record<ComposerMode, string[]> = {
 };
 
 const DROP: Record<ComposerMode, { title: string; sub: string }> = {
-  edit: { title: "Drop your raw clips here", sub: "or click to choose files · paste a link with the link button" },
+  edit: { title: "Drop your raw clips here", sub: "or click to choose files · paste a link with the link button · or one voiceover, for Archive" },
   enhance: { title: "Drop your finished video here", sub: "your cut and sound stay exactly as they are" },
   shorts: { title: "Drop one long video here", sub: "a podcast, interview or vlog: an upload or a Drive, Dropbox or direct link · up to your plan's minutes" },
 };
@@ -272,6 +283,9 @@ export const Composer = forwardRef<
   /** The signature of a Create that can pick up where it stopped (state, so the button can say Try again). */
   const [resumeSig, setResumeSig] = useState<string | null>(null);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
+  // A note about the last thing tried (a file that can't go in, a Create that failed) goes once another tab or style is
+  // picked: what's under the box is then about what's on screen.
+  useEffect(() => setError(null), [mode, formatId]);
 
   useImperativeHandle(ref, () => ({
     pickFormat: (id) => {
@@ -287,17 +301,37 @@ export const Composer = forwardRef<
 
   useEffect(() => () => clips.forEach((c) => URL.revokeObjectURL(c.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const addFiles = useCallback(async (list: FileList | File[]) => {
-    const added = [...list].filter(isVideo).map((file) => ({ key: `${file.name}-${file.size}-${file.lastModified}`, file, url: URL.createObjectURL(file), duration: null as number | null }));
-    setClips((prev) => {
-      const seen = new Set(prev.map((c) => c.key));
-      return [...prev, ...added.filter((c) => !seen.has(c.key))];
-    });
-    for (const c of added) {
-      const d = await readDuration(c.url);
-      setClips((prev) => prev.map((p) => (p.key === c.key ? { ...p, duration: d } : p)));
-    }
-  }, []);
+  const addFiles = useCallback(
+    async (list: FileList | File[]) => {
+      const files = [...list];
+      if (files.some((f) => f.type.startsWith("audio/") && !isAudio(f))) return setError({ message: "A voiceover can be an MP3, M4A, WAV, AAC, OGG or FLAC file." });
+      const videos = files.filter(isVideo);
+      // A voiceover is the video's only clip, made in Archive (the server holds to the same rule).
+      const voices = files.filter(isAudio);
+      if (voices.length && mode !== "edit") {
+        if (!videos.length) setError({ message: "A voiceover alone works in AI edit, with the Archive style." });
+      } else if (voices.length && (voices.length > 1 || videos.length || clips.length || links.length)) {
+        return setError({ message: "A voiceover makes the whole video on its own, in Archive. Add one audio file and nothing else." });
+      }
+      if (videos.length && clips.some((c) => c.audio)) return setError({ message: "This video is made from your voiceover alone. Remove it to add video clips." });
+      const voice = mode === "edit" ? voices.slice(0, 1) : [];
+      const added = [...voice, ...videos].map((file) => ({ key: `${file.name}-${file.size}-${file.lastModified}`, file, url: URL.createObjectURL(file), duration: null as number | null, audio: isAudio(file) }));
+      if (!added.length) return;
+      if (voice.length) {
+        setError(null);
+        pickFormat(formatById("archive"));
+      }
+      setClips((prev) => {
+        const seen = new Set(prev.map((c) => c.key));
+        return [...prev, ...added.filter((c) => !seen.has(c.key))];
+      });
+      for (const c of added) {
+        const d = await readDuration(c.url);
+        setClips((prev) => prev.map((p) => (p.key === c.key ? { ...p, duration: d } : p)));
+      }
+    },
+    [clips, links, mode, pickFormat],
+  );
 
   const addLink = () => {
     const v = linkDraft.trim();
@@ -309,6 +343,7 @@ export const Composer = forwardRef<
       setError({ message: "That doesn't look like a link. Paste a full https:// link." });
       return;
     }
+    if (clips.some((c) => c.audio)) return setError({ message: "This video is made from your voiceover alone. Remove it to add links." });
     setError(null);
     setLinks((l) => (l.includes(v) ? l : [...l, v]));
     setLinkDraft("");
@@ -332,7 +367,10 @@ export const Composer = forwardRef<
   const stage: ComposerStage = busy ? "sending" : error ? "error" : dragging ? "drag" : hasMedia ? "ready" : "empty";
   useEffect(() => onStageChange?.(stage), [stage, onStageChange]);
   const outOfVideos = plan.remaining < takes;
-  const canSubmit = hasMedia && !busy && !tooMuch && !tooMany && !outOfVideos && (links.length === 0 || rights);
+  const voice = clips.find((c) => c.audio) ?? null;
+  // A voiceover alone is made in Archive, in AI edit (picking another style or tab after adding one leaves it stuck).
+  const voiceOff = Boolean(voice) && (mode !== "edit" || formatId !== "archive");
+  const canSubmit = hasMedia && !busy && !tooMuch && !tooMany && !outOfVideos && !voiceOff && (links.length === 0 || rights);
   // Add captions keeps the user's own cut, so a style reference sits out there (and comes back on the other tabs).
   const styleRef = mode === "enhance" ? null : reference;
   const refFile = styleRef?.file ?? null;
@@ -431,7 +469,7 @@ export const Composer = forwardRef<
       if (clips.length && !run.completed) {
         run.uploads ??= (
           await api<{ uploads: UploadSlot[] }>(`/api/projects/${id}/uploads`, {
-            body: { files: clips.map((c) => ({ name: c.file.name, size: c.file.size, type: c.file.type || "video/mp4" })) },
+            body: { files: clips.map((c) => ({ name: c.file.name, size: c.file.size, type: c.file.type || (c.audio ? "audio/mpeg" : "video/mp4") })) },
           })
         ).uploads;
         const slots = run.uploads;
@@ -581,7 +619,17 @@ export const Composer = forwardRef<
             <p className="mt-2 text-sm font-medium">Drop your {mode === "shorts" ? "video" : "clips"}</p>
           </div>
         )}
-        <input ref={inputRef} type="file" accept="video/*,.mov,.mkv" multiple={mode !== "shorts"} hidden onChange={(e) => e.target.files && addFiles(e.target.files)} />
+        <input
+          ref={inputRef}
+          type="file"
+          accept={mode === "edit" ? `${VIDEO_ACCEPT},${AUDIO_ACCEPT}` : VIDEO_ACCEPT}
+          multiple={mode !== "shorts"}
+          hidden
+          onChange={(e) => {
+            if (e.target.files) void addFiles(e.target.files);
+            e.target.value = "";
+          }}
+        />
         <input
           ref={refInput}
           type="file"
@@ -642,7 +690,14 @@ export const Composer = forwardRef<
             {clips.map((c) => (
               <div key={c.key} className="group relative w-[58px] shrink-0">
                 <div className="relative aspect-[9/16] overflow-hidden rounded-lg bg-night-4">
-                  <video src={`${c.url}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover" />
+                  {c.audio ? (
+                    <div className="flex size-full flex-col items-center justify-center gap-1 bg-night-3 text-snow">
+                      <IconWave className="size-5" />
+                      <span className="text-[10px] font-semibold">Voiceover</span>
+                    </div>
+                  ) : (
+                    <video src={`${c.url}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover" />
+                  )}
                   {c.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(c.duration)}</span>}
                   <UploadMark f={up[c.key]} size={c.file.size} name={c.file.name} />
                 </div>
@@ -987,6 +1042,13 @@ export const Composer = forwardRef<
               </button>
             )}
           </p>
+        ) : voiceOff ? (
+          <p className="text-danger">
+            A voiceover alone is made in Archive, the style with no one on screen.{" "}
+            <button type="button" onClick={() => pickFormat(formatById("archive"))} className="font-semibold text-snow underline">
+              Use Archive
+            </button>
+          </p>
         ) : tooMuch ? (
           <p className="text-danger">
             {fmtDur(total)} of footage — the {plan.name} plan allows {plan.maxFootageMinutes} min per video.
@@ -1002,8 +1064,8 @@ export const Composer = forwardRef<
           </p>
         ) : hasMedia ? (
           <p className="text-fog">
-            <IconFilm className="mr-1 inline size-3.5" />
-            {clips.length > 0 && `${clips.length} clip${clips.length > 1 ? "s" : ""} · ${fmtDur(total)}`}
+            {voice ? <IconWave className="mr-1 inline size-3.5" /> : <IconFilm className="mr-1 inline size-3.5" />}
+            {voice ? `Voiceover · ${fmtDur(total)} · Archive makes the film` : clips.length > 0 && `${clips.length} clip${clips.length > 1 ? "s" : ""} · ${fmtDur(total)}`}
             {clips.length > 0 && links.length > 0 && " · "}
             {links.length > 0 && `${links.length} link${links.length > 1 ? "s" : ""}`}
             {mode === "shorts" && ` · ${shortsCount} Shorts use ${shortsCount} videos`}

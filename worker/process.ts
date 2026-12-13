@@ -9,7 +9,7 @@ import { settingsLabel } from "@/engine/plan-revise";
 import { abortReason, withJobSignal } from "@/engine/abort";
 import { withAiTier } from "@/engine/ai";
 import { config as engineConfig } from "@/engine/config";
-import { ffmpeg, probe } from "@/engine/ffmpeg";
+import { ffmpeg, probe, probeVoice } from "@/engine/ffmpeg";
 import { estimateCost, RevisionNotUnderstood, runEdit, runManualEdit, TimelineTooLong, type EditJobResult, type Notice } from "@/engine/pipeline";
 import { qcNote, stripFilter, stripPlan } from "@/engine/qc";
 import { analyzeReference, applyReference } from "@/engine/reference";
@@ -201,7 +201,8 @@ async function sourceFiles(job: Job, rec: JobRecord, plan: Plan | null): Promise
 
 async function enforceFootageLimit(files: string[], plan: Plan) {
   let total = 0;
-  for (const f of files) total += (await probe(f).catch(() => ({ duration: 0 }))).duration;
+  // A voiceover has no picture for probe to read: its sound's length counts instead.
+  for (const f of files) total += (await probe(f).catch(() => null))?.duration ?? (await probeVoice(f).catch(() => null))?.duration ?? 0;
   if (total > plan.maxFootageMinutes * 60 + 5) throw footageError(total, plan);
 }
 

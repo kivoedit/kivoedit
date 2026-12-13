@@ -12,7 +12,8 @@
  * word, exactly as it would a creator's narration. The voice is never published: the web copy carries the edit's own
  * music track (KivoEdit's royalty-free library) from the same point the edit was cut to, so the beat cuts line up.
  * Clips of people talking to camera have no real speech, so they get a title only: nobody is made to "say" words they
- * didn't say.
+ * didn't say. The 9 styles' cards need words to draw, so they use footage of someone who isn't talking, cut to the same
+ * kind of sample voiceover; Archive (no one on screen) gets the voiceover alone, as a creator would upload it.
  * Raw clips live in .volt/showcase/raw (Pexels license: free for commercial use; authors credited in lib/showcase.json).
  */
 import { execFileSync } from "node:child_process";
@@ -98,6 +99,8 @@ interface Spec {
   /** Narrated B-roll: footage pieces (source, start second) cut to the voiceover, in order. */
   segments?: Array<[Source, number]>;
   voice?: string;
+  /** The voiceover alone, with no footage (Archive). */
+  voiceOnly?: boolean;
   /** Title-only clips: the sources the engine edits freely, and how long the edit runs. */
   sources?: Source[];
   length?: number;
@@ -106,6 +109,10 @@ interface Spec {
   /** Second the poster frame is taken at (default 1.6, once the title is on screen); move it off a flash or transition. */
   poster?: number;
 }
+
+/** The words every person style's card is cut to (a sample voiceover, never published: the cards play music). */
+const GLOW = "Your glow up starts today. Three simple rules. Be early. Stay curious. Keep shining.";
+const GLOW_HOOK = "Your glow up starts today";
 
 const SPECS: Spec[] = [
   { id: "gym", format: "gym", label: "Gym montage", scene: "gym", hook: "NO DAYS OFF", before: true, segments: [[SRC.punch, 0.3], [SRC.curl, 0.8], [SRC.ropes, 3.5]], voice: "No days off. Gloves on, head down, one more round. The work you do alone is what everyone sees later." },
@@ -120,6 +127,18 @@ const SPECS: Spec[] = [
   // Viral edits on footage with no one talking: cut to the music with the template's ramps, flashes and shakes.
   { id: "car-edit", format: "car", label: "Car edit", hook: "PURE SPEED", sources: [SRC.carHighway, SRC.carBuilding, SRC.carWaterfront, SRC.carRace], length: 12 },
   { id: "velocity", format: "velocity", label: "Velocity edit", hook: "SEND IT", sources: [SRC.kickflip, SRC.parkSkate, SRC.cyclist, SRC.sunsetSkate], length: 12 },
+  // The 9 styles, all on the same words so the cards compare like for like. She isn't talking in this clip (she's
+  // blowing glitter), so the words read as a voiceover, never as hers; the person is cut out so the style sits behind.
+  { id: "look-headline", format: "headline", label: "Headline", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-chrome", format: "chrome", label: "Chrome", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-gilded", format: "gilded", label: "Gilded", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-pulse", format: "pulse", label: "Pulse", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-glass", format: "glass", label: "Glass", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-velvet", format: "velvet", label: "Velvet", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-notebook", format: "notebook", label: "Notebook", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-poster", format: "poster", label: "Poster", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  // A story film from a voiceover, with no one on screen: well-known facts only (the style never invents any).
+  { id: "look-archive", format: "archive", label: "Archive", hook: "In 1969, three people flew to the Moon", voiceOnly: true, voice: "In 1969, three people flew to the Moon. The trip took four days. Six hundred million people watched it live." },
 ];
 
 /** Sample narration with Windows' offline voice (no API, no quota). Text goes through a file, never the command line. */
@@ -168,6 +187,17 @@ async function narratedSource(spec: Spec): Promise<string> {
   const list = await joinPieces(dir, spec.segments!, probe(voice) / spec.segments!.length, 1080, 1920, 16);
   const source = path.join(dir, "source.mp4");
   ff(["-f", "concat", "-safe", "0", "-i", list, "-i", voice, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-c:a", "aac", "-b:a", "192k", "-shortest", source]);
+  return source;
+}
+
+/** A voiceover alone, saved the way a creator would upload one (no picture): Archive makes the whole film from it. */
+async function voiceSource(spec: Spec): Promise<string> {
+  const dir = path.join(WORK, spec.id);
+  await mkdir(dir, { recursive: true });
+  const voice = path.join(dir, "voice.wav");
+  speak(spec.voice!, voice);
+  const source = path.join(dir, "voice.m4a");
+  ff(["-i", voice, "-c:a", "aac", "-b:a", "192k", source]);
   return source;
 }
 
@@ -244,13 +274,13 @@ async function main() {
   const out: Array<Record<string, unknown>> = [];
   for (const spec of list) {
     process.stdout.write(`${spec.id.padEnd(10)} `);
-    const narrated = Boolean(spec.voice && spec.segments);
-    const files = narrated ? [await narratedSource(spec)] : await Promise.all((spec.sources ?? []).map(rawFile));
+    const narrated = Boolean(spec.voice && (spec.segments || spec.voiceOnly));
+    const files = spec.voiceOnly ? [await voiceSource(spec)] : narrated ? [await narratedSource(spec)] : await Promise.all((spec.sources ?? []).map(rawFile));
     const r = await runEdit({ files, output: path.join(OUT, `${spec.id}.mp4`), jobDir: path.join(OUT, `job-${spec.id}`), options: optionsFor(spec, narrated) });
     const music = r.edl.music ? { file: r.edl.music.file, start: r.edl.music.start } : null;
     const web = await webCopy(r.output, spec.id, r.edl.duration, music, spec.poster);
     console.log(`${r.edl.shots.length} shots, ${r.edl.duration.toFixed(1)}s, captions ${narrated ? (r.edl.words?.length ?? 0) + " words" : "off"}, music ${r.edl.music?.trackId ?? "none"}, ${(web.bytes / 1024).toFixed(0)} KB`);
-    const sources = narrated ? spec.segments!.map(([s]) => s) : (spec.sources ?? []);
+    const sources = spec.segments ? spec.segments.map(([s]) => s) : (spec.sources ?? []);
     out.push({ id: spec.id, label: spec.label, scene: spec.scene ?? null, src: web.src, poster: web.poster, shots: r.edl.shots.length, narrated, credits: credits(sources) });
     if (spec.before && spec.segments) {
       const raw = await webCopy(await rawBefore(spec), `raw-${spec.id}`, 9, null);

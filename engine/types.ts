@@ -124,6 +124,9 @@ export type GraphicsLevel = (typeof GRAPHICS_LEVELS)[number];
 export type GraphicType = (typeof GRAPHIC_TYPES)[number];
 
 /** What the user picks (or what the prompt implies). */
+/** The longest style brief a format card may carry (lib/formats.ts): the 9 styles' briefs run to about 650 characters. */
+export const BRIEF_MAX = 1000;
+
 export const EditOptionsSchema = z.object({
   vibe: z.enum(VIBES),
   /** Let KivoEdit pick the vibe after watching the footage (speech-heavy -> vlog/talking, else hype). */
@@ -144,7 +147,7 @@ export const EditOptionsSchema = z.object({
   sfx: z.boolean().default(true),
   note: z.string().max(1000).optional(),
   /** The chosen format's style brief ("Gym montage: hard cuts on every beat..."): guidance, never text to show. */
-  brief: z.string().max(500).optional(),
+  brief: z.string().max(BRIEF_MAX).optional(),
   /** A designed look around the person (none = the classic graphics). Retired looks on saved edits become none. */
   design: z.enum(["none", ...DESIGNS]).default("none").catch("none"),
   resolution: z.enum(["720p", "1080p"]).default("1080p"),
@@ -195,6 +198,8 @@ export interface Asset {
   fps: number;
   hasAudio: boolean;
   hdr: boolean;
+  /** A voiceover alone (an audio file): its picture is ingest's plain paper, so only Archive has anything to show. */
+  voice?: boolean;
 }
 
 export interface Word {

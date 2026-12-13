@@ -19,7 +19,7 @@ import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { estimateCost, runEdit } from "../engine/pipeline";
 import { platformsFor } from "../engine/platforms";
 import { applyPatch, parseInstruction, quickTweaks, settingsLabel } from "../engine/plan-revise";
-import { settingsPatch, SettingsInput } from "../lib/actions";
+import { GenerateInput, settingsPatch, SettingsInput } from "../lib/actions";
 import { composeEdits, cutOnBeats, deriveCut } from "../engine/derive";
 import { instantEdit } from "../engine/instant";
 import { inspectRender, stripFilter, stripPlan, type QcReport, type QcStatus } from "../engine/qc";
@@ -90,7 +90,7 @@ import { grabFrame } from "../lib/agent-tools";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
 import { applyOps, type TimelineOp } from "../lib/timeline-ops";
-import { addUsages, CAPTION_STYLE_IDS, DESIGNS, EditOptionsSchema, GRAPHIC_TYPES, GRAPHIC_VARIANTS, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
+import { addUsages, BRIEF_MAX, CAPTION_STYLE_IDS, DESIGNS, EditOptionsSchema, GRAPHIC_TYPES, GRAPHIC_VARIANTS, newUsage, NO_FX, ShotSchema, shotDuration, VELOCITY_GAIN, type Asset, type ClipAnalysis, type EDL, type EditOptions, type Graphic, type Shot, type TimelineWord } from "../engine/types";
 
 loadEnv();
 const live = process.argv.includes("--live");
@@ -1982,6 +1982,18 @@ await test("looks.headline-words", () => {
   return `${out[0]}; ${more.join(" ")}; ${figures.map((f) => f[1]).join(" ")}; marked ${marked.map((m) => m[2]).join(" ")}; all ${line.split(" ").length} words on screen`;
 });
 // The editing skills: each file has its front matter, and a style's examples belong to a look that has a style skill.
+// Every card's brief goes to the server with Create (components/app/Composer.tsx) and with an agent's look
+// (app/api/mcp/route.ts): one over the limit made Create fail for Notebook, Pulse, Glass and Archive.
+await test("formats.briefs", () => {
+  const longest = FORMATS.reduce((a, f) => ((f.brief?.length ?? 0) > (a.brief?.length ?? 0) ? f : a));
+  for (const f of FORMATS) {
+    if (!f.brief) continue;
+    assert(GenerateInput.shape.brief.safeParse(f.brief).success, `${f.id}: the brief (${f.brief.length} characters) is over what Create takes`);
+    assert(EditOptionsSchema.shape.brief.safeParse(f.brief).success, `${f.id}: the brief (${f.brief.length} characters) is over what an edit keeps`);
+  }
+  return `${FORMATS.filter((f) => f.brief).length} briefs fit; longest ${longest.id} at ${longest.brief?.length} of ${BRIEF_MAX}`;
+});
+
 await test("skills.files", () => {
   const skills = allSkills();
   const looks = new Set<string>(DESIGNS);

@@ -1,5 +1,5 @@
 import path from "node:path";
-import { and, count, eq, gte, inArray, ne, sql as dsql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, like, ne, sql as dsql } from "drizzle-orm";
 import { z } from "zod";
 import { db, withUserLock } from "@/db";
 import { assets, jobs, messages, projects, versions } from "@/db/schema";
@@ -10,6 +10,7 @@ import { VIBE_PRESETS } from "@/engine/presets";
 import {
   ANIMATION_LEVELS,
   ASPECTS,
+  BRIEF_MAX,
   CAPTION_STYLE_IDS,
   CAPTION_LANGUAGES,
   DESIGNS,
@@ -49,7 +50,27 @@ const VIDEO_EXT = new Set([
   ".3gp",
   ".avi",
 ]);
+/**
+ * A voiceover alone (an audio file): Archive makes the whole video from it, with no one on screen. Only these: the
+ * engine reads their containers (engine/ffmpeg.ts: VOICE_CONTAINERS), and the name decides, as a browser may call an
+ * .m4a or .ogg a video.
+ */
+const AUDIO_EXT = new Map([
+  [".mp3", "audio/mpeg"],
+  [".m4a", "audio/mp4"],
+  [".wav", "audio/wav"],
+  [".aac", "audio/aac"],
+  [".ogg", "audio/ogg"],
+  [".flac", "audio/flac"],
+]);
 const MAX_FILE_BYTES = 4 * 1024 ** 3;
+const VOICE_ALONE = "A voiceover makes the whole video on its own, in Archive: upload it as the video's only clip.";
+
+/** The project's voiceover, if its clip is one (an uploaded audio file). */
+async function voiceClip(projectId: string, exec: Pick<typeof db, "select"> = db) {
+  const [row] = await exec.select({ id: assets.id }).from(assets).where(and(eq(assets.projectId, projectId), like(assets.mime, "audio/%"))).limit(1);
+  return row ?? null;
+}
 
 export async function createProject(userId: string, title?: string) {
   const id = newId("p");
@@ -126,16 +147,22 @@ export async function addUploads(
 ) {
   const project = await assertEditable(projectId, userId);
   const already = await assertClipRoom(projectId, userId, files.length);
+  const audio = (f: (typeof files)[number]) => AUDIO_EXT.has(path.extname(f.name).toLowerCase());
+  // A voiceover is the video's only clip: Archive draws everything around it, so other footage would go unseen.
+  if (files.some(audio) && (files.length > 1 || already > 0)) throw new HttpError(400, VOICE_ALONE);
+  if (await voiceClip(projectId)) throw new HttpError(400, "This video is made from a voiceover alone. Start a new video to edit clips.");
   const out = [];
   for (const [i, f] of files.entries()) {
     const ext = path.extname(f.name).toLowerCase();
-    if (!VIDEO_EXT.has(ext) && !f.type.startsWith("video/"))
-      throw new HttpError(400, `${f.name} is not a video file.`);
+    const voice = audio(f);
+    if (!VIDEO_EXT.has(ext) && !f.type.startsWith("video/") && !voice)
+      throw new HttpError(400, f.type.startsWith("audio/") ? `${f.name}: a voiceover can be an MP3, M4A, WAV, AAC, OGG or FLAC file.` : `${f.name} is not a video or audio file.`);
     if (f.size > MAX_FILE_BYTES)
       throw new HttpError(400, `${f.name} is larger than 4 GB.`);
     const assetId = newId("a");
-    const key = `u/${userId}/p/${project.id}/src/${assetId}${VIDEO_EXT.has(ext) ? ext : ".mp4"}`;
-    const mime = f.type || "video/mp4";
+    const key = `u/${userId}/p/${project.id}/src/${assetId}${VIDEO_EXT.has(ext) || voice ? ext : ".mp4"}`;
+    // Always audio/* or video/*: the voiceover rules read it, and a browser that doesn't know an .mkv sends no type.
+    const mime = AUDIO_EXT.get(ext) ?? (f.type.startsWith("video/") ? f.type : "video/mp4");
     await db
       .insert(assets)
       .values({
@@ -165,6 +192,7 @@ export async function addLinks(
 ) {
   const project = await assertEditable(projectId, userId);
   const already = await assertClipRoom(projectId, userId, urls.length);
+  if (await voiceClip(projectId)) throw new HttpError(400, VOICE_ALONE);
   const out = [];
   for (const [i, raw] of urls.entries()) {
     let link;
@@ -297,7 +325,7 @@ export const GenerateInput = z.object({
   /** What the user typed (or said). */
   prompt: z.string().trim().max(1000).optional(),
   /** The picked format's style brief: guides the AI, never shown as the user's words or put on screen. */
-  brief: z.string().trim().max(500).optional(),
+  brief: z.string().trim().max(BRIEF_MAX).optional(),
   /** The picked format's name, used as the project title when the user typed nothing. */
   format: z.string().trim().max(40).optional(),
   /** One of the 9 styles (engine/design.ts). Retired looks become none. */
@@ -483,6 +511,9 @@ export async function startGeneration(
     }
 
     const options = resolveOptions(input, q.plan);
+    // A voiceover alone is made in Archive (no one on screen); any other style would have nothing to show.
+    if ((await voiceClip(projectId, tx)) && (input.mode !== "edit" || options.design !== "archive"))
+      throw new HttpError(400, "A voiceover alone is made as an AI edit in Archive, the style with no one on screen.");
     const reference = checkedReference ? { ...checkedReference, locks: referenceLocks(input, options) } : undefined;
     const jobId = await enqueueJob(
       {

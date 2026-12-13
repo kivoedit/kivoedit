@@ -17,7 +17,7 @@ styles filled in (`lib/skills.ts`).
 | `kivoedit_list_styles` | read | Styles, looks (with their captions), templates, caption styles and positions, formats, motion-graphics levels, the text graphics with their fields, shot motions and transitions |
 | `kivoedit_list_skills` | read | KivoEdit's skills: the 9 styles, each with its own AI editing skill (`skills`: id, name, friend, description) |
 | `kivoedit_create_video` | write | A new video from 1–10 links, with the brief and options (template, look, style, length, format, captions, music, variations, mode, reference video) |
-| `kivoedit_upload_files` | write | A project with one signed upload URL per local file |
+| `kivoedit_upload_files` | write | A project with one signed upload URL per local file (videos, or one voiceover alone for Archive) |
 | `kivoedit_start_video` | write | Starts the edit once the uploads are in |
 | `kivoedit_get_video` | read | Status and progress, and while it works what it's doing (`step`) and the time left (`seconds_left`, learned from recent edits); when ready, the download link, versions and the quality check |
 | `kivoedit_get_frames` | read | Up to 9 JPEG frames of a version (640 px on the long side) at given times or spread evenly, each with its shot, the graphics on screen and the caption words there |
