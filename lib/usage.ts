@@ -4,7 +4,7 @@ import { subscriptions, usage, user } from "@/db/schema";
 import { effectivePlan, isFounder } from "./access";
 import { trialPlanId } from "./billing-config";
 import { newId } from "./id";
-import { onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
+import { directedLimit, onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
 
 export const currentPeriod = (d = new Date()) => d.toISOString().slice(0, 7);
 
@@ -25,10 +25,25 @@ function quotaWindowStart(periodStart: Date | null | undefined, now = new Date()
   return monthStart;
 }
 
+/** When the window starts again: the next billing period, else the 1st of next month (UTC). Null on Free. */
+function windowEnds(plan: Plan, since: Date | null, renewsAt: Date | null, now = new Date()): Date | null {
+  if (plan.period === "lifetime") return null;
+  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+  if (since && since.getTime() !== monthStart && renewsAt && renewsAt > now) return renewsAt;
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+}
+
+/**
+ * The usage reason of a video KivoEdit's AI director made. Its row has delta 0, so it never changes the videos count:
+ * it counts against the plan's directedEdits instead (quota's `directed`).
+ */
+export const DIRECTED = "director";
+
 /**
  * Videos used in the plan's window: lifetime for Free, the current billing period for paid plans. A founder (while
  * checkout is off) gets Pro's monthly allowance. The $1 trial is held to TRIAL.videos until its first paid month,
- * which starts a new window with the plan's full allowance.
+ * which starts a new window with the plan's full allowance. `directed`: the videos the AI director made in the same
+ * window, against the plan's directedEdits (the trial's held to its videos too); `resets`: when the window starts again.
  */
 export async function quota(userId: string, exec: Exec = db) {
   const [row] = await exec.select({ plan: user.plan, email: user.email, periodStart: user.planPeriodStart, renewsAt: user.planRenewsAt }).from(user).where(eq(user.id, userId));
@@ -36,13 +51,26 @@ export async function quota(userId: string, exec: Exec = db) {
   const plan = founder ? PLANS.pro : planOf(row?.plan);
   const since = plan.period === "lifetime" ? null : quotaWindowStart(row?.periodStart);
   const [sum] = await exec
-    .select({ n: dsql<number>`coalesce(sum(${usage.delta}), 0)::int` })
+    .select({ n: dsql<number>`coalesce(sum(${usage.delta}), 0)::int`, directed: dsql<number>`(count(*) filter (where ${usage.reason} = ${DIRECTED}))::int` })
     .from(usage)
     .where(since ? and(eq(usage.userId, userId), gte(usage.createdAt, since)) : eq(usage.userId, userId));
   const used = Math.max(0, sum?.n ?? 0);
   const trial = !founder && plan.id !== "free" && (await onTrial(userId, exec));
   const limit = trial ? Math.min(plan.videos, TRIAL.videos) : plan.videos;
-  return { plan, founder, trial, used, limit, remaining: Math.max(0, limit - used), since, renewsAt: row?.renewsAt ?? null };
+  const renewsAt = row?.renewsAt ?? null;
+  const directed = { used: Math.max(0, sum?.directed ?? 0), limit: directedLimit(plan, trial) };
+  return {
+    plan,
+    founder,
+    trial,
+    used,
+    limit,
+    remaining: Math.max(0, limit - used),
+    directed: { ...directed, remaining: Math.max(0, directed.limit - directed.used) },
+    since,
+    renewsAt,
+    resets: windowEnds(plan, since, renewsAt),
+  };
 }
 
 /** Statuses that keep paid features on (lib/billing.ts ENTITLED; that module loads the Whop SDK, so not imported). */
@@ -55,6 +83,14 @@ async function onTrial(userId: string, exec: Exec): Promise<boolean> {
     .from(subscriptions)
     .where(and(eq(subscriptions.userId, userId), inArray(subscriptions.status, PAID_UP)));
   return onTrialPeriod(subs, trialPlanId());
+}
+
+/**
+ * Count a video the AI director made against the plan's directedEdits (worker/process.ts, once the video is saved).
+ * Only made videos count: a director that fails, or a job that fails, uses none.
+ */
+export async function chargeDirected(userId: string, projectId: string, jobId: string, exec: Exec = db) {
+  await exec.insert(usage).values({ id: newId("u"), userId, projectId, jobId, delta: 0, reason: DIRECTED, period: currentPeriod() });
 }
 
 /** Reserve videos when a job is queued; refunded automatically if the job fails. */

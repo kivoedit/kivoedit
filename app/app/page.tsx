@@ -17,7 +17,7 @@ export default async function AppHome({ searchParams }: { searchParams: Promise<
   return (
     <Home
       name={session.user.name || ""}
-      plan={{ name: q.plan.name, maxVariations: q.plan.maxVariations, maxFootageMinutes: q.plan.maxFootageMinutes, maxClips: q.plan.maxClips, remaining: q.remaining }}
+      plan={{ name: q.plan.name, maxVariations: q.plan.maxVariations, maxFootageMinutes: q.plan.maxFootageMinutes, maxClips: q.plan.maxClips, remaining: q.remaining, directedLeft: q.directed.remaining }}
       appEditor={q.plan.appEditor}
       initial={{ prompt: sp.prompt?.slice(0, 1000), style, link: sp.link?.slice(0, 2000), caption, mode: sp.mode === "enhance" ? "enhance" : "edit", format: FORMATS.some((f) => f.id === sp.format) ? sp.format : undefined }}
       recent={recent}

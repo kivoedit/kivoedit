@@ -93,6 +93,10 @@ start with the deadlift, Impact captions"*, *"clean up this podcast clip, remove
 *"enhance: add Comic captions and a hook"*, *"talking reel about saving money, a number card for every stat"* with
 `look: "pulse"`.
 
+On a video of someone talking, KivoEdit's AI director makes the first edit in the look, with its skill, while the
+user's plan includes it ({{DIRECTOR}}). After that, the edit is made without it and `kivoedit_get_video`'s reply says
+so: pass that on to the user rather than starting the video again.
+
 ## Changing a video
 
 Pick the most exact tool for the request:

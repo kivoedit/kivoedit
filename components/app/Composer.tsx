@@ -70,6 +70,8 @@ export interface ComposerPlan {
   maxFootageMinutes: number;
   maxClips: number;
   remaining: number;
+  /** Videos the AI director can still make in the plan's window (lib/usage.ts quota). */
+  directedLeft: number;
 }
 
 /** What the composer makes: a new edit from raw clips, captions on the user's own cut, or Shorts from one long video. */
@@ -1005,6 +1007,11 @@ export const Composer = forwardRef<
             {clips.length > 0 && links.length > 0 && " · "}
             {links.length > 0 && `${links.length} link${links.length > 1 ? "s" : ""}`}
             {mode === "shorts" && ` · ${shortsCount} Shorts use ${shortsCount} videos`}
+            {plan.directedLeft === 0 && (
+              <span title="You've used your plan's AI-directed videos, so a video of someone talking gets the standard AI edit until they come back. See Plan & billing.">
+                {" · AI director: none left"}
+              </span>
+            )}
             {estimate && (
               <span title="Learned from recent edits: the footage's length, the look and the edits ahead of yours">
                 {` · takes ${aboutLabel(estimate.low, estimate.high)}`}

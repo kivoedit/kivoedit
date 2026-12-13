@@ -19,6 +19,13 @@ export interface Plan {
   maxVariations: number;
   /** Prompt edits / fix buttons included per video before they count as a new video. */
   revisionsPerVideo: number;
+  /**
+   * How many of the plan's videos KivoEdit's AI director makes, in the same window as `videos`. On a first edit of
+   * someone talking, the director (Claude Opus) makes the edit from the planners' draft in the style, with its skills,
+   * and checks the render (engine/pipeline.ts directFirstEdit): about $0.45 of Claude, against $0.05 without it. Past
+   * the allowance the planners make the edit alone. Counted in lib/usage.ts, applied by the worker (worker/process.ts).
+   */
+  directedEdits: number;
   priority: number;
   /**
    * Start and change edits inside KivoEdit (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
@@ -40,6 +47,9 @@ export const CAPTION_LANGUAGE_COUNT: (typeof CAPTION_LANGUAGES)["length"] = 8;
 export const PLAN_ORDER: PlanId[] = ["free", "agent", "creator", "pro"];
 export const PLAN_RANK: Record<PlanId, number> = { free: 0, agent: 1, creator: 2, pro: 3 };
 
+/** A plan card's AI-director line (tested against each plan's directedEdits). */
+export const directorLine = (directed: number, period: Plan["period"]) => `AI director on ${directed} video${directed === 1 ? "" : "s"}${period === "month" ? " a month" : ""}`;
+
 export const PLANS: Record<PlanId, Plan> = {
   free: {
     id: "free",
@@ -55,9 +65,10 @@ export const PLANS: Record<PlanId, Plan> = {
     watermark: true,
     maxVariations: 1,
     revisionsPerVideo: 3,
+    directedEdits: 2,
     priority: 0,
     appEditor: true,
-    features: ["2 videos to try", "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", `All ${CAPTION_STYLE_COUNT} caption styles`],
+    features: ["2 videos to try", directorLine(2, "lifetime"), "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", `All ${CAPTION_STYLE_COUNT} caption styles`],
   },
   agent: {
     id: "agent",
@@ -73,9 +84,10 @@ export const PLANS: Record<PlanId, Plan> = {
     watermark: false,
     maxVariations: 3,
     revisionsPerVideo: 5,
+    directedEdits: 5,
     priority: 1,
     appEditor: false,
-    features: ["30 videos every month", "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
+    features: ["30 videos every month", directorLine(5, "month"), "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
   },
   creator: {
     id: "creator",
@@ -91,9 +103,10 @@ export const PLANS: Record<PlanId, Plan> = {
     watermark: false,
     maxVariations: 3,
     revisionsPerVideo: 5,
+    directedEdits: 15,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
+    features: ["30 videos every month", directorLine(15, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
   },
   pro: {
     id: "pro",
@@ -109,9 +122,10 @@ export const PLANS: Record<PlanId, Plan> = {
     watermark: false,
     maxVariations: 5,
     revisionsPerVideo: 10,
+    directedEdits: 40,
     priority: 3,
     appEditor: true,
-    features: ["100 videos every month", "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
+    features: ["100 videos every month", directorLine(40, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
   },
 };
 
@@ -124,6 +138,25 @@ export const PLANS: Record<PlanId, Plan> = {
 export const TRIAL = { price: 1, days: 3, videos: 1, plan: "creator" as const };
 
 const videosWord = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
+
+/** The AI director's allowance as the quota counts it (lib/usage.ts): the $1 trial is held to its own videos. */
+export const directedLimit = (plan: Plan, trial: boolean) => (trial ? Math.min(plan.directedEdits, TRIAL.videos) : plan.directedEdits);
+
+/**
+ * The chat's note under a first edit made without the AI director because the plan's allowance was used
+ * (worker/process.ts). `off` of the `total` videos the job made were made without it; `resets` is when the allowance
+ * comes back (lib/usage.ts quota; null on Free, whose videos don't come back).
+ */
+export function directorUsedNote(q: { plan: Plan; trial: boolean; limit: number; resets: Date | null }, off: number, total: number): string {
+  const who = off >= total ? (total > 1 ? "These videos were" : "This video was") : `${off} of these ${total} videos ${off === 1 ? "was" : "were"}`;
+  const day = q.resets?.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // A plan with more of them that the person can use the same way (from the app, a plan with the app editor).
+  const next = orderedPlans().find((p) => PLAN_RANK[p.id] > PLAN_RANK[q.plan.id] && p.directedEdits > q.limit && (p.appEditor || !q.plan.appEditor));
+  const more = next ? `${next.name} has ${next.directedEdits} a month` : null;
+  if (q.trial) return `${who} made without the AI director: your trial's AI-directed ${q.limit === 1 ? "video is" : "videos are"} used. ${q.plan.name} starts${day ? ` on ${day}` : ""} with ${q.plan.directedEdits} a month.`;
+  if (q.plan.period === "lifetime") return `${who} made without the AI director: your ${q.limit} free AI-directed videos are used.${more ? ` ${more}.` : ""}`;
+  return `${who} made without the AI director: your ${q.limit} AI-directed videos this month are used. They're back${day ? ` on ${day}` : " next month"}${more ? `, or ${more}` : ""}.`;
+}
 
 /** The biggest yearly saving across the paid plans, as a whole percent (for "save up to ..." labels). */
 export const yearlySavingsPct = () =>

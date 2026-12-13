@@ -90,9 +90,20 @@ warning.
 | Creator | $19 / mo, 30 videos | ~$0.81 | **~$18.19** |
 | Pro | $49 / mo, 100 videos | ~$1.65 | **~$47.35** |
 
-The AI cost per plan is the per-edit cost (section 3, still to be measured with Claude before launch) times every
-included video and its AI changes. A Pro video costs more than the others: Sonnet plans it. Most subscribers use far less than their full allowance, so real margins are
-higher. International cards cost a few percent more in Whop fees.
+The AI cost per plan is the per-edit cost (section 3) times every included video and its AI changes. Most subscribers
+use far less than their full allowance, so real margins are higher. International cards cost a few percent more in Whop
+fees.
+
+**AI director allowances (since 13 December 2026).** The director is most of a first edit's cost, so each plan includes
+a number of AI-directed videos in the same window as its videos (`directedEdits` in lib/plans.ts): Free 2 (lifetime),
+the $1 trial 1, Agent 5, Creator 15 and Pro 40 a month; a founder gets Pro's. Past it, a talking first edit is made by
+the planners alone (~$0.05) and the chat says why, when they come back and which plan has more. Each directed video is
+a row in the usage ledger with reason `director` and delta 0 (lib/usage.ts), written once the video is saved, so a
+failed director or job uses none and deleting a project gives none back. The worker asks before every take
+(worker/process.ts), so variations and Shorts each use one. At full use, first edits cost at most (the test
+`plans.director` keeps it under the yearly price): Agent $3.75 of $8, Creator $8.25 of $9 billed yearly, Pro $23 of
+$29 billed yearly. Chat changes come on top: each AI change is capped at $0.50 on Opus (not measured yet), and plans
+include 3 to 10 per video.
 
 ## 5. Why the Agent plan is cheaper
 

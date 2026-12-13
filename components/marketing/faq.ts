@@ -6,6 +6,7 @@ const paid = [PLANS.agent, PLANS.creator, PLANS.pro];
 const trialPlan = PLANS[TRIAL.plan];
 const languages = CAPTION_LANGUAGES.map((l) => LANGUAGE_NAMES[l]);
 const orList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}` : (xs[0] ?? ""));
+const andList = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : (xs[0] ?? ""));
 
 export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your AI" | "Plans & billing" | "Privacy" }> = [
   {
@@ -42,6 +43,11 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
     group: "Plans & billing",
     q: "How much does KivoEdit cost?",
     a: `Every account starts with ${PLANS.free.videos} free videos. Paid plans billed monthly: ${paid.map((p) => `${p.name} ${usd(p.usd.monthly)}`).join(", ")} a month. Billed yearly: ${paid.map((p) => `${p.name} ${usd(p.usd.yearlyPerMonth)}`).join(", ")} a month. Every plan counts finished videos, and failed edits never count.`,
+  },
+  {
+    group: "Plans & billing",
+    q: "What does the AI director do?",
+    a: `On a video of someone talking, the AI director makes your edit in the style you picked, using that style's own editing skill, then watches the result and fixes what it sees. ${PLANS.free.name} includes it on ${PLANS.free.directedEdits} videos, ${andList(paid.map((p) => `${p.name} on ${p.directedEdits} a month`))}. After those, videos get KivoEdit's standard AI edit, and you can still change any video by chatting. Videos with no one talking, like car or gym edits, don't use it.`,
   },
   { group: "Plans & billing", q: "What counts as a video?", a: "Each finished edit (or each variation) is one video. Every video includes free changes (3 on Free, 5 on Agent and Creator, 10 on Pro). Failed edits never count." },
   { group: "Plans & billing", q: "Can I cancel anytime?", a: "Yes, in one click. Your plan stays active until the end of the period you paid for. No credits that expire in confusing ways." },

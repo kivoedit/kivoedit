@@ -23,10 +23,10 @@ import { BACKGROUND_JOBS, BACKGROUND_PRIORITY, enqueueJob, finishJob, type Gener
 import { rememberClips } from "./clip-facts";
 import { JobRecord } from "./job-record";
 import { needsProxies, runProxies } from "./proxies";
-import type { Plan } from "@/lib/plans";
+import { directorUsedNote, type Plan } from "@/lib/plans";
 import { clearProjectScratch, dropKeptClips, freeDiskBytes, rememberProjectClips, sweepWorkerDisk, trimRenderCaches } from "@/lib/retention";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
-import { settleJob, userPlan } from "@/lib/usage";
+import { chargeDirected, quota, settleJob, userPlan } from "@/lib/usage";
 
 /** An error whose message is safe and useful to show the user. */
 class UserError extends Error {}
@@ -314,6 +314,8 @@ async function runGenerate(job: Job, rec: JobRecord) {
   let firstOptions: EditOptions | null = null;
   /** What the director did on the first take, in its words (null when the planners made the edit alone). */
   let directorNote: string | null = null;
+  /** Takes the director would have made, made without it: the plan's allowance was used. */
+  let directorOff = 0;
   const notices = new Set<Notice>();
   const shorts = startOptions.shorts;
   // Shorts from one long video: each one avoids the footage the earlier ones used.
@@ -323,6 +325,9 @@ async function runGenerate(job: Job, rec: JobRecord) {
     const options: EditOptions = shorts ? { ...base, exclude: [...base.exclude, ...used] } : base;
     const span: [number, number] = [i / payload.variations, (i + 1) / payload.variations];
     rec.take = i;
+    // KivoEdit's AI director makes the edit while the plan's allowance lasts (lib/plans.ts directedEdits); past it, the
+    // planners make it alone. Asked before every take: an earlier take, or another job, may have used the last one.
+    const directorLeft = (await quota(job.userId)).directed.remaining > 0;
     let result: EditJobResult;
     try {
       result = await runEdit({
@@ -333,6 +338,8 @@ async function runGenerate(job: Job, rec: JobRecord) {
         onProgress: rec.progress(span),
         onStep: rec.step,
         onFacts: rec.facts,
+        // Unset: AI_DIRECTOR decides. False: the plan's allowance is used.
+        director: directorLeft ? undefined : false,
       });
     } catch (e) {
       // The first take failing fails the job; a later take failing keeps the finished ones (and refunds the rest).
@@ -357,7 +364,11 @@ async function runGenerate(job: Job, rec: JobRecord) {
     const { versionId, thumbKey } = await rec.time("save", () => saveVersion(job, result, i === 0 ? "generate" : "variation", null, null));
     created.push(versionId);
     firstThumb ??= thumbKey;
+    // A video the director made counts against the allowance once it's saved. Counting it must never fail the job.
+    if (result.director === "made") await chargeDirected(job.userId, job.projectId, job.id).catch((e) => console.error(`[job ${job.id}] couldn't count the director's video: ${errorMessage(e)}`));
+    else if (result.director === "off") directorOff++;
   }
+  const allowance = directorOff ? await quota(job.userId) : null;
 
   if (failedTakes) await settleJob(job.userId, job.projectId, job.id, created.length, "takes failed");
   await db
@@ -380,6 +391,7 @@ async function runGenerate(job: Job, rec: JobRecord) {
       ? `Your edit is ready. ${directorNote}\n\nAsk me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.`
       : "Your edit is ready. Ask me for changes — like “make it 20 seconds”, “more zooms” or “add a hook at the start”.") +
       (studied ? `\n\n${studied.note}` : "") +
+      (allowance ? `\n\n${directorUsedNote({ plan: allowance.plan, trial: allowance.trial, limit: allowance.directed.limit, resets: allowance.resets }, directorOff, created.length)}` : "") +
       (shortNote ? `\n\n${shortNote}` : "") +
       (qcLine ? `\n\n${qcLine}` : "") +
       (failedTakes ? `\n\n${failedTakes} take${failedTakes > 1 ? "s" : ""} didn't finish — you weren't charged for ${failedTakes > 1 ? "them" : "it"}.` : "") +

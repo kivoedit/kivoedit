@@ -72,7 +72,7 @@ import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "..
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
 import { BUDDY_IDS, buddyFor, buddySvg, STYLE_BUDDIES } from "../components/brand/buddy-art";
-import { onTrialPeriod, TRIAL, trialSteps, trialTerms } from "../lib/plans";
+import { directedLimit, directorLine, directorUsedNote, onTrialPeriod, orderedPlans, PLANS, TRIAL, trialSteps, trialTerms } from "../lib/plans";
 import { PRO_STYLES } from "../lib/styles";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
@@ -409,6 +409,43 @@ await test("plans.trial", () => {
   assert(!onTrialPeriod([sub("trialing", "plan_trial", 3), sub("active", "plan_pro", 30)], "plan_trial"), "a paid plan beside it wins");
   assert(!onTrialPeriod([], "plan_trial") && !onTrialPeriod([sub("active", "plan_trial", 3)], undefined), "no plan, or no trial plan set up");
   return terms;
+});
+
+await test("plans.director", () => {
+  // Each plan's AI-director allowance (lib/plans.ts directedEdits), its card line, and the trial held to its video.
+  const want = { free: 2, agent: 5, creator: 15, pro: 40 };
+  for (const p of orderedPlans()) {
+    assert(p.directedEdits === want[p.id], `${p.name}: ${p.directedEdits} directed videos, want ${want[p.id]}`);
+    assert(p.directedEdits <= p.videos, `${p.name}: more directed videos than videos`);
+    assert(p.features.includes(directorLine(p.directedEdits, p.period)), `${p.name}'s card doesn't say "${directorLine(p.directedEdits, p.period)}": ${p.features.join(" | ")}`);
+  }
+  assert(directorLine(15, "month") === "AI director on 15 videos a month" && directorLine(2, "lifetime") === "AI director on 2 videos", directorLine(15, "month"));
+  assert(directedLimit(PLANS.creator, true) === 1 && directedLimit(PLANS.creator, false) === 15, "the trial gets the director on its 1 video");
+  // What a plan's first edits can cost in Claude at full use (the director ~$0.50 each, measured 2026-12-12; the
+  // planners alone ~$0.05) stays under what the plan earns a month, billed yearly.
+  const most = orderedPlans()
+    .filter((p) => p.usd.yearlyPerMonth > 0)
+    .map((p) => ({ p, usd: p.directedEdits * 0.5 + (p.videos - p.directedEdits) * 0.05 }));
+  for (const { p, usd } of most) assert(usd < p.usd.yearlyPerMonth, `${p.name}: up to $${usd.toFixed(2)} of Claude a month on $${p.usd.yearlyPerMonth}`);
+  // The chat's note when the allowance is used: when it's back, and the next plan with more (from the app, one with the editor).
+  const jan1 = new Date("2027-01-01T00:00:00Z");
+  const note = (plan: (typeof PLANS)[keyof typeof PLANS], off = 1, total = 1, trial = false, resets: Date | null = jan1) => directorUsedNote({ plan, trial, limit: directedLimit(plan, trial), resets }, off, total);
+  const notes = {
+    creator: note(PLANS.creator),
+    pro: note(PLANS.pro),
+    agent: note(PLANS.agent),
+    takes: note(PLANS.creator, 2, 3),
+    all: note(PLANS.creator, 3, 3),
+    free: note(PLANS.free, 1, 1, false, null),
+    trial: note(PLANS.creator, 1, 1, true, new Date("2026-12-16T00:00:00Z")),
+  };
+  assert(notes.creator === "This video was made without the AI director: your 15 AI-directed videos this month are used. They're back on Jan 1, or Pro has 40 a month.", notes.creator);
+  assert(notes.pro === "This video was made without the AI director: your 40 AI-directed videos this month are used. They're back on Jan 1.", notes.pro);
+  assert(notes.agent.endsWith("They're back on Jan 1, or Creator has 15 a month."), notes.agent);
+  assert(notes.takes.startsWith("2 of these 3 videos were made without the AI director") && notes.all.startsWith("These videos were made"), `${notes.takes} / ${notes.all}`);
+  assert(notes.free === "This video was made without the AI director: your 2 free AI-directed videos are used. Creator has 15 a month.", notes.free);
+  assert(notes.trial === "This video was made without the AI director: your trial's AI-directed video is used. Creator starts on Dec 16 with 15 a month.", notes.trial);
+  return `${orderedPlans().map((p) => `${p.name} ${p.directedEdits}`).join(", ")}; at full use ${most.map(({ p, usd }) => `${p.name} $${usd.toFixed(2)} of $${p.usd.yearlyPerMonth}`).join(", ")}`;
 });
 
 await test("style.settings", async () => {
@@ -4270,6 +4307,7 @@ await test("agent.direct-run", () =>
       const rep = JSON.parse(readFileSync(path.join(jobDir, "report.json"), "utf8")) as { director?: { fixed: boolean; steps: number; note: string; usd: number } };
       assert(rep.director?.fixed === true && rep.director.steps === 5 && rep.director.note.startsWith("Put the key word up, and took") && rep.director.usd > 0, `report.json: ${JSON.stringify(rep.director)}`);
       assert(r.reply === rep.director?.note, `its note goes with the edit, for the chat: ${r.reply}`);
+      assert(r.director === "made", `the result says who made it (the worker counts it against the plan): ${r.director}`);
       assert(r.timingsMs["agent"] !== undefined && r.timingsMs["agent.review"] !== undefined && r.timingsMs["first.render"] !== undefined && r.usage.ai.some((a) => a.startsWith("direct ")), `timings ${Object.keys(r.timingsMs).join(", ")}; AI ${r.usage.ai.join(", ")}`);
       assert(pcts.every((p, i) => i === 0 || p >= pcts[i - 1]! - 1e-9) && pcts.at(-1) === 1, `the progress went ${pcts.map((p) => p.toFixed(2)).join(" ")}`);
 
@@ -4277,7 +4315,16 @@ await test("agent.direct-run", () =>
       fake.answer(() => ({ status: 500, json: { type: "error", error: { type: "api_error", message: "offline" } } }));
       const down = await runEdit({ files: [file], jobDir: path.join(dir, "job-director-down"), options, director: true });
       assert(existsSync(down.output) && down.warnings.some((w) => w.startsWith("The director couldn't finish the edit")) && down.edl.captions.enabled && down.reply === null, `with Claude down: ${down.warnings.join(" | ")}; reply ${down.reply}`);
-      return `the director's edit rendered, its check fixed it and rendered again (${rep.director?.steps} steps); with Claude down the draft rendered`;
+      assert(down.director === undefined, `a director that failed made nothing to count: ${down.director}`);
+
+      // 3. The plan's allowance is used (the worker passes director false): the planners' draft renders, Claude isn't
+      // asked, and the result says the director was off, so the chat can say why.
+      const asked = editorCalls(fake).length;
+      const offDir = path.join(dir, "job-director-off");
+      const off = await runEdit({ files: [file], jobDir: offDir, options, director: false });
+      assert(existsSync(off.output) && !existsSync(path.join(offDir, "agent.json")) && editorCalls(fake).length === asked, `with the director off: agent.json ${existsSync(path.join(offDir, "agent.json"))}, ${editorCalls(fake).length - asked} Claude requests`);
+      assert(off.director === "off" && off.reply === null && !off.warnings.some((w) => w.includes("director")), `with the director off: ${off.director}; ${off.warnings.join(" | ")}`);
+      return `the director's edit rendered, its check fixed it and rendered again (${rep.director?.steps} steps); with Claude down the draft rendered; turned off, the draft rendered with no Claude`;
     } finally {
       console.warn = warn;
       fake.restore();

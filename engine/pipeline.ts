@@ -121,6 +121,12 @@ export interface EditJobResult {
   options: EditOptions;
   /** Short message for the chat: a revision's answer, or the director's note on a first edit it made. */
   reply: string | null;
+  /**
+   * The director on a first edit: "made" = it made this edit (it counts against the plan's allowance); "off" = a first
+   * edit of someone talking that it would have made, but this job turned it off (EditJobInput.director false, e.g. the
+   * allowance is used). Unset otherwise: a revision, no one talking, AI_DIRECTOR=off, or it failed and the draft rendered.
+   */
+  director?: "made" | "off";
   /** Content hashes of the source clips (the keys of their cached analyses and transcripts). */
   clipHashes: string[];
   /** The cover and the timeline strip, made in the quality check's decode; missing when that failed. */
@@ -626,7 +632,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   // 6b. The director: on a first edit of someone talking, Claude makes the draft a finished edit in the template's
   //     style with the editing skills, then checks frames of the render and fixes what it sees. Off, unable or failed:
   //     the draft renders as planned.
-  const directorModel = !input.revision && (input.director ?? config.aiDirector) && edl.talking && edl.words?.length ? claudeModelFor("plan") : null;
+  const directable = !input.revision && edl.talking && Boolean(edl.words?.length);
+  const directorModel = directable && (input.director ?? config.aiDirector) ? claudeModelFor("plan") : null;
   if (directorModel) {
     const directed = await directFirstEdit({ input, model: directorModel, draft: edl, options, assets, analyses, usage, warnings, notices, timingsMs, timed, report, jobDir });
     if (directed) return directed;
@@ -657,6 +664,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
 
   const costUsd = estimateCost(usage);
   const result: EditJobResult = { output, jobDir, edl, analyses, timingsMs, usage, costUsd, warnings, notices: [...notices], options, reply, clipHashes: assets.map((a) => a.sha256), stills };
+  if (directable && input.director === false && config.aiDirector) result.director = "off";
   await writeFile(
     path.join(jobDir, "report.json"),
     JSON.stringify({ output, options, timingsMs, usage, costUsd, warnings, planner: edl.planner, shots: edl.shots.length }, null, 2),
@@ -775,6 +783,7 @@ async function directFirstEdit(c: {
     warnings: [...warnings, ...done.warnings],
     notices: [...new Set([...notices, ...done.notices])],
     reply: said || null,
+    director: "made",
   };
   await writeFile(
     path.join(jobDir, "report.json"),

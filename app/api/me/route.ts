@@ -13,7 +13,7 @@ export const GET = route(async () => {
     plan: q.plan,
     // Listed in FOUNDER_EMAILS while checkout is off: Pro's limits with no subscription (lib/access.ts).
     founder: q.founder,
-    usage: { used: q.used, limit: q.limit, remaining: q.remaining, period: q.plan.period, trial: q.trial, since: q.since?.toISOString() ?? null, renewsAt: q.renewsAt?.toISOString() ?? null },
+    usage: { used: q.used, limit: q.limit, remaining: q.remaining, period: q.plan.period, trial: q.trial, since: q.since?.toISOString() ?? null, renewsAt: q.renewsAt?.toISOString() ?? null, directed: q.directed },
     subscription,
     billing: {
       enabled,

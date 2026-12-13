@@ -95,7 +95,17 @@ export interface Me {
   plan: import("./plans").Plan;
   /** Founder access (FOUNDER_EMAILS, while checkout is off): `plan` is Pro, with no subscription. */
   founder: boolean;
-  usage: { used: number; limit: number; remaining: number; period: "lifetime" | "month"; trial: boolean; since: string | null; renewsAt: string | null };
+  usage: {
+    used: number;
+    limit: number;
+    remaining: number;
+    period: "lifetime" | "month";
+    trial: boolean;
+    since: string | null;
+    renewsAt: string | null;
+    /** Videos the AI director made in the same window, against the plan's directedEdits (lib/usage.ts quota). */
+    directed: { used: number; limit: number; remaining: number };
+  };
   subscription: {
     /** After a plan switch: the plan that takes over when this one ends. */
     next: { plan: string; interval: string } | null;

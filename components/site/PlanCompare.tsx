@@ -6,6 +6,7 @@ import { IconCheck } from "../icons";
 /** Every limit of a plan, in the words the pricing pages use (old and new site). */
 export const PLAN_ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }> = [
   { label: "Videos", get: (p) => (p.period === "lifetime" ? `${p.videos} total` : `${p.videos} / month`) },
+  { label: "Made by the AI director", get: (p) => (p.period === "lifetime" ? `${p.directedEdits} total` : `${p.directedEdits} / month`) },
   { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
   { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => "Included" },
   { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
@@ -67,6 +68,7 @@ export function BetaIncluded() {
   const free = PLANS.free;
   const items = [
     `${free.videos} videos to start with`,
+    `The AI director makes ${free.directedEdits >= free.videos ? (free.videos === 2 ? "both" : "all of them") : `${free.directedEdits} of them`}: it edits in your style and checks the result`,
     `Up to ${free.maxFootageMinutes} minutes of footage and ${free.maxClips} clips or links per video`,
     `Every style and template (${TEMPLATES.length}), and all ${CAPTION_STYLE_IDS.length} caption styles`,
     `Captions in ${CAPTION_LANGUAGES.length} languages, timed to the speech`,

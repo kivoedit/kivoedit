@@ -4,6 +4,7 @@ import { CAPTION_STYLE_IDS } from "@/engine/types";
 import { DESIGN_INFO, DESIGNS } from "@/engine/design";
 import { VIBE_PRESETS } from "@/engine/presets";
 import { FORMATS } from "./formats";
+import { orderedPlans } from "./plans";
 import { zip } from "./zip";
 
 /**
@@ -27,6 +28,10 @@ const LISTS: Record<string, () => string> = {
     }).join("\n"),
   STYLES: () => (Object.keys(VIBE_PRESETS) as Array<keyof typeof VIBE_PRESETS>).map((v) => `\`${v}\`: ${VIBE_PRESETS[v].description.toLowerCase()}`).join("; "),
   CAPTION_STYLES: () => CAPTION_STYLE_IDS.map((c) => `\`${c}\``).join(", "),
+  DIRECTOR: () =>
+    orderedPlans()
+      .map((p) => `${p.name} ${p.directedEdits}${p.period === "month" ? " a month" : ""}`)
+      .join(", "),
 };
 
 const template = () =>
