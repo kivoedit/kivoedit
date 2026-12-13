@@ -27,6 +27,7 @@ import { aiReady, claudeModelFor, generate, ThinkingLevel, withAiTier } from "..
 import { claudeCost, jsonOnly, strictSchema } from "../engine/claude";
 import { AgentStopped, runAgent, type AgentLimits, type Message as AgentMessage, type Tool as AgentTool } from "../engine/agent";
 import { AiEditor } from "../engine/agent-tools";
+import { shownKey, unseenBy } from "../engine/look-shows";
 import { fillBeats } from "../engine/beats";
 import { gildedWay, type GildedWay } from "../engine/looks/gilded";
 import { velvetWay, type VelvetWay } from "../engine/looks/velvet";
@@ -4182,6 +4183,143 @@ await test("agent.editor", () =>
       const rendered = quiet.kind === "edit" ? deriveCut(scored, scoredOptions, quiet.edit, [{ id: "a1", duration: 12, hasAudio: true }]) : null;
       assert(rendered && rendered.music === null && rendered.shots.length === 2 && rendered.shots.every((s) => s.keepAudio), `music off after a cut: ${JSON.stringify(rendered?.shots.map((s) => [s.in, s.keepAudio]))}`);
       return `a cut on word boundaries after reading and looking; the check sees the render; refused steps apply nothing; a selected part is kept to; restyles and answers; ${log.steps.length} steps for $${log.usd}`;
+    } finally {
+      fake.restore();
+    }
+  }),
+);
+
+await test("agent.look-shows", () =>
+  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-agent-look" }, async () => {
+    // agent.editor's 12 s talking clip in a designed look, with no text (as the director leaves Headline's). Headline
+    // locks the camera on the head and draws its own words, so some chat edits don't show in the video at all: the
+    // editor is refused those, with the reason, and can't tell the creator about a change that won't show.
+    const file = await clip("editor-talk", PATTERN, VOICE_LIKE, undefined, 12);
+    const said: Array<[string, number]> = [
+      ["So", 0.3], ["here", 0.7], ["is", 1.1], ["the", 1.5], ["thing.", 1.9],
+      ["Um,", 3.6], ["most", 4.1], ["people", 4.5], ["quit", 4.9], ["too", 5.3], ["early.", 5.7],
+      ["They", 6.4], ["stop", 6.8], ["right", 7.2], ["before", 7.6], ["it", 8.0], ["works.", 8.4],
+      ["Keep", 9.2], ["going", 9.6], ["for", 10.0], ["one", 10.4], ["more", 10.8], ["week.", 11.2],
+    ];
+    const words = said.map(([text, start]) => ({ text, start, end: Number((start + 0.35).toFixed(2)) }));
+    const asset = { id: "a1", path: file, name: "talk.mp4", duration: 12, width: 1080, height: 1920, fps: 30, hasAudio: true, hdr: false } as Asset;
+    const analysis = {
+      assetId: "a1",
+      sha256: "offline",
+      source: "heuristic",
+      summary: "Someone talking to camera about not giving up.",
+      hasSpeech: true,
+      segments: [{ id: "a1-1", assetId: "a1", start: 0, end: 12, description: "Talking to camera", tags: ["talking"], interest: 0.6, quality: 0.8, motion: 0.2, hasSpeech: true, bestMoment: 1 }],
+      words,
+    } as unknown as ClipAnalysis;
+    type Look = "headline" | "chrome" | "archive" | null;
+    const inLook = (design: Look) => {
+      const edl = {
+        version: 1,
+        width: 1080,
+        height: 1920,
+        fps: 30,
+        duration: 12,
+        shots: [[0, 4], [4, 8], [8, 12]].map(([a, b]) => ShotSchema.parse({ assetId: "a1", in: a, out: b, keepAudio: true })),
+        graphics: [] as Graphic[],
+        accent: "#FFD400",
+        sfx: false,
+        music: null,
+        originalAudioVolume: 1,
+        captions: { enabled: false, style: "impact", position: "bottom" },
+        watermark: false,
+        planner: "ai",
+        title: "Keep going",
+        talking: true,
+        words: words.map((w) => ({ ...w, assetId: "a1", src: w.start })),
+        sources: [{ id: "a1", name: "talk.mp4", duration: 12, width: 1080, height: 1920, hasAudio: true }],
+        ...(design ? { design } : {}),
+      } as EDL;
+      const options = EditOptionsSchema.parse({ vibe: "hype", length: 30, animation: "medium", design: design ?? "none", captions: { enabled: false, style: "impact" }, music: "original" });
+      return { edl, options };
+    };
+    const editor = (instruction: string, design: Look) => {
+      const { edl, options } = inLook(design);
+      return new AiEditor({ model: "claude-opus-5-5", instruction, previous: edl, options, assets: [asset], analyses: [analysis], sources: edl.sources!, usage: newUsage() });
+    };
+    const sentBack = (fake: ReturnType<typeof fakeAiApis>) => fake.calls.map((c) => resultsSent(c.body));
+    const fake = fakeAiApis();
+    try {
+      // 1. "More zooms" in Headline. The editor is told the look's rules, its style notes and what it will draw; the
+      //    automatic zooms and the punch-in are refused with the reason, so nothing renders and nothing is charged.
+      scriptClaude(fake, [toolTurn(["set_finish", { zooms: true }], ["set_shot", { shot: 2, effect: "punch_in" }]), toolTurn(["finish", { reply: "Headline keeps the camera locked on your head, so it has no zooms." }])]);
+      const zooms = await editor("more zooms", "headline").edit();
+      const system = String(at(fake.calls[0]!.body, "system", "0", "text") ?? "");
+      const first = String(at(fake.calls[0]!.body, "messages", "0", "content", "0", "text") ?? "");
+      assert(system.includes("This video is in the Headline look") && system.includes("# Style notes: Headline") && system.includes("Design kit") && !system.includes("## 3. Rhythm"), `the look's rules and notes: ${system.slice(-500)}`);
+      assert(first.includes("What the headline look will draw now") && first.includes("EARLY"), `the brief: ${first.slice(-400)}`);
+      const z = sentBack(fake)[1]!;
+      assert(z.length === 2 && z.every((r) => r.error) && z[0]!.text.includes("automatic zooms") && z[1]!.text.includes("locks the camera") && z[1]!.text.includes("show in Chrome"), `zooms refused: ${JSON.stringify(z)}`);
+      assert(zooms.kind === "none", `nothing shows, so nothing renders: ${JSON.stringify(zooms).slice(0, 200)}`);
+
+      // 2. "Add a hook" in Headline: a title, the caption size and captions on are refused (it draws its own words); marking
+      //    a word it then draws giant goes through, and its result shows the new giant word.
+      scriptClaude(fake, [
+        toolTurn(["add_text", { type: "hook", text: "Never quit", start: 0, end: 2 }]),
+        toolTurn(["set_captions", { size: 1.4 }]),
+        toolTurn(["set_captions", { enabled: true }]),
+        toolTurn(["add_text", { type: "emphasis", text: "quit", start: 4, end: 6.1 }]),
+        toolTurn(["finish", { reply: "Made QUIT the giant word on your second line." }]),
+      ]);
+      const hook = await editor("add a hook at the start", "headline").edit();
+      const h = sentBack(fake);
+      assert(h[1]![0]!.error && h[1]![0]!.text.includes("doesn't draw titles"), `a title: ${JSON.stringify(h[1])}`);
+      assert(h[2]![0]!.error && h[2]![0]!.text.includes("draws its own captions"), `caption size: ${JSON.stringify(h[2])}`);
+      assert(h[3]![0]!.error && h[3]![0]!.text.includes("changes nothing you'd see or hear in Headline"), `captions on: ${JSON.stringify(h[3])}`);
+      assert(!h[4]![0]!.error && h[4]![0]!.text.includes("What the headline look will draw now") && h[4]![0]!.text.includes("QUIT"), `the mark: ${JSON.stringify(h[4]).slice(0, 600)}`);
+      assert(hook.kind === "edit" && hook.edit.graphics?.some((g) => g.type === "emphasis" && g.text === "quit"), `the change: ${JSON.stringify(hook).slice(0, 300)}`);
+
+      // 3. Edits that undo each other show nothing: the first finish is refused, then nothing renders.
+      scriptClaude(fake, [
+        toolTurn(["add_text", { type: "emphasis", text: "quit", start: 4, end: 6.1 }]),
+        toolTurn(["remove_text", { text_index: 1 }]),
+        toolTurn(["finish", { reply: "Made QUIT the giant word." }]),
+        toolTurn(["finish", { reply: "That's how it was before, so nothing changed." }]),
+      ]);
+      const undone = await editor("make quit the giant word, then put it back", "headline").edit();
+      const u = sentBack(fake);
+      assert(!u[2]![0]!.error, `the removal shows (the giant word goes back): ${JSON.stringify(u[2]).slice(0, 300)}`);
+      assert(u[3]![0]!.error && u[3]![0]!.text.startsWith("Nothing you changed shows"), `the first finish: ${JSON.stringify(u[3])}`);
+      assert(undone.kind === "none" && undone.reply.startsWith("That's how it was before"), `nothing renders: ${JSON.stringify(undone).slice(0, 200)}`);
+
+      // 4. A restyle with effects that wouldn't show is refused too: the Character intro on someone talking, a beat shake in
+      //    Headline. Its offer is in the tool's description.
+      scriptClaude(fake, [
+        toolTurn(["restyle", { effects: { intro: true }, reply: "Added a character intro." }]),
+        toolTurn(["restyle", { effects: { shake: true }, reply: "Added a beat shake." }]),
+        toolTurn(["finish", { reply: "Neither shows on this video, so I left it as it is." }]),
+      ]);
+      const fx = await editor("add a character intro and a beat shake", "headline").edit();
+      const f = sentBack(fake);
+      const restyleTool = JSON.stringify((fake.calls[0]!.body.tools as Array<{ name: string }>).find((t) => t.name === "restyle"));
+      assert(f[1]![0]!.error && f[1]![0]!.text.includes("someone talking keeps its own cut") && f[2]![0]!.error && f[2]![0]!.text.includes("beat shake wouldn't show"), `effects refused: ${JSON.stringify(f.slice(1, 3))}`);
+      assert(fx.kind === "none" && restyleTool.includes("never gets one"), `nothing renders: ${JSON.stringify(fx).slice(0, 200)}`);
+
+      // 5. Where the look shows them, the same edits go through: a punch-in in Chrome (its camera isn't locked), and zooms
+      //    in a video without a look (no look rules, no style notes).
+      scriptClaude(fake, [toolTurn(["set_shot", { shot: 2, effect: "punch_in" }]), toolTurn(["finish", { reply: "Added a punch-in on shot 2." }])]);
+      const chrome = await editor("punch in on the second shot", "chrome").edit();
+      assert(chrome.kind === "edit" && chrome.edit.shots?.[1]?.effect === "punch_in", `a punch-in in Chrome: ${JSON.stringify(chrome).slice(0, 300)}`);
+      scriptClaude(fake, [toolTurn(["set_finish", { zooms: true }]), toolTurn(["finish", { reply: "Turned on the zooms." }])]);
+      const plain = await editor("add zooms", null).edit();
+      const plainSystem = String(at(fake.calls[0]!.body, "system", "0", "text") ?? "");
+      assert(plain.kind === "edit" && plain.edit.finish?.zooms === true && !plainSystem.includes("# Style notes") && !plainSystem.includes("The look\n"), `zooms without a look: ${JSON.stringify(plain).slice(0, 200)}`);
+
+      // 6. The rules are the render's: its locked camera drops camera moves (cameraLocked), Archive shows no footage, and
+      //    there are no rules without a look.
+      const hl = inLook("headline").edl;
+      const ch = inLook("chrome").edl;
+      const punched = (e: EDL) => ({ ...e, shots: e.shots.map((s, i) => (i === 1 ? { ...s, effect: "punch_in" as const } : s)) });
+      assert(shownKey(punched(hl)) === shownKey(hl) && shownKey(punched(ch)) !== shownKey(ch), "a punch-in shows in Chrome, not in Headline");
+      const ar = inLook("archive").edl;
+      assert(unseenBy({ op: "set_shot", shot: 1, framing: 0.3 }, ar)?.includes("doesn't show the footage") && unseenBy({ op: "set_shot", shot: 1, speed: 1.5 }, ar) === null, "Archive: framing doesn't show, speed does");
+      assert(unseenBy({ op: "set_finish", zooms: true }, inLook(null).edl) === null && unseenBy({ op: "set_shot", shot: 1, effect: "zoom_in" }, ch) === null, "no rule without a look, or for Chrome's camera");
+      return "in Headline zooms, a title, caption styling, captions on and effects that can't show are refused with the reason and nothing renders; a giant-word mark goes through; edits that undo each other render nothing; Chrome takes a punch-in";
     } finally {
       fake.restore();
     }

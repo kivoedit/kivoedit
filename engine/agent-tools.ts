@@ -2,16 +2,17 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { addToLast, runAgent, type AgentLimits, type AgentSpec, type Message, type Tool, type ToolCall, type ToolResult } from "./agent";
 import { config } from "./config";
 import { composeEdits, deriveCut, deriveEdl, musicWanted, type Cut, type SourceInfo } from "./derive";
-import { designBeats, isDesign, lookMenu } from "./design";
+import { DESIGN_INFO, designBeats, isDesign, lookMenu } from "./design";
 import { allSkills, examplesFor, findSkill, readableSkills, skillText, styleSkillFor } from "./editor-skills";
 import { emojiAvailable } from "./emoji-files";
 import { grabFrame } from "./frames";
 import { footageAt } from "./motion";
+import { shownKey, unseenBy, unseenText } from "./look-shows";
 import { loadTracks, pickForEdit, type Track } from "./music";
 import { inPart, partSpan, type Part } from "./part";
 import { isFillerWord } from "./plan-rules";
 import { settingsPatch, SettingsInput, type OptionsPatch } from "./plan-revise";
-import { applyOps, describeTimeline, shotSpans, timelineFromEdl, TimelineOpError, TimelineOpSchema, type TimelineOp } from "./timeline-ops";
+import { applyOps, describeTimeline, shotSpans, timelineFromEdl, TimelineOpError, TimelineOpSchema, type Timeline, type TimelineOp } from "./timeline-ops";
 import {
   ASPECTS,
   CAPTION_LANGUAGES,
@@ -50,6 +51,10 @@ import { errorMessage } from "./util";
  *
  * A request that needs the whole video planned again (another look, style, grade, music source or a longer video)
  * comes back as a restyle, for the planners; a request that can't be done comes back with the reason (nothing renders).
+ *
+ * In a designed look the look draws the graphics, captions and (Headline) camera its own way: the chat editor gets the
+ * style's notes and what the look will draw, and an edit the look won't show is refused with the reason
+ * (engine/look-shows.ts), so the creator is never told about a change that isn't in the video.
  */
 
 /** Limits for making the change, and for the check after the render (on top). */
@@ -241,6 +246,12 @@ const EDIT_TOOLS: Tool[] = [
   { name: "set_format", description: "Re-frame the same cut: 9:16 vertical, 1:1 square or 16:9 wide.", input_schema: obj({ format: oneOf(ASPECTS, "The new format.") }, ["format"]) },
 ];
 
+/** Where a template effect can't show, for the restyle tool (engine/finalize.ts, render.ts). */
+const FX_WHERE: Partial<Record<(typeof FX_KEYS)[number], string>> = {
+  intro: " Only in montages cut to music: a video of someone talking keeps its own cut, so it never gets one.",
+  shake: " Not in a look that locks the camera on the head (Headline).",
+};
+
 const FINAL_TOOLS: Tool[] = [
   {
     name: "restyle",
@@ -257,7 +268,7 @@ const FINAL_TOOLS: Tool[] = [
         caption_language: oneOf(CAPTION_LANGUAGES, "Translate the captions into this language."),
         music: oneOf(MUSIC_MODES, "auto = a library track, original = the clips' own sound, none = silence."),
         color_grade: oneOf(["auto", ...GRADE_IDS, "none"], `Colour grade: auto = the style's own, none = no grade, or ${GRADE_IDS.map((g) => `${g} (${GRADE_INFO[g].label})`).join(", ")}.`),
-        effects: obj(Object.fromEntries(FX_KEYS.map((k) => [k, bool(`${FX_INFO[k].label}: ${FX_INFO[k].blurb}`)]))),
+        effects: obj(Object.fromEntries(FX_KEYS.map((k) => [k, bool(`${FX_INFO[k].label}: ${FX_INFO[k].blurb}.${FX_WHERE[k] ?? ""}`)]))),
       },
       ["reply"],
     ),
@@ -306,6 +317,29 @@ Working
 Finishing
 - When the change is made, call finish with your reply. If the request can't be done with this footage and these tools, or is already so, call finish without editing and say why: nothing is rendered or charged then.
 - The reply: one or two friendly sentences to the creator in plain words, saying what you changed, e.g. "Cut the part about your dog and tightened the pauses, so it's 8 seconds shorter." Call shots "shot 3". No tool names, ids or technical terms.`;
+
+const LOOK_RULES = `The look
+- This video is in the {look} look. It draws the motion graphics and the captions its own way, and in some looks the camera too: your style notes below say what it draws and how your text graphics steer it. They were written for making the first edit: for a chat change, still change only what was asked.
+- Your first message, get_timeline and each edit's result list what the look will draw now: check that your change is there.
+- KivoEdit refuses an edit the look won't show, and says why: leave it out.
+- When what the creator asked for can't show in this look, finish without editing: tell them plainly that this look doesn't do that, and what it does instead. If the reason names styles that do it, say so: they can ask to switch. Nothing is rendered or charged then.
+- Never tell them you made a change that won't show.`;
+
+/** The chat editor's instructions: for a video in a designed look, what the look shows, and its style notes. */
+function chatSystem(look: string): string {
+  if (!isDesign(look)) return SYSTEM;
+  const name = DESIGN_INFO[look].label;
+  const notes = styleNotes(look);
+  return [SYSTEM, LOOK_RULES.replace("{look}", name), ...(notes ? [`# Style notes: ${name}\n\n${notes}`] : [])].join("\n\n");
+}
+
+/** A style skill's notes on what its look draws and how text graphics steer it: everything before its rhythm section. */
+function styleNotes(look: string): string | null {
+  const s = styleSkillFor(look);
+  if (!s) return null;
+  const at = s.body.search(/^## 3\b/m);
+  return (at > 0 ? s.body.slice(0, at) : s.body).trim();
+}
 
 const REVIEW_PROMPT = `Above is your change, rendered: frames at those times, with captions, text and looks. Check it like an editor before the creator sees it: text or captions covering the speaker's face, cut off at an edge or hard to read; a cut that lands mid-word; anything the request asked for that isn't done. If something is wrong, fix it with the edit tools (the timeline is as you left it) and call finish again with your reply. If it all looks right, call finish with the same reply.`;
 
@@ -386,6 +420,8 @@ export class AiEditor {
   private readonly allowed: Set<string>;
   /** The skills the director read, in order. */
   private readonly skillsRead: string[] = [];
+  /** What the look shows of the version being changed (shownKey), to check a finished chat change against. */
+  private shownBefore: string | null = null;
 
   constructor(private readonly input: AiEditorInput) {
     this.edl = input.previous;
@@ -394,13 +430,14 @@ export class AiEditor {
     this.maxSeconds = handEditMaxSeconds(input.previous.duration);
     this.spentBefore = input.usage.claudeUsd;
     this.mode = input.mode ?? "chat";
-    this.system = this.mode === "direct" ? directorSystem(input.options.design) : SYSTEM;
+    this.system = this.mode === "direct" ? directorSystem(input.options.design) : chatSystem(input.options.design);
     this.tools = this.mode === "direct" ? DIRECT_TOOLS : TOOLS;
     this.allowed = new Set(this.tools.map((t) => t.name));
   }
 
   /** Make the change. Throws when the editor fails or stops at a limit (AgentStopped): the planners take over then. */
   async edit(): Promise<AiEditorOutcome> {
+    if (this.mode === "chat" && this.looked()) this.shownBefore = await this.derive({}).then((e) => (e ? shownKey(e) : null));
     this.messages.push({ role: "user", content: [{ type: "text", text: this.mode === "direct" ? this.directBrief() : this.brief() }] });
     const run = await runAgent(this.spec(this.mode === "direct" ? DIRECT_LIMITS : EDIT_LIMITS), this.messages);
     this.outcome = run.done;
@@ -497,6 +534,8 @@ export class AiEditor {
     out.push("", "Timeline:", describeTimeline(this.timeline(), "get_transcript"));
     const said = speechLines(edl.words ?? [], true);
     if (said.length) out.push("", "What's said (timeline seconds, [caption word numbers]):", ...said.slice(0, 300), ...(said.length > 300 ? ["(more in get_transcript)"] : []));
+    const look = this.lookLines();
+    if (look) out.push("", look);
     out.push("", "Make the change: look first if you need to, edit, then call finish.");
     return out.join("\n");
   }
@@ -681,7 +720,7 @@ export class AiEditor {
         return ok(c, skillText(s));
       }
       case "get_timeline": {
-        const look = this.mode === "direct" ? this.lookLines() : "";
+        const look = this.lookLines();
         return ok(c, `${describeTimeline(this.timeline(), "get_transcript")}${look ? `\n\n${look}` : ""}`);
       }
       case "get_transcript": {
@@ -812,6 +851,21 @@ export class AiEditor {
       });
       return refuse(calls[Math.max(0, k)]!, e.message);
     }
+    // An edit the look won't show is refused with the reason, so the creator is never told about a change that isn't
+    // in the video.
+    const unseen = await this.unseen(tl, ops);
+    if (unseen.some(Boolean)) {
+      calls.forEach((c, i) => {
+        const why = unseen[i];
+        results.set(
+          c.id,
+          why
+            ? fail(c, `${why} Not applied: leave it out. If nothing the creator asked for can show in this look, finish without editing and tell them plainly what the look does instead.`)
+            : fail(c, "Not applied: another edit in this step won't show in the look. Send the others again without it."),
+        );
+      });
+      return { ok: false, results };
+    }
     let cut: Cut;
     let next: EDL;
     try {
@@ -838,10 +892,63 @@ export class AiEditor {
     this.options = cut.options;
     const now = this.timeline();
     const where = this.input.part ? `\nThe selected part is now ${this.partNow(now.shots.length)}.` : "";
-    const look = this.mode === "direct" ? this.lookLines() : "";
+    const look = this.lookLines();
     const text = `Applied${notes.length ? `: ${notes.join("; ")}` : "."}${where}\n\nThe timeline now:\n${describeTimeline(now, "get_transcript")}${look ? `\n\n${look}` : ""}`;
     calls.forEach((c, i) => results.set(c.id, ok(c, i === calls.length - 1 ? text : "Applied (the new timeline is in this step's last result).")));
     return { ok: true, results };
+  }
+
+  /** The video is in a designed look (it draws its own graphics and captions). */
+  private looked(): boolean {
+    return Boolean(this.edl.design && isDesign(this.edl.design));
+  }
+
+  /**
+   * This step's edits that the look won't show, with why (null: it shows): known from what the edit is (unseenBy), else
+   * from what it alone changes in what the look renders (shownKey). All null without a designed look, and for the
+   * director (it sees what the look will draw after every step, and its note isn't a claim about a request).
+   */
+  private async unseen(tl: Timeline, ops: TimelineOp[]): Promise<Array<string | null>> {
+    if (this.mode !== "chat" || !this.looked()) return ops.map(() => null);
+    let before: string | null | undefined;
+    const out: Array<string | null> = [];
+    for (const op of ops) {
+      const known = unseenBy(op, this.edl);
+      if (known) {
+        out.push(known);
+        continue;
+      }
+      let alone: EDL | null = null;
+      try {
+        alone = await this.derive(applyOps(tl, [op]));
+      } catch {
+        alone = null;
+      }
+      before ??= await this.derive({}).then((e) => (e ? shownKey(e) : null));
+      out.push(alone && before !== null && shownKey(alone) === before ? unseenText(this.edl) : null);
+    }
+    return out;
+  }
+
+  /** The video as it is now with this edit, derived as applyEdits does (null when it can't be). */
+  private async derive(edit: ManualEdit): Promise<EDL | null> {
+    try {
+      const picked = musicWanted(this.edl, edit) ? pickForEdit(await this.tracks(), this.edl, this.options, edit) : undefined;
+      const cut = deriveCut(this.edl, this.options, edit, this.srcInfo, picked);
+      return deriveEdl(this.edl, cut, edit, { sources: this.input.sources, analyses: this.input.analyses, emojis: this.emojis });
+    } catch {
+      return null;
+    }
+  }
+
+  /** Why template effects switched on in a restyle wouldn't show in the video it plans (null: they would). */
+  private unseenEffects(fx: Partial<Record<(typeof FX_KEYS)[number], boolean>>, look: string): string | null {
+    const why: string[] = [];
+    // engine/finalize.ts: talking edits keep their cut, and the intro needs the shot flow.
+    if (fx.intro && this.edl.talking) why.push("The Character intro only goes on montages cut to music: a video of someone talking keeps its own cut, so it wouldn't show.");
+    // render.ts: a camera locked on the head drops the beat shake.
+    if (fx.shake && isDesign(look) && DESIGN_INFO[look].lock) why.push(`${DESIGN_INFO[look].label} locks the camera on the head, so a beat shake wouldn't show.`);
+    return why.length ? why.join(" ") : null;
   }
 
   /** finish or restyle: the turn's answer, or why it can't end yet. */
@@ -850,6 +957,13 @@ export class AiEditor {
     const reply = typeof input.reply === "string" ? input.reply.replace(/\s+/g, " ").trim().slice(0, 600) : "";
     if (!reply) return { result: fail(c, "Give your reply to the creator.") };
     if (c.name === "finish") {
+      if (this.shownBefore && !this.rendered && Object.keys(this.change).length && shownKey(this.edl) === this.shownBefore) {
+        // The edits add up to nothing the look shows (they undo each other): none of it renders, and the reply says so.
+        this.change = {};
+        this.edl = this.input.previous;
+        this.options = this.input.options;
+        return { result: fail(c, "Nothing you changed shows in the video: the look draws it exactly as before, so your edits were dropped. Call finish again with a reply that tells the creator so plainly: nothing will render or be charged.") };
+      }
       const changed = Object.keys(this.change).length > 0;
       return { result: ok(c, changed ? "Rendering your change." : "Nothing to render."), done: changed ? { kind: "edit", edit: this.change, reply } : { kind: "none", reply } };
     }
@@ -858,6 +972,8 @@ export class AiEditor {
     const caption = input.caption_style !== undefined || input.caption_language !== undefined ? { style: input.caption_style, language: input.caption_language } : undefined;
     const settings = SettingsInput.safeParse({ design: input.look, vibe: input.style, length: input.length_seconds, graphics: input.motion_graphics, music: input.music, captions: caption, grade: input.color_grade, fx: input.effects });
     if (!settings.success) return { result: fail(c, `Invalid settings: ${settings.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}.`) };
+    const unseen = this.unseenEffects(settings.data.fx ?? {}, settings.data.design ?? this.options.design);
+    if (unseen) return { result: fail(c, `${unseen} Leave it out: if nothing the creator asked for can show, finish without editing and tell them plainly.`) };
     return { result: ok(c, "KivoEdit is planning the video again with these settings."), done: { kind: "restyle", patch: settingsPatch(settings.data), reply } };
   }
 }

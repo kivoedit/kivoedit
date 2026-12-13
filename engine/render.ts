@@ -3,7 +3,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "./captions";
 import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
-import { DESIGN_INFO, isDesign } from "./design";
+import { cameraLocked, DESIGN_INFO, isDesign } from "./design";
 import { hasDrawnGraphics, prepareGraphics, type PreparedGraphics } from "./graphics-layer";
 import { applyIntro, type IntroResult } from "./intro-render";
 import { layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
@@ -267,7 +267,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   // A look that locks the camera to the head (Headline) is the camera: its shots keep their cuts, flashes and speed but
   // none of the moves that would change the head's size or place under the words (punch-ins, zooms, pans, shakes, beat
   // bumps).
-  const lockCam = Boolean(edl.design && isDesign(edl.design) && DESIGN_INFO[edl.design].lock);
+  const lockCam = cameraLocked(edl);
   const shots = lockCam ? edl.shots.map((s) => ({ ...s, effect: "none" as const })) : edl.shots;
   const inputs = shots.map((shot, i) => {
     const asset = byId.get(shot.assetId)!;

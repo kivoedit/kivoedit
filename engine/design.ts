@@ -875,6 +875,14 @@ export function lookSays(edl: Pick<EDL, "design" | "captions" | "words">): boole
   return Boolean(edl.design && isDesign(edl.design) && DESIGN_INFO[edl.design].says && edl.words?.length && !edl.captions?.language);
 }
 
+/**
+ * The look locks the camera to the head (Headline): the render keeps each shot's cut, flashes and speed, but none of
+ * its camera moves (punch-ins, zooms, pans, shakes, beat bumps).
+ */
+export function cameraLocked(edl: Pick<EDL, "design">): boolean {
+  return Boolean(edl.design && isDesign(edl.design) && DESIGN_INFO[edl.design].lock);
+}
+
 /** Where the captions sit, as fractions of the height (engine/captions.ts places them), or null when they're off. */
 export function captionBand(edl: EDL): { top: number; bottom: number } | null {
   if (!edl.captions?.enabled || lookSays(edl)) return null;

@@ -59,8 +59,12 @@ measured 13 December 2026 on the same clip's directed edits (Opus 5.5, effort me
 cached): "Make it 20 seconds" $0.089 (53 s), "Add a hook at the start" $0.070 (133 s, its check re-rendered once),
 "More zooms" $0.052 (90 s), all on Headline; on Chrome, "Add a hook at the start" was answered without a change for
 $0.019 (the user isn't charged). About **$0.07** a change. On Headline the hook and the zooms didn't show in the video
-(Headline draws its own words from the speech and locks the camera on the head), though the editor said it made them:
-the chat editor isn't told what a style draws, as the director is. What we know: viewing one clip took roughly
+(Headline draws its own words from the speech and locks the camera on the head), though the editor said it made them.
+Fixed the same day: the chat editor gets the style's notes and what the look will draw, and an edit the look won't show
+is refused with the reason (engine/look-shows.ts). Measured again: "More zooms" $0.077 and "Add a hook at the start"
+$0.022 to $0.066 are now honest answers without a change (4–10 s, nothing rendered or charged), and "Make it 20
+seconds" $0.062 (66 s). The first change in a few minutes also pays about $0.04 to cache the editor's instructions and
+tools (the style notes add 1,000–1,900 tokens to them), so **$0.02–0.09** a change. What we know: viewing one clip took roughly
 1,200–1,900 input tokens on Groq for our car and gym test clips (Claude counts image tokens its own way), each AI chat
 change adds one planning call, and re-edits reuse the cached clip viewing and transcripts (cached by file hash), so
 they never pay to view the clips again.
