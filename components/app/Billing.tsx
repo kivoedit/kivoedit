@@ -244,7 +244,8 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
           <Progress value={me.usage.chat.limit ? me.usage.chat.used / me.usage.chat.limit : 0} />
           <p className="mt-3 text-xs leading-relaxed text-fog">
             On videos of someone talking, the AI director edits in your style and checks the result. Once they&apos;re used, videos get the standard AI edit. A
-            chat request that changes your video uses one AI chat change; quick fixes, the Style tab and timeline edits never do.
+            chat request that changes your video uses one AI chat change; once they&apos;re used, chat requests wait until they&apos;re back. Quick fixes, the
+            Style tab and timeline edits never use one.
           </p>
         </div>
       </div>
