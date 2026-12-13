@@ -13,8 +13,11 @@ import { LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-/** Only allow relative in-app redirects (no open redirects). */
-const safeNext = (n: string | undefined) => (n && /^\/(?![\/\\])/.test(n) && !/[\\\s]/.test(n) && n.length < 500 ? n : "/app");
+/**
+ * Only allow relative in-app redirects (no open redirects). Long enough for an MCP app's sign-in request
+ * (/oauth/authorize carries the app's signed client id, its PKCE challenge and its state).
+ */
+const safeNext = (n: string | undefined) => (n && /^\/(?![\/\\])/.test(n) && !/[\\\s]/.test(n) && n.length < 4000 ? n : "/app");
 
 /**
  * A failed sign-in comes back here as ?error=CODE (an expired email link, a refused Google sign-in). Each code maps to

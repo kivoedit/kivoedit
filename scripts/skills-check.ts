@@ -8,7 +8,8 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import sharp from "sharp";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
 import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
@@ -73,7 +74,9 @@ import { sha256File } from "../engine/util";
 import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "../lib/eta";
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
-import { BUDDY_IDS, buddyFor, buddySvg, STYLE_BUDDIES } from "../components/brand/buddy-art";
+import { BUDDY_IDS, buddyFor, STYLE_BUDDIES } from "../components/brand/buddy-art";
+import { CREW_EMOJI, CREW_IDS, CREW_YARN, crewImage, MOOD_EMOJI } from "../components/brand/crew";
+import { KIVO_CREW, KIVO_MOODS } from "../components/brand/kivo-art";
 import { chatLimit, chatLine, chatUsedNote, directedLimit, directorLine, directorUsedNote, onTrialPeriod, orderedPlans, PLANS, TRIAL, trialSteps, trialTerms } from "../lib/plans";
 import { PRO_STYLES } from "../lib/styles";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
@@ -87,6 +90,7 @@ import { followShots, SHOT_SLACK_FRAMES } from "../engine/timeline";
 import { drainSpareWork, laterInSpareTime, spareWork, stopSpareWork } from "../engine/spare-time";
 import { partLabel, partRequest, PartSchema, partSpan, replacePart } from "../engine/part";
 import { grabFrame } from "../lib/agent-tools";
+import { authServerMetadata, checkAuthRequest, clientFromId, CODE_TTL_MS, issueCode, protectedResourceMetadata, redeemCode, redirectUriProblem, registerClient, resourceMetadataUrl } from "../lib/oauth";
 import { HttpError } from "../lib/http-error";
 import type { EditableTimeline } from "../lib/projects";
 import { applyOps, type TimelineOp } from "../lib/timeline-ops";
@@ -322,22 +326,25 @@ await test("status.eta", async () => {
   return `left: planning ${planning.s} s, rendering ${rendering.s} s, Velvet ${velvet.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
 });
 
-await test("brand.style-crew", () => {
-  // Every knitted friend has what the rig and the moods need: eyes that blink and follow, arms that wave and cheer,
-  // every mood's mouth and eyes, and gradients named after its own id (many share a page). A few KB each.
-  const parts = ['class="pupil"', 'class="arm arm-l"', 'class="arm arm-r"', 'class="eye"', "eye-happy", "eye-sleep", "eye-x", "mo-smile", "mo-open", "mo-o", "mo-flat", "mo-wavy", 'class="shadow"', 'class="rig"', 'class="breath"', "x-spark", "x-ring"];
+await test("brand.style-crew", async () => {
+  // Every character is a knitted picture with a transparent background in two sizes (scripts/build-mascots.ts), light
+  // enough for old phones; every crew member and style friend has one, its own yarn and its emoji; every mood that
+  // isn't idle shows an emoji.
   const sizes: number[] = [];
-  for (const b of BUDDY_IDS) {
-    const id = `t_${b}`;
-    const svg = buddySvg(b, id);
-    for (const part of parts) assert(svg.includes(part), `${b}: no ${part}`);
-    assert((svg.match(/class="pupil"/g) ?? []).length === 2, `${b}: two pupils`);
-    const refs = [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]!);
-    assert(refs.length > 0 && refs.every((r) => r.startsWith(id)), `${b}: a gradient not named after its id: ${refs.find((r) => !r.startsWith(id))}`);
-    assert(!/NaN|undefined/.test(svg), `${b}: a number went missing`);
-    sizes.push(svg.length);
+  for (const id of CREW_IDS) {
+    for (const [file, width] of [[`public/brand/crew/${id}.webp`, 360], [`public/brand/crew/${id}-sm.webp`, 140]] as const) {
+      const meta = await sharp(file).metadata();
+      assert(meta.format === "webp" && meta.width === width && meta.hasAlpha, `${file}: ${meta.format} ${meta.width} px, alpha ${meta.hasAlpha}`);
+      sizes.push((await stat(file)).size);
+    }
+    assert(CREW_EMOJI[id], `${id} has no emoji`);
   }
-  assert(Math.max(...sizes) < 12_000, `the biggest friend is ${Math.max(...sizes)} characters`);
+  assert(Math.max(...sizes) < 60_000, `the heaviest picture is ${Math.round(Math.max(...sizes) / 1024)} KB`);
+  const yarns = Object.values(CREW_YARN).map((y) => ("yarn" in y ? y.yarn : "kivo"));
+  assert(new Set(yarns).size === yarns.length, `two characters share a yarn: ${yarns.join(", ")}`);
+  for (const b of BUDDY_IDS) assert(crewImage(b).src === `/brand/crew/${b === "auto" ? "kivo" : b}.webp` && CREW_EMOJI[b], `${b}: no picture or emoji`);
+  for (const c of Object.keys(KIVO_CREW)) assert(c in CREW_YARN, `${c} isn't knitted`);
+  for (const m of KIVO_MOODS) assert((m === "idle") === !MOOD_EMOJI[m], `mood ${m}: ${MOOD_EMOJI[m] ?? "no emoji"}`);
   // One friend per style, found by its look; looks without one keep the crew.
   const styles = BUDDY_IDS.map((b) => STYLE_BUDDIES[b].style);
   assert(new Set(styles).size === styles.length, `two friends share a style: ${styles.join(", ")}`);
@@ -357,7 +364,7 @@ await test("brand.style-crew", () => {
   assert(mascotOf("done", at("render.final"), "goldie").mood === "cheer" && mascotOf("done", at("render.final"), "goldie").character === "goldie", "Goldie cheers at the end");
   assert(mascotOf("failed", at("render.final"), "goldie").character === "kivo", "Kivo says oops");
   assert(mascotOf("running", at("render.look")).character === "hue", "no style: Hue designs as before");
-  return `${BUDDY_IDS.length} friends, ${Math.round(Math.min(...sizes) / 100) / 10}–${Math.round(Math.max(...sizes) / 100) / 10} KB; ${PRO_STYLES.length} styles in the picker`;
+  return `${CREW_IDS.length} knitted characters, ${Math.round(Math.min(...sizes) / 100) / 10}–${Math.round(Math.max(...sizes) / 100) / 10} KB; ${PRO_STYLES.length} styles in the picker`;
 });
 
 await test("plans.trial", () => {
@@ -1157,6 +1164,18 @@ await test("vision.sheets", async () => {
 });
 /* ------------------------------ AI providers (offline: stand-in APIs, nothing leaves this machine) ------------------------------ */
 /** Run fn with these env vars set, then put them back. */
+function withEnvSync<T>(vars: Record<string, string>, fn: () => T): T {
+  const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, vars);
+  try {
+    return fn();
+  } finally {
+    for (const [k, v] of Object.entries(before)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+}
 async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T): Promise<T> {
   const before = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
   Object.assign(process.env, vars);
@@ -3990,6 +4009,78 @@ await test("mcp.frames", async () => {
   }
   assert(!frames[0]!.equals(frames[2]!), "frames at different times should differ");
   return `3 frames at 360x640, ${Math.round(frames.reduce((n, f) => n + f.length, 0) / frames.length / 1024)} KB each on average`;
+});
+
+await test("mcp.oauth", async () => {
+  // One-click MCP sign-in (lib/oauth.ts): stateless signed client ids and codes, PKCE S256, exact redirects, one use.
+  const { createHash, randomBytes } = await import("node:crypto");
+  return withEnv({ BETTER_AUTH_SECRET: "test-secret-for-oauth-check" }, () => {
+    const origin = "https://kivoedit.test";
+    // Redirect address rules.
+    for (const ok of ["https://claude.ai/api/mcp/auth_callback", "http://localhost:53682/callback", "http://127.0.0.1:9/cb", "http://[::1]:8080/cb"]) assert(redirectUriProblem(ok) === null, `${ok} should be allowed`);
+    for (const bad of ["http://evil.example/cb", "https://claude.ai/cb#frag", "javascript:alert(1)", "cursor://x/cb", "https://user:pw@claude.ai/cb", "not a url", "", `https://a.b/${"x".repeat(2001)}`]) assert(redirectUriProblem(bad) !== null, `${bad.slice(0, 40)} should be refused`);
+    // Registration.
+    const reg = registerClient({ client_name: "Claude\u202e\u0007", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none" });
+    assert(reg.ok, "registration should pass");
+    if (!reg.ok) return;
+    assert(reg.client.name === "Claude", `control and bidi characters should be stripped from the name, got ${JSON.stringify(reg.client.name)}`);
+    assert(!registerClient({ redirect_uris: ["http://evil.example/cb"] }).ok, "a plain-http redirect on another host should be refused");
+    assert(!registerClient({ redirect_uris: [] }).ok && !registerClient({}).ok && !registerClient("x").ok, "missing redirect_uris should be refused");
+    assert(!registerClient({ redirect_uris: Array.from({ length: 11 }, (_, i) => `https://a.b/${i}`) }).ok, "more than 10 redirect_uris should be refused");
+    assert(!registerClient({ redirect_uris: ["https://a.b/cb"], grant_types: ["client_credentials"] }).ok, "a client without authorization_code should be refused");
+    const nameless = registerClient({ redirect_uris: ["https://a.b/cb"] });
+    assert(nameless.ok && nameless.client.name === "MCP app" && clientFromId(nameless.clientId)?.name === "MCP app", "a nameless client should be called MCP app");
+    // Tampered client ids.
+    const [body, mac] = reg.clientId.split(".");
+    // Change the first character (all six bits count) so the signature really differs.
+    const flip = (s: string) => `${s[0] === "A" ? "B" : "A"}${s.slice(1)}`;
+    const forged = Buffer.from(JSON.stringify({ v: 1, n: "Claude", r: ["https://evil.example/cb"], t: 1 })).toString("base64url");
+    assert(clientFromId(`${forged}.${mac}`) === null, "a client id with a swapped body should be refused");
+    assert(clientFromId(`${body}.${flip(mac!)}`) === null, "a client id with a changed signature should be refused");
+    const lastBits = (s: string) => `${s.slice(0, -1)}${"AEIMQUYcgkosw048".includes(s.at(-1)!) ? String.fromCharCode(s.charCodeAt(s.length - 1) + 1) : s.at(-1)}`;
+    assert(lastBits(mac!) === mac || clientFromId(`${body}.${lastBits(mac!)}`) === null, "a signature differing only in unused bits should be refused");
+    assert(clientFromId(`${body}.${mac}.x`) === null && clientFromId(body) === null, "malformed client ids should be refused");
+    assert(withEnvSync({ BETTER_AUTH_SECRET: "another-secret" }, () => clientFromId(reg.clientId)) === null, "a client id signed with another secret should be refused");
+    // The authorization request.
+    const verifier = randomBytes(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const params = { response_type: "code", client_id: reg.clientId, redirect_uri: "https://claude.ai/api/mcp/auth_callback", state: "st4te", code_challenge: challenge, code_challenge_method: "S256", resource: `${origin}/api/mcp` };
+    const good = checkAuthRequest(params, origin);
+    assert(good.ok, "a complete request should pass");
+    if (!good.ok) return;
+    const shown = (p: Record<string, string>) => { const c = checkAuthRequest(p, origin); return !c.ok && "show" in c; };
+    const back = (p: Record<string, string>, error: string) => { const c = checkAuthRequest(p, origin); return !c.ok && "redirect" in c && new URL(c.redirect).searchParams.get("error") === error && new URL(c.redirect).searchParams.get("state") === "st4te" && new URL(c.redirect).origin === "https://claude.ai"; };
+    assert(shown({ ...params, client_id: `${forged}.${mac}` }), "a forged client should get an error page, never a redirect");
+    assert(shown({ ...params, redirect_uri: "https://evil.example/cb" }), "an unregistered redirect should get an error page, never a redirect");
+    assert(back({ ...params, code_challenge_method: "plain" }, "invalid_request"), "plain PKCE should go back as invalid_request");
+    assert(back({ ...params, code_challenge_method: "" }, "invalid_request") && back({ ...params, code_challenge: "" }, "invalid_request"), "missing PKCE should go back as invalid_request");
+    assert(back({ ...params, response_type: "token" }, "unsupported_response_type"), "the implicit flow should be refused");
+    assert(back({ ...params, resource: "https://other.example/api/mcp" }, "invalid_target"), "a token for another server should be refused");
+    assert(checkAuthRequest({ ...params, redirect_uri: "" }, origin).ok, "with one registered redirect the request may leave it out");
+    // Codes.
+    const now = Date.now();
+    const code = issueCode("u_test", good.req, now);
+    const redeem = (p: Partial<Record<"code" | "client_id" | "redirect_uri" | "code_verifier", string>>, at = now + 1000) => redeemCode({ code, client_id: reg.clientId, redirect_uri: params.redirect_uri, code_verifier: verifier, ...p }, at);
+    const err = (r: ReturnType<typeof redeemCode>) => (r.ok ? "ok" : r.error);
+    assert(err(redeem({ code_verifier: randomBytes(32).toString("base64url") })) === "invalid_grant", "a wrong verifier should be refused");
+    assert(err(redeem({ code_verifier: "" })) === "invalid_request", "a missing verifier should be refused");
+    assert(err(redeem({ redirect_uri: "https://claude.ai/other" })) === "invalid_grant", "a different redirect should be refused");
+    const other = registerClient({ client_name: "Other", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"] });
+    assert(other.ok && err(redeem({ client_id: other.clientId })) === "invalid_grant", "a code taken to another client should be refused");
+    assert(err(redeem({ client_id: `${forged}.${mac}` })) === "invalid_client", "a forged client at the token endpoint should be refused");
+    const [cb, cm] = code.split(".");
+    assert(err(redeem({ code: `${cb}.${flip(cm!)}` })) === "invalid_grant" && err(redeem({ code: `${flip(cb!)}.${cm}` })) === "invalid_grant", "a tampered code should be refused");
+    assert(err(redeem({ code: reg.clientId })) === "invalid_grant", "a client id should never pass as a code");
+    assert(err(redeem({}, now + CODE_TTL_MS + 1)) === "invalid_grant", "an expired code should be refused");
+    const used = redeem({});
+    assert(used.ok && used.userId === "u_test" && used.client.name === "Claude", "the right code should give the person and the app");
+    assert(err(redeem({})) === "invalid_grant", "a code should work only once");
+    // Discovery.
+    const meta = authServerMetadata(origin);
+    assert(meta.issuer === origin && meta.code_challenge_methods_supported.join() === "S256" && meta.token_endpoint_auth_methods_supported.join() === "none" && meta.registration_endpoint.startsWith(origin), "the server metadata should say PKCE S256, public clients and registration");
+    assert(protectedResourceMetadata(origin).resource === `${origin}/api/mcp` && resourceMetadataUrl(origin) === `${origin}/.well-known/oauth-protected-resource/api/mcp`, "the MCP endpoint should point to its own metadata");
+    return "redirect rules, registration, forged and tampered ids and codes, PKCE S256 only, wrong redirect or client, expiry and one use all checked";
+  });
 });
 
 /* ------------------------------ KivoEdit's AI editor (offline: stand-in Claude answers, nothing is billed) ------------------------------ */

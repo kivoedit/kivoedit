@@ -7,17 +7,17 @@ import { cx } from "./ui";
 /* ---------------- brand ---------------- */
 
 /** KivoEdit mark: an "E" built from three timeline clips, with a playhead dot. `invert`: white tile for dark backgrounds. */
-export function LogoMark({ className, dark, invert }: { className?: string; dark?: boolean; invert?: boolean }) {
-  const [tile, ink] = invert ? ["#fff", "#0c0c0c"] : ["#0c0c0c", "#fff"];
+/**
+ * The logo: Kivo's face (the founder's knitted character, assets/brand/kivo-source.png) on a white tile, the same
+ * picture as the favicon and app icons (scripts/build-mascots.ts). `dark` and `invert` are kept for old call sites:
+ * the white tile reads on light and dark backgrounds alike.
+ */
+export function LogoMark({ className }: { className?: string; dark?: boolean; invert?: boolean }) {
   return (
-    // Solid design.md colours (no gradient, so no shared SVG id that a hidden copy of the logo could break).
-    <svg viewBox="0 0 32 32" className={cx("size-7", className)} aria-hidden data-tone={dark ? "on-light" : "brand"}>
-      <rect width="32" height="32" rx="9" fill={tile} />
-      <rect x="8" y="8" width="16" height="4.2" rx="2.1" fill={ink} />
-      <rect x="8" y="13.9" width="10.5" height="4.2" rx="2.1" fill={ink} />
-      <circle cx="22.4" cy="16" r="2.3" fill={ink === "#fff" ? ink : "#0075fd"} />
-      <rect x="8" y="19.8" width="16" height="4.2" rx="2.1" fill={ink} />
-    </svg>
+    <span className={cx("logo-mark size-7", className)} aria-hidden>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a 15 KB still that must not wait for the image loader */}
+      <img src="/brand/kivo-head.webp" alt="" width={192} height={192} decoding="async" draggable={false} />
+    </span>
   );
 }
 

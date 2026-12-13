@@ -6,6 +6,7 @@ import { FORMATS, TEMPLATE_CATEGORIES, type TemplateCategory } from "@/lib/forma
 import { PRO_STYLES, type ProStyle } from "@/lib/styles";
 import { CaptionSample } from "../art";
 import { STYLE_BUDDIES } from "../brand/buddy-art";
+import { CREW_EMOJI } from "../brand/crew";
 import { Kivo } from "../brand/Kivo";
 import { IconReference, IconWand } from "../icons";
 import { clipById, ShowcaseVideo } from "../marketing/media";
@@ -36,8 +37,9 @@ function Label({ title, sub }: { title: string; sub: string }) {
 }
 
 /**
- * A designed style: its knitted friend on the style's colours (or its real edit playing, once it has one, with the
- * friend in the corner). The picked style's friend cheers.
+ * A designed style: its own edit playing (each style's card is a different video, cut in that style), with its knitted
+ * friend sitting on the label and its emoji and name in the corner; before a style has an edit, the friend on the
+ * style's colours. The picked style's friend cheers.
  */
 function ProTile({ s, on, onPick }: { s: ProStyle; on: boolean; onPick: (id: string) => void }) {
   const b = STYLE_BUDDIES[s.buddy];
@@ -55,8 +57,12 @@ function ProTile({ s, on, onPick }: { s: ProStyle; on: boolean; onPick: (id: str
       {clip ? (
         <>
           <ShowcaseVideo clip={clip} />
-          <span className="absolute left-1.5 top-1.5 z-10 rounded-full bg-white/85 p-0.5 shadow-sm ring-1 ring-black/5">
-            <Kivo character={s.buddy} mood={on ? "cheer" : "idle"} size={34} nap={false} tap={false} still />
+          <span className="pointer-events-none absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-1 rounded-full bg-white/90 py-0.5 pl-1.5 pr-2 text-[11.5px] font-bold shadow-sm ring-1 ring-black/5" style={{ color: b.deep }}>
+            <span aria-hidden>{CREW_EMOJI[s.buddy]}</span>
+            {b.name}
+          </span>
+          <span className="pointer-events-none absolute bottom-[3.1rem] right-0.5 z-20 w-[40%]">
+            <Kivo character={s.buddy} mood={on ? "cheer" : "idle"} size="100%" nap={false} tap={false} still />
           </span>
         </>
       ) : (

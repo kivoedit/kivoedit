@@ -26,6 +26,11 @@ interface App {
   /** Connects from the vendor's cloud: needs the public https address, and the key rides in the URL. */
   cloud?: boolean;
   skill?: { id: SkillId; file: string; how: string };
+  /**
+   * The app signs in to KivoEdit itself (OAuth: it finds the sign-in from the address, the person presses Allow), so
+   * no key is needed; the key setup above stays as the fallback.
+   */
+  signIn?: { file: string; how: string; code: (endpoint: string) => string };
 }
 
 const json = (v: unknown) => JSON.stringify(v, null, 2);
@@ -41,6 +46,11 @@ const APPS: App[] = [
     how: "Run this in your terminal, then start Claude Code.",
     code: (e, k) => `claude mcp add --transport http kivoedit ${e} --header "Authorization: Bearer ${k}"`,
     skill: { id: "claude-code", file: "SKILL.md", how: "Save it as ~/.claude/skills/kivoedit-video-editor/SKILL.md" },
+    signIn: {
+      file: "Terminal",
+      how: "Run this in your terminal, start Claude Code and type /mcp. Pick kivoedit, sign in to KivoEdit and press Allow. No key needed.",
+      code: (e) => `claude mcp add --transport http kivoedit ${e}`,
+    },
   },
   {
     id: "claude",
@@ -51,6 +61,11 @@ const APPS: App[] = [
     code: (e, k) => `${e}?key=${k}`,
     cloud: true,
     skill: { id: "claude", file: "kivoedit-video-editor.zip", how: "Upload it in Settings → Capabilities → Skills" },
+    signIn: {
+      file: "Connector URL",
+      how: "In Claude (web or desktop): Settings → Connectors → Add custom connector. Name it KivoEdit, paste this URL and press Connect. Claude sends you to KivoEdit: sign in and press Allow. No key needed.",
+      code: (e) => e,
+    },
   },
   {
     id: "chatgpt",
@@ -60,6 +75,11 @@ const APPS: App[] = [
     how: "Turn on Developer mode (Settings → Apps → Advanced), then create an app with this URL and no authentication.",
     code: (e, k) => `${e}?key=${k}`,
     cloud: true,
+    signIn: {
+      file: "App URL",
+      how: "Turn on Developer mode (Settings → Apps → Advanced), then create an app with this URL and OAuth as the authentication. ChatGPT sends you to KivoEdit: sign in and press Allow. No key needed.",
+      code: (e) => e,
+    },
   },
   {
     id: "perplexity",
@@ -69,6 +89,11 @@ const APPS: App[] = [
     how: "In Perplexity (Pro or Max plan): Settings → Connectors → add a custom connector and choose Remote. Name it KivoEdit, paste this URL and set authentication to None.",
     code: (e, k) => `${e}?key=${k}`,
     cloud: true,
+    signIn: {
+      file: "Connector URL",
+      how: "In Perplexity (Pro or Max plan): Settings → Connectors → add a custom connector and choose Remote. Name it KivoEdit, paste this URL and choose OAuth. Perplexity sends you to KivoEdit: sign in and press Allow. No key needed.",
+      code: (e) => e,
+    },
   },
   {
     id: "cursor",
@@ -275,6 +300,25 @@ export function Connections({ endpoint }: { endpoint: string }) {
 
   const app = APPS.find((a) => a.id === appId) ?? (APPS[0] as App);
   const localhost = /localhost|127\.0\.0\.1/.test(endpoint);
+  /** The key setup for the selected app: the whole step for key-only apps, the fallback for apps that sign in. */
+  const keySetup = (cloudNote: boolean) => (
+    <>
+      <p className="text-[14px] text-snow/85">{app.how}</p>
+      <Code label={app.file}>{app.code(endpoint, fresh ?? "kv_sk_YOUR_KEY")}</Code>
+      <div className="mt-2 space-y-1 text-[12.5px] text-fog">
+        {!fresh && (
+          <p>
+            <a href="#keys" className="underline decoration-edge-2 underline-offset-2 hover:text-snow">
+              Create a key below
+            </a>{" "}
+            and it fills in here.
+          </p>
+        )}
+        {app.cloud && <p>The key is part of this URL, so keep it private like a password.</p>}
+        {cloudNote && app.cloud && localhost && <p>{app.label} connects from the cloud, so this works once KivoEdit is live on https (not on localhost).</p>}
+      </div>
+    </>
+  );
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 sm:px-8">
@@ -289,52 +333,7 @@ export function Connections({ endpoint }: { endpoint: string }) {
       </header>
 
       <ol className="mt-10">
-        <Step n={1} title="Create a key" hint="Your AI signs in to KivoEdit with it. Revoke it any time.">
-          <form onSubmit={create} className="flex flex-col gap-2 sm:flex-row">
-            <label className="flex h-11 min-w-0 items-center gap-2 rounded-xl sm:flex-1 border border-edge-2 bg-white px-3 focus-within:border-snow/50 focus-within:ring-4 focus-within:ring-black/[0.06]">
-              <IconKey className="size-4 shrink-0 text-faint" />
-              <span className="sr-only">Key name</span>
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className="min-w-0 flex-1 bg-transparent text-sm text-snow outline-none" />
-            </label>
-            <Button type="submit" disabled={creating || !name.trim()} className="h-11 rounded-xl">
-              {creating && <Spinner />} Create key
-            </Button>
-          </form>
-          {fresh && (
-            <div className="mt-3 rounded-2xl border border-edge bg-surface p-3.5">
-              <p className="text-[13px] font-semibold text-snow">Copy it now. You won&apos;t see it again, and it&apos;s already filled in below.</p>
-              <div className="mt-2 flex items-center gap-2">
-                <code className="min-w-0 flex-1 truncate rounded-lg border border-edge bg-surface px-3 py-2 font-mono text-[12px] text-snow">{fresh}</code>
-                <Copy text={fresh} />
-              </div>
-            </div>
-          )}
-          {error && (
-            <p role="alert" className="mt-3 text-sm text-danger">
-              {error}
-            </p>
-          )}
-          {keys && keys.length > 0 && (
-            <ul className="mt-3 divide-y divide-edge rounded-2xl border border-edge bg-night-2">
-              {keys.map((k) => (
-                <li key={k.id} className="flex items-center gap-3 px-3.5 py-2.5">
-                  <span className={cx("size-2 shrink-0 rounded-full", k.lastUsedAt ? "bg-success" : "bg-edge-2")} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium text-snow">{k.name}</p>
-                    <p className="font-mono text-[11px] text-faint">
-                      {k.prefix}… · {k.lastUsedAt ? `used ${ago(k.lastUsedAt)}` : "not used yet"}
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => revoke(k)} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-fog transition hover:bg-black/[0.04] hover:text-danger">
-                    <IconTrash className="size-3.5" /> Revoke
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Step>
-
-        <Step n={2} title="Add KivoEdit to your app">
+        <Step n={1} title="Add KivoEdit to your app" hint="Claude, ChatGPT, Perplexity and Claude Code sign in to KivoEdit: no key needed. The others use a key.">
           <div role="tablist" aria-label="Your AI app" className="flex flex-wrap gap-1.5">
             {APPS.map((a) => (
               <button
@@ -353,18 +352,24 @@ export function Connections({ endpoint }: { endpoint: string }) {
             ))}
           </div>
           <div role="tabpanel" className="mt-4">
-            <p className="text-[14px] text-snow/85">{app.how}</p>
-            <Code label={app.file}>{app.code(endpoint, fresh ?? "kv_sk_YOUR_KEY")}</Code>
-            <div className="mt-2 space-y-1 text-[12.5px] text-fog">
-              {!fresh && <p>Create a key in step 1 and it fills in here.</p>}
-              {app.cloud && <p>The key is part of this URL, so keep it private like a password.</p>}
-              {app.cloud && localhost && <p>{app.label} connects from the cloud, so this works once KivoEdit is live on https (not on localhost).</p>}
-            </div>
+            {app.signIn ? (
+              <>
+                <p className="text-[14px] text-snow/85">{app.signIn.how}</p>
+                <Code label={app.signIn.file}>{app.signIn.code(endpoint)}</Code>
+                {app.cloud && localhost && <p className="mt-2 text-[12.5px] text-fog">{app.label} connects from the cloud, so this works once KivoEdit is live on https (not on localhost).</p>}
+                <details open={fresh ? true : undefined} className="mt-4 rounded-2xl border border-edge bg-night-2 px-4 py-3">
+                  <summary className="cursor-pointer text-[13.5px] font-semibold text-snow">Or use an API key</summary>
+                  <div className="mt-3">{keySetup(false)}</div>
+                </details>
+              </>
+            ) : (
+              keySetup(true)
+            )}
             {app.skill && <SkillRow skill={app.skill} plan={plan} />}
           </div>
         </Step>
 
-        <Step n={3} title="Ask for a video" hint="Your AI edits it in KivoEdit and sends you the link. It shows up in Projects too.">
+        <Step n={2} title="Ask for a video" hint="Your AI edits it in KivoEdit and sends you the link. It shows up in Projects too.">
           <ul className="flex flex-wrap gap-2">
             {PROMPTS.map((p) => (
               <li key={p} className="rounded-2xl border border-edge bg-night-2 px-3.5 py-2 text-[13.5px] text-snow/85">
@@ -374,6 +379,55 @@ export function Connections({ endpoint }: { endpoint: string }) {
           </ul>
         </Step>
       </ol>
+
+      <section id="keys" aria-labelledby="keys-h" className="mt-12 scroll-mt-24 rounded-[24px] border border-edge bg-night-2 p-5 sm:p-6">
+        <h2 id="keys-h" className="text-[15px] font-semibold text-snow">
+          API keys and connected apps
+        </h2>
+        <p className="mt-1 text-[13px] text-fog">An app that signs in gets its own key, named after it. Create one yourself for apps that don&apos;t sign in. Revoke any key to disconnect its app.</p>
+        <form onSubmit={create} className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <label className="flex h-11 min-w-0 items-center gap-2 rounded-xl sm:flex-1 border border-edge-2 bg-white px-3 focus-within:border-snow/50 focus-within:ring-4 focus-within:ring-black/[0.06]">
+            <IconKey className="size-4 shrink-0 text-faint" />
+            <span className="sr-only">Key name</span>
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className="min-w-0 flex-1 bg-transparent text-sm text-snow outline-none" />
+          </label>
+          <Button type="submit" disabled={creating || !name.trim()} className="h-11 rounded-xl">
+            {creating && <Spinner />} Create key
+          </Button>
+        </form>
+        {fresh && (
+          <div className="mt-3 rounded-2xl border border-edge bg-surface p-3.5">
+            <p className="text-[13px] font-semibold text-snow">Copy it now. You won&apos;t see it again, and it&apos;s already filled in above.</p>
+            <div className="mt-2 flex items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded-lg border border-edge bg-surface px-3 py-2 font-mono text-[12px] text-snow">{fresh}</code>
+              <Copy text={fresh} />
+            </div>
+          </div>
+        )}
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-danger">
+            {error}
+          </p>
+        )}
+        {keys && keys.length > 0 && (
+          <ul className="mt-3 divide-y divide-edge rounded-2xl border border-edge bg-white">
+            {keys.map((k) => (
+              <li key={k.id} className="flex items-center gap-3 px-3.5 py-2.5">
+                <span className={cx("size-2 shrink-0 rounded-full", k.lastUsedAt ? "bg-success" : "bg-edge-2")} />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-snow">{k.name}</p>
+                  <p className="font-mono text-[11px] text-faint">
+                    {k.prefix}… · {k.lastUsedAt ? `used ${ago(k.lastUsedAt)}` : "not used yet"}
+                  </p>
+                </div>
+                <button type="button" onClick={() => revoke(k)} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-fog transition hover:bg-black/[0.04] hover:text-danger">
+                  <IconTrash className="size-3.5" /> Revoke
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="mt-12 rounded-[24px] border border-edge bg-night-2 p-5 sm:p-6">
         <h2 className="text-[15px] font-semibold text-snow">What your AI can do</h2>

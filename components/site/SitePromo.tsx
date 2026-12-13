@@ -18,8 +18,8 @@ export function SitePromo({ offer }: { offer: Offer }) {
       ? (["Invite-only beta", "KivoEdit is open to invited creators while we test it", "/login", "Sign in"] as const)
       : (["Free beta", `${PLANS.free.videos} free videos when you sign up, no card needed`, "/login?next=%2Fapp", "Start"] as const);
   return (
-    <Link href={href} className="group relative z-[51] flex min-h-10 items-center justify-center gap-2.5 bg-ink px-4 py-2 text-center text-[13px] font-medium text-white/85 outline-offset-[-3px] transition-colors hover:text-white">
-      <span className="tag tag-blue shrink-0">{tag}</span>
+    <Link href={href} className="candy-edge group relative z-[51] flex min-h-10 items-center justify-center gap-2.5 bg-ink px-4 pb-3 pt-2 text-center text-[13px] font-medium text-white/85 outline-offset-[-3px] transition-colors hover:text-white">
+      <span className="tag tag-blue shrink-0">🎉 {tag}</span>
       <span className="truncate max-sm:hidden">{text}</span>
       <span className="font-semibold text-white">
         {label}

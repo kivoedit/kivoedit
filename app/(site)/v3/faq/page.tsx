@@ -29,7 +29,7 @@ export default function FaqV3() {
   return (
     <>
       <div className="px-5 pb-16 pt-12 sm:pb-24 sm:pt-16">
-        <SectionHead as="h1" eyebrow="Help" title="Questions, answered" sub="Footage, editing time, changes after the edit, your own AI and privacy." />
+        <SectionHead as="h1" eyebrow="💬 Help" title="Questions, answered" sub="Footage, editing time, changes after the edit, your own AI and privacy." />
         <nav aria-label="Topics" className="mx-auto mt-8 flex max-w-[780px] flex-wrap justify-center gap-2">
           {groups.map((g) => (
             <a key={g} href={`#${g.toLowerCase().replace(/[^a-z]+/g, "-")}`} className="pill pill-white pill-sm">

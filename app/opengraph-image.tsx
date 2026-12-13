@@ -17,6 +17,7 @@ const file = (...p: string[]) => {
 
 /** Social share card (links on X, WhatsApp, LinkedIn, iMessage…), in the landing page's look: the hero line and three real KivoEdit edits. */
 export default function OpengraphImage() {
+  const head = file("brand", "kivo-head.png");
   const posters = ["party", "gym", "travel"].map((n) => {
     const b = file("showcase", `${n}.jpg`);
     return b ? `data:image/jpeg;base64,${b.toString("base64")}` : null;
@@ -64,16 +65,13 @@ export default function OpengraphImage() {
         <div style={{ display: "flex", width: "100%", height: "100%", borderRadius: 32, background: "#f7f9fc", border: "1px solid #e9ecf1", position: "relative", overflow: "hidden" }}>
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "50px 0 50px 56px", width: 650 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-              <svg width="44" height="44" viewBox="0 0 32 32">
-                <rect width="32" height="32" rx="9" fill="#0c0c0c" />
-                <rect x="8" y="8" width="16" height="4.2" rx="2.1" fill="#ffffff" />
-                <rect x="8" y="13.9" width="10.5" height="4.2" rx="2.1" fill="#ffffff" />
-                <circle cx="22.4" cy="16" r="2.3" fill="#ffffff" />
-                <rect x="8" y="19.8" width="16" height="4.2" rx="2.1" fill="#ffffff" />
-              </svg>
-              <span style={{ fontFamily: "Poppins", fontWeight: 800, fontSize: 32, letterSpacing: -1.2, color: "#0c0c0c" }}>KivoEdit</span>
+              {head && (
+                // eslint-disable-next-line @next/next/no-img-element -- the image renderer takes plain <img>
+                <img src={`data:image/png;base64,${head.toString("base64")}`} width={48} height={48} style={{ borderRadius: 14, boxShadow: "0 0 0 1px rgba(21,26,58,0.1)" }} alt="" />
+              )}
+              <span style={{ fontFamily: "Poppins", fontWeight: 800, fontSize: 32, letterSpacing: -1.2, color: "#151a3a" }}>KivoEdit</span>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", fontFamily: "Poppins", fontSize: 46, lineHeight: 1.14, letterSpacing: -1.6, color: "#0c0c0c" }}>
+            <div style={{ display: "flex", flexDirection: "column", fontFamily: "Poppins", fontSize: 46, lineHeight: 1.14, letterSpacing: -1.6, color: "#151a3a" }}>
               <span style={{ fontWeight: 600 }}>Turn your raw footage into</span>
               <span style={{ fontWeight: 800 }}>fully edited videos</span>
               <div style={{ display: "flex", fontWeight: 600 }}>
@@ -82,7 +80,7 @@ export default function OpengraphImage() {
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-              <div style={{ display: "flex", alignItems: "center", height: 58, padding: "0 28px", flexShrink: 0, whiteSpace: "nowrap", borderRadius: 14, background: "#0075fd", color: "#ffffff", fontFamily: "Poppins", fontWeight: 600, fontSize: 22 }}>
+              <div style={{ display: "flex", alignItems: "center", height: 58, padding: "0 28px", flexShrink: 0, whiteSpace: "nowrap", borderRadius: 14, background: "#3461d1", color: "#ffffff", fontFamily: "Poppins", fontWeight: 600, fontSize: 22 }}>
                 Try it for free
               </div>
               <span style={{ fontSize: 19, fontWeight: 600, color: "#6b6f76", whiteSpace: "nowrap" }}>{PLANS.free.videos} free videos, no card needed</span>

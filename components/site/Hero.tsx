@@ -8,19 +8,22 @@ const chip = "inline-flex min-h-9 items-center gap-2 rounded-full bg-white px-3.
 
 /**
  * The first screen: two facts in pills, the headline with Kivo and Snip in tiles inside the words, one line on what
- * KivoEdit does, three ways in, and the crew. No video and no image: it paints from the HTML and two fonts.
+ * KivoEdit does, three ways in, and the knitted crew, on a soft blue glow with a few gold stars stitched in like the ones
+ * on Kivo's yarn. No video: the characters are small WebP pictures (components/brand/crew.ts).
  */
 export function Hero({ offer }: { offer: Offer }) {
   return (
-    <section className="relative overflow-hidden px-5 pb-8 pt-10 text-center sm:pt-14">
+    <section className="relative isolate overflow-hidden px-5 pb-8 pt-10 text-center sm:pt-14">
+      <div aria-hidden className="absolute inset-0 -z-10 bg-[radial-gradient(60%_55%_at_50%_42%,#e4ecfd_0%,rgb(228_236_253/0)_100%)]" />
+      <div aria-hidden className="stitched-stars -z-10 mx-auto max-w-[1180px]" />
       <div className="flex flex-wrap items-center justify-center gap-2">
         <a href="#works-with" className={`${chip} pl-1.5 transition-colors hover:text-ink`}>
-          <span className="tag tag-blue">New</span>
+          <span className="tag tag-blue">✨ New</span>
           KivoEdit inside Claude and ChatGPT
           <span aria-hidden>→</span>
         </a>
         <span className={`${chip} max-sm:hidden`}>
-          <span aria-hidden className="size-2 rounded-full bg-volt" />
+          <span aria-hidden>🎬</span>
           AI editor for Reels, Shorts and TikTok
         </span>
       </div>
@@ -49,10 +52,10 @@ export function Hero({ offer }: { offer: Offer }) {
       </p>
 
       <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
-        <Link href={START_HREF} className="if-out pill pill-ink pill-lg">
+        <Link href={START_HREF} className="if-out pill pill-blue pill-lg">
           {ctaLabel(offer)} <IconArrowRight className="size-[18px]" />
         </Link>
-        <Link href="/app" className="if-in pill pill-ink pill-lg">
+        <Link href="/app" className="if-in pill pill-blue pill-lg">
           Open KivoEdit <IconArrowRight className="size-[18px]" />
         </Link>
         <a href="#styles" className="pill pill-white pill-lg">

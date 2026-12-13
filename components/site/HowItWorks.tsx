@@ -19,7 +19,7 @@ export function HowItWorks() {
       <div className="mx-auto max-w-[1240px] rounded-[36px] bg-surface px-5 py-20 sm:rounded-[44px] sm:px-10 sm:py-24">
         <div className="grid items-center gap-14 lg:grid-cols-[1fr_auto] lg:gap-20">
           <div>
-            <SectionHead id="how-h" align="left" eyebrow="How it works" title="Raw clip in. Ready to post out." sub="Real footage, really edited: tap Before to see the raw clips KivoEdit started from. You bring the footage; Kivo does the editing." />
+            <SectionHead id="how-h" align="left" eyebrow="✂️ How it works" title="Raw clip in. Ready to post out." sub="Real footage, really edited: tap Before to see the raw clips KivoEdit started from. You bring the footage; Kivo does the editing." />
             <ol className="mt-10 grid gap-3">
               {STEPS.map((s) => (
                 <li key={s.n} className="grid grid-cols-[60px_1fr] items-center gap-x-4 gap-y-2 rounded-[24px] bg-white p-4 pr-5 shadow-[0_1px_2px_rgb(12_12_12/0.05)] sm:grid-cols-[76px_1fr] sm:gap-x-5">

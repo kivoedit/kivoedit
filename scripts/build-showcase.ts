@@ -110,7 +110,7 @@ interface Spec {
   poster?: number;
 }
 
-/** The words every person style's card is cut to (a sample voiceover, never published: the cards play music). */
+/** Gilded's card words (a sample voiceover, never published: the cards play music). */
 const GLOW = "Your glow up starts today. Three simple rules. Be early. Stay curious. Keep shining.";
 const GLOW_HOOK = "Your glow up starts today";
 
@@ -127,16 +127,18 @@ const SPECS: Spec[] = [
   // Viral edits on footage with no one talking: cut to the music with the template's ramps, flashes and shakes.
   { id: "car-edit", format: "car", label: "Car edit", hook: "PURE SPEED", sources: [SRC.carHighway, SRC.carBuilding, SRC.carWaterfront, SRC.carRace], length: 12 },
   { id: "velocity", format: "velocity", label: "Velocity edit", hook: "SEND IT", sources: [SRC.kickflip, SRC.parkSkate, SRC.cyclist, SRC.sunsetSkate], length: 12 },
-  // The 9 styles, all on the same words so the cards compare like for like. She isn't talking in this clip (she's
-  // blowing glitter), so the words read as a voiceover, never as hers; the person is cut out so the style sits behind.
-  { id: "look-headline", format: "headline", label: "Headline", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-chrome", format: "chrome", label: "Chrome", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  // The 9 styles, each on its own footage and its own words, so the cards are easy to tell apart and each shows its
+  // style on a kind of video it suits. Nobody on screen is talking (dancing, lifting, blowing glitter, boxing, skincare,
+  // lip liner, cooking, walking), and the words speak to the viewer, never as "I", so they read as a voiceover and never
+  // as the person's own. The person is cut out so the style sits behind them; Notebook puts the footage in its cards.
+  { id: "look-headline", format: "headline", label: "Headline", hook: "Friday night is calling", segments: [[SRC.dance, 4.5]], voice: "Friday night is calling. Grab your friends. Wear the glitter. Dance until the lights come on." },
+  { id: "look-chrome", format: "chrome", label: "Chrome", hook: "Build muscle at home", segments: [[SRC.curl, 0.8]], voice: "Build muscle at home. Three sets. Twelve reps. Ninety seconds of rest. Thirty days to real results." },
   { id: "look-gilded", format: "gilded", label: "Gilded", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-pulse", format: "pulse", label: "Pulse", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-glass", format: "glass", label: "Glass", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-velvet", format: "velvet", label: "Velvet", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-notebook", format: "notebook", label: "Notebook", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-poster", format: "poster", label: "Poster", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
+  { id: "look-pulse", format: "pulse", label: "Pulse", hook: "No days off", segments: [[SRC.punch, 0.3]], voice: "No days off. Gloves on. Head down. One more round. Champions train when nobody is watching." },
+  { id: "look-glass", format: "glass", label: "Glass", hook: "Your night routine in five minutes", segments: [[SRC.mirror, 0.5]], voice: "Your night routine in five minutes. Cleanse. Serum. Moisturize. Then sleep, and wake up glowing." },
+  { id: "look-velvet", format: "velvet", label: "Velvet", hook: "Ten thousand followers in thirty days", segments: [[SRC.liner, 2.5]], voice: "Ten thousand followers in thirty days. Post every single day. Reply to every comment. Watch your views climb." },
+  { id: "look-notebook", format: "notebook", label: "Notebook", hook: "A fifteen minute dinner", segments: [[SRC.flame, 0.8], [SRC.sear, 2], [SRC.yolk, 0.4]], voice: "A fifteen minute dinner. Get the pan hot. Sear the salmon. Pour the sauce. Dinner is served." },
+  { id: "look-poster", format: "poster", label: "Poster", hook: "Travel more, spend less", segments: [[SRC.suitcase, 14]], voice: "Travel more, spend less. Book your flights on a Tuesday. Pack one bag. Say yes to the trip." },
   // A story film from a voiceover, with no one on screen: well-known facts only (the style never invents any).
   { id: "look-archive", format: "archive", label: "Archive", hook: "In 1969, three people flew to the Moon", voiceOnly: true, voice: "In 1969, three people flew to the Moon. The trip took four days. Six hundred million people watched it live." },
 ];

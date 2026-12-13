@@ -14,6 +14,8 @@ const RULES = {
   account: { max: 10, windowSec: 60 },
   /** MCP calls from AI clients */
   mcp: { max: 120, windowSec: 60 },
+  /** MCP app sign-in: registering an app and trading its code for a token (per IP, before any account is known) */
+  oauth: { max: 30, windowSec: 60 },
   /** the composer's time estimate (asked as clips and settings change, half a second after the last change) */
   estimate: { max: 90, windowSec: 60 },
   /** voice-to-text for the prompt box (each one is a short Whisper call) */

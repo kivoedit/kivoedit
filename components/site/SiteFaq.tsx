@@ -50,7 +50,7 @@ export function SiteFaq({ offer }: { offer: Offer }) {
     <>
       <section id="faq" aria-labelledby="faq-h" className="scroll-mt-24 px-5 py-20 sm:py-24">
         <div className="mx-auto max-w-[780px]">
-          <SectionHead id="faq-h" eyebrow="FAQ" title="Questions, answered" />
+          <SectionHead id="faq-h" eyebrow="🙋 FAQ" title="Questions, answered" />
           <div className="mt-10">
             <FaqItems items={items} name="faq" />
           </div>

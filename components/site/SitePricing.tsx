@@ -103,7 +103,7 @@ export function SitePricing({ offer }: { offer: Offer }) {
     <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-24 px-5 py-20 sm:py-28">
       <SectionHead
         id="pricing-h"
-        eyebrow="Pricing"
+        eyebrow="⭐ Pricing"
         title={offer.checkout ? "Simple plans that count videos" : "Free while we're in beta"}
         sub={offer.checkout ? "Every plan counts finished videos. Failed edits never count, and you can cancel in one click." : undefined}
       />

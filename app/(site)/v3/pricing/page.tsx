@@ -28,7 +28,7 @@ export default function PricingV3() {
       <div className="px-5 pt-12 sm:pt-16">
         <SectionHead
           as="h1"
-          eyebrow="Pricing"
+          eyebrow="⭐ Pricing"
           title={offer.checkout ? "Count videos, not credits" : "Free while we're in beta"}
           sub={offer.checkout ? "Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click." : undefined}
         />

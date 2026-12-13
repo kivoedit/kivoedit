@@ -54,7 +54,7 @@ export default function TemplatesV3() {
       <div className="px-5 pt-12 sm:pt-16">
         <SectionHead
           as="h1"
-          eyebrow="Styles"
+          eyebrow="🎨 Styles"
           title="Every style, ready for your clips"
           sub="Each one sets the cut, the captions, the graphics, the colour and the music. Every video here is a real KivoEdit edit of free stock footage. Change anything after by chatting with Kivo."
         />
@@ -119,7 +119,7 @@ export default function TemplatesV3() {
       {/* Below the fold: drawn (and its caption fonts fetched) only when it scrolls near. */}
       <section id="captions" aria-labelledby="captions-h" className="scroll-mt-24 px-5 py-16 [contain-intrinsic-size:auto_1100px] [content-visibility:auto] sm:py-24">
         <div className="mx-auto max-w-[1180px]">
-          <SectionHead id="captions-h" eyebrow="Captions" title={`${CAPTION_STYLE_IDS.length} caption styles`} sub="Word by word, the spoken word lit up, in the language you choose. Each sample uses the same font file as the export." />
+          <SectionHead id="captions-h" eyebrow="💬 Captions" title={`${CAPTION_STYLE_IDS.length} caption styles`} sub="Word by word, the spoken word lit up, in the language you choose. Each sample uses the same font file as the export." />
           <ul className="mt-10 grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
             {CAPTION_STYLE_IDS.map((id, i) => (
               <li key={id} className="overflow-hidden rounded-[22px] bg-white shadow-[inset_0_0_0_1px_var(--color-edge)] sm:rounded-[26px]">

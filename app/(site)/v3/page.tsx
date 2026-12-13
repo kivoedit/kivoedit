@@ -31,7 +31,7 @@ export default function HomeV3() {
       <StyleCrew className="pb-20 sm:pb-28" />
       <HowItWorks />
       <section aria-labelledby="watch-h" className="px-5 py-20 sm:py-28">
-        <SectionHead id="watch-h" eyebrow="Live status" title="Watch Kivo edit" sub="Every step shows up as it happens, with what Kivo found and how far along it is. Leave the page and it keeps going." />
+        <SectionHead id="watch-h" eyebrow="🎬 Live status" title="Watch Kivo edit" sub="Every step shows up as it happens, with what Kivo found and how far along it is. Leave the page and it keeps going." />
         <div className="mt-12">
           <WatchItEdit />
         </div>

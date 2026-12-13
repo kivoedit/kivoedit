@@ -13,7 +13,7 @@ near-black, `volt-soft` and `hot-soft` the neutral fill); the table lists the on
 
 | Token | Value | Use |
 |---|---|---|
-| `volt` (`volt-bright`, `spark`, `blue-2`) | `#0075FD` | Primary: the glossy buttons, links, focus and selected states (white text on it) |
+| `volt` (`volt-bright`, `spark`, `blue-2`) | `#3461D1` | Primary, Kivo's knit blue: the glossy buttons, links, focus and selected states (white text on it) |
 | `volt-deep` (`blue-3`) | `#005ED0` | Darker blue |
 | `hot` (`pink-2`) | `#FF1461` | The promo bar only |
 | `hot-dark` | `#D7004F` | Darker pink |
@@ -23,7 +23,7 @@ near-black, `volt-soft` and `hot-soft` the neutral fill); the table lists the on
 | `night-4`, `night-5` | `#EEF1F5`, `#E6E9EE` | Hover and selected fills, progress tracks |
 | `volt-soft`, `hot-soft`, `lime-soft` | `#F1F3F6` | Soft neutral fills (no tint anywhere) |
 | `edge` (`line`), `edge-2` (`line-2`) | `#E9ECF1`, `#D5D9DF` | Soft border; border |
-| `snow`, `ink`, `deep` | `#0C0C0C` | Main text, dark fills (the hero pill, promo tags) |
+| `snow`, `ink`, `deep` | `#151A3A` | Navy, Kivo's cap: main text, dark fills (the nav pill, the promo bar) |
 | `fog` (`ink-2`) | `#3F434B` | Body copy |
 | `faint` (`muted`) | `#6B6F76` | Meta text |
 | `danger` | `#EF4444` | Errors |
@@ -66,10 +66,18 @@ it made old GPUs filter every playing video behind a chip on every frame.)
 
 ## Mascots
 
-Kivo and four friends, one for each part of an edit: Snip (cuts), Cap (captions), Beat (sound) and Hue (looks).
-They're drawn in code (`components/brand/kivo-art.ts`): one SVG each, a few KB, and the KivoEdit blue `#0075fd` for
-Kivo. Three concepts share every pose: gummy (a jelly bean with a spark), clap (a film slate) and bot (a floating
-robot). `KIVO_KIND` in `Kivo.tsx` is the one drawn by default.
+Kivo is the founder's knitted character (`assets/brand/kivo-source.png`): a cobalt-blue plush in a navy cap with a
+smiling gold star and a red-and-white striped brim, with gold stars stitched on. It is the logo, the favicon and the
+app icons, and the site's colours come from it: navy `#151A3A` (the cap), knit blue `#3461D1` (the yarn), gold
+`#F5B400` (the stars) and the brim's candy stripe (`.candy`, `.candy-edge`; `.stitched-stars` behind the hero).
+
+Four friends do the parts of an edit: Snip (cuts ✂️), Cap (captions 💬), Beat (sound 🎧) and Hue (looks 🎨). Each
+designed style has its own friend too: Bold 📣 (Headline), Gloss 💎 (Chrome), Goldie ✨ (Gilded), Zap ⚡ (Pulse),
+Prism 🔮 (Glass), Ruby 🌹 (Velvet), Doodle ✏️ (Notebook), Rad 📼 (Poster) and Atlas 🗺️ (Archive). Every friend is Kivo
+knitted in its own yarn: `npm run mascots` (`scripts/build-mascots.ts`) recolours the yarn in the source picture,
+keeping the knit texture, the cap and the eyes, and writes `public/brand/crew/<id>.webp` (360 px) and `<id>-sm.webp`
+(140 px), about 35 and 8 KB, plus the logo head and the icons. The yarn colours and emojis are in
+`components/brand/crew.ts`; the card colours in `kivo-art.ts` and `buddy-art.ts`.
 
 - **Moods** (`mood`): idle, wave, listen, think, snip, paint, render, cheer, oops, sleep. An edit's status picks the
   mood (listening while transcribing, rendering while rendering, cheer when done, oops on errors).
@@ -77,10 +85,12 @@ robot). `KIVO_KIND` in `Kivo.tsx` is the one drawn by default.
   then follows the composer (`onStageChange`): it listens while files are dragged over, cheers for a moment when
   footage lands, works while it sends and frowns at a problem. The bubble's second line says what to do next, or how
   many of your edits are running, with a link to them.
-- **Reactions** (`components/brand/kivo-rig.ts`, one driver for the whole page): a blink every second or two, eyes
-  that follow a mouse pointer, a hop and sparkles when tapped, and a nap after 30 s without input (idle only; `nap`).
-- **Cost:** only transform and opacity animate. Mascots off screen pause, the lite tier keeps just the blink and the
-  faces, and reduced motion holds them still.
+- **Reactions** (`Kivo.tsx`, CSS in `app/globals.css`): a slow breath, a hop with a squash when tapped, a bounce
+  while cheering, a shake on an error, a tilt while thinking, and a nap after 30 s without input (idle only; `nap`).
+  A mood pops its emoji up in a white bubble beside the character (👋 🤔 🎉 💤…); with `prop`, an idle friend shows its
+  own emoji instead, so a row of style cards reads at a glance. The bubble hides on marks 64 px wide or less.
+- **Cost:** pictures load lazily (`eager` for the hero's), only transform and opacity animate, mascots off screen
+  pause, and the lite tier and reduced motion hold them still.
 - Give `label` when a mascot means something on its own (the 404 page); otherwise it's hidden from screen readers.
 
 ## Old devices

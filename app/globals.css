@@ -21,32 +21,34 @@
 /*
  * KivoEdit design system (docs/DESIGN.md).
  *
- * Colour: white page and cards, the light #F7F9FC panel, ink #0C0C0C text with #3F434B / #6B6F76 greys and
- *   #E9ECF1 / #D5D9DF lines. Primary blue #0075FD appears on buttons (and links / focus) only, with a glossy finish.
- *   Promo pink #FF1461 is the promo bar only. No tints, glows or gradients.
+ * Colour, from Kivo (the founder's knitted character, assets/brand/kivo-source.png): white page and cards, the light
+ *   #F7F9FC panel, navy ink #151A3A (Kivo's cap) for text and dark surfaces with #3E4463 / #686E8C greys and
+ *   #E9ECF1 / #D5D9DF lines. Knit blue #3461D1 (Kivo's yarn) is the one accent, on buttons, links and focus. Gold
+ *   #F5B400 is for stars, and the cap's red-and-white brim stripe (.candy) trims the promo bar. Promo pink #FF1461 stays
+ *   for promo tags only.
  * Layout: a floating header bar, hero, review rows, step cards with live mock UI, trial card, FAQ card and a footer
  *   with a giant brand word, in Inter.
  * Token names are historical: volt = primary, snow = main text, fog = body copy, faint = meta, night-* = surfaces.
  */
 @theme {
-  --color-volt: #0075fd;
-  --color-volt-bright: #0075fd;
-  --color-volt-deep: #005ed0;
-  --color-volt-ink: #0c0c0c;
+  --color-volt: #3461d1;
+  --color-volt-bright: #3461d1;
+  --color-volt-deep: #2849a8;
+  --color-volt-ink: #151a3a;
   /* Review stars are yellow (the founder's call, 2026-11-21): every filled star uses text-star. */
   --color-star: #f5b400;
   /* Soft fills are neutral now (no blue or pink tint anywhere). */
   --color-volt-soft: #f1f3f6;
-  --color-spark: #0075fd;
+  --color-spark: #3461d1;
   --color-hot: #ff1461;
   --color-hot-dark: #d7004f;
   --color-hot-soft: #f1f3f6;
-  --color-lime: #0c0c0c;
+  --color-lime: #151a3a;
   --color-lime-soft: #f1f3f6;
-  --color-accent: #0c0c0c;
-  --color-success: #0c0c0c;
-  --color-blue-2: #0075fd;
-  --color-blue-3: #005ed0;
+  --color-accent: #151a3a;
+  --color-success: #151a3a;
+  --color-blue-2: #3461d1;
+  --color-blue-3: #2849a8;
   --color-pink-2: #ff1461;
 
   --color-canvas: #ffffff;
@@ -58,30 +60,30 @@
   --color-night-5: #e6e9ee;
   --color-edge: #e9ecf1;
   --color-edge-2: #d5d9df;
-  --color-deep: #0c0c0c;
+  --color-deep: #151a3a;
 
-  --color-snow: #0c0c0c;
-  --color-fog: #3f434b;
-  --color-faint: #6b6f76;
+  --color-snow: #151a3a;
+  --color-fog: #3e4463;
+  --color-faint: #686e8c;
 
-  --color-ink: #0c0c0c;
-  --color-ink-2: #3f434b;
+  --color-ink: #151a3a;
+  --color-ink-2: #3e4463;
   --color-paper: #ffffff;
   --color-card: #ffffff;
-  --color-muted: #6b6f76;
+  --color-muted: #686e8c;
   --color-line: #e9ecf1;
   --color-line-2: #d5d9df;
   --color-danger: #ef4444;
   /* shadcn names, mapped onto the palette above, for any shadcn-style component added to components/ui. */
-  --color-primary: #0075fd;
+  --color-primary: #3461d1;
   --color-primary-foreground: #ffffff;
   --color-secondary: #f1f3f6;
-  --color-secondary-foreground: #0c0c0c;
+  --color-secondary-foreground: #151a3a;
   --color-background: #ffffff;
-  --color-foreground: #0c0c0c;
-  --color-accent-foreground: #0c0c0c;
+  --color-foreground: #151a3a;
+  --color-accent-foreground: #151a3a;
   --color-input: #d5d9df;
-  --color-ring: #0c0c0c;
+  --color-ring: #151a3a;
   --color-destructive: #ef4444;
 
   --font-sans: var(--ff-sans), "Inter", "Segoe UI", system-ui, sans-serif;
@@ -132,7 +134,7 @@
     text-rendering: optimizeLegibility;
     font-feature-settings: "cv11", "ss01";
   }
-  ::selection { background: #dfe3e8; color: #0c0c0c; }
+  ::selection { background: #d6e0fa; color: #151a3a; }
   :focus-visible { outline: 2px solid var(--color-snow); outline-offset: 2px; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]), summary, label[for], select { cursor: pointer; }
   a, button, summary, [role="button"], [role="slider"] { touch-action: manipulation; }
@@ -240,7 +242,7 @@ html[data-motion="paused"] .illus * { animation: none !important; }
     background-image: linear-gradient(rgb(255 255 255 / 0.15), rgb(255 255 255 / 0) 40%, rgb(255 255 255 / 0) 60%, rgb(255 255 255 / 0.12));
     box-shadow: inset 0 0 0 1px var(--color-volt), inset 0 -1px 8px 2px rgb(235 244 255 / 0.3), 0 1px 2px rgb(12 12 12 / 0.12);
   }
-  .btn-primary:hover, .btn-glow:hover { background-color: #0a7cff; }
+  .btn-primary:hover, .btn-glow:hover { background-color: #4270df; }
   .btn-white { background: #fff; color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-edge-2), 0 1px 2px rgb(12 12 12 / 0.05); }
   .btn-white:hover { background: var(--color-surface); box-shadow: inset 0 0 0 1px rgb(12 12 12 / 0.25), 0 1px 2px rgb(12 12 12 / 0.05); }
 
@@ -362,120 +364,54 @@ html[data-motion="paused"] .illus * { animation: none !important; }
 }
 
 /*
- * ---------- Mascots: Kivo and the crew (components/brand) ----------
- * Only transform and opacity animate. The lite tier (html[data-tier="lite"], set before the first paint in
- * app/layout.tsx) keeps the blink and the mood faces; reduced motion holds still; .off pauses mascots off screen.
+ * ---------- Mascots: Kivo and the knitted crew (components/brand) ----------
+ * Each character is a knitted plush picture (public/brand/crew, scripts/build-mascots.ts). Only transform and opacity
+ * animate: a slow breath, a hop when tapped, a bounce while cheering, a shake on an error, a tilt while thinking, and
+ * the mood's emoji popping up beside them. The lite tier (html[data-tier="lite"], set before the first paint in
+ * app/layout.tsx) and reduced motion hold still; .off pauses mascots off screen.
  */
 @layer components {
-  .kivo { display: inline-block; width: 120px; aspect-ratio: 200 / 220; flex: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
-  .kivo svg { display: block; width: 100%; height: 100%; overflow: visible; }
-  .kivo :is(.rig, .breath, .arm, .hinge, .x, .shadow, .ant, .blade) { transform-box: view-box; }
-  .kivo .rig { transform-origin: 100px 206px; transition: transform 0.28s cubic-bezier(0.3, 0.7, 0.4, 1.4); }
-  .kivo .breath { transform-origin: 100px 206px; }
-  .kivo .eye { transform-box: fill-box; transform-origin: center; transition: transform 0.08s ease-out, opacity 0.12s; }
-  .kivo.blink .eye { transform: scaleY(0.08); }
-  .kivo .pupil { transition: transform 0.14s ease-out; }
-  .kivo .shadow { fill: rgb(12 12 12 / 0.1); transform-origin: 100px 207px; }
-  .kivo :is(.eye-alt, .mo, .x) { opacity: 0; transition: opacity 0.14s; }
-  .kivo .arm { transition: transform 0.32s cubic-bezier(0.3, 0.7, 0.4, 1.3); }
-  .kivo[data-kind="gummy"] .arm-l { transform-origin: 50px 128px; }
-  .kivo[data-kind="gummy"] .arm-r { transform-origin: 150px 128px; }
-  .kivo[data-kind="clap"] .arm-l { transform-origin: 46px 140px; }
-  .kivo[data-kind="clap"] .arm-r { transform-origin: 154px 140px; }
-  .kivo[data-kind="bot"] .arm-l { transform-origin: 40px 150px; }
-  .kivo[data-kind="bot"] .arm-r { transform-origin: 160px 150px; }
-  /* The knitted style crew (buddy-art.ts): bodies differ, so each arm turns about its own shoulder. */
-  .kivo[data-kind="knit"] .arm { transform-box: fill-box; }
-  .kivo[data-kind="knit"] .arm-l { transform-origin: 75% 12%; }
-  .kivo[data-kind="knit"] .arm-r { transform-origin: 25% 12%; }
-  .kivo .hinge { transform-origin: 46px 68px; transform: rotate(-16deg); transition: transform 0.12s cubic-bezier(0.5, 0, 0.6, 1.6); }
-  .kivo.hop .hinge { transform: rotate(0deg); }
-  .kivo .ant { transform-origin: 100px 22px; }
-  .kivo .ant-glow { opacity: 0; transition: opacity 0.2s; }
-  .kivo .blade { transform-origin: 172px 128px; }
+  .kivo { position: relative; display: inline-block; width: 120px; flex: none; container-type: inline-size; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  .kivo > img { display: block; width: 100%; height: auto; aspect-ratio: 360 / 403; transform-origin: 50% 96%; -webkit-user-drag: none; filter: drop-shadow(0 0.35rem 0.5rem rgb(16 24 64 / 0.16)); transition: rotate 0.3s cubic-bezier(0.3, 0.7, 0.4, 1.4), scale 0.3s cubic-bezier(0.3, 0.7, 0.4, 1.4); }
+  .kivo[data-tap] { cursor: pointer; }
+  /* The mood's emoji, in a white bubble at the top corner, sized to the mascot (hidden on tiny marks). */
+  .kivo-mood { position: absolute; top: -4%; right: -10%; display: grid; place-items: center; width: 36cqw; min-width: 22px; aspect-ratio: 1; border-radius: 999px; background: #fff; box-shadow: 0 2px 8px rgb(16 24 64 / 0.16), 0 0 0 1px rgb(16 24 64 / 0.05); font-size: max(12px, 19cqw); line-height: 1; pointer-events: none; animation: kivo-pop 0.42s cubic-bezier(0.3, 0.7, 0.4, 1.5) both; }
+  @container (max-width: 64px) { .kivo-mood { display: none; } }
+  html:not([data-tier="lite"]) .kivo .kivo-mood { animation: kivo-pop 0.42s cubic-bezier(0.3, 0.7, 0.4, 1.5) both, kivo-bob 2.4s ease-in-out 0.42s infinite; }
 
-  /* Faces. A napping idle mascot looks asleep. */
-  .kivo:is([data-mood="idle"]:not([data-asleep]), [data-mood="wave"], [data-mood="render"], [data-mood="paint"]) .mo-smile { opacity: 1; }
-  .kivo:is([data-mood="cheer"], [data-mood="snip"]) .mo-open, .kivo[data-mood="cheer"] .mo-tongue { opacity: 1; }
-  .kivo:is([data-mood="listen"], [data-mood="sleep"], [data-mood="idle"][data-asleep]) .mo-o { opacity: 1; }
-  .kivo[data-mood="think"] .mo-flat { opacity: 1; }
-  .kivo[data-mood="oops"] .mo-wavy { opacity: 1; }
-  .kivo:is([data-mood="cheer"], [data-mood="sleep"], [data-mood="oops"], [data-mood="idle"][data-asleep]) .eye { opacity: 0; }
-  .kivo[data-mood="cheer"] .eye-happy, .kivo:is([data-mood="sleep"], [data-mood="idle"][data-asleep]) .eye-sleep, .kivo[data-mood="oops"] .eye-x { opacity: 1; }
-  .kivo[data-mood="think"] .pupil { transform: translate(-3px, -4px) !important; }
-  .kivo:is([data-mood="paint"], [data-mood="snip"]) .pupil { transform: translate(4px, 1px) !important; }
   @media (hover: hover) {
-    .kivo[data-mood="idle"]:not([data-asleep]):hover .mo-smile { opacity: 0; }
-    .kivo[data-mood="idle"]:not([data-asleep]):hover .mo-open { opacity: 1; }
-    html:not([data-tier="lite"]) .kivo:hover .rig { transform: scale(1.05, 0.95); }
+    html:not([data-tier="lite"]) .kivo[data-tap]:hover > img { rotate: -4deg; scale: 1.04; }
   }
+  .kivo[data-mood="think"] > img { rotate: -5deg; }
+  .kivo[data-mood="listen"] > img { rotate: 4deg; }
 
-  /* Bodies and extras. */
-  .kivo[data-mood="listen"] .rig { transform: rotate(-7deg); }
-  .kivo[data-mood="cheer"] .arm-l { transform: rotate(72deg); }
-  .kivo[data-mood="cheer"] .arm-r { transform: rotate(-72deg); }
-  .kivo[data-mood="wave"] .arm-r { animation: kivo-wave 1.1s ease-in-out infinite; }
-  .kivo:is([data-mood="snip"], [data-mood="paint"]) .arm-r { transform: rotate(-38deg); }
-  .kivo[data-mood="oops"] .rig { animation: kivo-shake 0.5s ease-in-out 1; }
-  .kivo[data-mood="listen"] .x-notes, .kivo[data-mood="think"] .x-dots, .kivo[data-mood="oops"] .x-sweat,
-  .kivo:is([data-mood="sleep"], [data-mood="idle"][data-asleep]) .x-zzz, .kivo[data-mood="render"] .x-ring,
-  .kivo[data-mood="snip"] .x-scissors, .kivo[data-mood="paint"] .x-brush, .kivo[data-mood="cheer"] .x-spark, .kivo.burst .x-spark { opacity: 1; }
-  .kivo .x-notes :is(path, circle) { animation: kivo-rise 1.8s ease-out infinite; }
-  .kivo .x-notes .n2 :is(path, circle) { animation-delay: 0.9s; }
-  .kivo .x-dots circle { animation: kivo-pulse 1.2s ease-in-out infinite; }
-  .kivo .x-dots circle:nth-child(2) { animation-delay: 0.2s; }
-  .kivo .x-dots circle:nth-child(3) { animation-delay: 0.4s; }
-  .kivo .x-zzz text { transform-box: fill-box; animation: kivo-rise 2.4s ease-out infinite; }
-  .kivo .x-zzz text:nth-child(2) { animation-delay: 0.8s; }
-  .kivo .x-zzz text:nth-child(3) { animation-delay: 1.6s; }
-  .kivo .x-ring { transform-origin: 100px 122px; }
-  .kivo[data-mood="render"] .x-ring { animation: kivo-spin 2.4s linear infinite; }
-  .kivo[data-mood="snip"] .blade-a { animation: kivo-snip-a 0.5s ease-in-out infinite; }
-  .kivo[data-mood="snip"] .blade-b { animation: kivo-snip-b 0.5s ease-in-out infinite; }
-  .kivo .x-brush { transform-origin: 160px 150px; }
-  .kivo[data-mood="paint"] .x-brush { animation: kivo-dab 0.9s ease-in-out infinite; }
-  .kivo .x-spark path { transform-box: fill-box; transform-origin: center; }
-  .kivo:is([data-mood="cheer"], .burst) .x-spark path { animation: kivo-twinkle 0.7s ease-out infinite; }
-  .kivo.burst:not([data-mood="cheer"]) .x-spark path { animation-iteration-count: 1; }
-  .kivo:is(.hop, [data-mood="think"], [data-mood="render"]) .ant-glow { opacity: 1; }
-
+  html:not([data-tier="lite"]) .kivo:not([data-still]) > img { animation: kivo-breathe 3.6s ease-in-out infinite; }
+  html:not([data-tier="lite"]) .kivo:is([data-mood="sleep"]) > img { animation: kivo-breathe 5.2s ease-in-out infinite; }
+  .kivo[data-mood="cheer"] > img { animation: kivo-bounce 0.7s cubic-bezier(0.3, 0.6, 0.4, 1) infinite !important; }
+  .kivo:is([data-mood="wave"], [data-mood="snip"], [data-mood="paint"]) > img { animation: kivo-wiggle 1.1s ease-in-out infinite !important; }
+  .kivo[data-mood="render"] > img { animation: kivo-float 1.6s ease-in-out infinite !important; }
+  .kivo[data-mood="oops"] > img { animation: kivo-shake 0.5s ease-in-out 1 !important; }
   /* A tap: a hop with a squash on landing. */
-  .kivo.hop .rig { animation: kivo-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1); }
-  .kivo.hop .shadow { animation: kivo-shadow-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1); }
+  .kivo.hop > img { animation: kivo-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1) !important; }
 
-  /* A slow breath (the robot floats), and a bounce while cheering. */
-  html:not([data-tier="lite"]) .kivo:is([data-kind="gummy"], [data-kind="clap"], [data-kind="knit"]) .breath { animation: kivo-breathe 3.6s ease-in-out infinite; }
-  html:not([data-tier="lite"]) .kivo[data-kind="bot"] .breath { animation: kivo-float 3s ease-in-out infinite; }
-  html:not([data-tier="lite"]) .kivo[data-kind="bot"] .shadow { animation: kivo-float-shadow 3s ease-in-out infinite; }
-  .kivo[data-mood="cheer"] .breath { animation: kivo-bounce 0.7s cubic-bezier(0.3, 0.6, 0.4, 1) infinite !important; }
-  .kivo[data-still]:not([data-mood="cheer"]) .breath { animation: none !important; }
   .kivo.off, .kivo.off * { animation-play-state: paused !important; }
-
-  /* Lite tier: blink and faces only. */
-  html[data-tier="lite"] .kivo :is(.breath, .shadow, .rig, .arm, .x, .x *) { animation: none !important; }
+  html[data-tier="lite"] .kivo > img { animation: none !important; transition: none; }
   @media (prefers-reduced-motion: reduce) {
-    .kivo *, .kivo .rig { animation: none !important; transition: none !important; }
+    .kivo > img, .kivo .kivo-mood { animation: none !important; transition: none !important; }
   }
 }
-@keyframes kivo-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.012, 0.988); } }
-@keyframes kivo-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
-@keyframes kivo-float-shadow { 0%, 100% { transform: scale(1); } 50% { transform: scale(0.86); } }
-@keyframes kivo-hop { 0% { transform: scale(1.1, 0.88); } 32% { transform: translateY(-38px) scale(0.93, 1.08); } 56% { transform: translateY(-42px) scale(1, 1); } 82% { transform: translateY(0) scale(1.12, 0.87); } 100% { transform: none; } }
-@keyframes kivo-shadow-hop { 0%, 100% { transform: scale(1); } 45% { transform: scale(0.6); opacity: 0.5; } }
-@keyframes kivo-bounce { 0%, 100% { transform: translateY(0) scale(1.04, 0.96); } 45% { transform: translateY(-16px) scale(0.97, 1.03); } }
-@keyframes kivo-wave { 0%, 100% { transform: rotate(-30deg); } 50% { transform: rotate(-78deg); } }
-@keyframes kivo-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-6px) rotate(-3deg); } 45% { transform: translateX(5px) rotate(2deg); } 70% { transform: translateX(-3px); } }
-@keyframes kivo-rise { 0% { transform: translateY(8px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(-22px); opacity: 0; } }
-@keyframes kivo-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
-@keyframes kivo-spin { to { transform: rotate(360deg); } }
-@keyframes kivo-snip-a { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-16deg); } }
-@keyframes kivo-snip-b { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(16deg); } }
-@keyframes kivo-dab { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-14deg); } }
-@keyframes kivo-twinkle { 0% { transform: scale(0) rotate(0deg); opacity: 0; } 40% { transform: scale(1.15) rotate(25deg); opacity: 1; } 100% { transform: scale(0.4) rotate(60deg); opacity: 0; } }
+@keyframes kivo-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.014, 0.986); } }
+@keyframes kivo-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5%); } }
+@keyframes kivo-hop { 0% { transform: scale(1.08, 0.9); } 32% { transform: translateY(-20%) scale(0.95, 1.06); } 56% { transform: translateY(-2%) scale(1, 1); } 72% { transform: scale(1.06, 0.93); } 100% { transform: none; } }
+@keyframes kivo-bounce { 0%, 100% { transform: translateY(0) scale(1.03, 0.97); } 45% { transform: translateY(-9%) scale(0.98, 1.03); } }
+@keyframes kivo-wiggle { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-5deg); } 75% { transform: rotate(5deg); } }
+@keyframes kivo-shake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-5%) rotate(-3deg); } 45% { transform: translateX(4%) rotate(2deg); } 70% { transform: translateX(-2%); } }
+@keyframes kivo-pop { from { transform: scale(0.3) translateY(30%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes kivo-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -12%; } }
 
 /*
  * ---------- The new site (components/site; docs/DESIGN.md, "The new look") ----------
- * Light canvas, black ink, KivoEdit blue as the one accent, Gabarito headlines, black and white pills.
+ * Light canvas, navy ink, knit blue as the one accent, Gabarito headlines, navy and white pills, gold stars.
  */
 @layer components {
   .pill {
@@ -489,11 +425,11 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .pill-md { height: 46px; padding-inline: 20px; font-size: 15px; }
   .pill-lg { height: 54px; padding-inline: 26px; font-size: 16.5px; }
   .pill-ink { background: var(--color-ink); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 8px 18px -10px rgb(12 12 12 / 0.55); }
-  .pill-ink:hover { background: #262626; }
+  .pill-ink:hover { background: #242b58; }
   .pill-white { background: #fff; color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-edge-2), 0 1px 2px rgb(12 12 12 / 0.05); }
   .pill-white:hover { background: var(--color-surface); }
-  .pill-blue { background: var(--color-volt); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 8px 18px -10px rgb(0 117 253 / 0.7); }
-  .pill-blue:hover { background: #0a7cff; }
+  .pill-blue { background: var(--color-volt); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22), 0 8px 18px -10px rgb(52 97 209 / 0.7); }
+  .pill-blue:hover { background: #4270df; }
   .pill-ghost { color: var(--color-ink); }
   .pill-ghost:hover { background: var(--color-surface); }
   /* On the black nav. */
@@ -501,8 +437,22 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .pill-smoke:hover { background: rgb(255 255 255 / 0.18); }
   .tag { display: inline-flex; align-items: center; gap: 0.3rem; height: 22px; padding-inline: 8px; border-radius: 9999px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; }
   .tag-blue { background: var(--color-volt); color: #fff; }
+  /* Kivo's cap brim: a red-and-white rope stripe, as a thin trim under the promo bar and on a few badges. */
+  /* The logo tile: Kivo's face, peeking up from the bottom of a white rounded square. */
+  .logo-mark { display: inline-block; flex: none; overflow: hidden; border-radius: 30%; background: #fff; box-shadow: inset 0 0 0 1px rgb(21 26 58 / 0.08); }
+  .logo-mark > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+  .candy { background-image: repeating-linear-gradient(-45deg, #e23b3f 0 5px, #ffffff 5px 10px); }
+  .candy-edge { position: relative; }
+  .candy-edge::after { content: ""; position: absolute; inset: auto 0 0 0; height: 4px; background-image: repeating-linear-gradient(-45deg, #e23b3f 0 5px, #ffffff 5px 10px); }
+  /* Gold stars stitched on like the ones on Kivo's yarn: a few, small, behind the content. */
+  .stitched-stars { position: absolute; inset: 0; pointer-events: none; background-repeat: no-repeat; background-image:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.6l2.7 5.9 6.4.7-4.8 4.3 1.4 6.3L12 16.6 6.3 19.8l1.4-6.3L2.9 9.2l6.4-.7z' fill='%23f5b400' stroke='%23d99a00' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.6l2.7 5.9 6.4.7-4.8 4.3 1.4 6.3L12 16.6 6.3 19.8l1.4-6.3L2.9 9.2l6.4-.7z' fill='%23f5b400' stroke='%23d99a00' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.6l2.7 5.9 6.4.7-4.8 4.3 1.4 6.3L12 16.6 6.3 19.8l1.4-6.3L2.9 9.2l6.4-.7z' fill='%23f5b400' stroke='%23d99a00' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E"),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2.6l2.7 5.9 6.4.7-4.8 4.3 1.4 6.3L12 16.6 6.3 19.8l1.4-6.3L2.9 9.2l6.4-.7z' fill='%23f5b400' stroke='%23d99a00' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-size: 18px, 12px, 15px, 10px; background-position: 8% 18%, 92% 12%, 86% 64%, 12% 78%; opacity: 0.9; }
   .tag-ink { background: var(--color-ink); color: #fff; }
-  .tag-soft { background: #eaf3ff; color: #0057c2; }
+  .tag-soft { background: #e6edfc; color: #2849a8; }
 
   /* Signed-in hint (app/layout.tsx sets html[data-in] from the kivo_in cookie before the first paint). */
   /* The new site: Gabarito headings. Set here, not in @theme, because --ff-display only exists inside (site)'s shell. */

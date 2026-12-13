@@ -277,12 +277,12 @@
     "scene": null,
     "src": "/showcase/look-headline.mp4",
     "poster": "/showcase/look-headline.jpg",
-    "shots": 3,
+    "shots": 1,
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Katrin Bolovtsova",
+        "page": "https://www.pexels.com/video/5978956/"
       }
     ]
   },
@@ -292,12 +292,12 @@
     "scene": null,
     "src": "/showcase/look-chrome.mp4",
     "poster": "/showcase/look-chrome.jpg",
-    "shots": 3,
+    "shots": 2,
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Tima Miroshnichenko",
+        "page": "https://www.pexels.com/video/5319426/"
       }
     ]
   },
@@ -326,8 +326,8 @@
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Kaboompics.com",
+        "page": "https://www.pexels.com/video/7314350/"
       }
     ]
   },
@@ -341,8 +341,8 @@
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Greta Hoffman",
+        "page": "https://www.pexels.com/video/9474154/"
       }
     ]
   },
@@ -352,12 +352,12 @@
     "scene": null,
     "src": "/showcase/look-velvet.mp4",
     "poster": "/showcase/look-velvet.jpg",
-    "shots": 3,
+    "shots": 1,
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Bubble Media",
+        "page": "https://www.pexels.com/video/28719638/"
       }
     ]
   },
@@ -367,12 +367,20 @@
     "scene": null,
     "src": "/showcase/look-notebook.mp4",
     "poster": "/showcase/look-notebook.jpg",
-    "shots": 3,
+    "shots": 1,
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Kuiyibo Campos",
+        "page": "https://www.pexels.com/video/18105251/"
+      },
+      {
+        "author": "RDNE Stock project",
+        "page": "https://www.pexels.com/video/10432090/"
+      },
+      {
+        "author": "Klaus Nielsen",
+        "page": "https://www.pexels.com/video/6288854/"
       }
     ]
   },
@@ -382,12 +390,12 @@
     "scene": null,
     "src": "/showcase/look-poster.mp4",
     "poster": "/showcase/look-poster.jpg",
-    "shots": 3,
+    "shots": 2,
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Roman Odintsov",
+        "page": "https://www.pexels.com/video/11760025/"
       }
     ]
   },

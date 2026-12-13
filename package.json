@@ -24,6 +24,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
     "smoke:mcp": "tsx scripts/smoke-mcp.ts",
+    "mascots": "tsx scripts/build-mascots.ts",
     "showcase": "tsx scripts/build-showcase.ts",
     "check": "tsx scripts/check.ts",
     "skills:check": "tsx scripts/skills-check.ts",

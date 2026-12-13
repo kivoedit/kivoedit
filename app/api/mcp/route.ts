@@ -14,6 +14,7 @@ import { addLinks, addUploads, completeUploads, createProject, FileSpec, Setting
 import { editTranscript, FRAMES_MAX, GRAPHICS_CATALOG, lookCatalog, sourceTranscript, templateCatalog, versionFrames } from "@/lib/agent-tools";
 import { HttpError } from "@/lib/api";
 import { userFromApiKey } from "@/lib/apikeys";
+import { appOrigin, resourceMetadataUrl } from "@/lib/oauth";
 import { clientIp, rateLimit } from "@/lib/ratelimit";
 import { PRO_STYLES } from "@/lib/styles";
 import { editableTimeline, projectDetail } from "@/lib/projects";
@@ -23,7 +24,8 @@ import { applyOps, describeTimeline, shotSpans, TIMELINE_OPS, TimelineOpsSchema 
 
 /**
  * KivoEdit MCP server (Model Context Protocol, Streamable HTTP, stateless JSON responses).
- * Lets Claude, Cursor, ChatGPT or any MCP client create and edit KivoEdit videos with a personal API key:
+ * Lets Claude, Cursor, ChatGPT or any MCP client create and edit KivoEdit videos. Apps that sign in (OAuth, lib/oauth.ts)
+ * find the sign-in from the 401 below and get an API key as their token; any app can also use a personal API key:
  *   Authorization: Bearer kv_sk_…   (or ?key=kv_sk_… for clients that can't send headers)
  */
 export const runtime = "nodejs";
@@ -795,9 +797,10 @@ export async function POST(req: Request) {
     return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32029, message } }, { status: 429 });
   }
   if (!user) {
+    // RFC 9728: the header tells an app where KivoEdit's sign-in is, so it can connect with just this URL.
     return Response.json(
-      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized. Create an API key in KivoEdit → Connections and send it as 'Authorization: Bearer kv_sk_…'." } },
-      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="kivoedit"' } },
+      { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unauthorized. Sign in to KivoEdit when your app asks (Connect → Allow), or create an API key in KivoEdit → Connections and send it as 'Authorization: Bearer kv_sk_…'." } },
+      { status: 401, headers: { "WWW-Authenticate": `Bearer realm="kivoedit", resource_metadata="${resourceMetadataUrl(appOrigin(req))}"` } },
     );
   }
   let body: unknown;

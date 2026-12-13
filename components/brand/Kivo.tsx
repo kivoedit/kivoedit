@@ -1,35 +1,34 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, type CSSProperties } from "react";
-import { buddySvg, isBuddy, type BuddyId } from "./buddy-art";
-import { kivoSvg, type KivoCharacter, type KivoKind, type KivoMood } from "./kivo-art";
-import { attachKivo, hop } from "./kivo-rig";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import type { BuddyId } from "./buddy-art";
+import { CREW_EMOJI, crewImage, MOOD_EMOJI } from "./crew";
+import type { KivoCharacter, KivoMood } from "./kivo-art";
 
-/** The concept drawn everywhere unless a page asks for another (the founder's pick from the three). */
-export const KIVO_KIND: KivoKind = "gummy";
-
-const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const NAP_AFTER_MS = 30_000;
+const WAKE_EVENTS = ["pointermove", "pointerdown", "keydown", "scroll", "touchstart"] as const;
 
 /**
- * Kivo, one of the crew, or a style's knitted friend (buddy-art.ts). It blinks, follows a mouse pointer with its eyes,
- * hops when tapped and naps after 30 s without input (components/brand/kivo-rig.ts); `mood` shows what it is doing
- * (an edit's status, an error...). The knitted friends are always drawn in yarn, whatever `kind` says.
+ * Kivo, one of the crew, or a style's friend: the founder's knitted character, each friend in its own yarn
+ * (components/brand/crew.ts). It breathes, hops when tapped, naps after 30 s without input, and shows its `mood` (an
+ * edit's status, an error...) with a little motion and an emoji beside it; with `prop`, an idle character shows its own
+ * emoji instead (Bold's 📣, Doodle's ✏️), so a row of friends reads at a glance. Mascots off screen hold still.
  * Pass `label` when the mascot means something on its own, otherwise it is hidden from screen readers.
  */
 export function Kivo({
   character = "kivo",
-  kind = KIVO_KIND,
   mood = "idle",
   size,
   label,
   nap = true,
   tap = true,
   still = false,
+  eager = false,
+  prop = false,
   className,
   style,
 }: {
   character?: KivoCharacter | BuddyId;
-  kind?: KivoKind;
   mood?: KivoMood;
   /** Width, as a CSS length or px (the height follows). */
   size?: number | string;
@@ -38,34 +37,77 @@ export function Kivo({
   nap?: boolean;
   /** Hop when clicked or tapped. */
   tap?: boolean;
-  /** Hold the body still (no breathing): for a grid of many, where only blinks, eyes and moods move. */
+  /** Hold the body still (no breathing): for a grid of many, where only moods move. */
   still?: boolean;
+  /** Load at once (above the fold); others load as they come near the screen. */
+  eager?: boolean;
+  /** While idle, show the character's own emoji in the bubble (components/brand/crew.ts). */
+  prop?: boolean;
   className?: string;
   style?: CSSProperties;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const id = `kv${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const html = useMemo(() => {
-    const a11y = label ? `role="img" aria-label="${escapeAttr(label)}"` : `aria-hidden="true"`;
-    const art = isBuddy(character) ? buddySvg(character, id) : kivoSvg(kind, character, id);
-    return `<svg viewBox="0 0 200 220" ${a11y} focusable="false">${art}</svg>`;
-  }, [kind, character, id, label]);
+  const [asleep, setAsleep] = useState(false);
 
-  // Re-attached when the drawing changes: the rig keeps references to the pupils.
-  useEffect(() => (ref.current ? attachKivo(ref.current) : undefined), [html]);
+  useEffect(() => {
+    if (!nap || mood !== "idle") {
+      setAsleep(false);
+      return;
+    }
+    let timer = window.setTimeout(() => setAsleep(true), NAP_AFTER_MS);
+    const wake = () => {
+      setAsleep(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setAsleep(true), NAP_AFTER_MS);
+    };
+    for (const e of WAKE_EVENTS) window.addEventListener(e, wake, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      for (const e of WAKE_EVENTS) window.removeEventListener(e, wake);
+    };
+  }, [nap, mood]);
+
+  // Off screen, the animations pause (many mascots on one page cost nothing while out of view).
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(([e]) => el.classList.toggle("off", !e?.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  const shown: KivoMood = asleep ? "sleep" : mood;
+  const emoji = MOOD_EMOJI[shown] ?? (prop ? (CREW_EMOJI[character as keyof typeof CREW_EMOJI] ?? null) : null);
+  const px = typeof size === "number" ? size : null;
+  const img = crewImage(character, px !== null && px <= 70);
 
   return (
     <span
       ref={ref}
       className={className ? `kivo ${className}` : "kivo"}
-      data-kind={isBuddy(character) ? "knit" : kind}
       data-character={character}
-      data-mood={mood}
-      data-nap={nap ? undefined : "off"}
+      data-mood={shown}
       data-still={still ? "" : undefined}
-      style={size === undefined ? style : { ...style, width: typeof size === "number" ? `${size}px` : size }}
-      onClick={tap ? (e) => hop(e.currentTarget) : undefined}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+      data-tap={tap ? "" : undefined}
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      style={size === undefined ? style : { ...style, width: px !== null ? `${px}px` : size }}
+      onClick={
+        tap
+          ? (e) => {
+              const el = e.currentTarget;
+              el.classList.remove("hop");
+              void el.offsetWidth; // restart the animation
+              el.classList.add("hop");
+              window.setTimeout(() => el.classList.remove("hop"), 650);
+            }
+          : undefined
+      }
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element -- a still sprite with its own srcset, many per page */}
+      <img src={img.src} srcSet={img.srcSet} sizes={px !== null ? `${px}px` : "160px"} alt="" width={360} height={403} draggable={false} decoding="async" loading={eager ? "eager" : "lazy"} />
+      {emoji && <span className="kivo-mood">{emoji}</span>}
+    </span>
   );
 }
