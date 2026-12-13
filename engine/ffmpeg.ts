@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { constants, setPriority } from "node:os";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { constants, setPriority, tmpdir } from "node:os";
+import path from "node:path";
 import { abortReason, jobSignal } from "./abort";
 import { config } from "./config";
 
@@ -99,7 +101,37 @@ export interface FfmpegOptions extends RunOptions {
   onProgress?: (p: FfmpegProgress) => void;
 }
 
-export function ffmpeg(args: string[], opts: FfmpegOptions = {}) {
+/**
+ * The longest command line FFmpeg is started with as it is. Windows refuses one over 32,767 characters and Linux an
+ * argument over 128 KiB, and a long edit's filter graph passes either: a 39 s Headline edit drawing 56 giant words
+ * had 30,570 characters of graph (spawn ENAMETOOLONG on Windows). Past this, the graph goes in a file.
+ */
+export const LONGEST_COMMAND = process.platform === "win32" ? 24_000 : 100_000;
+
+/**
+ * The arguments with a long filter graph read from a file in dir instead (-/filter_complex <file>, FFmpeg 7 and later:
+ * the server's Debian has 7.1), and what removes the file; null when the command is short enough as it is.
+ */
+export async function graphFromFile(args: string[], dir = tmpdir()): Promise<{ args: string[]; cleanup: () => Promise<void> } | null> {
+  const at = args.indexOf("-filter_complex");
+  if (at < 0 || at + 1 >= args.length) return null;
+  if (args.reduce((n, a) => n + a.length + 3, 0) <= LONGEST_COMMAND) return null;
+  const folder = await mkdtemp(path.join(dir, "kivo-graph-"));
+  const file = path.join(folder, "filter.txt");
+  await writeFile(file, args[at + 1]!);
+  return { args: [...args.slice(0, at), "-/filter_complex", file, ...args.slice(at + 2)], cleanup: () => rm(folder, { recursive: true, force: true }) };
+}
+
+export async function ffmpeg(args: string[], opts: FfmpegOptions = {}): Promise<{ stdout: string; stderr: string }> {
+  const moved = await graphFromFile(args);
+  try {
+    return await runFfmpeg(moved?.args ?? args, opts);
+  } finally {
+    await moved?.cleanup().catch(() => undefined);
+  }
+}
+
+function runFfmpeg(args: string[], opts: FfmpegOptions) {
   const { onProgress, ...run } = opts;
   if (!onProgress) return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", ...args], { timeoutMs: 20 * 60_000, ...run });
   let rest = "";

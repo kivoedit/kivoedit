@@ -17,12 +17,12 @@ export const ThinkingLevel = { LOW: "low", MEDIUM: "medium" } as const;
 export type ThinkingLevel = (typeof ThinkingLevel)[keyof typeof ThinkingLevel];
 
 /**
- * What a call is for, which picks the Claude model: "plan" a new edit, direct it or make a chat change step by step
- * (CLAUDE_PRO_MODEL on Pro, else CLAUDE_PLANNER_MODEL); "chat", a change the one-shot chat planner makes
- * (CLAUDE_PRO_MODEL on every plan); "quick", translation and other small jobs (CLAUDE_PLANNER_MODEL). Both are Opus 5.5
- * unless set.
+ * What a call is for, which picks the Claude model: "plan" a new edit or direct it (CLAUDE_PRO_MODEL on Pro, else
+ * CLAUDE_PLANNER_MODEL); "edit", a chat change the AI editor makes step by step (CLAUDE_EDITOR_MODEL when set, else as
+ * "plan"); "chat", a change the one-shot chat planner makes (CLAUDE_PRO_MODEL on every plan); "quick", translation and
+ * other small jobs (CLAUDE_PLANNER_MODEL). Opus 5.5 unless set.
  */
-export type AiTask = "plan" | "chat" | "quick";
+export type AiTask = "plan" | "edit" | "chat" | "quick";
 /** The running job's plan, as far as the AI is concerned. */
 export type AiTier = "standard" | "pro";
 
@@ -36,6 +36,7 @@ export function claudeModelFor(task: AiTask, tier: AiTier = tiers.getStore() ?? 
   if (!claudeReady()) return null;
   const planner = usable(config.claudePlannerModel);
   const pro = usable(config.claudeProModel) ?? planner;
+  if (task === "edit") return usable(config.claudeEditorModel) ?? (tier === "pro" ? pro : planner);
   return task === "chat" || (task === "plan" && tier === "pro") ? pro : planner;
 }
 

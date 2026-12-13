@@ -52,7 +52,7 @@ export async function checkClaude(): Promise<CheckResult> {
       detail: env("GROQ_API_KEY") ? "No key — Groq views the clips and plans the edits (the backup AI)." : "No key — edits use KivoEdit's basic rules (no AI viewing, shot picks, hooks or graphics).",
       fix: "Create a key at console.anthropic.com (Settings → API keys) and paste it as ANTHROPIC_API_KEY.",
     };
-  const models = [...new Set([config.claudePlannerModel, config.claudeVisionModel, config.claudeProModel].filter((m) => m && m !== "off"))];
+  const models = [...new Set([config.claudePlannerModel, config.claudeVisionModel, config.claudeProModel, config.claudeEditorModel].filter((m) => m && m !== "off"))];
   if (!models.length) return { ...base, status: "warn", detail: "Key set, but CLAUDE_PLANNER_MODEL, CLAUDE_VISION_MODEL and CLAUDE_PRO_MODEL are all off, so Groq does the AI work." };
   const sdk = await import("@anthropic-ai/sdk");
   const client = new sdk.default({ apiKey: key, authToken: null, maxRetries: 0, timeout: T });

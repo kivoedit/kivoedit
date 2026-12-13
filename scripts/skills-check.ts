@@ -13,7 +13,7 @@ import path from "node:path";
 import { buildAss } from "../engine/captions";
 import { BUNDLED_FONTS, LINE_HEIGHTS } from "../engine/fonts";
 import { config, loadEnv } from "../engine/config";
-import { ffmpeg, graphValue, probe } from "../engine/ffmpeg";
+import { ffmpeg, graphFromFile, graphValue, LONGEST_COMMAND, probe } from "../engine/ffmpeg";
 import { graphicsEvents, sanitizeGraphics } from "../engine/graphics";
 import { beatGrid, chooseMusicStart, loadTracks } from "../engine/music";
 import { estimateCost, runEdit } from "../engine/pipeline";
@@ -1171,7 +1171,7 @@ async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T
 }
 /** The AI settings at their defaults (a developer's .env may change them). */
 const AI_DEFAULTS = Object.fromEntries(
-  ["CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL", "AI_DIRECTOR", "AI_EDITOR", "GROQ_PLANNER_MODEL", "GROQ_FALLBACK_MODEL", "VISION_MODEL", ...["HAIKU", "SONNET", "OPUS", "FABLE"].flatMap((f) => [`CLAUDE_${f}_INPUT_PRICE`, `CLAUDE_${f}_OUTPUT_PRICE`])].map((k) => [k, ""]),
+  ["CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL", "CLAUDE_EDITOR_MODEL", "AI_DIRECTOR", "AI_EDITOR", "GROQ_PLANNER_MODEL", "GROQ_FALLBACK_MODEL", "VISION_MODEL", ...["HAIKU", "SONNET", "OPUS", "FABLE"].flatMap((f) => [`CLAUDE_${f}_INPUT_PRICE`, `CLAUDE_${f}_OUTPUT_PRICE`])].map((k) => [k, ""]),
 );
 /** A value deep in parsed JSON; undefined when the path isn't there. */
 const at = (o: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), o);
@@ -1216,7 +1216,7 @@ await test("ai.claude", () =>
     assert(claudeModelFor("plan") === null && !aiReady() && !visionReady(), "with no AI key nothing should be picked (the rules edit)");
     return withEnv({ ANTHROPIC_API_KEY: "sk-ant-offline-models" }, async () => {
       // Unless set, Opus 5.5 plans, directs and makes chat changes on every plan, and Haiku 5.5 views the clips.
-      const tasks = ["plan", "chat", "quick"] as const;
+      const tasks = ["plan", "edit", "chat", "quick"] as const;
       assert(tasks.every((t) => claudeModelFor(t, "standard") === "claude-opus-5-5" && claudeModelFor(t, "pro") === "claude-opus-5-5") && config.claudeVisionModel === "claude-haiku-5-5", "Opus should plan, direct and make chat changes by default, and Haiku view the clips");
       assert(config.aiDirector && config.aiEditor, "the director and the AI editor should be on by default");
       await withEnv({ AI_DIRECTOR: "off", AI_EDITOR: "off" }, () => assert(!config.aiDirector && !config.aiEditor, "AI_DIRECTOR=off and AI_EDITOR=off should turn them off"));
@@ -1227,6 +1227,12 @@ await test("ai.claude", () =>
         assert(claudeModelFor("plan", "pro") === "claude-sonnet-5-5" && claudeModelFor("chat", "standard") === "claude-sonnet-5-5", "the Pro model should plan on Pro and make the one-shot chat changes");
         assert((await withAiTier("pro", async () => claudeModelFor("plan"))) === "claude-sonnet-5-5" && claudeModelFor("plan") === "claude-haiku-5-5", "a Pro job should plan with the Pro model; outside a job the tier is standard");
         await withEnv({ CLAUDE_PRO_MODEL: "off" }, () => assert(claudeModelFor("chat", "pro") === "claude-haiku-5-5", "CLAUDE_PRO_MODEL=off should leave chat changes to the planner model"));
+        // The AI editor's chat changes follow planning unless CLAUDE_EDITOR_MODEL is set, then use it on every plan;
+        // the director stays on the planning model.
+        assert(claudeModelFor("edit", "standard") === "claude-haiku-5-5" && claudeModelFor("edit", "pro") === "claude-sonnet-5-5", "unset, the AI editor should use the model that plans");
+        await withEnv({ CLAUDE_EDITOR_MODEL: "claude-opus-5-5" }, () =>
+          assert(claudeModelFor("edit", "standard") === "claude-opus-5-5" && claudeModelFor("edit", "pro") === "claude-opus-5-5" && claudeModelFor("plan", "standard") === "claude-haiku-5-5", "CLAUDE_EDITOR_MODEL should make the chat changes on every plan, and only them"),
+        );
       });
       await withEnv({ CLAUDE_PLANNER_MODEL: "off" }, () => assert(claudeModelFor("plan", "standard") === null && aiReady(), "CLAUDE_PLANNER_MODEL=off should leave planning to Groq"));
       // Structured outputs: closed objects, none of the bounds the API rejects, a field named like a keyword kept.
@@ -1402,6 +1408,30 @@ await test("cutout.memo", async () => {
   assert(before.join() === "0,60,90,150,195,255", `the probe's frames: ${before.join(", ")}`);
   assert(trimmed.join() === [0, 60, ...before.slice(2).map((f) => f - 12)].join(), `after the trim the probe's frames are ${trimmed.join(", ")}`);
   return `after a 3-frame trim, ${vb.hits} of ${frames} frames came from the memo (the untouched shot: all ${later}), and the matte matches a fresh run; the head probe's frames moved with their shots`;
+});
+await test("render.long-graph", async () => {
+  // A filter graph too long for a command line goes to FFmpeg in a file (Windows refuses a command line over 32,767
+  // characters, Linux an argument over 128 KiB): a 39 s Headline edit's graph was 30,570 characters and its render
+  // failed with "spawn ENAMETOOLONG". Short commands stay as they are.
+  await mkdir(dir, { recursive: true });
+  const out = path.join(dir, "long-graph.png");
+  await rm(out, { force: true });
+  const short = ["-v", "error", "-filter_complex", "color=c=red:s=64x64:d=0.1[v]", "-map", "[v]", "-frames:v", "1", out];
+  assert((await graphFromFile(short, dir)) === null, "a short command was changed");
+  // Valid however long: FFmpeg skips the white space between a filter and the next.
+  const graph = `color=c=red:s=64x64:d=0.1${" ".repeat(LONGEST_COMMAND)},format=rgb24[v]`;
+  const args = ["-v", "error", "-filter_complex", graph, "-map", "[v]", "-frames:v", "1", out];
+  const moved = await graphFromFile(args, dir);
+  assert(moved !== null, "the long graph stayed on the command line");
+  const at = moved!.args.indexOf("-/filter_complex");
+  assert(at >= 0 && !moved!.args.includes(graph), `not read from a file: ${moved!.args.slice(0, 4).join(" ")}`);
+  const file = moved!.args[at + 1]!;
+  assert(readFileSync(file, "utf8") === graph, "the graph file doesn't hold the graph");
+  await moved!.cleanup();
+  assert(!existsSync(file), "the graph file was left behind");
+  await ffmpeg(args);
+  assert(existsSync(out) && statSync(out).size > 0, "FFmpeg didn't render from the long graph");
+  return `a ${graph.length.toLocaleString("en-US")}-character graph rendered from a file (over ${LONGEST_COMMAND.toLocaleString("en-US")} goes to a file); short commands unchanged`;
 });
 await test("render.picture", async () => {
   // The picture below the captions is kept in spare time (engine/render.ts, engine/spare-time.ts). The queue: the newest

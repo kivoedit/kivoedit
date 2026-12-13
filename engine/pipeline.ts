@@ -381,7 +381,7 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     // KivoEdit's AI editor first: Claude makes the change step by step with the timeline tools, then checks the render
     // (engine/agent-tools.ts). When it can't (not set up, an error, a limit hit), the planners below make it as before.
     let restyled: { patch: OptionsPatch; reply: string } | null = null;
-    const editorModel = r.instruction && config.aiEditor ? claudeModelFor("plan") : null;
+    const editorModel = r.instruction && config.aiEditor ? claudeModelFor("edit") : null;
     if (editorModel) {
       // What it's doing goes on the status screen as it works ("Cutting pauses"): a note on its running step.
       let note: Note = () => undefined;

@@ -10,7 +10,7 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 | Key | Needed for | Without it | Where to get it | Cost to start |
 |---|---|---|---|---|
 | `ANTHROPIC_API_KEY` | Claude, the main AI: viewing the clips, **planning the edit**, hooks and motion graphics, plain-words chat changes, caption translation | Groq does the same work (the backup AI); with no Groq key either, the basic rule-based editor on FFmpeg's measurements and a chat that understands only simple requests | console.anthropic.com → Settings → API keys | Pay as you go; prices in section 2 |
-| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL` | Which Claude model views the clips; which plans and directs edits on Free, Agent and Creator, makes their chat changes (and translates captions); which does that on Pro | Defaults to `claude-haiku-5-5`, `claude-opus-5-5` and `claude-opus-5-5`. `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model) | — | — |
+| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL`, `CLAUDE_EDITOR_MODEL` | Which Claude model views the clips; which plans and directs edits on Free, Agent and Creator, makes their chat changes (and translates captions); which does that on Pro; which makes the chat changes on every plan when set | Defaults to `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-5` and unset (the model that plans). `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model). One Anthropic key covers every Claude model | — | — |
 | `GROQ_API_KEY` | Word-by-word transcripts → **captions**, filler-word removal, exact jump cuts; and the backup AI (viewing, planning, chat changes, translation) whenever Claude isn't set up, is slow or busy, or declines | No captions (talking clips are still cut at pauses found in the audio) and no backup when Claude is busy; with no Claude key either, the basic rule-based editor | console.groq.com/keys | Free tier (rate-limited, testing only); production needs the paid Developer tier |
 | `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` | Which Groq model plans when Claude can't, and the models tried after it in order (comma-separated) when it is slow, busy, out of quota or retired | Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` | — | — |
 | `VISION_MODEL`, `VISION_PARALLEL`, `VISION_MAX_FRAMES` | Which Groq vision model views the clips when Claude can't; how many clips are viewed at once (1–6) and the most frames read per clip (4–27), for Claude and Groq alike | Defaults to `qwen/qwen3.8-27b`, 2 and 24. `VISION_MODEL=off` (with no Claude) analyses with FFmpeg only. On Groq's free tier use 1 and 12 | — | — |
@@ -72,6 +72,27 @@ they never pay to view the clips again.
 Measured again 13 December 2026 through the app, on the same clip cut to 20 seconds: the director's first edit in
 Headline **$0.33** (116 s, one directed edit counted), then "make it 15 seconds and end on the phone tip" **$0.10**
 (47 s, one AI chat change counted, no video charged).
+
+### Opus 5.5 against Sonnet 5.5, job by job (13 December 2026)
+
+The same 45-second talking clip and the same code, scored against each style's rules by a checker that reads the
+finished timeline: words kept, pauses, words cut mid-way, fillers, the finish, every graphic against what was said, and
+the style's own rhythm (Headline's giant words, Notebook's full pages). Render times were slowed by other programs on
+the test computer, so only the AI's own time is compared.
+
+| Job | Opus 5.5 | Sonnet 5.5 |
+|---|---|---|
+| Directed first edit, Headline | $0.54 (director $0.50, 7 steps), every rule kept, 22 giant words; cut the clip's unfinished last half-sentence and said why | $0.14 (director $0.13, 5 steps), every rule kept, 23 giant words; kept the unfinished half-sentence, so the video ends mid-thought |
+| Directed first edit, Notebook | $0.67 (director $0.62, 8 steps), every rule kept; the routine as a stack of cards, a drawn figure, two full pages | $0.17 (director $0.15, 5 steps), every rule kept; mostly reworded the draft's graphics, one end page |
+| First edit, no template, in the creator's words ("cut out the part about money…") | $0.23: removed exactly the money section and the half-sentence, tight cut, said why it added no second captions over the clip's own | not run |
+| Chat change: "Remove the first sentence." | $0.074, exactly that sentence | $0.037, exactly that sentence |
+| Chat change: "Cut the part where I talk about water and sunlight." | $0.038, exactly that sentence, and it warned that "That one habit" no longer says which habit | $0.023, exactly that sentence, no warning |
+| Chat change: "Make it 15 seconds." | $0.053, 14.6 s: three whole sentences out, hook and tips kept | $0.021, 14.8 s: the same three sentences out |
+
+No cut on either model clipped a word or left a pause over the style's limit. Sonnet made the same cuts at about half
+the cost per chat change and a quarter per directed edit; Opus showed better judgment (an unfinished last sentence, a
+line left without its subject) and used more of each style's moves. `CLAUDE_EDITOR_MODEL=claude-sonnet-5-5` moves the
+chat changes to Sonnet and leaves the director on Opus.
 
 Each job's `report.json` carries the cost (`costUsd`): every Claude call priced as it's made, at its model's rate
 (section 2; override with `CLAUDE_HAIKU_INPUT_PRICE`, `CLAUDE_HAIKU_OUTPUT_PRICE`, `CLAUDE_SONNET_INPUT_PRICE`, …),

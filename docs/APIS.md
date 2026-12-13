@@ -21,7 +21,7 @@ sends to Claude with each request ([SKILLS.md](SKILLS.md)).
 
 | Service | On the development computer | On kivoedit.com |
 |---|---|---|
-| Anthropic (Claude) | Connected. The dev key (Default workspace) can use Opus 5.5 and Haiku 5.5; it expires 11 January 2027 | Not yet. Make a key in its own "Production" workspace with a monthly spend limit, and add it when this release goes live |
+| Anthropic (Claude) | Connected. The dev key (Default workspace) can use Opus 5.5, Sonnet 5.5 and Haiku 5.5; it expires 11 January 2027 | Not yet. Make a key in its own "Production" workspace with a monthly spend limit, and add it when this release goes live |
 | Groq | Connected | Connected |
 | Pexels, Pixabay | Not set, so no B-roll | Not set, so no B-roll |
 | Supabase Storage | Not used: files stay on disk | Connected |
@@ -55,7 +55,9 @@ measurements add motion and sound, which still frames can't show. Plans come bac
 outputs), with adaptive thinking at a low (viewing, translation) or medium (planning) effort. The models are settings:
 `CLAUDE_VISION_MODEL` (default `claude-haiku-5-5`), `CLAUDE_PLANNER_MODEL` and `CLAUDE_PRO_MODEL` (default
 `claude-opus-5-5`, which plans, directs each style with its skill and makes the chat changes, with Anthropic's
-server-side fallback when it declines); `off` hands that job to Groq.
+server-side fallback when it declines), and `CLAUDE_EDITOR_MODEL` (unset: the chat changes use the model that plans;
+`claude-sonnet-5-5` made the same cuts for half the cost, [COSTS.md](COSTS.md)); `off` hands that job to Groq. One key
+covers every Claude model, so mixing models needs no other connection.
 `npm run check` looks each model up with a free, read-only call.
 
 **`GROQ_API_KEY`:** captions (Whisper word timestamps) always, and the same viewing and planning as Claude whenever
