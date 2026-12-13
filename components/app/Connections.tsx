@@ -140,7 +140,7 @@ const TOOLS: Array<[string, string]> = [
   ["kivoedit_restyle", "Switch the look, style, length, captions or music"],
   ["kivoedit_edit_video", "Change a video in plain words"],
   ["kivoedit_list_styles", "See styles, looks, templates and graphics"],
-  ["kivoedit_list_skills", "See the 9 styles' skills and what every edit does"],
+  ["kivoedit_list_skills", "See the 9 styles, each with its own AI skill"],
   ["kivoedit_list_videos", "List your recent videos"],
 ];
 

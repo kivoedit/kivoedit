@@ -27,7 +27,7 @@ Never print, log or commit the API key.
 | Tool | Use it to |
 |---|---|
 | `kivoedit_list_styles` | See every style, look, template, caption style, format and graphic (with its fields) |
-| `kivoedit_list_skills` | See the 9 styles, each with its own AI editing skill (pass one as `look`), and what every edit does anyway (cutting, captions, graphics, audio, visual, export checks) |
+| `kivoedit_list_skills` | See the 9 styles, each with its own AI editing skill (pass one as `look`) |
 | `kivoedit_create_video` | Start an edit from 1–10 links (direct .mp4/.mov, Google Drive or Dropbox share links) |
 | `kivoedit_upload_files` | Start a project for local files; returns one upload URL per file |
 | `kivoedit_start_video` | Start the edit after the uploads finished |

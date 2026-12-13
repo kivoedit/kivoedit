@@ -96,6 +96,29 @@ applies to containers created after it, which `deploy.sh` does).
 - A job whose worker crashed goes back to the queue after 10 minutes without a heartbeat (after 3 attempts it fails,
   and the user is told).
 
+## Quality check on every video
+
+The picture is measured while the final render pass encodes it (black and frozen frames; the same pass makes the cover
+and the timeline strip), the sound in a quick pass over the finished file (after the AAC encoder, so the peaks are the
+ones people hear), plus ffprobe:
+
+| Check | Passes when | Otherwise |
+|---|---|---|
+| Video format | H.264, yuv420p | Warning: may not play everywhere |
+| Audio track | Present | Fail |
+| Size | Matches the edit | Fail |
+| Frame rate | Matches the edit | Warning |
+| Length | Within 0.3 s of the edit | Warning up to 1 s, then fail |
+| Black frames | None | Warning for a black opening frame or a second of black; fail if the whole video is black |
+| Frozen frames | No hold of 3 s or more | Warning |
+| Sound | Audible | Warning if silent throughout |
+| Loudness | Within 2 LU of −14 LUFS | Warning |
+| Peaks | True peak at or under −0.5 dBFS | Warning: may clip after upload |
+| Ending | Sound runs to the end | Warning if the last 2 s are silent |
+| Streaming | Index at the front of the file | Warning |
+
+A warning or failure never blocks the download. It is information for the person about to post the video.
+
 ## The status screen and its time estimate
 
 While an edit runs, the editor asks `GET /api/jobs/:id` every 1.5 s (every 15 s from a hidden tab). It answers with the

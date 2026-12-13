@@ -1,6 +1,7 @@
 /**
- * Proves the skill catalogue: the registry is consistent, this machine's FFmpeg can run every live skill, the quality
- * check really catches black, frozen, silent, clipped and wrong-size renders, and a full edit runs end to end.
+ * KivoEdit's checks: this machine's FFmpeg has every filter and encoder the engine relies on, the quality check really
+ * catches black, frozen, silent, clipped and wrong-size renders, the 9 styles draw what their skills say, and a full
+ * edit runs end to end.
  *
  *   npm run skills:check            offline: no API keys used, nothing sent anywhere (the AI tests answer themselves)
  *   npm run skills:check -- --live  also transcribes one generated clip (needs GROQ_API_KEY)
@@ -55,7 +56,7 @@ import { maxHold, pinGraphics, placeGraphics, shotFlow } from "../engine/flow";
 import { makeProxy } from "../engine/ingest";
 import { presetFor, shotBeatsFor, VIBE_PRESETS } from "../engine/presets";
 import { applyReference, describeStyle, measureReference, styleFrom, type ReferenceMeasure, type ReferenceView } from "../engine/reference";
-import { doctor, SKILL_CATEGORIES, SKILLS } from "../engine/skills";
+import { checkFfmpeg, FFMPEG_ENCODERS, FFMPEG_FILTERS } from "../engine/ffmpeg-check";
 import { transcribe } from "../engine/transcribe";
 import { soundLibrary, pickSound } from "../engine/sfx-library";
 import { SOUND_CATEGORIES } from "../engine/sfx-catalog";
@@ -143,43 +144,13 @@ const result = (r: QcReport, id: string): QcStatus | undefined => r.checks.find(
 await rm(dir, { recursive: true, force: true });
 await mkdir(dir, { recursive: true });
 
-/* ------------------------------ The registry itself ------------------------------ */
-await test("registry", () => {
-  const ids = new Set<string>();
-  // Every test this file runs (the source is the list, so a new test needs no second entry here).
-  const known = new Set([...readFileSync(path.join(process.cwd(), "scripts", "skills-check.ts"), "utf8").matchAll(/await test\("([a-z0-9.-]+)"/g)].map((m) => m[1]!));
-  for (const s of SKILLS) {
-    assert(!ids.has(s.id), `duplicate id ${s.id}`);
-    ids.add(s.id);
-    assert(s.id.startsWith(`${s.category}.`), `${s.id}: id must start with its category`);
-    assert(s.category in SKILL_CATEGORIES, `${s.id}: unknown category`);
-    for (const k of ["name", "description", "version", "license", "input", "output", "compatibility"] as const) assert(s[k].trim(), `${s.id}: ${k} is empty`);
-    assert(s.security.notes.trim(), `${s.id}: security notes are empty`);
-    for (const t of s.tests) assert(known.has(t), `${s.id}: unknown test "${t}"`);
-    if (s.status === "live") {
-      assert(s.entry.length && s.tests.length, `${s.id}: a live skill needs an entry point and a test`);
-      assert(s.security.class !== "blocked", `${s.id}: a live skill can't be security-blocked`);
-      for (const e of s.entry) {
-        const [file, name] = e.split("#") as [string, string];
-        assert(existsSync(file), `${s.id}: ${file} does not exist`);
-        assert(new RegExp(`export (async )?(function|const|class) ${name}\\b`).test(readFileSync(file, "utf8")), `${s.id}: ${file} does not export ${name}`);
-      }
-    } else {
-      assert(!s.entry.length, `${s.id}: a planned skill must not point at code`);
-    }
-  }
-  const liveCount = SKILLS.filter((s) => s.status === "live").length;
-  return `${SKILLS.length} skills in ${Object.keys(SKILL_CATEGORIES).length} categories: ${liveCount} live, ${SKILLS.length - liveCount} planned`;
-});
-
 /* ------------------------------ What this FFmpeg can do ------------------------------ */
 await test("doctor", async () => {
-  const d = await doctor();
-  assert(d.ffmpeg, "ffmpeg did not answer -version");
-  const missing = d.skills.filter((s) => s.capability === "missing");
-  assert(!missing.length, `missing in this FFmpeg build: ${missing.map((s) => `${s.id} (${s.missing.join(", ")})`).join("; ")}`);
-  const unknown = d.skills.filter((s) => s.capability === "unknown").length;
-  return `FFmpeg ${d.ffmpeg}, ${d.filters ?? "?"} filters, ${d.skills.length - unknown}/${d.skills.length} live skills available${unknown ? `, ${unknown} unknown` : ""}`;
+  const d = await checkFfmpeg();
+  assert(d.version, "ffmpeg did not answer -version");
+  assert(!d.missing.length, `missing in this FFmpeg build: ${d.missing.join(", ")}`);
+  if (d.unknown) return `FFmpeg ${d.version}: couldn't read its list of ${d.filters === null ? "filters" : "encoders"}, so those weren't checked`;
+  return `FFmpeg ${d.version}, ${d.filters} filters: all ${FFMPEG_FILTERS.length + FFMPEG_ENCODERS.length} filters and encoders the engine relies on are there`;
 });
 
 /* ------------------------------ Quality control on known-good and known-bad files ------------------------------ */
@@ -4734,16 +4705,13 @@ await rm(dir, { recursive: true, force: true }).catch(() => undefined);
 /* ------------------------------ Report ------------------------------ */
 const ICON: Record<Outcome, string> = { pass: "✔", fail: "✘", skip: "·" };
 const width = Math.max(...results.map((r) => r.id.length));
-console.log("\nKivoEdit skills check\n");
+console.log("\nKivoEdit checks\n");
 for (const r of results) console.log(`  ${ICON[r.outcome]} ${r.id.padEnd(width)}  ${r.detail}`);
 const failed = new Set(results.filter((r) => r.outcome === "fail").map((r) => r.id));
 await closeLayerBrowser();
 if (only) process.exit(failed.size ? 1 : 0);
-const skipped = new Set(results.filter((r) => r.outcome === "skip").map((r) => r.id));
-const liveSkills = SKILLS.filter((s) => s.status === "live");
-const broken = liveSkills.filter((s) => s.tests.some((t) => failed.has(t)));
-const unproven = liveSkills.filter((s) => !broken.includes(s) && s.tests.every((t) => skipped.has(t)));
-console.log(`\n  ${liveSkills.length - broken.length - unproven.length}/${liveSkills.length} live skills verified${unproven.length ? `, ${unproven.length} need a key to verify (${unproven.map((s) => s.id).join(", ")})` : ""}.`);
-if (broken.length) console.log(`  Not working: ${broken.map((s) => s.id).join(", ")}`);
+const passed = results.filter((r) => r.outcome === "pass").length;
+const skipped = results.filter((r) => r.outcome === "skip").length;
+console.log(`\n  ${passed} passed, ${failed.size} failed${skipped ? `, ${skipped} skipped` : ""}.${failed.size ? ` Not working: ${[...failed].join(", ")}` : ""}`);
 console.log("");
 process.exit(failed.size ? 1 : 0);

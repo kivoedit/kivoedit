@@ -69,6 +69,10 @@ tools (the style notes add 1,000–1,900 tokens to them), so **$0.02–0.09** a 
 change adds one planning call, and re-edits reuse the cached clip viewing and transcripts (cached by file hash), so
 they never pay to view the clips again.
 
+Measured again 13 December 2026 through the app, on the same clip cut to 20 seconds: the director's first edit in
+Headline **$0.33** (116 s, one directed edit counted), then "make it 15 seconds and end on the phone tip" **$0.10**
+(47 s, one AI chat change counted, no video charged).
+
 Each job's `report.json` carries the cost (`costUsd`): every Claude call priced as it's made, at its model's rate
 (section 2; override with `CLAUDE_HAIKU_INPUT_PRICE`, `CLAUDE_HAIKU_OUTPUT_PRICE`, `CLAUDE_SONNET_INPUT_PRICE`, …),
 plus Groq's tokens at `GROQ_LLM_INPUT_PRICE` / `GROQ_LLM_OUTPUT_PRICE` and Whisper at `GROQ_WHISPER_PRICE_PER_HOUR`

@@ -13,11 +13,11 @@ Counted from the code at the time of writing; the site shows the live numbers fr
   vlog, fitness and talking head.
 - **Captions** word by word in **12 styles** on bundled open-license fonts, in **8 languages** (English, Spanish,
   Portuguese, French, German, Italian, Indonesian, Hindi).
-- **Motion graphics**: hook titles in **5 looks**, count-ups, callouts, lists, impact words, end cards, a progress bar,
-  and **8 designed looks** that put graphics behind the person (depth word, slam, gold, halo, studio, explainer,
-  ribbon, collage).
-- **52 editing skills**, all live (`engine/skills/registry.ts`, proven by `npm run skills:check`; see
-  [docs/SKILLS.md](docs/SKILLS.md)).
+- **Motion graphics**: hook titles in **5 looks**, count-ups, callouts, lists, impact words, end cards and a progress
+  bar.
+- **9 styles, each with its own AI editing skill**: Headline, Chrome, Gilded, Pulse, Glass, Velvet, Notebook, Poster
+  and Archive. The skills are playbooks in `engine/editor-skills` that Claude reads before it edits (see
+  [docs/SKILLS.md](docs/SKILLS.md)); `npm run skills:check` runs every check offline.
 - **Music**: 7 royalty-free tracks synthesized in code by `scripts/make-music.ts`. Sound effects from the CC0 SFX Kit
   (`npm run sfx:kit`).
 - **MCP server** with 13 tools at `/api/mcp` (make, look at, read and exactly edit videos; see `docs/MCP.md`), and an
@@ -89,6 +89,6 @@ Storage (dev: .volt/storage · prod: Supabase) ◄──── Worker (npm run w
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Alerts, health check, logs, disk, backups and restore |
 | [docs/COSTS.md](docs/COSTS.md) | Every price, the AI cost per video and the margin per plan |
 | [docs/APIS.md](docs/APIS.md) | Each outside API, what it powers, and what was turned down |
-| [docs/SKILLS.md](docs/SKILLS.md) | The editing skills, where each came from, how to add one |
+| [docs/SKILLS.md](docs/SKILLS.md) | The 9 styles' skills, how Claude uses them, how to add one |
 | [docs/DESIGN.md](docs/DESIGN.md) | Tokens, components, states and the accessibility checks |
 | [docs/REVIEWS.md](docs/REVIEWS.md) | How reviews and reviewer photos work (real ones only) |

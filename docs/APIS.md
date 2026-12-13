@@ -7,14 +7,27 @@ server's environment (production). `npm run check` and the dev Setup page test e
 
 | # | Service | What it powers in KivoEdit | Env var | Cost | Where to get it |
 |---|---|---|---|---|---|
-| 1 | **Anthropic (Claude)**, the main AI | Views every clip from contact sheets of its frames, plans every cut and chat change, translates captions. Claude Haiku 5.5 views and plans on Free, Agent and Creator; Claude Sonnet 5.5 plans on Pro and makes every chat change | `ANTHROPIC_API_KEY` | Pay as you go: Haiku 5.5 $0.10 / $0.50 per 1M tokens (prompts up to 100K), Sonnet 5.5 $2 / $10. Per-edit cost in [COSTS.md](COSTS.md#3-ai-cost-per-video) | console.anthropic.com → Settings → API keys |
+| 1 | **Anthropic (Claude)**, the main AI | Claude Haiku 5.5 views every clip from contact sheets of its frames. Claude Opus 5.5 plans every edit, directs the first edit in each of the 9 styles with that style's skill, makes the chat changes and translates captions | `ANTHROPIC_API_KEY` | Pay as you go: Haiku 5.5 $0.10 / $0.50 per 1M tokens (prompts up to 100K), Opus 5.5 $4 / $20. About $0.05 a first edit, $0.33–0.50 with the director, $0.02–0.10 a chat change ([COSTS.md](COSTS.md#3-ai-cost-per-video)) | console.anthropic.com → Settings → API keys |
 | 2 | **Groq** (connected) | Captions (Whisper; Claude has no audio input), and the backup AI: it views and plans whenever Claude isn't set up, is slow or busy, or declines | `GROQ_API_KEY` | Free tier for testing; production needs the paid Developer tier (pay as you go) | console.groq.com/keys |
 | 3 | **Pexels** | B-roll cutaways: stock footage when the speaker names something you can see | `PEXELS_API_KEY` | Free (200 requests an hour, 20,000 a month; unlimited on request) | pexels.com/api: sign up, the key appears at once |
 | 4 | **Pixabay** | Second B-roll source when Pexels has nothing | `PIXABAY_API_KEY` | Free (100 requests a minute) | Log in at pixabay.com, then pixabay.com/api/docs shows your key |
 | 5 | **Supabase Storage**, through its S3 API | Uploads, exports and thumbnails in production (development keeps files on disk) | `STORAGE_DRIVER=s3`, `S3_*` | Free plan: 1 GB and 50 MB per file, too small for phone footage. Pro: from $25 a month with 100 GB, then $0.0213 per GB (checked 9 December 2026) | supabase.com: a project, then Storage. Setup in [DEPLOY.md](DEPLOY.md#step-4--storage-supabase) |
 
 That is the whole list for this release. Claude is the main AI and Groq the captions and the backup. Everything else
-below is either built in (no key) or for later.
+below is either built in (no key) or for later. The 9 styles' skills need no key of their own: they're files KivoEdit
+sends to Claude with each request ([SKILLS.md](SKILLS.md)).
+
+### Where each key stands (13 December 2026)
+
+| Service | On the development computer | On kivoedit.com |
+|---|---|---|
+| Anthropic (Claude) | Connected. The dev key (Default workspace) can use Opus 5.5 and Haiku 5.5; it expires 11 January 2027 | Not yet. Make a key in its own "Production" workspace with a monthly spend limit, and add it when this release goes live |
+| Groq | Connected | Connected |
+| Pexels, Pixabay | Not set, so no B-roll | Not set, so no B-roll |
+| Supabase Storage | Not used: files stay on disk | Connected |
+
+Both Anthropic keys draw on the same organisation's credits. Without a Claude key, or when its credits run out,
+Groq does the viewing and planning and the director is off.
 
 ### Rules that come with these keys
 
@@ -66,12 +79,12 @@ style. Only the reference is sent for this, never the user's footage. TikTok, Yo
 
 | Item | Cost |
 |---|---|
-| Claude (viewing the clips, planning, chat changes) | To be measured (see [COSTS.md](COSTS.md#3-ai-cost-per-video)) |
-| Groq (captions, and the backup AI) | To be measured |
+| Claude (viewing the clips, planning, the director, chat changes) | About $0.05 a first edit, $0.33–0.50 with the director, $0.02–0.10 a chat change; each plan's allowances cap it ([COSTS.md](COSTS.md#3-ai-cost-per-video)) |
+| Groq (captions, and the backup AI) | Well under $0.01 a video (Whisper is $0.04 an hour of audio) |
 | Pexels + Pixabay | $0 |
 | Supabase Storage (Pro plan) | From $25 |
 
-The per-edit cost with Claude is to be measured on real edits before launch (each job's `report.json` prices every
+The per-edit cost with Claude was measured on real edits in December 2026 (each job's `report.json` prices every
 Claude and Groq call). Both providers' prices are in [COSTS.md](COSTS.md); for Groq's vision model, check
 console.groq.com/docs/models.
 

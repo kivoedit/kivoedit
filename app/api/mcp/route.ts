@@ -8,8 +8,6 @@ import { VIBE_PRESETS } from "@/engine/presets";
 import { partLabel, PartSchema } from "@/engine/part";
 import { settingsLabel } from "@/engine/plan-revise";
 import { STYLE_BUDDIES } from "@/components/brand/buddy-art";
-import { SKILLS } from "@/engine/skills/registry";
-import { SKILL_CATEGORIES, type SkillCategory } from "@/engine/skills/types";
 import { ASPECTS, CAPTION_LANGUAGES, CAPTION_POSITIONS, CAPTION_STYLE_IDS, DESIGNS, EFFECTS, FX_INFO, FX_KEYS, GRADE_IDS, GRADE_INFO, GRAPHICS_LEVELS, MUSIC_MODES, TRANSITIONS, VIBES, type EditOptions } from "@/engine/types";
 import { FORMATS } from "@/lib/formats";
 import { addLinks, addUploads, completeUploads, createProject, FileSpec, SettingsInput, startGeneration, startRevision, type GenerateInput } from "@/lib/actions";
@@ -103,7 +101,7 @@ const TOOLS = [
     name: "kivoedit_list_skills",
     title: "List KivoEdit's skills",
     description:
-      "List KivoEdit's 9 styles, each with its own AI editing skill (Headline, Chrome, Gilded, Pulse, Glass, Velvet, Notebook, Poster and Archive): pass a style's id as look to kivoedit_create_video. Also lists what every edit does anyway (cutting, captions, motion graphics, audio, visual, short-form and export checks) as built-in features, to answer 'can KivoEdit do X?' and to learn which option controls one.",
+      "List KivoEdit's skills: its 9 styles, each edited by KivoEdit's AI with a skill of its own (Headline, Chrome, Gilded, Pulse, Glass, Velvet, Notebook, Poster and Archive). Pass a style's id as look to kivoedit_create_video. kivoedit_list_styles has every other option.",
     inputSchema: { type: "object", properties: {} },
     outputSchema: {
       type: "object",
@@ -116,16 +114,8 @@ const TOOLS = [
             required: ["id", "name", "friend", "description"],
           },
         },
-        features: {
-          type: "array",
-          items: {
-            type: "object",
-            properties: { id: { type: "string" }, name: { type: "string" }, category: { type: "string" }, description: { type: "string" }, options: { type: "object" } },
-            required: ["id", "name", "category", "description", "options"],
-          },
-        },
       },
-      required: ["skills", "features"],
+      required: ["skills"],
     },
     annotations: READ,
   },
@@ -506,21 +496,16 @@ async function callTool(name: string, a: Json, user: User, origin: string) {
       );
 
     case "kivoedit_list_skills": {
-      // The skills are the 9 styles, each edited by the AI with a skill of its own (engine/editor-skills). Then the
-      // built-in features every edit uses, only those that run today (planned ones are never offered to an agent).
+      // The skills are the 9 styles, each edited by the AI with a skill of its own (engine/editor-skills).
       const skills = PRO_STYLES.map(({ buddy, f }) => {
         const look = f.design!;
         return { id: look, name: DESIGN_INFO[look].label, friend: STYLE_BUDDIES[buddy].name, description: DESIGN_INFO[look].blurb };
       });
-      const live = SKILLS.filter((s) => s.status === "live");
       const lines = [
         `${skills.length} styles, each with its own AI editing skill (pass the id as look to kivoedit_create_video):`,
         ...skills.map((s) => `- ${s.name} (${s.id}): ${s.description}.`),
-        "",
-        "Built into every edit:",
-        ...(Object.keys(SKILL_CATEGORIES) as SkillCategory[]).map((c) => `- ${SKILL_CATEGORIES[c]}: ${live.filter((s) => s.category === c).map((s) => s.name).join(", ")}.`),
       ];
-      return text(lines.join("\n"), { skills, features: live.map((s) => ({ id: s.id, name: s.name, category: SKILL_CATEGORIES[s.category], description: s.description, options: s.config })) });
+      return text(lines.join("\n"), { skills });
     }
 
     case "kivoedit_create_video": {
