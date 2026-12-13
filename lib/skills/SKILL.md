@@ -112,7 +112,10 @@ Pick the most exact tool for the request:
   "try a different take". The AI re-edits.
 
 Restyles and plain-word changes use the video's free changes, then 1 video each from the user's plan; tell the user if
-KivoEdit reports the plan limit. Timeline edits are always free. Every change makes a new version and keeps the old
+KivoEdit reports the plan limit. Each plain-word change that makes a new version also uses one of the plan's AI chat
+changes ({{CHAT_CHANGES}}). When they're used, `kivoedit_edit_video` says so and when they come back: make the change
+with `kivoedit_edit_timeline` or `kivoedit_restyle` instead, which still work, and tell the user. Timeline edits are
+always free. Every change makes a new version and keeps the old
 ones (`version` on `kivoedit_get_frames` / `kivoedit_get_transcript` looks at an earlier one).
 
 ### Timeline operations

@@ -223,7 +223,7 @@ const TOOLS = [
     name: "kivoedit_edit_video",
     title: "Change an edited video",
     description:
-      "Ask KivoEdit to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'start with the beach shot', 'try a different take'. The AI re-edits; makes a new version and keeps the earlier ones. Give part to change only some shots (e.g. 'more motion here', 'use a different shot', 'add a callout') and keep the rest exactly as it is. To set the look, style, length, captions or music exactly, use kivoedit_restyle; for exact cuts, use kivoedit_edit_timeline.",
+      "Ask KivoEdit to change the latest version in plain words, e.g. 'make it 20 seconds', 'more zooms', 'add a hook at the start', 'start with the beach shot', 'try a different take'. The AI re-edits; makes a new version and keeps the earlier ones, and uses one of the plan's AI chat changes (an answer that changes nothing uses none). Give part to change only some shots (e.g. 'more motion here', 'use a different shot', 'add a callout') and keep the rest exactly as it is. To set the look, style, length, captions or music exactly, use kivoedit_restyle; for exact cuts, use kivoedit_edit_timeline.",
     inputSchema: {
       type: "object",
       properties: {

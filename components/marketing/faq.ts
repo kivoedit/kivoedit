@@ -50,6 +50,11 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
     a: `On a video of someone talking, the AI director makes your edit in the style you picked, using that style's own editing skill, then watches the result and fixes what it sees. ${PLANS.free.name} includes it on ${PLANS.free.directedEdits} videos, ${andList(paid.map((p) => `${p.name} on ${p.directedEdits} a month`))}. After those, videos get KivoEdit's standard AI edit, and you can still change any video by chatting. Videos with no one talking, like car or gym edits, don't use it.`,
   },
   { group: "Plans & billing", q: "What counts as a video?", a: "Each finished edit (or each variation) is one video. Every video includes free changes (3 on Free, 5 on Agent and Creator, 10 on Pro). Failed edits never count." },
+  {
+    group: "Plans & billing",
+    q: "How many changes can I ask for in the chat?",
+    a: `Each request in words that changes your video, in KivoEdit's chat or from your own AI, uses one AI chat change: ${PLANS.free.name} includes ${PLANS.free.chatChanges}, ${andList(paid.map((p) => `${p.name} ${p.chatChanges} a month`))}. Answers that change nothing don't use one, and quick fixes, the Style tab and timeline edits never do. Once they're used, all of those still work, and paid plans get them back with the next month.`,
+  },
   { group: "Plans & billing", q: "Can I cancel anytime?", a: "Yes, in one click. Your plan stays active until the end of the period you paid for. No credits that expire in confusing ways." },
   { group: "Privacy", q: "Who owns my videos?", a: "You do. Your clips are used only to make your videos. We don't use your footage to train AI models." },
   { group: "Privacy", q: "How long do you keep my clips?", a: "Raw clips are deleted automatically 7 days after your last edit on a video (you can still download the finished video). Delete a project anytime to remove its clips and videos right away." },

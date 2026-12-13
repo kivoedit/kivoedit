@@ -1,6 +1,6 @@
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
 import { TEMPLATES } from "@/lib/formats";
-import { orderedPlans, PLANS } from "@/lib/plans";
+import { chatLine, orderedPlans, PLANS } from "@/lib/plans";
 import { IconCheck } from "../icons";
 
 /** Every limit of a plan, in the words the pricing pages use (old and new site). */
@@ -13,7 +13,8 @@ export const PLAN_ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) 
   { label: "Clips or links per video", get: (p) => `${p.maxClips}` },
   { label: "Export", get: (p) => `${p.resolution}${p.watermark ? " · watermark" : ""}` },
   { label: "Variations at once", get: (p) => `${p.maxVariations}` },
-  { label: "Free chat edits per video", get: (p) => `${p.revisionsPerVideo}` },
+  { label: "Free changes per video", get: (p) => `${p.revisionsPerVideo}` },
+  { label: "AI chat changes", get: (p) => (p.period === "lifetime" ? `${p.chatChanges} total` : `${p.chatChanges} / month`) },
   { label: "Motion graphics & sound effects", get: () => "Included" },
   { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
 ];
@@ -72,7 +73,7 @@ export function BetaIncluded() {
     `Up to ${free.maxFootageMinutes} minutes of footage and ${free.maxClips} clips or links per video`,
     `Every style and template (${TEMPLATES.length}), and all ${CAPTION_STYLE_IDS.length} caption styles`,
     `Captions in ${CAPTION_LANGUAGES.length} languages, timed to the speech`,
-    "Change anything after: chat with Kivo or edit the timeline by hand",
+    `Change anything after: ${chatLine(free.chatChanges, free.period)} with Kivo, and the timeline by hand as often as you like`,
     "Edit from Claude, ChatGPT, Cursor or Codex",
     `${free.resolution} downloads${free.watermark ? " with a small watermark" : ""}`,
   ];

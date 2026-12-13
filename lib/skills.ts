@@ -32,6 +32,10 @@ const LISTS: Record<string, () => string> = {
     orderedPlans()
       .map((p) => `${p.name} ${p.directedEdits}${p.period === "month" ? " a month" : ""}`)
       .join(", "),
+  CHAT_CHANGES: () =>
+    orderedPlans()
+      .map((p) => `${p.name} ${p.chatChanges}${p.period === "month" ? " a month" : ""}`)
+      .join(", "),
 };
 
 const template = () =>

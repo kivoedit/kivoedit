@@ -4,7 +4,7 @@ import { subscriptions, usage, user } from "@/db/schema";
 import { effectivePlan, isFounder } from "./access";
 import { trialPlanId } from "./billing-config";
 import { newId } from "./id";
-import { directedLimit, onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
+import { chatLimit, directedLimit, onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
 
 export const currentPeriod = (d = new Date()) => d.toISOString().slice(0, 7);
 
@@ -40,10 +40,17 @@ function windowEnds(plan: Plan, since: Date | null, renewsAt: Date | null, now =
 export const DIRECTED = "director";
 
 /**
+ * The usage reason of an AI chat change: a request in words that made a new version. Its row has delta 0 too: it counts
+ * against the plan's chatChanges (quota's `chat`), not its videos.
+ */
+export const CHAT_CHANGE = "chat-change";
+
+/**
  * Videos used in the plan's window: lifetime for Free, the current billing period for paid plans. A founder (while
  * checkout is off) gets Pro's monthly allowance. The $1 trial is held to TRIAL.videos until its first paid month,
  * which starts a new window with the plan's full allowance. `directed`: the videos the AI director made in the same
- * window, against the plan's directedEdits (the trial's held to its videos too); `resets`: when the window starts again.
+ * window, against the plan's directedEdits (the trial's held to its videos too); `chat`: the AI chat changes made in it,
+ * against the plan's chatChanges (the trial's held to its videos' free changes); `resets`: when the window starts again.
  */
 export async function quota(userId: string, exec: Exec = db) {
   const [row] = await exec.select({ plan: user.plan, email: user.email, periodStart: user.planPeriodStart, renewsAt: user.planRenewsAt }).from(user).where(eq(user.id, userId));
@@ -51,7 +58,11 @@ export async function quota(userId: string, exec: Exec = db) {
   const plan = founder ? PLANS.pro : planOf(row?.plan);
   const since = plan.period === "lifetime" ? null : quotaWindowStart(row?.periodStart);
   const [sum] = await exec
-    .select({ n: dsql<number>`coalesce(sum(${usage.delta}), 0)::int`, directed: dsql<number>`(count(*) filter (where ${usage.reason} = ${DIRECTED}))::int` })
+    .select({
+      n: dsql<number>`coalesce(sum(${usage.delta}), 0)::int`,
+      directed: dsql<number>`(count(*) filter (where ${usage.reason} = ${DIRECTED}))::int`,
+      chat: dsql<number>`(count(*) filter (where ${usage.reason} = ${CHAT_CHANGE}))::int`,
+    })
     .from(usage)
     .where(since ? and(eq(usage.userId, userId), gte(usage.createdAt, since)) : eq(usage.userId, userId));
   const used = Math.max(0, sum?.n ?? 0);
@@ -59,6 +70,7 @@ export async function quota(userId: string, exec: Exec = db) {
   const limit = trial ? Math.min(plan.videos, TRIAL.videos) : plan.videos;
   const renewsAt = row?.renewsAt ?? null;
   const directed = { used: Math.max(0, sum?.directed ?? 0), limit: directedLimit(plan, trial) };
+  const chat = { used: Math.max(0, sum?.chat ?? 0), limit: chatLimit(plan, trial) };
   return {
     plan,
     founder,
@@ -67,6 +79,7 @@ export async function quota(userId: string, exec: Exec = db) {
     limit,
     remaining: Math.max(0, limit - used),
     directed: { ...directed, remaining: Math.max(0, directed.limit - directed.used) },
+    chat: { ...chat, remaining: Math.max(0, chat.limit - chat.used) },
     since,
     renewsAt,
     resets: windowEnds(plan, since, renewsAt),
@@ -91,6 +104,17 @@ async function onTrial(userId: string, exec: Exec): Promise<boolean> {
  */
 export async function chargeDirected(userId: string, projectId: string, jobId: string, exec: Exec = db) {
   await exec.insert(usage).values({ id: newId("u"), userId, projectId, jobId, delta: 0, reason: DIRECTED, period: currentPeriod() });
+}
+
+/**
+ * Count an AI chat change against the plan's chatChanges (worker/process.ts, once its version is saved). Only changes
+ * that made a version count: an answer without a change, or a failed job, uses none. Once per job, so a job that runs
+ * again (a retry) isn't counted twice.
+ */
+export async function chargeChat(userId: string, projectId: string, jobId: string, exec: Exec = db) {
+  const [counted] = await exec.select({ id: usage.id }).from(usage).where(and(eq(usage.jobId, jobId), eq(usage.reason, CHAT_CHANGE))).limit(1);
+  if (counted) return;
+  await exec.insert(usage).values({ id: newId("u"), userId, projectId, jobId, delta: 0, reason: CHAT_CHANGE, period: currentPeriod() });
 }
 
 /** Reserve videos when a job is queued; refunded automatically if the job fails. */

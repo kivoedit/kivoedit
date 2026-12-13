@@ -23,10 +23,10 @@ import { BACKGROUND_JOBS, BACKGROUND_PRIORITY, enqueueJob, finishJob, type Gener
 import { rememberClips } from "./clip-facts";
 import { JobRecord } from "./job-record";
 import { needsProxies, runProxies } from "./proxies";
-import { directorUsedNote, type Plan } from "@/lib/plans";
+import { chatUsedNote, directorUsedNote, type Plan } from "@/lib/plans";
 import { clearProjectScratch, dropKeptClips, freeDiskBytes, rememberProjectClips, sweepWorkerDisk, trimRenderCaches } from "@/lib/retention";
 import { isLocalStorage, localPath, storage } from "@/lib/storage";
-import { chargeDirected, quota, settleJob, userPlan } from "@/lib/usage";
+import { chargeChat, chargeDirected, quota, settleJob, userPlan } from "@/lib/usage";
 
 /** An error whose message is safe and useful to show the user. */
 class UserError extends Error {}
@@ -422,6 +422,17 @@ const sharePlanned = (jobId: string) => (edl: EDL, options: EditOptions) => db.u
 
 async function runRevise(job: Job, rec: JobRecord) {
   const payload = job.payload as RevisePayload;
+  // A request in words while the plan's AI chat changes are used (another change used the last one after this one was
+  // queued): answered in the chat, nothing charged, no AI asked.
+  if (payload.instruction) {
+    const q = await quota(job.userId);
+    if (q.chat.remaining < 1) {
+      await settleJob(job.userId, job.projectId, job.id, 0, "chat changes used");
+      await say(job.projectId, chatUsedNote({ plan: q.plan, trial: q.trial, limit: q.chat.limit, resets: q.resets }), { jobId: job.id });
+      await db.update(projects).set({ status: "ready", updatedAt: new Date() }).where(eq(projects.id, job.projectId));
+      return;
+    }
+  }
   const [base] = await db.select().from(versions).where(eq(versions.id, payload.baseVersionId));
   if (!base) throw new UserError("The version you were editing no longer exists.");
   const { files } = await sourceFiles(job, rec, null);
@@ -494,7 +505,19 @@ async function runRevise(job: Job, rec: JobRecord) {
   const short = !hand && !result.edl.talking && result.edl.duration < result.options.length - 1 ? ` (There's only enough usable footage for ${Math.round(result.edl.duration)}s.)` : "";
   const notes = result.notices.length ? `\n\n${noticeText(result.notices)}` : "";
   const qcLine = qcNote(result.edl.qc);
-  await say(job.projectId, (result.reply ?? "Done.") + short + (qcLine ? `\n\n${qcLine}` : "") + notes, { versionId, jobId: job.id });
+  // A request in words that made a version uses one of the plan's AI chat changes, once it's saved; the change that
+  // uses the last one says so. Counting it must never fail the change.
+  let chatNote = "";
+  if (payload.instruction) {
+    try {
+      await chargeChat(job.userId, job.projectId, job.id);
+      const q = await quota(job.userId);
+      if (q.chat.remaining === 0) chatNote = `\n\n${chatUsedNote({ plan: q.plan, trial: q.trial, limit: q.chat.limit, resets: q.resets }, { last: true })}`;
+    } catch (e) {
+      console.error(`[job ${job.id}] couldn't count the AI chat change: ${errorMessage(e)}`);
+    }
+  }
+  await say(job.projectId, (result.reply ?? "Done.") + short + (qcLine ? `\n\n${qcLine}` : "") + notes + chatNote, { versionId, jobId: job.id });
 }
 
 /** The job ran past its deadline (or the worker is shutting down) and was stopped. */

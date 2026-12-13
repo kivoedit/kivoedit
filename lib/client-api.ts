@@ -105,6 +105,8 @@ export interface Me {
     renewsAt: string | null;
     /** Videos the AI director made in the same window, against the plan's directedEdits (lib/usage.ts quota). */
     directed: { used: number; limit: number; remaining: number };
+    /** AI chat changes made in the same window, against the plan's chatChanges (lib/usage.ts quota). */
+    chat: { used: number; limit: number; remaining: number };
   };
   subscription: {
     /** After a plan switch: the plan that takes over when this one ends. */

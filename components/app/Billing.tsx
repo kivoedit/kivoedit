@@ -235,7 +235,17 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             <span className="text-fog">{me.usage.directed.remaining ? `${me.usage.directed.remaining} left` : "all used"}</span>
           </div>
           <Progress value={me.usage.directed.limit ? me.usage.directed.used / me.usage.directed.limit : 0} />
-          <p className="mt-3 text-xs leading-relaxed text-fog">On videos of someone talking, the AI director edits in your style and checks the result. Once they&apos;re used, videos get the standard AI edit.</p>
+          <div className="mb-2 mt-5 flex justify-between text-sm">
+            <span>
+              {me.usage.chat.used} of {me.usage.chat.limit} AI chat changes used
+            </span>
+            <span className="text-fog">{me.usage.chat.remaining ? `${me.usage.chat.remaining} left` : "all used"}</span>
+          </div>
+          <Progress value={me.usage.chat.limit ? me.usage.chat.used / me.usage.chat.limit : 0} />
+          <p className="mt-3 text-xs leading-relaxed text-fog">
+            On videos of someone talking, the AI director edits in your style and checks the result. Once they&apos;re used, videos get the standard AI edit. A
+            chat request that changes your video uses one AI chat change; quick fixes, the Style tab and timeline edits never do.
+          </p>
         </div>
       </div>
 

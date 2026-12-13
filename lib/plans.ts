@@ -26,6 +26,14 @@ export interface Plan {
    * the allowance the planners make the edit alone. Counted in lib/usage.ts, applied by the worker (worker/process.ts).
    */
   directedEdits: number;
+  /**
+   * How many AI chat changes the plan includes, in the same window as `videos`: requests in words (the app's chat, or
+   * the user's AI through kivoedit_edit_video) that KivoEdit's AI turns into a new version, about $0.07 of Claude each
+   * (docs/COSTS.md). Answers that change nothing, quick fixes, settings and timeline edits don't use one. Past it,
+   * requests in words wait for the window to start again (lib/actions.ts startRevision, worker/process.ts) and
+   * everything else keeps working. Counted in lib/usage.ts.
+   */
+  chatChanges: number;
   priority: number;
   /**
    * Start and change edits inside KivoEdit (composer, chat, quick fixes). Agent-plan edits run through the user's own AI
@@ -49,6 +57,8 @@ export const PLAN_RANK: Record<PlanId, number> = { free: 0, agent: 1, creator: 2
 
 /** A plan card's AI-director line (tested against each plan's directedEdits). */
 export const directorLine = (directed: number, period: Plan["period"]) => `AI director on ${directed} video${directed === 1 ? "" : "s"}${period === "month" ? " a month" : ""}`;
+/** A plan card's AI-chat-changes line (tested against each plan's chatChanges). */
+export const chatLine = (changes: number, period: Plan["period"]) => `${changes} AI chat change${changes === 1 ? "" : "s"}${period === "month" ? " a month" : ""}`;
 
 export const PLANS: Record<PlanId, Plan> = {
   free: {
@@ -66,9 +76,10 @@ export const PLANS: Record<PlanId, Plan> = {
     maxVariations: 1,
     revisionsPerVideo: 3,
     directedEdits: 2,
+    chatChanges: 6,
     priority: 0,
     appEditor: true,
-    features: ["2 videos to try", directorLine(2, "lifetime"), "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", `All ${CAPTION_STYLE_COUNT} caption styles`],
+    features: ["2 videos to try", directorLine(2, "lifetime"), chatLine(6, "lifetime"), "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", `All ${CAPTION_STYLE_COUNT} caption styles`],
   },
   agent: {
     id: "agent",
@@ -85,9 +96,10 @@ export const PLANS: Record<PlanId, Plan> = {
     maxVariations: 3,
     revisionsPerVideo: 5,
     directedEdits: 5,
+    chatChanges: 60,
     priority: 1,
     appEditor: false,
-    features: ["30 videos every month", directorLine(5, "month"), "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
+    features: ["30 videos every month", directorLine(5, "month"), chatLine(60, "month"), "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
   },
   creator: {
     id: "creator",
@@ -104,9 +116,10 @@ export const PLANS: Record<PlanId, Plan> = {
     maxVariations: 3,
     revisionsPerVideo: 5,
     directedEdits: 15,
+    chatChanges: 60,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", directorLine(15, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
+    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
   },
   pro: {
     id: "pro",
@@ -123,9 +136,10 @@ export const PLANS: Record<PlanId, Plan> = {
     maxVariations: 5,
     revisionsPerVideo: 10,
     directedEdits: 40,
+    chatChanges: 200,
     priority: 3,
     appEditor: true,
-    features: ["100 videos every month", directorLine(40, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
+    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
   },
 };
 
@@ -142,6 +156,9 @@ const videosWord = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
 /** The AI director's allowance as the quota counts it (lib/usage.ts): the $1 trial is held to its own videos. */
 export const directedLimit = (plan: Plan, trial: boolean) => (trial ? Math.min(plan.directedEdits, TRIAL.videos) : plan.directedEdits);
 
+/** The plan's AI chat changes as the quota counts them (lib/usage.ts): the $1 trial gets its videos' free changes. */
+export const chatLimit = (plan: Plan, trial: boolean) => (trial ? Math.min(plan.chatChanges, TRIAL.videos * plan.revisionsPerVideo) : plan.chatChanges);
+
 /**
  * The chat's note under a first edit made without the AI director because the plan's allowance was used
  * (worker/process.ts). `off` of the `total` videos the job made were made without it; `resets` is when the allowance
@@ -156,6 +173,30 @@ export function directorUsedNote(q: { plan: Plan; trial: boolean; limit: number;
   if (q.trial) return `${who} made without the AI director: your trial's AI-directed ${q.limit === 1 ? "video is" : "videos are"} used. ${q.plan.name} starts${day ? ` on ${day}` : ""} with ${q.plan.directedEdits} a month.`;
   if (q.plan.period === "lifetime") return `${who} made without the AI director: your ${q.limit} free AI-directed videos are used.${more ? ` ${more}.` : ""}`;
   return `${who} made without the AI director: your ${q.limit} AI-directed videos this month are used. They're back${day ? ` on ${day}` : " next month"}${more ? `, or ${more}` : ""}.`;
+}
+
+/**
+ * The plan's AI chat changes are used: the answer to a request in words (lib/actions.ts startRevision, and
+ * worker/process.ts when another change used the last one first), or with `last`, the note under the change that used
+ * the last one. `resets` is when they come back (lib/usage.ts quota; null on Free, whose changes don't). `via`: what
+ * still works for whoever asked, the person in the app or their AI.
+ */
+export function chatUsedNote(q: { plan: Plan; trial: boolean; limit: number; resets: Date | null }, o: { last?: boolean; via?: "app" | "agent" } = {}): string {
+  const day = q.resets?.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  // A plan with more of them that the person can use the same way (from the app, a plan with the app editor).
+  const next = orderedPlans().find((p) => PLAN_RANK[p.id] > PLAN_RANK[q.plan.id] && p.chatChanges > q.limit && (p.appEditor || !q.plan.appEditor));
+  const more = next ? `${next.name} has ${next.chatChanges} a month` : null;
+  const changes = `AI chat change${q.limit === 1 ? "" : "s"}`;
+  const whose = q.trial ? `your trial's ${q.limit} ${changes}` : q.plan.period === "lifetime" ? `your ${q.limit} free ${changes}` : `your ${q.limit} ${changes} this month`;
+  const back = q.trial
+    ? ` ${q.plan.name} starts${day ? ` on ${day}` : ""} with ${q.plan.chatChanges} a month.`
+    : q.plan.period === "lifetime"
+      ? more
+        ? ` ${more}.`
+        : ""
+      : ` They're back${day ? ` on ${day}` : " next month"}${more ? `, or ${more}` : ""}.`;
+  const still = o.via === "agent" ? " Exact edits (kivoedit_edit_timeline) and settings (kivoedit_restyle) still work." : " Quick fixes, the Style tab and timeline edits still work.";
+  return `${o.last ? `That was the last of ${whose}.` : `You've used ${whose}.`}${back}${still}`;
 }
 
 /** The biggest yearly saving across the paid plans, as a whole percent (for "save up to ..." labels). */

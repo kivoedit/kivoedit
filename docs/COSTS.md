@@ -118,6 +118,20 @@ costs a video, so a month allows at most videos × free changes. Every free chan
 $14.25 on $8, Creator $18.75 on $19 monthly or $9 yearly, Pro $93 on $49 monthly or $29 yearly. Two changes a video
 instead: Agent $7.95, Creator $12.45, Pro $37.
 
+**AI chat change allowances (since 13 December 2026).** So each plan also includes a number of AI chat changes in the
+same window (`chatChanges` in lib/plans.ts): Free 6 (lifetime, what its two videos already allowed), the $1 trial 5 (its
+video's free changes), Agent and Creator 60 and Pro 200 a month; a founder gets Pro's. One is used by each request in
+words (the app's chat, or an agent's `kivoedit_edit_video`) that makes a new version: a usage-ledger row with reason
+`chat-change` and delta 0 (lib/usage.ts), written once the version is saved. Answers that change nothing, quick-fix
+buttons, settings (the Style tab, `kivoedit_restyle`) and timeline edits don't use one. Once they're used, requests in
+words wait for the window to start again: lib/actions.ts refuses them before anything is queued (402, code
+`chat_limit`) and the worker checks again before asking the AI; the answer says when they're back and which plan has
+more, and everything else keeps working. The per-video free changes still apply on top. At full use, with the first
+edits (the test `plans.chat` keeps it under the monthly price): Agent $7.95 of $8, Creator $12.45 of $19 monthly, Pro
+$37 of $49 monthly. Billed yearly, a Creator or Pro account using every video, AI-directed edit and chat change would
+cost more than it pays ($12.45 on $9, $37 on $29); that's a pricing choice, made knowing that most accounts use far
+less.
+
 ## 5. Why the Agent plan is cheaper
 
 On the Agent plan the user's own AI (Claude, Codex, Cursor, ChatGPT) runs the conversation through KivoEdit's MCP server and

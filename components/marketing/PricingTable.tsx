@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import { CAPTION_LANGUAGE_COUNT, CAPTION_STYLE_COUNT, orderedPlans, yearlySavingsPct, type Plan } from "@/lib/plans";
+import { CAPTION_LANGUAGE_COUNT, CAPTION_STYLE_COUNT, chatLine, orderedPlans, yearlySavingsPct, type Plan } from "@/lib/plans";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 
@@ -14,6 +14,7 @@ function perks(p: Plan): string[] {
     "Works with ChatGPT, Claude, Cursor & more",
     `Up to ${p.maxFootageMinutes} min of footage per video`,
     `${p.revisionsPerVideo} free changes per video`,
+    chatLine(p.chatChanges, p.period),
     p.watermark ? `${p.resolution} export with watermark` : `${p.resolution} export, no watermark`,
     `Every template, all ${CAPTION_STYLE_COUNT} caption styles, music & effects`,
     `Shorts from long videos, captions in ${CAPTION_LANGUAGE_COUNT} languages`,

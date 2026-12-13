@@ -73,7 +73,7 @@ import { iqm, learn, rangeOf, secondsLeft, type LiveJob, type PastJob } from "..
 import { etaLabel, mascotOf, phasesOf, type PhaseFacts } from "../lib/job-status";
 import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from "../components/app/edit/history";
 import { BUDDY_IDS, buddyFor, buddySvg, STYLE_BUDDIES } from "../components/brand/buddy-art";
-import { directedLimit, directorLine, directorUsedNote, onTrialPeriod, orderedPlans, PLANS, TRIAL, trialSteps, trialTerms } from "../lib/plans";
+import { chatLimit, chatLine, chatUsedNote, directedLimit, directorLine, directorUsedNote, onTrialPeriod, orderedPlans, PLANS, TRIAL, trialSteps, trialTerms } from "../lib/plans";
 import { PRO_STYLES } from "../lib/styles";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
@@ -81,6 +81,7 @@ import { ffExpr, ffSum, quote } from "../engine/ffexpr";
 import { cameraPath, cropAxis, shotPath, subjectCentre, tracked } from "../engine/track";
 import { fillerToken, jumpCut } from "../engine/plan-rules";
 import { readFile } from "node:fs/promises";
+import { FAQ } from "../components/marketing/faq";
 import { followShots, SHOT_SLACK_FRAMES } from "../engine/timeline";
 import { drainSpareWork, laterInSpareTime, spareWork, stopSpareWork } from "../engine/spare-time";
 import { partLabel, partRequest, PartSchema, partSpan, replacePart } from "../engine/part";
@@ -447,6 +448,51 @@ await test("plans.director", () => {
   assert(notes.free === "This video was made without the AI director: your 2 free AI-directed videos are used. Creator has 15 a month.", notes.free);
   assert(notes.trial === "This video was made without the AI director: your trial's AI-directed video is used. Creator starts on Dec 16 with 15 a month.", notes.trial);
   return `${orderedPlans().map((p) => `${p.name} ${p.directedEdits}`).join(", ")}; at full use ${most.map(({ p, usd }) => `${p.name} $${usd.toFixed(2)} of $${p.usd.yearlyPerMonth}`).join(", ")}`;
+});
+
+await test("plans.chat", async () => {
+  // Each plan's AI chat changes (lib/plans.ts chatChanges), its card line, the trial held to its video's free changes,
+  // what a plan can cost at full use, the note when they're used, and where agents and the pricing pages say so.
+  const want = { free: 6, agent: 60, creator: 60, pro: 200 };
+  for (const p of orderedPlans()) {
+    assert(p.chatChanges === want[p.id], `${p.name}: ${p.chatChanges} AI chat changes, want ${want[p.id]}`);
+    assert(p.features.includes(chatLine(p.chatChanges, p.period)), `${p.name}'s card doesn't say "${chatLine(p.chatChanges, p.period)}": ${p.features.join(" | ")}`);
+  }
+  assert(PLANS.free.chatChanges === PLANS.free.videos * PLANS.free.revisionsPerVideo, "Free keeps the changes its two videos include");
+  assert(chatLimit(PLANS.creator, true) === TRIAL.videos * PLANS.creator.revisionsPerVideo && chatLimit(PLANS.creator, false) === 60, `the trial gets its video's free changes: ${chatLimit(PLANS.creator, true)}`);
+  assert(chatLine(60, "month") === "60 AI chat changes a month" && chatLine(6, "lifetime") === "6 AI chat changes", chatLine(60, "month"));
+  // At full use (every video, every AI-directed edit ~$0.50, the rest ~$0.05, and every AI chat change ~$0.07, measured
+  // 2026-12-12/13), a plan costs less in Claude than it earns a month. (Billed yearly, Creator and Pro can cost more at
+  // full use: docs/COSTS.md.)
+  const most = orderedPlans()
+    .filter((p) => p.usd.monthly > 0)
+    .map((p) => ({ p, usd: p.directedEdits * 0.5 + (p.videos - p.directedEdits) * 0.05 + p.chatChanges * 0.07 }));
+  for (const { p, usd } of most) assert(usd < p.usd.monthly, `${p.name}: up to $${usd.toFixed(2)} of Claude a month on $${p.usd.monthly}`);
+  // The answer when they're used: when they're back, the next plan with more (from the app, one with the editor), and
+  // what still works for whoever asked.
+  const jan1 = new Date("2027-01-01T00:00:00Z");
+  const note = (plan: (typeof PLANS)[keyof typeof PLANS], o: { last?: boolean; via?: "app" | "agent" } = {}, trial = false, resets: Date | null = jan1) => chatUsedNote({ plan, trial, limit: chatLimit(plan, trial), resets }, o);
+  const still = " Quick fixes, the Style tab and timeline edits still work.";
+  const notes = {
+    creator: note(PLANS.creator),
+    pro: note(PLANS.pro),
+    agent: note(PLANS.agent, { via: "agent" }),
+    free: note(PLANS.free, {}, false, null),
+    trial: note(PLANS.creator, {}, true, new Date("2026-12-16T00:00:00Z")),
+    last: note(PLANS.creator, { last: true }),
+  };
+  assert(notes.creator === `You've used your 60 AI chat changes this month. They're back on Jan 1, or Pro has 200 a month.${still}`, notes.creator);
+  assert(notes.pro === `You've used your 200 AI chat changes this month. They're back on Jan 1.${still}`, notes.pro);
+  assert(notes.agent === "You've used your 60 AI chat changes this month. They're back on Jan 1, or Pro has 200 a month. Exact edits (kivoedit_edit_timeline) and settings (kivoedit_restyle) still work.", notes.agent);
+  assert(notes.free === `You've used your 6 free AI chat changes. Creator has 60 a month.${still}`, notes.free);
+  assert(notes.trial === `You've used your trial's 5 AI chat changes. Creator starts on Dec 16 with 60 a month.${still}`, notes.trial);
+  assert(notes.last === `That was the last of your 60 AI chat changes this month. They're back on Jan 1, or Pro has 200 a month.${still}`, notes.last);
+  // The agent skill and the FAQ give each plan's number.
+  const skill = await readFile(path.join(process.cwd(), "lib/skills/SKILL.md"), "utf8");
+  assert(skill.includes("{{CHAT_CHANGES}}"), "the agent skill doesn't mention the AI chat changes");
+  const faq = FAQ.find((f) => f.q === "How many changes can I ask for in the chat?");
+  assert(faq && orderedPlans().every((p) => faq.a.includes(p.period === "month" ? `${p.name} ${p.chatChanges} a month` : `${p.name} includes ${p.chatChanges}`)), `the FAQ: ${faq?.a}`);
+  return `${orderedPlans().map((p) => `${p.name} ${p.chatChanges}`).join(", ")}; at full use ${most.map(({ p, usd }) => `${p.name} $${usd.toFixed(2)} of $${p.usd.monthly}`).join(", ")}`;
 });
 
 await test("style.settings", async () => {

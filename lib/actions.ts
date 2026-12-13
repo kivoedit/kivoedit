@@ -28,6 +28,7 @@ import {
 import { HttpError } from "./api";
 import { newId } from "./id";
 import { ImportError, parseVideoLink, platformImportEnabled } from "./importer";
+import { chatUsedNote } from "./plans";
 import { enqueueJob, type Fix } from "./jobs";
 import { activeJob, getOwnedProject } from "./projects";
 import { enqueueCleanup, rawRetentionDays, sourcesPurged } from "./retention";
@@ -637,6 +638,12 @@ export async function startRevision(
     }
 
     const q = await quota(userId, tx);
+    // A request in words is made by KivoEdit's AI (about $0.07 of Claude): the plan includes chatChanges of them in its
+    // window (lib/plans.ts). Past it they wait for the window to start again; quick fixes, settings and timeline edits
+    // still work. (402, like the video quota: it isn't a busy server, so nothing should send it again.)
+    if (body.instruction && q.chat.remaining < 1) {
+      throw new HttpError(402, chatUsedNote({ plan: q.plan, trial: q.trial, limit: q.chat.limit, resets: q.resets }, { via }), "chat_limit");
+    }
     // Hand edits in the timeline cost nothing (no AI); AI changes and quick fixes use the plan's free changes.
     const manual = Boolean(body.edit) && !body.instruction && !body.fix && !body.aspect && !body.settings;
     if (manual && body.edit!.shots) {

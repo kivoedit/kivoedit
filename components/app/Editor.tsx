@@ -320,6 +320,10 @@ export function Editor({ initial }: { initial: Detail }) {
   }, [version?.id]);
   const plan = me?.plan;
   const freeLeft = plan ? Math.max(0, plan.revisionsPerVideo - d.revisionsUsed) : null;
+  // The plan's AI chat changes left in its window (lib/usage.ts quota): at none, requests in words wait for them to come
+  // back, while quick fixes, the Style tab and the timeline keep working.
+  const chatLeft = me?.usage.chat ? me.usage.chat.remaining : null;
+  const chatHint = chatLeft === null ? "" : chatLeft === 0 ? "No AI chat changes left" : chatLeft <= 5 ? `${chatLeft} AI chat change${chatLeft === 1 ? "" : "s"} left` : "";
   const disabled = active || sending || !version;
   // A change of ours is rendering: more changes can be made (they wait for it), just not ones the AI makes.
   const handBusy = (active && !chain?.sent) || sending || !version;
@@ -377,7 +381,10 @@ export function Editor({ initial }: { initial: Detail }) {
       await refresh();
       return true;
     } catch (e) {
-      setError({ message: e instanceof Error ? e.message : "Couldn't send that.", upgrade: e instanceof ApiError && e.code === "quota" });
+      // Out of AI chat changes: a bigger plan has more, except on Pro (the message says when they come back).
+      const chatOut = e instanceof ApiError && e.code === "chat_limit";
+      setError({ message: e instanceof Error ? e.message : "Couldn't send that.", upgrade: e instanceof ApiError && (e.code === "quota" || (chatOut && me?.plan.id !== "pro")) });
+      if (chatOut) api<Me>("/api/me").then(setMe).catch(() => undefined);
       if (isPaywallError(e)) openPaywall({ reason: e.code as PaywallReason, message: e.message });
       return false;
     } finally {
@@ -854,7 +861,11 @@ export function Editor({ initial }: { initial: Detail }) {
               ))}
             </div>
             <p className="font-label hidden min-w-0 truncate text-[12px] text-faint xl:block">
-              {panel === "edit" ? "By hand · free" : freeLeft !== null && version ? (freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each") : ""}
+              {panel === "edit"
+                ? "By hand · free"
+                : version
+                  ? [freeLeft === null ? "" : freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each", chatHint].filter(Boolean).join(" · ")
+                  : ""}
             </p>
           </div>
 
@@ -1055,7 +1066,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     maxLength={500}
                     disabled={!version}
                     aria-label="Tell KivoEdit what to change"
-                    placeholder={!version ? "Your first edit is on its way…" : part ? `What should change in ${partLabel(part)}?` : "Tell KivoEdit what to change…"}
+                    placeholder={!version ? "Your first edit is on its way…" : chatLeft === 0 ? "No AI chat changes left: try a quick fix or the timeline" : part ? `What should change in ${partLabel(part)}?` : "Tell KivoEdit what to change…"}
                     className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[14.5px]"
                   />
                   <MicButton
