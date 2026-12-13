@@ -54,7 +54,13 @@ start to crowd the server.
 
 Measured 12 December 2026 on a 45-second talking clip, Opus 5.5 planning and Haiku 5.5 viewing: **$0.05** for a first
 edit without the director, **$0.43** with the director in Headline and **$0.50** in Chrome (the director's own share
-$0.38 and $0.45; AI_DIRECTOR_USD caps it at $1). A chat change made by the AI editor is capped at $0.50 on Opus. What we know: viewing one clip took roughly
+$0.38 and $0.45; AI_DIRECTOR_USD caps it at $1). A chat change made by the AI editor is capped at $0.50 on Opus;
+measured 13 December 2026 on the same clip's directed edits (Opus 5.5, effort medium, the clip's viewing and words
+cached): "Make it 20 seconds" $0.089 (53 s), "Add a hook at the start" $0.070 (133 s, its check re-rendered once),
+"More zooms" $0.052 (90 s), all on Headline; on Chrome, "Add a hook at the start" was answered without a change for
+$0.019 (the user isn't charged). About **$0.07** a change. On Headline the hook and the zooms didn't show in the video
+(Headline draws its own words from the speech and locks the camera on the head), though the editor said it made them:
+the chat editor isn't told what a style draws, as the director is. What we know: viewing one clip took roughly
 1,200–1,900 input tokens on Groq for our car and gym test clips (Claude counts image tokens its own way), each AI chat
 change adds one planning call, and re-edits reuse the cached clip viewing and transcripts (cached by file hash), so
 they never pay to view the clips again.
@@ -102,8 +108,11 @@ a row in the usage ledger with reason `director` and delta 0 (lib/usage.ts), wri
 failed director or job uses none and deleting a project gives none back. The worker asks before every take
 (worker/process.ts), so variations and Shorts each use one. At full use, first edits cost at most (the test
 `plans.director` keeps it under the yearly price): Agent $3.75 of $8, Creator $8.25 of $9 billed yearly, Pro $23 of
-$29 billed yearly. Chat changes come on top: each AI change is capped at $0.50 on Opus (not measured yet), and plans
-include 3 to 10 per video.
+$29 billed yearly. Chat changes come on top, at about $0.07 each (section 3): plans include 3 to 10 free AI changes per video, then each
+costs a video, so a month allows at most videos × free changes. Every free change used on every video: Free 6 changes
+($0.42), Agent and Creator 150 ($10.50 a month), Pro 1,000 ($70 a month). With the first edits, at full use: Agent
+$14.25 on $8, Creator $18.75 on $19 monthly or $9 yearly, Pro $93 on $49 monthly or $29 yearly. Two changes a video
+instead: Agent $7.95, Creator $12.45, Pro $37.
 
 ## 5. Why the Agent plan is cheaper
 
