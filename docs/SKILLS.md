@@ -1,6 +1,13 @@
-# KivoEdit editing skills
+# KivoEdit engine features
 
 What the KivoEdit engine can do, where each ability came from, and how new ones get added.
+
+**Words.** To a customer or an AI agent, KivoEdit's *skills* are its 9 styles (Headline, Chrome, Gilded, Pulse, Glass,
+Velvet, Notebook, Poster and Archive), each edited by the director with a skill file of its own
+(`engine/editor-skills/<style>.md`). What this page lists are the engine's built-in features, the things every edit
+does anyway (cutting pauses, captions, sound levels and the rest). The code still keeps them under `engine/skills/`
+and checks them with `npm run skills:check`; `kivoedit_list_skills` returns the 9 styles as `skills` and these as
+`features`.
 Reviewed 18 November 2026; sound design, B-roll, zooms, emojis and key words added 28 November 2026 (sources and APIs in docs/APIS.md); Edit like this video added 4 December 2026. Star counts, licences and dates are what the GitHub API returned that day.
 
 **In one paragraph.** Nine open-source projects and two GitHub topics were reviewed for editing techniques. None of
@@ -66,7 +73,7 @@ From [topic: video-editing](https://github.com/topics/video-editing) and [topic:
 
 Every skill below runs in real edits today and is proven by `npm run skills:check`. Ideas we decided not to build
 are listed in section 4 with the reason, so nobody re-adds them by accident (`kivoedit_list_skills` returns live
-skills only).
+features only, under `features`).
 
 ### 1. Intelligent cutting
 
@@ -109,7 +116,7 @@ skills only).
 | `motion.transitions` Transitions | Live | Cut, flash, dip, zoom, whip, glitch, blur-in and a warm light leak, chosen per style and never more than the style allows, each with its own sound. | On our worker | `options.animation` |
 | `motion.overlays` Dynamic overlays | Live | A progress bar and the watermark on free videos (their sounds come from `audio.sound-design`). | On our worker | `options.watermark` |
 | `motion.text-story` On-screen story for silent clips | Live | Footage with no talking still tells a story: a hook that matches the first shot, labels that name each moment as it happens, a big word on the strongest beat and an end card. | Worker + AI provider | `options.graphics` |
-| `motion.designed-looks` Designed looks | Live | Nine looks drawn around a person talking to camera, who is cut out of the frame so the graphics sit behind them. Word looks: Headline (a giant word behind the head finishing every phrase, the words leading into it sliding in above it in thin type, so every word is on screen once and the captions aren't drawn over it; the camera locked on the head: the head is found in every frame of the cut-out, the picture and its cut-out are cropped along its smoothed path as one, a selfie with no room above the head is held lower on fill coloured from the picture's top, and the shots' own punch-ins are left out), Depth (a giant word behind the head on every key phrase), Slam (the words slam in with a hit and a camera jolt) and Gold (a gold word over karaoke captions), the person cut out only while a word is behind them. Scene looks, the person cut out the whole time at a finer 256-pixel model input: Halo (a glowing ring, glass chips, cards, count-ups and lists over the darkened footage), Studio (a coloured set each section, gold headings), Explainer (paper and grid, marker headings, sticky notes, drawn arrows), Ribbon (scrolling word ribbons, bold slabs) and Collage (paper cut-outs, a sticker outline, ransom-note titles, stamps). Every beat has its own sound. When the model loses part of the person for a few frames (a light headscarf against a light wall), the cut-out is mended from the frames around it, so no bite shows on the new background. The person model runs in a thread of its own, so Chrome drawing alongside it is never held up. Mattes and drawings are kept per project, so a text-only change redraws just those beats, and a trim or a reorder runs the person model only on the shots that changed (its answers are kept by picture) and redraws only the beats whose footage moved. Halo's soft glow is one still per section under its moving ring (in every loop frame it was most of the drawing time and size). The picture below the captions is kept too (made while the worker is idle), so a new version that keeps the cut and the look only redoes the captions, graphics and sound on top. The person is found with MODNet (Apache-2.0, ONNX Runtime on the worker's CPU), a building block shared with the beat outline, the clone trail and the character intro. If the look can't be drawn, the edit renders with the classic graphics. | On our worker (Chrome, driven by puppeteer-core) | `options.design`, `MATTE_THREADS`, `MATTE_WORKERS` |
+| `motion.designed-looks` The 9 styles | Live | The 9 styles, each edited by the director with a skill of its own. Seven are drawn around a person talking to camera, who is cut out of the frame so the graphics sit behind them: Headline (a giant word behind the head finishing every phrase, the words leading into it sliding in above it in thin type, so every word is on screen once and the captions aren't drawn over it; the camera locked on the head: the head is found in every frame of the cut-out, the picture and its cut-out are cropped along its smoothed path as one, a selfie with no room above the head is held lower on fill coloured from the picture's top, and the shots' own punch-ins are left out), Chrome (a chrome word behind the person, glass chips and full-screen scenes, small captions), Gilded (a cream word under a dark gold dusk, gold scenes, a 3D page), Pulse (a glowing blue word, captions on every word), Glass (a neon ribbon and an italic word, frosted cards), Velvet (a wine-red studio, a glass phone card, gold script) and Poster (a new retro poster on every phrase). Headline, Chrome and Gilded cut the person out only while a word is behind them; Poster, Velvet, Pulse and Glass, which put the person on a new background, the whole time, at a finer 256-pixel model input. Two cut no one out: Notebook (the footage in tilted cards on a paper page) and Archive (a story film from a voiceover: a paper city, maps, charts and huge serif words). Every beat has its own sound. When the model loses part of the person for a few frames (a light headscarf against a light wall), the cut-out is mended from the frames around it, so no bite shows on the new background. The person model runs in a thread of its own, so Chrome drawing alongside it is never held up. Mattes and drawings are kept per project, so a text-only change redraws just those beats, and a trim or a reorder runs the person model only on the shots that changed (its answers are kept by picture) and redraws only the beats whose footage moved. Glass's soft glow is one still per section under its moving ribbon (in every loop frame it was most of the drawing time and size). The picture below the captions is kept too (made while the worker is idle), so a new version that keeps the cut and the look only redoes the captions, graphics and sound on top. The person is found with MODNet (Apache-2.0, ONNX Runtime on the worker's CPU), a building block shared with the beat outline, the clone trail and the character intro. If the style can't be drawn, the edit renders with the classic graphics. The eight earlier looks (Depth word, Slam word, Gold word, Halo, Studio, Explainer, Ribbon, Collage) were retired on 13 December 2026; saved edits that used one open with no look. | On our worker (Chrome, driven by puppeteer-core) | `options.design`, `MATTE_THREADS`, `MATTE_WORKERS` |
 
 ### 4. Audio editing
 
@@ -174,7 +181,7 @@ Every manifest carries:
 | Field | Meaning |
 |---|---|
 | `id` | Stable identifier, `<category>.<name>` |
-| `name`, `description` | Plain words, shown to agents by `kivoedit_list_skills` |
+| `name`, `description` | Plain words, shown to agents by `kivoedit_list_skills` (under `features`) |
 | `category` | One of the seven areas above |
 | `version` | Bumped when the skill's output changes |
 | `status` | `live` or `planned` |
@@ -195,7 +202,7 @@ Every manifest carries:
 - **The editor.** A finished version shows a "Quality checked" chip, or the number of things to look at, with the full
   list and the platforms the file is ready for.
 - **The chat.** If the check finds something, the assistant says so in the same message as "Your edit is ready".
-- **AI agents (MCP).** `kivoedit_list_skills` lists the live skills and their options. `kivoedit_get_video` returns the
+- **AI agents (MCP).** `kivoedit_list_skills` lists the 9 styles' skills, then the live features and their options. `kivoedit_get_video` returns the
   quality result with the download link, and `kivoedit_get_frames` shows the agent the frames themselves so it can
   check its own work (`export.agent-review`). Agents tighten pauses and cut ranges with the same rules as the editor
   (`cutting.pause-removal`); docs/MCP.md has every tool and operation.

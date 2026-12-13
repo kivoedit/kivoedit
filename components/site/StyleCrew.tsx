@@ -7,11 +7,12 @@ import { IconArrowRight } from "../icons";
 /**
  * The designed styles, each with its knitted friend (components/brand/buddy-art.ts) on the style's own colours. A card
  * opens the composer with that style picked. Friends hold still here (only blinks and eyes move) since there are many.
+ * `className` adds to the section's (room below it, where the next section brings none).
  */
-export function StyleCrew({ id = "styles", headingId = "styles-h" }: { id?: string; headingId?: string }) {
+export function StyleCrew({ id = "styles", headingId = "styles-h", className = "" }: { id?: string; headingId?: string; className?: string }) {
   if (!PRO_STYLES.length) return null;
   return (
-    <section id={id} aria-labelledby={headingId} className="scroll-mt-24 px-5 pt-16 sm:pt-24">
+    <section id={id} aria-labelledby={headingId} className={`scroll-mt-24 px-5 pt-16 sm:pt-24 ${className}`}>
       <div className="mx-auto max-w-[1180px]">
         <div className="flex flex-col gap-2 px-1 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
           <h2 id={headingId} className="shrink-0 font-display text-[clamp(28px,3.6vw,42px)] font-extrabold leading-[1.05] tracking-[-0.035em] text-ink">

@@ -30,12 +30,12 @@ import { AiEditor } from "../engine/agent-tools";
 import { fillBeats } from "../engine/beats";
 import { gildedWay, type GildedWay } from "../engine/looks/gilded";
 import { velvetWay, type VelvetWay } from "../engine/looks/velvet";
-import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, joltTimes, keyWord, lookRequest, lookSays, matteRanges, SCENE_FROM, SLAM_LAND, type Beat, type BeatKind, type ChromeWay, type Design, type DesignData } from "../engine/design";
+import { BEAT_TAIL, chromeWay, DESIGN_INFO, designBeats, designData, designScenes, designSfx, headlinePhrases, keyWord, lookRequest, lookSays, matteRanges, SCENE_FROM, type Beat, type BeatKind, type ChromeWay, type Design, type DesignData } from "../engine/design";
 import { allSkills, findSkill } from "../engine/editor-skills";
 import { glassWay, type GlassWay } from "../engine/looks/glass";
 import { pulseWay, type PulseWay } from "../engine/looks/pulse";
 import { headLock, lockedHead, softLimit } from "../engine/head-lock";
-import { joltFilter, layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
+import { layerInputArgs, lockPoint, lookDrawings, lookGraph, probeFrames, type LookLayer } from "../engine/look";
 import { POSTER_SETS, posterWay, type PosterWay } from "../engine/looks/poster";
 import { FORMATS } from "../lib/formats";
 import { cardGraph } from "../engine/look";
@@ -289,7 +289,7 @@ await test("status.eta", async () => {
     add("save", 1.5);
     return { kind: "generate", steps, inputSeconds: 60, outputSeconds: 30, look, took: t - T };
   };
-  const L = learn([past(null, 1), past(null, 1), past(null, 1), past(null, 1), past("halo", 10), past("halo", 10)]);
+  const L = learn([past(null, 1), past(null, 1), past(null, 1), past(null, 1), past("velvet", 10), past("velvet", 10)]);
   const now = T + 100_000;
   const done = (k: string, extra: Partial<JobStep> = {}): JobStep => ({ k, s: T, e: T + 1000, ...extra });
   const readAndWatched = ["ingest", "voice", "analyze", "transcribe"].map((k) => done(k));
@@ -305,9 +305,9 @@ await test("status.eta", async () => {
   // sound and the final pass from history (6 + 0.5 + 8.5), qc and save.
   const rendering = secondsLeft(L, { ...base, steps: [...planned, { k: "render", s: now - 10_000 }, { k: "render.shots", s: now - 10_000, done: 5, total: 10 }] }, now);
   assert(near(rendering.s, 25.5), `rendering: ${rendering.s} s left, expected 25.5`);
-  // A look renders by its own history: Halo at 10 s per second of video, not the 1 s of plain edits.
-  const halo = secondsLeft(L, { ...base, look: "halo", steps: planned }, now);
-  assert(near(halo.s, 303), `Halo: ${halo.s} s left, expected 303`);
+  // A look renders by its own history: Velvet at 10 s per second of video, not the 1 s of plain edits.
+  const velvet = secondsLeft(L, { ...base, look: "velvet", steps: planned }, now);
+  assert(near(velvet.s, 303), `Velvet: ${velvet.s} s left, expected 303`);
   // Three takes: the next two follow, each a cached read (bench), planning, the render, qc and save.
   const takes = secondsLeft(L, { ...base, takes: 3, steps: [...readAndWatched, { k: "plan", s: now - 3000 }] }, now);
   assert(near(takes.s, 44 + 2 * 46.14), `three takes: ${takes.s} s left, expected ${44 + 2 * 46.14}`);
@@ -346,7 +346,7 @@ await test("status.eta", async () => {
   // Failed mid-step: that phase is stopped, and Kivo says oops.
   const failed = phasesOf([...planned, { k: "render.shots", s: T + 3000 }], { ...f, status: "failed" });
   assert(failed.find((p) => p.id === "shots")?.state === "stopped" && mascotOf("failed", failed).mood === "oops", `failed: ${shape(failed)}`);
-  return `left: planning ${planning.s} s, rendering ${rendering.s} s, Halo ${halo.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
+  return `left: planning ${planning.s} s, rendering ${rendering.s} s, Velvet ${velvet.s} s, 3 takes ${takes.s.toFixed(1)} s, fetching ${early.s} s; phases ${shape(ph)}`;
 });
 
 await test("brand.style-crew", () => {
@@ -369,7 +369,7 @@ await test("brand.style-crew", () => {
   const styles = BUDDY_IDS.map((b) => STYLE_BUDDIES[b].style);
   assert(new Set(styles).size === styles.length, `two friends share a style: ${styles.join(", ")}`);
   for (const b of BUDDY_IDS) assert(buddyFor(STYLE_BUDDIES[b].style) === b, `${b} isn't found by its style`);
-  assert(buddyFor("depth") === null && buddyFor(null) === null, "a look without a friend has none");
+  assert(buddyFor("depth") === null && buddyFor(null) === null, "a retired look, or none, has no friend");
   // Every designed look with a friend has its card in the picker, and the card is that look's.
   const looked = BUDDY_IDS.filter((b) => (DESIGNS as readonly string[]).includes(STYLE_BUDDIES[b].style));
   assert(PRO_STYLES.length === looked.length, `cards for ${PRO_STYLES.map((x) => x.buddy).join(", ")}; looks with friends: ${looked.join(", ")}`);
@@ -1116,7 +1116,7 @@ async function withEnv<T>(vars: Record<string, string>, fn: () => Promise<T> | T
 }
 /** The AI settings at their defaults (a developer's .env may change them). */
 const AI_DEFAULTS = Object.fromEntries(
-  ["CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL", "GROQ_PLANNER_MODEL", "GROQ_FALLBACK_MODEL", "VISION_MODEL", ...["HAIKU", "SONNET", "OPUS", "FABLE"].flatMap((f) => [`CLAUDE_${f}_INPUT_PRICE`, `CLAUDE_${f}_OUTPUT_PRICE`])].map((k) => [k, ""]),
+  ["CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL", "AI_DIRECTOR", "AI_EDITOR", "GROQ_PLANNER_MODEL", "GROQ_FALLBACK_MODEL", "VISION_MODEL", ...["HAIKU", "SONNET", "OPUS", "FABLE"].flatMap((f) => [`CLAUDE_${f}_INPUT_PRICE`, `CLAUDE_${f}_OUTPUT_PRICE`])].map((k) => [k, ""]),
 );
 /** A value deep in parsed JSON; undefined when the path isn't there. */
 const at = (o: unknown, ...keys: string[]): unknown => keys.reduce<unknown>((v, k) => (v && typeof v === "object" ? (v as Record<string, unknown>)[k] : undefined), o);
@@ -1160,10 +1160,19 @@ await test("ai.claude", () =>
   withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "" }, async () => {
     assert(claudeModelFor("plan") === null && !aiReady() && !visionReady(), "with no AI key nothing should be picked (the rules edit)");
     return withEnv({ ANTHROPIC_API_KEY: "sk-ant-offline-models" }, async () => {
-      assert(claudeModelFor("plan", "standard") === "claude-haiku-5-5" && claudeModelFor("quick", "pro") === "claude-haiku-5-5", "Haiku should plan on Free, Agent and Creator and do the quick jobs");
-      assert(claudeModelFor("plan", "pro") === "claude-sonnet-5-5" && claudeModelFor("chat", "standard") === "claude-sonnet-5-5", "Sonnet should plan on Pro and make every chat change");
-      assert((await withAiTier("pro", async () => claudeModelFor("plan"))) === "claude-sonnet-5-5" && claudeModelFor("plan") === "claude-haiku-5-5", "a Pro job should plan with Sonnet; outside a job the tier is standard");
-      await withEnv({ CLAUDE_PRO_MODEL: "off" }, () => assert(claudeModelFor("chat", "pro") === "claude-haiku-5-5", "CLAUDE_PRO_MODEL=off should leave chat changes to the planner model"));
+      // Unless set, Opus 5.5 plans, directs and makes chat changes on every plan, and Haiku 5.5 views the clips.
+      const tasks = ["plan", "chat", "quick"] as const;
+      assert(tasks.every((t) => claudeModelFor(t, "standard") === "claude-opus-5-5" && claudeModelFor(t, "pro") === "claude-opus-5-5") && config.claudeVisionModel === "claude-haiku-5-5", "Opus should plan, direct and make chat changes by default, and Haiku view the clips");
+      assert(config.aiDirector && config.aiEditor, "the director and the AI editor should be on by default");
+      await withEnv({ AI_DIRECTOR: "off", AI_EDITOR: "off" }, () => assert(!config.aiDirector && !config.aiEditor, "AI_DIRECTOR=off and AI_EDITOR=off should turn them off"));
+      // Set apart: the planner model on Free, Agent and Creator (and the quick jobs), the Pro model on Pro and for the
+      // one-shot chat planner's changes.
+      await withEnv({ CLAUDE_PLANNER_MODEL: "claude-haiku-5-5", CLAUDE_PRO_MODEL: "claude-sonnet-5-5" }, async () => {
+        assert(claudeModelFor("plan", "standard") === "claude-haiku-5-5" && claudeModelFor("quick", "pro") === "claude-haiku-5-5", "the planner model should plan on Free, Agent and Creator and do the quick jobs");
+        assert(claudeModelFor("plan", "pro") === "claude-sonnet-5-5" && claudeModelFor("chat", "standard") === "claude-sonnet-5-5", "the Pro model should plan on Pro and make the one-shot chat changes");
+        assert((await withAiTier("pro", async () => claudeModelFor("plan"))) === "claude-sonnet-5-5" && claudeModelFor("plan") === "claude-haiku-5-5", "a Pro job should plan with the Pro model; outside a job the tier is standard");
+        await withEnv({ CLAUDE_PRO_MODEL: "off" }, () => assert(claudeModelFor("chat", "pro") === "claude-haiku-5-5", "CLAUDE_PRO_MODEL=off should leave chat changes to the planner model"));
+      });
       await withEnv({ CLAUDE_PLANNER_MODEL: "off" }, () => assert(claudeModelFor("plan", "standard") === null && aiReady(), "CLAUDE_PLANNER_MODEL=off should leave planning to Groq"));
       // Structured outputs: closed objects, none of the bounds the API rejects, a field named like a keyword kept.
       const s = strictSchema({
@@ -1198,7 +1207,8 @@ await test("ai.claude", () =>
 );
 
 await test("ai.fallback", () =>
-  withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "sk-ant-offline-fallback", GROQ_API_KEY: "gsk-offline" }, async () => {
+  // Haiku planning and Sonnet on Pro, set apart, to see each request's shape; then Opus, the default.
+  withEnv({ ...AI_DEFAULTS, CLAUDE_PLANNER_MODEL: "claude-haiku-5-5", CLAUDE_PRO_MODEL: "claude-sonnet-5-5", ANTHROPIC_API_KEY: "sk-ant-offline-fallback", GROQ_API_KEY: "gsk-offline" }, async () => {
     const schema = { type: "object", properties: { title: { type: "string", maxLength: 40 } }, required: ["title"] };
     const fake = fakeAiApis();
     const warn = console.warn;
@@ -1229,6 +1239,13 @@ await test("ai.fallback", () =>
       await withAiTier("pro", () => generate({ task: "plan", contents: "Plan it.", config: { responseJsonSchema: schema }, thinking: ThinkingLevel.MEDIUM, timeoutMs: 10_000 }));
       const pro = fake.calls[0];
       assert(pro?.body.model === "claude-sonnet-5-5" && pro.body.fallbacks === "default" && /server-side-fallback-2026-07-01/.test(pro.headers.get("anthropic-beta") ?? ""), "Sonnet should plan Pro edits with the server-side fallback on");
+      // Opus 5.5, the default, has it too.
+      await withEnv({ CLAUDE_PLANNER_MODEL: "" }, async () => {
+        fake.answer(() => ({ json: claudeReply('{"title":"Opus"}', { model: "claude-opus-5-5" }) }));
+        await generate({ task: "plan", contents: "Plan it.", config: { responseJsonSchema: schema }, thinking: ThinkingLevel.MEDIUM, timeoutMs: 10_000 });
+        const opus = fake.calls[0];
+        assert(opus?.body.model === "claude-opus-5-5" && opus.body.fallbacks === "default" && at(opus.body, "thinking", "type") === "adaptive", "Opus, the default, should plan with the server-side fallback on");
+      });
       // 4. Viewing: the contact sheets go to Claude as images, ahead of the question.
       const sheet = path.join(dir, "ai-sheet.jpg");
       writeFileSync(sheet, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
@@ -1247,7 +1264,7 @@ await test("ai.fallback", () =>
       fake.restore();
       console.warn = warn;
     }
-    return "Claude declines → Groq answers (both counted); a schema it can't compile is asked for in words; Pro plans on Sonnet with the server fallback; sheets go as images, Groq views when Claude can't";
+    return "Claude declines → Groq answers (both counted); a schema it can't compile is asked for in words; Sonnet and Opus (the default) plan with the server fallback; sheets go as images, Groq views when Claude can't";
   }),
 );
 
@@ -1399,7 +1416,8 @@ await test("render.picture", async () => {
 });
 
 await test("looks.layers", () => {
-  // A 20-second talk: the planner's beats plus the gaps filled from the transcript, then what each look makes of them.
+  // A 20-second talk: the planner's beats plus the gaps filled from the transcript; then the giant words Headline falls
+  // back on with no transcript (from the graphics alone), their sections, cut-out and sounds.
   const said = "Most people never build a morning routine because they think it takes hours. It doesn't. Ten minutes of light, water and a short walk changes your whole day. Second, sleep early so the morning is easy. Do this and your energy doubles.".split(" ");
   const words = said.map((text, i) => ({ text, start: 0.3 + i * 0.47, end: 0.3 + i * 0.47 + 0.4 }));
   const base = {
@@ -1423,23 +1441,28 @@ await test("looks.layers", () => {
   const filled = fillBeats([{ type: "hook", start: 0, end: 2.4, text: "x" }], words, 20, 2.6).filter((g) => g.type === "callout");
   assert(filled.length >= 4, `only ${filled.length} beats filled a 17-second gap`);
   assert(filled.every((g) => words.some((w) => Math.abs(w.start - 0.06 - g.start) < 0.02)), "a filled beat doesn't land on a spoken word");
-  const beats = designBeats(base);
-  assert(beats.length >= 5 && beats.every((b) => b.kind === "big" && b.z === "behind"), `depth should be giant words behind the person: ${beats.map((b) => b.text).join(", ")}`);
-  assert(beats.some((b) => b.text === "10") && beats.some((b) => b.text === "POWER"), `depth should show the number and the emphasis word: ${beats.map((b) => b.text).join(", ")}`);
+  const beats = designBeats({ ...base, words: [] }, "headline");
+  assert(beats.length >= 5 && beats.every((b) => b.kind === "big" && b.z === "behind"), `Headline with no transcript should put giant words behind the person: ${beats.map((b) => b.text).join(", ")}`);
+  assert(beats.some((b) => b.text === "10") && beats.some((b) => b.text === "POWER"), `Headline with no transcript should show the number and the emphasis word: ${beats.map((b) => b.text).join(", ")}`);
   assert(beats.every((b, i) => i === 0 || b.start >= beats[i - 1]!.end), "two giant words overlap");
   const scenes = designScenes(words, base.duration);
   assert(scenes.length >= 2 && scenes.every((s) => s.end - s.start <= 9.6), `the fill should change at least every ~9 s: ${scenes.map((s) => s.start.toFixed(1)).join(", ")}`);
   const ranges = matteRanges(beats);
   assert(beats.every((b) => ranges.some(([a, e]) => b.start >= a && b.end <= e)), "the cut-out must cover every giant word");
-  const sfx = designSfx(beats, scenes);
-  assert(beats.every((b) => sfx.some((e) => e.kind === "impact" && Math.abs(e.t - b.start) < 0.01)), "every giant word should land with a hit");
+  const sfx = designSfx(beats, scenes, "headline");
+  assert(beats.every((b) => sfx.some((e) => e.kind === "whoosh" && Math.abs(e.t - b.start) < 0.01)), "every giant word should come in with a whoosh");
   return `${beats.length} giant words in 20 s, ${scenes.length} fills, cut-out on ${ranges.reduce((t, [a, e]) => t + e - a, 0).toFixed(1)} s, ${sfx.length} sounds`;
 });
 await test("looks.html", async () => {
-  // Draws a moment of Depth word in Chrome: proves Chrome is found, and the page, its fonts and its CSS load.
-  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
-  const out = path.join(dir, "depth-behind.mov");
-  const [stats] = await renderLayers([{ content: { comp: "design", look: "depth", data: designData(tiny, "depth", null) }, width: 540, height: 960, fps: 10, duration: 1.5, out, band: true }]);
+  // Draws a moment of Headline in Chrome (its giant word from a graphic): proves Chrome is found, and the page, its
+  // fonts and its CSS load.
+  const tiny = { ...(edl as EDL), width: 540, height: 960, duration: 2, words: [], graphics: [{ type: "callout", start: 0, end: 1.5, text: "Morning light" }] as Graphic[] };
+  const out = path.join(dir, "headline-behind.mov");
+  // The giant word alone, as the render draws each beat on its own (Headline's echo drifts the whole time it's up).
+  const plan = designData(tiny, "headline", null);
+  const word = { ...plan, beats: plan.beats.filter((b) => b.kind === "big") };
+  assert(word.beats.length === 1, `expected one giant word, got ${plan.beats.map((b) => `${b.kind} ${b.text}`).join(", ")}`);
+  const [stats] = await renderLayers([{ content: { comp: "design", look: "headline", data: word }, width: 540, height: 960, fps: 10, duration: 1.5, out, band: true }]);
   assert(existsSync(out) && statSync(out).size > 3000, "Chrome didn't draw the giant word");
   assert(stats!.captured > 0 && stats!.captured < stats!.frames, `expected the held frames to be reused: ${stats!.captured} of ${stats!.frames} captured`);
   const [codec, w, h] = execFileSync(config.ffprobe, ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0", out], { encoding: "utf8" }).trim().split(",");
@@ -1478,9 +1501,9 @@ await test("looks.shade", async () => {
   // made every frame big and slow to capture). Stacked by the final pass's graph, it has to look as it did when every
   // word drew its own: the same picture within a level or two, the shade there while the word is up and gone after.
   const W = 540, H = 960, fps = 10, D = 2;
-  const tiny = { ...(edl as EDL), width: W, height: H, duration: D, graphics: [{ type: "callout", start: 0, end: 1.2, text: "Morning light" }] as Graphic[] };
-  const plan = designData(tiny, "depth", null);
-  const { drawings, beats, shade } = lookDrawings(plan, "depth", { width: W, height: H, fps });
+  const tiny = { ...(edl as EDL), width: W, height: H, duration: D, words: [], graphics: [{ type: "callout", start: 0, end: 1.2, text: "Morning light" }] as Graphic[] };
+  const plan = designData(tiny, "headline", null);
+  const { drawings, beats, shade } = lookDrawings(plan, "headline", { width: W, height: H, fps });
   const shadeJob = drawings.find((d) => d.name === shade)?.job;
   assert(shade && shadeJob && shadeJob.width === W / 4 && shadeJob.height === H / 4, `expected the shade drawn at a quarter of the size, got ${shadeJob?.width}x${shadeJob?.height}`);
   const beatJobs = drawings.filter((d) => d.name.startsWith("look-beat-"));
@@ -1644,7 +1667,7 @@ await test("looks.lock", async () => {
   const movedShown = moved.map((b) => `${(b.items ?? []).map((i) => (i.key ? `[${i.text}]` : i.text)).join(" ")} / ${b.text}`).join(", ");
   assert(movedShown === "You will not [miss] it / MISS, and in one / YEAR", `the break moved on to the comma: ${movedShown}`);
   const capped = { ...talk, design: "headline" as const, captions: { ...talk.captions, enabled: true } };
-  assert(lookSays(capped) && !lookSays({ ...capped, design: "depth" }) && !lookSays({ ...capped, captions: { ...capped.captions, language: "es" } }), "Headline should replace the captions (but not a translation)");
+  assert(lookSays(capped) && !lookSays({ ...capped, design: undefined }) && !lookSays({ ...capped, captions: { ...capped.captions, language: "es" } }), "Headline should replace the captions (but not a translation)");
 
   // Then the camera locked to the head, on a 3 s shot cut halfway (to a framing 8 px to the right), the head drifting
   // 10 px across. The cut-out is the same picture at 15 frames a second and half the size, its edges soft, as a real
@@ -1720,20 +1743,13 @@ await test("looks.lock", async () => {
 });
 
 /*
- * One test per designed look (Depth word is looks.layers and looks.chrome): what it makes of a 20-second talk with
- * captions, for a medium shot and for a tight close-up (pure); its format card and the chat phrase that asks for it;
- * then its first beat and its background or loop drawn in Chrome at half size, as prepareLook draws them.
+ * One test per style: what it makes of a 20-second talk with captions, for a medium shot and for a tight close-up
+ * (pure); its format card and the chat phrase that asks for it; then its first beat and its background or loop drawn
+ * in Chrome at half size, as prepareLook draws them.
  */
-const LOOK_KINDS: Record<Exclude<Design, "depth">, BeatKind[]> = {
+const LOOK_KINDS: Record<Design, BeatKind[]> = {
   headline: ["big", "echo"],
   chrome: ["big", "say", "chip", "steps"],
-  slam: ["big"],
-  gold: ["big"],
-  halo: ["title", "chip", "number", "list"],
-  studio: ["heading", "card", "number", "list"],
-  explainer: ["heading", "card", "number", "list"],
-  ribbon: ["title", "chip", "number", "list"],
-  collage: ["heading", "card", "number", "list"],
   poster: ["big", "say", "chip", "number", "list"],
   notebook: ["title", "say", "chip", "big", "number", "list"],
   gilded: ["big", "say", "chip", "list"],
@@ -1798,14 +1814,6 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     // Notebook cuts nobody out: the footage goes in a card on the page.
     assert(info.cards && !plan.beats.some((b) => b.z === "behind") && !matteRanges(plan.beats).length, "Notebook puts the footage in a card and cuts nobody out");
   } else assert(info.matte === "always", "a scene look needs the person cut out the whole time");
-  const jolts = joltTimes(look, plan.beats);
-  if (look === "slam") {
-    assert(jolts.length === plan.beats.length, `every slammed word should jolt the camera (${jolts.length} of ${plan.beats.length})`);
-    assert(plan.beats.every((b) => sfx.some((e) => e.kind === "impact" && e.intensity === "hard" && Math.abs(e.t - (b.start + SLAM_LAND - 0.04)) < 0.01)), "every slammed word should land with a hard hit");
-    // FFmpeg evaluates the jolt for every frame, including long before a landing (where exp() would overflow).
-    await ffmpeg(["-v", "error", "-f", "lavfi", "-i", "color=c=gray:s=270x480:r=30:d=1.2", "-vf", joltFilter(270, 480, [0.1, 0.7, 20]), "-f", "null", "-"]);
-  } else assert(!jolts.length, `only Slam word jolts the camera`);
-  if (look === "gold") assert(plan.beats.every((b) => sfx.some((e) => e.kind === "shine" && Math.abs(e.t - b.start) < 0.01)), "every gold word should shine");
   // A tight close-up leaves no room above the head: headings move in front, onto the chest.
   const tight = designData(talk, look, CLOSE_UP);
   assert(!overlapping(front(tight.beats)), "two beats in front of the person overlap on a close-up");
@@ -1851,7 +1859,7 @@ async function lookCheck(look: keyof typeof LOOK_KINDS): Promise<string> {
     assert(stats[i]!.captured > 0 && stats[i]!.y >= 0 && stats[i]!.y < 960, `${path.basename(j.out)}: nothing captured`);
   });
   const kindsLine = [...kinds].map((k) => `${plan.beats.filter((b) => b.kind === k).length} ${k}`).join(", ");
-  return `${kindsLine}; ${plan.scenes.length} sections, ${sfx.length} sounds${jolts.length ? `, ${jolts.length} jolts` : ""}; drew ${stats.reduce((t, x) => t + x.captured, 0)} frames`;
+  return `${kindsLine}; ${plan.scenes.length} sections, ${sfx.length} sounds; drew ${stats.reduce((t, x) => t + x.captured, 0)} frames`;
 }
 await test("looks.headline", () => lookCheck("headline"));
 // Headline's giant word is never a contraction ("you'll", "don't"), however Whisper writes the apostrophe; a figure with
@@ -2165,13 +2173,6 @@ await test("looks.chrome-ways", () => {
   assert(backdrops.length >= 1 && backdrops.length <= 2 && backdrops.every((d) => d.ext === "png" && d.job.still), `${backdrops.length} backdrops`);
   return `${ways.length} ways right; ${scenes.length} scenes from ${scenes[0]!.start} s with nothing under them; ${backdrops.length} still backdrop${backdrops.length === 1 ? "" : "s"}`;
 });
-await test("looks.slam", () => lookCheck("slam"));
-await test("looks.gold", () => lookCheck("gold"));
-await test("looks.halo", () => lookCheck("halo"));
-await test("looks.studio", () => lookCheck("studio"));
-await test("looks.explainer", () => lookCheck("explainer"));
-await test("looks.ribbon", () => lookCheck("ribbon"));
-await test("looks.collage", () => lookCheck("collage"));
 await test("looks.poster", () => lookCheck("poster"));
 // What Poster draws for each graphic type and variant (the director's Poster skill says the same); its full posters:
 // never in the first 1.5 s, nothing else under them, each on a poster of its own with the speaker hidden, two close
@@ -3378,9 +3379,9 @@ await test("looks.archive", async () => {
   assert(fronts.every((b) => (b.kind === "big" && b.text) || (b.kind === "number" && b.value)), "a word with nothing to show");
   const unseen = (story.words ?? []).filter((w) => !fronts.some((b) => b.start < w.end && b.end > w.start));
   assert(!unseen.length, `words said with no word up: ${unseen.map((w) => w.text).join(" ")}`);
-  // The type is the caption: no captions, no person, no camera jolts.
+  // The type is the caption: no captions, and no person.
   assert(info.says && lookSays(story) && plan.captions === null, "Archive shows the words itself: no captions under it");
-  assert(info.matte === "none" && !joltTimes("archive", plan.beats).length, "no one is cut out, and nothing jolts");
+  assert(info.matte === "none", "no one is cut out");
   // The stage changes under the pictures (paper, sky, city, dusk, a map's sea, a street plan).
   assert(plan.scenes.length >= 3 && plan.scenes.every((sc, i) => sc.variant >= 0 && sc.variant < ARCHIVE_STAGES.length && (i === 0 || sc.variant !== plan.scenes[i - 1]!.variant)), `the stages: ${plan.scenes.map((sc) => `${sc.start.toFixed(1)}s=${ARCHIVE_STAGES[sc.variant]}`).join(", ")}`);
   assert(plan.scenes.some((sc) => ARCHIVE_STAGES[sc.variant] === "dusk"), "a dark line (\"stood empty\") should turn the city to dusk");
@@ -4114,7 +4115,7 @@ await test("agent.editor", () =>
       scriptClaude(fake, [
         toolTurn(["delete_shot", { shot: 1 }]),
         toolTurn(["set_captions", { enabled: false }]),
-        toolTurn(["restyle", { look: "depth", reply: "New look." }]),
+        toolTurn(["restyle", { look: "gilded", reply: "New look." }]),
         toolTurn(["add_text", { type: "callout", text: "Outside", start: 9, end: 10.5 }]),
         toolTurn(["trim_shot", { shot: 2, end: 7 }]),
         toolTurn(["finish", { reply: "Trimmed the end of shot 2." }]),
@@ -4129,9 +4130,9 @@ await test("agent.editor", () =>
       assert(brief(fake.calls[0]!).includes("They selected shot 2 (4.0–8.0 s)"), "the first message should name the part");
 
       // 6. A request for another look: the settings go to the planners. One that can't be done: an answer, nothing to render.
-      scriptClaude(fake, [toolTurn(["restyle", { look: "depth", color_grade: "teal", reply: "Switched to the Depth look with a teal grade." }])]);
+      scriptClaude(fake, [toolTurn(["restyle", { look: "gilded", color_grade: "teal", reply: "Switched to the Gilded look with a teal grade." }])]);
       const re = await editor("make it look premium").edit();
-      assert(re.kind === "restyle" && re.patch.design === "depth" && re.patch.colorGrade === true && re.patch.fx?.grade === "teal", `restyle: ${JSON.stringify(re)}`);
+      assert(re.kind === "restyle" && re.patch.design === "gilded" && re.patch.colorGrade === true && re.patch.fx?.grade === "teal", `restyle: ${JSON.stringify(re)}`);
       scriptClaude(fake, [toolTurn(["finish", { reply: "There's no dog in this video, so I left it as it is." }])]);
       const none = await editor("remove the dog").edit();
       assert(none.kind === "none" && none.reply.startsWith("There's no dog"), `nothing to do: ${JSON.stringify(none)}`);
@@ -4197,7 +4198,7 @@ await test("agent.director", () =>
     try {
       scriptClaude(fake, [
         toolTurn(["read_skill", { name: "cutting" }], ["read_skill", { name: "hook" }], ["read_skill", { name: "nope" }], ["get_transcript"]),
-        toolTurn(["restyle", { look: "depth", reply: "New look." }]),
+        toolTurn(["restyle", { look: "gilded", reply: "New look." }]),
         toolTurn(["tighten", { max_pause: 0.2 }], ["set_captions", { enabled: false }]),
         toolTurn(["add_text", { type: "emphasis", text: "quit", start: 0.6, end: 2.4 }], ["add_text", { type: "callout", text: "Keep going", start: 6.0, end: 8.0, variant: "chip" }]),
         toolTurn(["finish", { reply: "Cut the um and the pauses, and put the key word of each line behind you." }]),

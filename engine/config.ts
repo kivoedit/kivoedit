@@ -28,17 +28,24 @@ export const config = {
   get anthropicKey() {
     return (process.env.ANTHROPIC_API_KEY ?? "").trim();
   },
-  /** Plans edits on Free, Agent and Creator, and does the quick jobs (caption translation). off = Groq plans. */
+  /**
+   * Plans and directs edits on Free, Agent and Creator, makes their chat changes step by step (AI_EDITOR), and does the
+   * quick jobs (caption translation). Opus 5.5 by default: the director edits each style with its skill. off = Groq
+   * plans.
+   */
   get claudePlannerModel() {
-    return process.env.CLAUDE_PLANNER_MODEL || "claude-haiku-5-5";
+    return process.env.CLAUDE_PLANNER_MODEL || "claude-opus-5-5";
   },
-  /** Views each clip from contact sheets of its frames. off = Groq's vision model views them. */
+  /** Views each clip from contact sheets of its frames (Haiku 5.5: a quick look). off = Groq's vision model views them. */
   get claudeVisionModel() {
     return process.env.CLAUDE_VISION_MODEL || "claude-haiku-5-5";
   },
-  /** Plans edits on Pro and makes every chat change, on every plan. off = these use CLAUDE_PLANNER_MODEL. */
+  /**
+   * Plans, directs and changes edits on Pro, and makes every chat change the one-shot chat planner makes, on every plan.
+   * Opus 5.5 by default. off = these use CLAUDE_PLANNER_MODEL.
+   */
   get claudeProModel() {
-    return process.env.CLAUDE_PRO_MODEL || "claude-sonnet-5-5";
+    return process.env.CLAUDE_PRO_MODEL || "claude-opus-5-5";
   },
   /**
    * KivoEdit's AI editor (engine/agent-tools.ts): Claude makes chat changes step by step with editing tools, on the
@@ -49,11 +56,12 @@ export const config = {
   },
   /**
    * KivoEdit's director: on a first edit of someone talking, Claude (the planner model) makes the planners' draft a
-   * finished edit in the template's style with the editing skills (engine/editor-skills), then checks the render and
-   * fixes what it sees. on = every such first edit; off (the default, until it's approved) = only when a job asks.
+   * finished edit in the template's style with that style's editing skill (engine/editor-skills), then checks the
+   * render and fixes what it sees. On by default for every such first edit (when Claude is set up); off = only when a
+   * job asks for it.
    */
   get aiDirector() {
-    return process.env.AI_DIRECTOR === "on";
+    return process.env.AI_DIRECTOR !== "off";
   },
   /** Most the director may spend on Claude for one first edit, the check included (dollars). */
   get directorUsd() {

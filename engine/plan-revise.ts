@@ -138,7 +138,7 @@ export function quickTweaks(text: string, o: EditOptions): { patch: OptionsPatch
   effect("intro", "character intro|intro freeze|freeze frame intro|freeze-frame intro|freeze intro|player intro|car intro", "a character intro");
   effect("outline", "neon outlines?|glow outlines?|glowing outlines?|beat outlines?|outline effect", "a beat outline");
   effect("clones", "clone trail|clone effect|clones|echo trail|ghost trail|afterimages?|motion trail", "a clone trail");
-  // A designed look by name ("make it a halo edit", "studio look", "text behind me"), with that look's captions.
+  // A designed look by name ("make it a gilded edit", "velvet look", "text behind me"), with that look's captions.
   const look = lookRequest(text);
   if (look && look !== o.design) {
     Object.assign(patch, withLook(patch, look, o));
@@ -159,7 +159,7 @@ export function withLook(patch: OptionsPatch, look: EditOptions["design"], o: Ed
   return next;
 }
 
-/** A direct setting change in a few words, for the chat and the version list ("Halo look · cinematic style · 30 s"). */
+/** A direct setting change in a few words, for the chat and the version list ("Velvet look · cinematic style · 30 s"). */
 export function settingsLabel(patch: OptionsPatch): string {
   const parts: string[] = [];
   if (patch.design) parts.push(patch.design === "none" ? "No designed look" : `${DESIGN_INFO[patch.design].label} look`);

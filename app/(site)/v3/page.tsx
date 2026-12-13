@@ -5,7 +5,7 @@ import { ScrollStory } from "@/components/site/ScrollStory";
 import { SectionHead } from "@/components/site/SectionHead";
 import { SiteFaq } from "@/components/site/SiteFaq";
 import { SitePricing } from "@/components/site/SitePricing";
-import { StyleGallery } from "@/components/site/StyleGallery";
+import { StyleCrew } from "@/components/site/StyleCrew";
 import { WatchItEdit } from "@/components/site/WatchItEdit";
 import { WorksWith } from "@/components/site/WorksWith";
 import { currentOffer } from "@/lib/offer";
@@ -28,7 +28,7 @@ export default function HomeV3() {
     <>
       <Hero offer={offer} />
       <ScrollStory />
-      <StyleGallery />
+      <StyleCrew className="pb-20 sm:pb-28" />
       <HowItWorks />
       <section aria-labelledby="watch-h" className="px-5 py-20 sm:py-28">
         <SectionHead id="watch-h" eyebrow="Live status" title="Watch Kivo edit" sub="Every step shows up as it happens, with what Kivo found and how far along it is. Leave the page and it keeps going." />

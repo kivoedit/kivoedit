@@ -55,7 +55,7 @@ const lookLabel = (d: Look) => (d === "none" ? "No look" : DESIGN_INFO[d].label)
 const gradeLabel = (g: Grade) => (g === "auto" ? "The style's own" : g === "none" ? "No grade" : GRADE_INFO[g].label);
 const GRAPHICS_LABEL: Record<EditOptions["graphics"], string> = { off: "Off", subtle: "Subtle", rich: "Rich" };
 
-/** The change in a few words, for the button's line ("Halo look · Cinematic style · speed ramps on"). */
+/** The change in a few words, for the button's line ("Velvet look · Cinematic style · speed ramps on"). */
 function summaryOf(s: StyleSettings): string {
   const parts: string[] = [];
   if (s.design) parts.push(s.design === "none" ? "No look" : `${lookLabel(s.design)} look`);

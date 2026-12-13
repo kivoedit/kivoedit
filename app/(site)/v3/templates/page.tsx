@@ -7,7 +7,7 @@ import { Scene, type SceneId } from "@/components/scenes";
 import { SectionHead } from "@/components/site/SectionHead";
 import { ClosingCta } from "@/components/site/SiteFaq";
 import { StyleCrew } from "@/components/site/StyleCrew";
-import { LOOKS, lookCards, StyleCard } from "@/components/site/StyleGallery";
+import { TemplateCard } from "@/components/site/TemplateCard";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS, LANGUAGE_NAMES } from "@/engine/types";
 import { effectsOf, TEMPLATES, type Format } from "@/lib/formats";
@@ -21,7 +21,7 @@ export const revalidate = 600;
 // /templates: /styles was once sent to /templates permanently, and browsers remember that.
 export const metadata: Metadata = {
   title: "Styles and templates",
-  description: "Designed looks, car and velocity edits, podcast clips, film looks and more. Pick a style, drop your footage, get a finished edit. Face or faceless.",
+  description: "Nine styles, each with its own AI editing skill, plus car and velocity edits, podcast clips, film looks and more. Pick a style, drop your footage, get a finished edit. Face or faceless.",
   alternates: { canonical: "/templates" },
   robots: { index: false, follow: false },
 };
@@ -29,14 +29,12 @@ export const metadata: Metadata = {
 const withClip = (fs: Format[]) =>
   fs.map((f) => (f.clip ? { f, clip: clipById(f.clip) } : null)).filter((c): c is { f: Format; clip: ShowcaseClip } => Boolean(c?.clip));
 
-/** The page's groups: the designed looks first, then the templates by kind (lib/formats.ts). */
+/** The templates by kind (lib/formats.ts), after the 9 styles (StyleCrew). A style's own card isn't a template. */
 function groups() {
-  const looks = new Set(LOOKS);
   return [
-    { id: "looks", title: "Designed looks", intro: "For someone talking to camera. Each look brings its own graphics, captions and sound, and some put the words behind you.", cards: lookCards(), effects: false },
-    { id: "edits", title: "Viral edits", intro: "For footage with no one talking: cars, sport, gym, parties. Cut to the beat with speed ramps, flashes and shakes.", cards: withClip(TEMPLATES.filter((f) => f.category === "edits")), effects: true },
+    { id: "edits", title: "Viral edits", intro: "For footage with no one talking: cars, sport, gym, parties. Cut to the beat with speed ramps, flashes and shakes.", cards: withClip(TEMPLATES.filter((f) => f.category === "edits" && !f.design)), effects: true },
     { id: "lifestyle", title: "Lifestyle", intro: "Trips, mornings, food and golden hour: calm pacing, a colour grade and labels that tell the story.", cards: withClip(TEMPLATES.filter((f) => f.category === "lifestyle")), effects: true },
-    { id: "talking", title: "Talking videos", intro: "Pauses and filler words cut, word-by-word captions and a hook up front.", cards: withClip(TEMPLATES.filter((f) => f.category === "creator" && !looks.has(f.id))), effects: true },
+    { id: "talking", title: "Talking videos", intro: "Pauses and filler words cut, word-by-word captions and a hook up front.", cards: withClip(TEMPLATES.filter((f) => f.category === "creator" && !f.design)), effects: true },
   ].filter((g) => g.cards.length);
 }
 
@@ -90,7 +88,7 @@ export default function TemplatesV3() {
             </div>
             <ul className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
               {g.cards.map(({ f, clip }) => (
-                <StyleCard key={f.id} f={f} clip={clip} sub={g.effects ? effectsOf(f) : f.blurb} />
+                <TemplateCard key={f.id} f={f} clip={clip} sub={g.effects ? effectsOf(f) : f.blurb} />
               ))}
             </ul>
           </div>

@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { DESIGN_INFO } from "@/engine/design";
+import { isDesign } from "@/engine/design";
 import { instantEdit } from "@/engine/instant";
 import { partLabel, partSpan, replacePart, type Part } from "@/engine/part";
 import { shotDuration, type Aspect, type EDL, type EditOptions, type ManualEdit } from "@/engine/types";
@@ -282,8 +282,8 @@ export function Editor({ initial }: { initial: Detail }) {
   const plannedEdl = active && d.job?.planned && !draftEdl ? (d.job.planned.edl as EDL) : null;
   const instantEdl = !draftEdl && chain ? (chained?.edl ?? null) : null;
   const liveEdl = draftEdl ?? instantEdl ?? plannedEdl;
-  // Looks drawn around the cut-out person (Halo, Studio...) need the server's matte: those play the last render.
-  const previewable = !liveEdl?.design || DESIGN_INFO[liveEdl.design]?.live !== false;
+  // A style is drawn around the cut-out person, which needs the server's matte: an edit with one plays the last render.
+  const previewable = !liveEdl?.design || !isDesign(liveEdl.design);
   const live = Boolean(liveEdl && preview.data && !noPreview && !showRender && previewable);
   // Under the player, the timeline of what it plays: a change still rendering shows its own shots and text.
   const shownTimeline = useMemo(

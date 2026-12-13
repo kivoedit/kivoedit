@@ -123,7 +123,7 @@ const APPS: App[] = [
 ];
 
 const PROMPTS = [
-  "Use KivoEdit to turn these clips into a 30-second reel with the Halo look: <links>",
+  "Use KivoEdit to turn these clips into a 30-second reel with the Headline look: <links>",
   "Tighten the pauses, cut the ums, then check the frames before you send it",
   "Cut 12 to 15 seconds and put a number card on the price",
 ];
@@ -140,7 +140,7 @@ const TOOLS: Array<[string, string]> = [
   ["kivoedit_restyle", "Switch the look, style, length, captions or music"],
   ["kivoedit_edit_video", "Change a video in plain words"],
   ["kivoedit_list_styles", "See styles, looks, templates and graphics"],
-  ["kivoedit_list_skills", "See everything the editor does to a video"],
+  ["kivoedit_list_skills", "See the 9 styles' skills and what every edit does"],
   ["kivoedit_list_videos", "List your recent videos"],
 ];
 

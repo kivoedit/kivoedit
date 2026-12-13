@@ -224,7 +224,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const speechTotal = sentences.reduce((s, x) => s + (x.end - x.start), 0);
   const target = options.length;
   const fixedCut = Boolean(fixedShots);
-  // Depth word wants a giant word on every key phrase, not a few graphics per video.
+  // A style wants a beat on every key phrase, not a few graphics per video.
   const dense = options.design !== "none" && options.graphics !== "off";
   const beatCount = Math.max(4, Math.round(Math.min(target, speechTotal) / (options.graphics === "rich" ? 2.6 : 3.4)));
   // B-roll is only asked for when it can be delivered (a stock source).

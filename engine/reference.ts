@@ -3,7 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { askVision, contactSheets, frameTimes, visionReady } from "./analyze-vision";
 import { config } from "./config";
-import { DESIGN_INFO, DESIGNS, type Design } from "./design";
+import { DESIGN_INFO, DESIGNS, lookMenu, type Design } from "./design";
 import { chain, ffmpeg, hdrToSdr, probe } from "./ffmpeg";
 import { PROXY_FPS } from "./ingest";
 import { transcribe } from "./transcribe";
@@ -450,7 +450,7 @@ async function viewWithFrames(sample: string, info: { width: number; height: num
     `{"summary": "...", "kind": "talking|voiceover|montage", "vibe": "${VIBES.join("|")}", "captions": true|false, "captionStyle": "${CAPTION_STYLE_IDS.join("|")}", "captionPosition": "bottom|middle|top", "title": true|false, "textOverlays": "none|few|many", "emojis": true|false, "look": "${LOOKS.join("|")}", "design": "none|${DESIGNS.join("|")}"}`,
     "kind: talking = a person faces the camera and talks in most frames; voiceover = footage with captions but nobody talking to camera; montage = footage, no captions.",
     "captionStyle: bold = heavy white with one word highlighted yellow; karaoke = word-by-word colour; minimal = small clean; boxed = on white cards; impact = tall condensed 1-2 words; cinema = spaced film subtitles; classic = italic serif.",
-    `design: graphics layered behind a talking person (they're cut out of the frame), else none. ${DESIGN_VIEW}`,
+    `design: the style it's made in, when graphics are layered behind a talking person (they're cut out of the frame), else none: ${lookMenu()}.`,
   ].join("\n");
   const reply = await askVision(sheets.slice(0, 2), text, usage);
   const body = reply.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
@@ -461,9 +461,6 @@ async function viewWithFrames(sample: string, info: { width: number; height: num
 }
 
 /* ---------------- the style ---------------- */
-
-/** What each designed look looks like in a frame, for the vision model. */
-const DESIGN_VIEW = "depth = one giant word behind the person's head; slam = giant words behind the head with a hard flash; gold = a giant gold word behind the head; halo = a glowing ring behind the head with dark glass cards; studio = a coloured studio backdrop behind the person with gold headings; explainer = paper and grid behind the person, marker headings, sticky notes; ribbon = bright scrolling word bands behind the person, bold tilted slabs; collage = paper cut-outs behind the person with a white sticker outline, ransom-note letters.";
 
 const nearestAspect = (w: number, h: number): Aspect => {
   const r = w / h;

@@ -6,7 +6,7 @@ import { cutFxGraph, prepareCutFx, type PreparedCutFx } from "./cutfx";
 import { DESIGN_INFO, isDesign } from "./design";
 import { hasDrawnGraphics, prepareGraphics, type PreparedGraphics } from "./graphics-layer";
 import { applyIntro, type IntroResult } from "./intro-render";
-import { joltFilter, layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
+import { layerInputArgs, lookGraph, prepareLook, type PreparedLook } from "./look";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { translateWords } from "./translate";
 import { writeSfxTrack } from "./sfx";
@@ -276,7 +276,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
     const key = keyOf({ v: RENDER_VERSION, clip: asset.sha256, hdr: asset.hdr, audio: asset.hasAudio, size: [asset.width, asset.height], shot, out: [edl.width, edl.height, edl.fps], pulse: edl.beatPulse ?? 0, pulses, zooms, beatFx });
     return { asset, pulses, zooms, beatFx, key };
   });
-  // The whole cut: the person's matte is made from these frames (Depth word, outline, trail).
+  // The whole cut: the person's matte is made from these frames (a look, outline, trail).
   const cut = keyOf(inputs.map((x) => x.key));
   // A cached shot's JSON: the Character intro's result when the shot carries it (its file has the cut-out drawn in).
   interface ShotMeta {
@@ -466,11 +466,6 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
     const lk = lookGraph({ video: pic, matte: lookInputs.matte, cards: look.cards, layers: lookInputs.layers, person: look.person, bgGrade: look.bgGrade, always: look.always, lock: look.lock, hide: look.hide, finish: look.finish, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration });
     picture.push(...lk.graph);
     pic = lk.out;
-    // Slam word: the picture jolts as each word lands (text drawn after stays steady).
-    if (look.jolts.length) {
-      picture.push(`${pic}${joltFilter(edl.width, edl.height, look.jolts)}[lk_jolt]`);
-      pic = "[lk_jolt]";
-    }
   }
   if (cutfx && cutfxMatte) {
     const cf = cutFxGraph({ video: pic, matte: cutfxMatte, width: edl.width, height: edl.height, fps: edl.fps, duration: edl.duration, neon: edl.fx?.neon ?? "#FFFFFF", fx: cutfx });

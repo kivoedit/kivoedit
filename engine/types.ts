@@ -7,12 +7,13 @@ export const LENGTHS = [15, 30, 45, 60, 90] as const;
 export const CAPTION_STYLE_IDS = ["bold", "karaoke", "minimal", "boxed", "neon", "classic", "impact", "cinema", "comic", "bubble", "marker", "retro"] as const;
 export const MUSIC_MODES = ["auto", "none", "original"] as const;
 /**
- * Designed looks (engine/design.ts): graphics layered around the person, who is cut out of the frame. Headline, Depth
- * word and its slam and gold variants put giant words behind the head; halo, studio, explainer, ribbon and collage put
- * a whole designed scene behind and around the person. Archive has no person: it draws a whole story film from a
- * voiceover (a paper world that builds itself, maps, charts and huge serif words).
+ * The 9 styles (engine/design.ts), each with its own editing skill for the director (engine/editor-skills/<look>.md):
+ * graphics layered around the person, who is cut out of the frame so words can sit behind the head (Notebook puts the
+ * footage in cards on a page instead). Archive has no person: it draws a whole story film from a voiceover (a paper
+ * world that builds itself, maps, charts and huge serif words). Looks retired since (Depth word, Slam word, Gold word,
+ * Halo, Studio, Explainer, Ribbon, Collage) parse to none on saved edits.
  */
-export const DESIGNS = ["headline", "chrome", "depth", "slam", "gold", "halo", "studio", "explainer", "ribbon", "collage", "poster", "notebook", "gilded", "velvet", "pulse", "glass", "archive"] as const;
+export const DESIGNS = ["headline", "chrome", "poster", "notebook", "gilded", "velvet", "pulse", "glass", "archive"] as const;
 export const EFFECTS = ["none", "zoom_in", "zoom_out", "punch_in", "shake", "pan_left", "pan_right"] as const;
 export const TRANSITIONS = ["cut", "flash", "dip", "zoom", "whip", "glitch", "blur", "leak"] as const;
 export const ASPECTS = ["9:16", "1:1", "16:9"] as const;

@@ -1,9 +1,9 @@
 import type { Graphic, Word } from "./types";
 
 /**
- * Beats for Depth word: a giant word for every key phrase, not two or three graphics per video. The planner picks
- * most of them; this fills the gaps it left from the transcript, so even an edit planned without AI gets a word every
- * few seconds, each landing as it is said.
+ * Beats for the styles: one on every key phrase, not two or three graphics per video. The planner picks most of
+ * them; this fills the gaps it left from the transcript, so even an edit planned without AI gets a beat every few
+ * seconds, each landing as it is said.
  */
 
 const STOP = new Set(

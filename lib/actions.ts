@@ -299,7 +299,7 @@ export const GenerateInput = z.object({
   brief: z.string().trim().max(500).optional(),
   /** The picked format's name, used as the project title when the user typed nothing. */
   format: z.string().trim().max(40).optional(),
-  /** A designed look around the person (Depth word). Retired looks become none. */
+  /** One of the 9 styles (engine/design.ts). Retired looks become none. */
   design: z.enum(["none", ...DESIGNS]).default("none").catch("none"),
   vibe: z.enum([...VIBES, "auto"]).default("auto"),
   length: z

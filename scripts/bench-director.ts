@@ -3,7 +3,7 @@
  * editing skills. Each arm runs the real CLI (scripts/edit.ts); the results go side by side with their cost and time,
  * as a page with a player per arm (index.html) and one side-by-side video per set.
  *
- *   npx tsx scripts/bench-director.ts --clip talk.mp4 --arms depth:off,headline:on,chrome:on
+ *   npx tsx scripts/bench-director.ts --clip talk.mp4 --arms headline:off,headline:on,chrome:on
  *   npx tsx scripts/bench-director.ts --manifest bench/sets.json --arms headline:off,headline:on
  *
  * An arm is template:director, where director is on or off; "off" is today's editor. A manifest is

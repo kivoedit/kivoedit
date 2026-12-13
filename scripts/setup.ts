@@ -132,9 +132,9 @@ if (picked) {
 if (values.ai || !picked) {
   await step(
     "AI editing — Claude (the main AI, pay as you go)",
-    "Views the clips, plans each edit and makes the changes asked for in chat. Billed per token: see docs/COSTS.md for the cost of a video.",
+    "Opus 5.5 plans and directs each edit with its style's skill and makes the changes asked for in chat; Haiku 5.5 views the clips. Billed per token (about $0.05 a first edit, $0.45–0.50 with the director): see docs/COSTS.md. Give the key a monthly spend limit.",
     "ANTHROPIC_API_KEY",
-    "console.anthropic.com → Settings → API keys",
+    "console.anthropic.com (the Claude Console) → API keys → Create key; Limits sets the monthly spend cap",
     checkClaude,
   );
   await step(

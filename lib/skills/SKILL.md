@@ -27,7 +27,7 @@ Never print, log or commit the API key.
 | Tool | Use it to |
 |---|---|
 | `kivoedit_list_styles` | See every style, look, template, caption style, format and graphic (with its fields) |
-| `kivoedit_list_skills` | See everything the editor does (cutting, captions, graphics, audio, visual, export checks) and which option controls it |
+| `kivoedit_list_skills` | See the 9 styles, each with its own AI editing skill (pass one as `look`), and what every edit does anyway (cutting, captions, graphics, audio, visual, export checks) |
 | `kivoedit_create_video` | Start an edit from 1–10 links (direct .mp4/.mov, Google Drive or Dropbox share links) |
 | `kivoedit_upload_files` | Start a project for local files; returns one upload URL per file |
 | `kivoedit_start_video` | Start the edit after the uploads finished |
@@ -71,8 +71,10 @@ Pass the user's intent in `prompt`, plus explicit options when they asked for so
 
 - `template`: a ready-made recipe that sets the pacing, effects, grade, captions and music feel:
 {{TEMPLATES}}
-- `look`: a designed look for someone talking to camera. They're cut out of the frame, so the graphics sit behind them.
-  Each brings its own captions, graphics and music feel unless you set them. Default `none`.
+- `look`: one of the 9 styles, each edited by KivoEdit's AI with a skill of its own. All but two are for someone talking
+  to camera, cut out of the frame so the graphics sit behind them; Notebook puts the footage in cards on a page, and
+  Archive makes a story film from a voiceover alone. Each brings its own captions, graphics and music feel unless you
+  set them. Default `none`.
 {{LOOKS}}
 - `style`: the editing style, or `auto` to let KivoEdit pick from the footage: {{STYLES}}
 - `length_seconds`: 5–180 (omit to let KivoEdit decide)
@@ -89,7 +91,7 @@ Pass the user's intent in `prompt`, plus explicit options when they asked for so
 `kivoedit_list_styles` always has the current lists. Good prompts are concrete: *"30s gym reel, hard cuts on the beat,
 start with the deadlift, Impact captions"*, *"clean up this podcast clip, remove the ums, karaoke captions"*,
 *"enhance: add Comic captions and a hook"*, *"talking reel about saving money, a number card for every stat"* with
-`look: "halo"`.
+`look: "pulse"`.
 
 ## Changing a video
 
@@ -100,7 +102,7 @@ Pick the most exact tool for the request:
   "fix the word 'bolt' to 'KivoEdit'", "put a number card at 6 s", "square version", "different song".
 - **Exact settings**: `kivoedit_restyle` with `look`, `style`, `length_seconds`, `motion_graphics`, `caption_style`,
   `caption_language`, `music`, `color_grade` or `effects` (e.g. `{ "letterbox": true, "flash": false }`). KivoEdit plans
-  the edit again with them. Best for "make it the Studio look", "cinematic style", "film grade with cinema bars",
+  the edit again with them. Best for "make it the Velvet look", "cinematic style", "film grade with cinema bars",
   "make it 20 seconds".
 - **Plain words**: `kivoedit_edit_video`, for anything else: "start with the beach shot", "more energy in the middle",
   "try a different take". The AI re-edits.

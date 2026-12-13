@@ -15,7 +15,7 @@ styles filled in (`lib/skills.ts`).
 | Tool | Kind | What it does |
 |---|---|---|
 | `kivoedit_list_styles` | read | Styles, looks (with their captions), templates, caption styles and positions, formats, motion-graphics levels, the text graphics with their fields, shot motions and transitions |
-| `kivoedit_list_skills` | read | The live skills from `engine/skills/registry.ts` and their options |
+| `kivoedit_list_skills` | read | The 9 styles, each with its own AI editing skill (`skills`: id, name, friend, description), and the built-in features every edit uses from `engine/skills/registry.ts` with their options (`features`) |
 | `kivoedit_create_video` | write | A new video from 1–10 links, with the brief and options (template, look, style, length, format, captions, music, variations, mode, reference video) |
 | `kivoedit_upload_files` | write | A project with one signed upload URL per local file |
 | `kivoedit_start_video` | write | Starts the edit once the uploads are in |

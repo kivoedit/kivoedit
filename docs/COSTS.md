@@ -10,7 +10,7 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 | Key | Needed for | Without it | Where to get it | Cost to start |
 |---|---|---|---|---|
 | `ANTHROPIC_API_KEY` | Claude, the main AI: viewing the clips, **planning the edit**, hooks and motion graphics, plain-words chat changes, caption translation | Groq does the same work (the backup AI); with no Groq key either, the basic rule-based editor on FFmpeg's measurements and a chat that understands only simple requests | console.anthropic.com → Settings → API keys | Pay as you go; prices in section 2 |
-| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL` | Which Claude model views the clips; which plans edits on Free, Agent and Creator (and translates captions); which plans edits on Pro and makes every chat change | Defaults to `claude-haiku-5-5`, `claude-haiku-5-5` and `claude-sonnet-5-5`. `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model) | — | — |
+| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL` | Which Claude model views the clips; which plans and directs edits on Free, Agent and Creator, makes their chat changes (and translates captions); which does that on Pro | Defaults to `claude-haiku-5-5`, `claude-opus-5-5` and `claude-opus-5-5`. `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model) | — | — |
 | `GROQ_API_KEY` | Word-by-word transcripts → **captions**, filler-word removal, exact jump cuts; and the backup AI (viewing, planning, chat changes, translation) whenever Claude isn't set up, is slow or busy, or declines | No captions (talking clips are still cut at pauses found in the audio) and no backup when Claude is busy; with no Claude key either, the basic rule-based editor | console.groq.com/keys | Free tier (rate-limited, testing only); production needs the paid Developer tier |
 | `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` | Which Groq model plans when Claude can't, and the models tried after it in order (comma-separated) when it is slow, busy, out of quota or retired | Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` | — | — |
 | `VISION_MODEL`, `VISION_PARALLEL`, `VISION_MAX_FRAMES` | Which Groq vision model views the clips when Claude can't; how many clips are viewed at once (1–6) and the most frames read per clip (4–27), for Claude and Groq alike | Defaults to `qwen/qwen3.8-27b`, 2 and 24. `VISION_MODEL=off` (with no Claude) analyses with FFmpeg only. On Groq's free tier use 1 and 12 | — | — |
@@ -35,8 +35,8 @@ edits never use it.
 
 | Service | What KivoEdit uses it for | Price |
 |---|---|---|
-| Claude Haiku 5.5 (`claude-haiku-5-5`, default for viewing and planning) | Viewing the clips from contact sheets of their frames; planning on Free, Agent and Creator; caption translation | $0.10 / 1M input tokens, $0.50 / 1M output tokens for prompts up to 100K tokens ($0.50 / $2.50 beyond) |
-| Claude Sonnet 5.5 (`claude-sonnet-5-5`, default Pro model) | Planning on Pro; every chat change | $2 / 1M input tokens, $10 / 1M output tokens |
+| Claude Haiku 5.5 (`claude-haiku-5-5`, default for viewing) | Viewing the clips from contact sheets of their frames | $0.10 / 1M input tokens, $0.50 / 1M output tokens for prompts up to 100K tokens ($0.50 / $2.50 beyond) |
+| Claude Opus 5.5 (`claude-opus-5-5`, default for editing) | Planning every edit, the director (each style's skill), chat changes, caption translation | $4 / 1M input tokens, $20 / 1M output tokens ($0.20 / 1M cached input) |
 | Groq gpt-oss-120b (`openai/gpt-oss-120b`, the backup planner) | Planning and chat changes when Claude can't answer | $0.15 / 1M input tokens, $0.60 / 1M output tokens |
 | Groq vision model (`qwen/qwen3.8-27b`, the backup viewer) | Viewing the clips when Claude can't | Check console.groq.com/docs/models |
 | Groq Whisper Large v3 Turbo | Captions, filler-word removal, jump cuts | $0.04 per hour of audio (10 s minimum per request) |
@@ -52,8 +52,9 @@ start to crowd the server.
 
 ## 3. AI cost per video
 
-Not measured with Claude yet: the side-by-side test edits (the same clips on Groq alone and on Claude) run once
-`ANTHROPIC_API_KEY` is set, and their real cost per video goes here. What we know: viewing one clip took roughly
+Measured 12 December 2026 on a 45-second talking clip, Opus 5.5 planning and Haiku 5.5 viewing: **$0.05** for a first
+edit without the director, **$0.43** with the director in Headline and **$0.50** in Chrome (the director's own share
+$0.38 and $0.45; AI_DIRECTOR_USD caps it at $1). A chat change made by the AI editor is capped at $0.50 on Opus. What we know: viewing one clip took roughly
 1,200–1,900 input tokens on Groq for our car and gym test clips (Claude counts image tokens its own way), each AI chat
 change adds one planning call, and re-edits reuse the cached clip viewing and transcripts (cached by file hash), so
 they never pay to view the clips again.
@@ -70,7 +71,7 @@ both (`--no-claude` runs Groq alone, `--pro` plans like a Pro account).
 | Job | Use | Why | Free option | Notes |
 |---|---|---|---|---|
 | Viewing the clips | **Claude Haiku 5.5** (`CLAUDE_VISION_MODEL`); Groq's vision model (`VISION_MODEL`) as the backup | Haiku is Anthropic's cheapest current model and reads images; quality, speed and cost against Groq to be compared on real edits before launch | Groq's free tier with `VISION_PARALLEL=1` and `VISION_MAX_FRAMES=12`: about 2 clips a minute — testing only | Still frames can't show motion or sound, so FFmpeg's measurements are merged in |
-| Planning the edit (text) | **Claude Haiku 5.5** (`CLAUDE_PLANNER_MODEL`); **Sonnet 5.5** on Pro and for every chat change (`CLAUDE_PRO_MODEL`) | Plans come back as JSON held to a schema (structured outputs); Sonnet is the stronger editor where it matters most | Groq's free tier (limits per account) — testing only | Groq's gpt-oss-120b, then `GROQ_FALLBACK_MODEL` (default gpt-oss-20b), then the rule-based editor take over when Claude can't answer |
+| Planning the edit (text) | **Claude Opus 5.5** (`CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL`): it plans, directs each style with its skill and makes the chat changes | Plans come back as JSON held to a schema (structured outputs); Opus is the editor the styles' skills were written for | Groq's free tier (limits per account) — testing only | Groq's gpt-oss-120b, then `GROQ_FALLBACK_MODEL` (default gpt-oss-20b), then the rule-based editor take over when Claude can't answer |
 | Captions | **Groq Whisper Large v3 Turbo** | $0.04 per audio hour, word timestamps, ~99 languages | Free tier: 2,000 requests and 28,800 audio seconds a day | — |
 | Music | **KivoEdit's own tracks**, synthesized in code (`scripts/make-music.ts`) | No licence to buy, nothing downloaded, no API at run time | — | 7 tracks today; licensed tracks can be added next to them ([APIS.md](APIS.md#music-and-sounds-what-we-can-buy-and-what-we-cant)) |
 | Self-hosted (Ollama, whisper.cpp) | Not at launch | Free per call, but needs a GPU server (≈$200+/month) to be fast enough | — | Worth revisiting at very high volume |

@@ -3,12 +3,11 @@ import { closeSync, openSync, readSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { throwIfJobAborted } from "./abort";
-import { BACKDROP, BEAT_TAIL, DESIGN_INFO, FULL_SCREEN, SCENE_FADE, designData, designSfx, isDesign, joltTimes, matteRanges, medianHead, ribbonText, type Beat, type Design, type DesignData, type HeadSample } from "./design";
+import { BACKDROP, BEAT_TAIL, DESIGN_INFO, FULL_SCREEN, SCENE_FADE, designData, designSfx, isDesign, matteRanges, medianHead, type Beat, type Design, type DesignData, type HeadSample } from "./design";
 import { designPage } from "./design-page";
 import { ffSum, quote } from "./ffexpr";
 import { ffmpeg } from "./ffmpeg";
 import { headLock, type HeadLock } from "./head-lock";
-import { zoomCrop } from "./motion";
 import { fileIntoCache, fromCache, jsonIntoCache, keyOf, readCachedJson } from "./render-cache";
 import { renderLayers, type LayerJob } from "./html-layer";
 import { notebookCards, type CardShot } from "./looks/notebook";
@@ -65,12 +64,10 @@ export interface PreparedLook {
   /** Graphics the look drew itself (left out of the caption layer). */
   handled: Set<Graphic["type"]>;
   sfx: SfxEvent[];
-  person: { shadow?: boolean; outline?: boolean };
+  person: { shadow?: boolean };
   bgGrade?: string;
   /** Matte mode: "always" looks get a firmer edge (their person sits on a new background). */
   always: boolean;
-  /** Slam word: when the camera jolts (seconds). */
-  jolts: number[];
   /** Headline: the camera locked to the head (the crop lookGraph applies to the picture and the cut-out together). */
   lock?: HeadLock;
   timings: Record<string, number>;
@@ -328,13 +325,12 @@ export function lookDrawings(plan: DesignData, look: Design, size: { width: numb
   if (info.loop) {
     const { fps: lfps, seconds } = info.loop;
     plan.scenes.forEach((s, i) => {
-      const loopText = look === "ribbon" ? ribbonText(plan.beats, s, i) : undefined;
-      const data: DesignData = { ...plan, part: "loop", variant: s.variant, duration: seconds, head: loopHead(s.head ?? plan.head), beats: [], scenes: [], captions: null, icons: {}, loopSeconds: seconds, ...(loopText ? { loopText } : {}) };
+      const data: DesignData = { ...plan, part: "loop", variant: s.variant, duration: seconds, head: loopHead(s.head ?? plan.head), beats: [], scenes: [], captions: null, icons: {}, loopSeconds: seconds };
       const name = `look-loop-${keyOf({ v, data, lfps })}`;
       loops.push(name);
       add({ name, ext: "mov", job: { content: content(data), width: W, height: H, fps: lfps, duration: seconds, band: true } });
       if (info.glow) {
-        const still: DesignData = { ...data, part: "glow", duration: 1, loopSeconds: undefined, loopText: undefined };
+        const still: DesignData = { ...data, part: "glow", duration: 1, loopSeconds: undefined };
         const glow = `look-glow-${keyOf({ v, data: still })}`;
         glows.push(glow);
         add({ name: glow, ext: "png", job: { content: content(still), width: W, height: H, fps: 1, duration: 1, still: true, band: true } });
@@ -580,7 +576,6 @@ export async function prepareLook(edl: EDL, segFiles: string[], dir: string, cac
     person: info.person ?? {},
     bgGrade: info.bgGrade,
     always,
-    jolts: joltTimes(look, plan.beats),
     ...(lock ? { lock } : {}),
     timings,
     captured: stats.reduce((s, x) => s + x.captured, 0),
@@ -654,7 +649,6 @@ async function prepareDrawnLook(edl: EDL, look: Design, dir: string, cache: { di
     sfx: designSfx(plan.beats, scenes, look),
     person: {},
     always: false,
-    jolts: [],
     timings,
     captured: stats.reduce((s, x) => s + x.captured, 0),
     drawn: missing.length,
@@ -683,7 +677,7 @@ const frameRate = (fps: number) => (Number.isInteger(fps) ? String(fps) : `${Mat
 
 /**
  * The filter-graph part that stacks a look, bottom to top: the background (the edit, graded down for looks that glow,
- * or the sections' sets crossfading into each other with film grain), the person's shadow and sticker outline, the
+ * or the sections' sets crossfading into each other with film grain), the person's shadow, the
  * loops and beats behind the person, the person (feathered matte), then the beats in front. Every layer runs only
  * while it shows. Input labels are passed in; returns the result's label.
  */
@@ -697,12 +691,12 @@ export function lookGraph(o: {
   /** The footage in a card on the sets (Notebook): no cut-out; cardGraph places the picture (null: it never shows). */
   cards?: CardShot | null;
   layers: Array<LookLayer & { label: string }>;
-  person?: { shadow?: boolean; outline?: boolean };
+  person?: { shadow?: boolean };
   bgGrade?: string;
   always?: boolean;
-  /** The camera locked to the head: this crop of the picture, scaled back up to the frame (no sets, shadow or outline). */
+  /** The camera locked to the head: this crop of the picture, scaled back up to the frame (no sets or shadow). */
   lock?: HeadLock;
-  /** When the person (and their shadow and outline) is hidden, seconds: a set alone under a full-screen scene. */
+  /** When the person (and their shadow) is hidden, seconds: a set alone under a full-screen scene. */
   hide?: Array<[number, number]>;
   /** Filters over the finished look (grain, vignette, bars). */
   finish?: string;
@@ -729,7 +723,7 @@ export function lookGraph(o: {
   // picture still ends with the edit.
   const until = (end: number) => (end >= D - 0.5 / fps ? end + 1 : end);
 
-  const lock = o.lock && !sets.length && !person.shadow && !person.outline ? o.lock : null;
+  const lock = o.lock && !sets.length && !person.shadow ? o.lock : null;
 
   // The person, and the background: the edit itself (graded down for looks that glow), unless sets replace it. With the
   // camera locked to the head, the background is the person's picture (below) with the cut-out dropped.
@@ -745,10 +739,9 @@ export function lookGraph(o: {
   else if (lock || sets.length) g.push(`${o.video}format=yuva420p[lk_fg]`);
   else if (o.bgGrade) g.push(`${o.video}split=2[lk_bg0][lk_fg0]`, `[lk_bg0]${o.bgGrade}[lk_bg]`, `[lk_fg0]format=yuva420p[lk_fg]`);
   else g.push(`${o.video}split=2[lk_bg][lk_fg0]`, `[lk_fg0]format=yuva420p[lk_fg]`);
-  // The matte, split for the shadow and the outline (cut from it at its own small size, which is cheap).
-  const ownShadow = Boolean(person.shadow && !person.outline);
-  const extra = (ownShadow ? 1 : 0) + (person.outline ? 1 : 0);
-  if (cut) g.push(`${o.matte}format=gray${extra ? `,split=${extra + 1}[lk_m0]${ownShadow ? "[lk_m1]" : ""}${person.outline ? "[lk_m2]" : ""}` : "[lk_m0]"}`);
+  // The matte, split for the shadow (cut from it at its own small size, which is cheap).
+  const ownShadow = Boolean(person.shadow);
+  if (cut) g.push(`${o.matte}format=gray${ownShadow ? ",split=2[lk_m0][lk_m1]" : "[lk_m0]"}`);
   // Feathered, scaled up, then tightened so no rim of the old background shows (firmer for a person on a new
   // background). Tightened after scaling: the curve follows the smooth upscaled edge instead of the matte's pixels.
   const tighten = o.always ? "lut=y='clip((val-46)*1.3,0,255)'" : "lut=y='clip((val-28)*1.14,0,255)'";
@@ -823,26 +816,13 @@ export function lookGraph(o: {
     base = "[lk_set]";
   }
 
-  // Around the person: a sticker outline (the matte grown a few pixels) and a soft shadow down and to the right.
-  if (person.outline) {
-    g.push(`[lk_m2]dilation,dilation,dilation,gblur=sigma=0.7,lut=y='if(gt(val,96),255,0)',split=2[lk_om0][lk_om1]`);
-    g.push(`[lk_om0]gblur=sigma=0.5,scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_om]`);
-    if (person.shadow) g.push(`[lk_om1]gblur=sigma=4,scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_shm]`);
-    else g.push(`[lk_om1]nullsink`);
-  } else if (person.shadow) {
-    g.push(`[lk_m1]gblur=sigma=5,scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_shm]`);
-  }
+  // Around the person: a soft shadow down and to the right.
   if (person.shadow) {
+    g.push(`[lk_m1]gblur=sigma=5,scale=${W}:${H}:flags=bicubic,fps=${fps}[lk_shm]`);
     g.push(`color=c=black:s=${W}x${H}:r=${fps}:d=${n3(D)},format=rgba[lk_blk]`);
-    g.push(`[lk_blk][lk_shm]alphamerge,colorchannelmixer=aa=${person.outline ? 0.4 : 0.32}[lk_sh]`);
-    g.push(`${base}[lk_sh]overlay=${Math.round((person.outline ? 12 : 18) * u)}:${Math.round((person.outline ? 16 : 26) * u)}:format=auto:eof_action=pass${personOn}[lk_bsh]`);
+    g.push(`[lk_blk][lk_shm]alphamerge,colorchannelmixer=aa=0.32[lk_sh]`);
+    g.push(`${base}[lk_sh]overlay=${Math.round(18 * u)}:${Math.round(26 * u)}:format=auto:eof_action=pass${personOn}[lk_bsh]`);
     base = "[lk_bsh]";
-  }
-  if (person.outline) {
-    g.push(`color=c=white:s=${W}x${H}:r=${fps}:d=${n3(D)},format=rgba[lk_wht]`);
-    g.push(`[lk_wht][lk_om]alphamerge[lk_ol]`);
-    g.push(`${base}[lk_ol]overlay=0:0:format=auto:eof_action=pass${personOn}[lk_bol]`);
-    base = "[lk_bol]";
   }
 
   // A drawing placed on the timeline: loops cut to their section and faded at its edges, glows (one picture, converted
@@ -929,19 +909,3 @@ export function cardGraph(video: string, c: CardShot, o: { width: number; height
   return { graph, x: `${c.x}-${RW / 2}`, y: `${c.y}-${RH / 2}`, enable };
 }
 const FADE = { out: 0.3, in: 0.35 };
-
-/**
- * Slam word's camera jolt: a quick push-in that settles at each landing, as a zoom expression of `t` (1 = no zoom;
- * engine/motion.ts zoomCrop turns it into the filter).
- */
-export function joltZoom(times: number[]): string {
-  if (!times.length) return "1";
-  // max(…, 0) keeps every exponent finite: exp() of a large positive number is inf, and 0 x inf would be NaN.
-  const bumps = times.map((tj) => `between(t,${n3(tj)},${n3(tj + 0.5)})*(1-exp(-50*max(t-${n3(tj)},0)))*exp(-9*max(t-${n3(tj)},0))`);
-  return `1+0.06*(${ffSum(bumps)})`;
-}
-
-/** The jolt as a filter on the finished W x H picture. */
-export function joltFilter(W: number, H: number, times: number[]): string {
-  return zoomCrop(W, H, joltZoom(times));
-}

@@ -8,14 +8,13 @@ import { PreviewAudio, soundIndex, type MixSetup } from "./audio";
 import { CaptionLayer } from "./captions";
 import { Compositor, type Frame } from "./gl";
 import { hasFrame, onFrame, VideoPool, type Want } from "./media";
-import { EmojiLayer, LookLayer } from "./overlays";
+import { EmojiLayer } from "./overlays";
 import { brollAt, buildScene, emojisAt, footage, frameLength, nextBroll, placeAt, shotLook, type Scene } from "./scene";
 
 /**
  * The live preview's engine: one clock, and every layer drawn from it each frame. It plays an EDL, the same
  * description the render turns into the export, so a change in the editor shows the moment it's made.
  *   picture   footage from the video pool, framed, moved and graded on the GPU (gl.ts)
- *   look      a designed look's words (overlays.ts)
  *   text      captions and graphics by libass (captions.ts)
  *   emojis    (overlays.ts)
  *   sound     clips, music and effects in WebAudio (audio.ts)
@@ -46,7 +45,6 @@ export class PreviewEngine {
   /** The edit's frame: the largest box of its shape inside the stage, centred; every layer fills it. */
   private frameEl: HTMLDivElement;
   private glCanvas: HTMLCanvasElement;
-  private lookHost: HTMLDivElement;
   private capCanvas: HTMLCanvasElement | null = null;
   private emojiCanvas: HTMLCanvasElement;
   private shots = new VideoPool(4);
@@ -54,7 +52,6 @@ export class PreviewEngine {
   private audio: PreviewAudio;
   private captions: CaptionLayer | null = null;
   private emoji: EmojiLayer;
-  private look: LookLayer | null = null;
   private scene: Scene | null = null;
   private sources = new Map<string, Source>();
   private brollUrl: Record<string, string> = {};
@@ -81,15 +78,12 @@ export class PreviewEngine {
     this.frameEl = document.createElement("div");
     Object.assign(this.frameEl.style, { position: "absolute", overflow: "hidden", background: "#000" });
     stage.appendChild(this.frameEl);
-    // Bottom to top: picture, look, text, emojis. Throws NoWebGL when the browser can't draw the picture.
+    // Bottom to top: picture, text, emojis. Throws NoWebGL when the browser can't draw the picture. (An edit in one of
+    // the styles plays its last render instead: the style is drawn around the person, cut out on the server.)
     this.glCanvas = document.createElement("canvas");
     layer(this.glCanvas);
     this.frameEl.appendChild(this.glCanvas);
     this.compositor = new Compositor(this.glCanvas);
-    this.lookHost = document.createElement("div");
-    layer(this.lookHost);
-    this.lookHost.style.overflow = "hidden";
-    this.frameEl.appendChild(this.lookHost);
     this.emojiCanvas = document.createElement("canvas");
     layer(this.emojiCanvas);
     this.emojiCanvas.style.zIndex = "3";
@@ -142,14 +136,6 @@ export class PreviewEngine {
       this.captions = new CaptionLayer(this.capCanvas, script);
     } else this.captions.setScript(script);
 
-    // Only looks that read right without a cut-out play live (the editor plays the last render for the rest).
-    if (lookOn && DESIGN_INFO[lookOn].live) {
-      if (!this.look) this.look = new LookLayer(this.lookHost, edl.width, edl.height);
-      this.look.setEdit(edl, lookOn);
-    } else if (this.look) {
-      this.look.destroy();
-      this.look = null;
-    }
     this.emoji.preload(scene.emojis.map((e) => e.id));
 
     // Sound: the effects the render will mix (same plan, same seed), the music and the clip level.
@@ -302,7 +288,6 @@ export class PreviewEngine {
         }
       }
     }
-    this.look?.fit(bw);
     this.dirty = true;
   }
 
@@ -401,7 +386,6 @@ export class PreviewEngine {
         this.audio.release();
       }
     }
-    this.look?.frame(at);
     if (!this.capturing) {
       this.captions?.render(at, scene.W, scene.H, !this.playing);
       this.emoji.draw(emojisAt(scene, at), scene.W);
@@ -419,7 +403,6 @@ export class PreviewEngine {
     this.shots.destroy();
     this.brolls.destroy();
     this.captions?.destroy();
-    this.look?.destroy();
     this.compositor.destroy();
     this.stage.replaceChildren();
   }

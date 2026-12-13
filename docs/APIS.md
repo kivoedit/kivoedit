@@ -40,8 +40,9 @@ below is either built in (no key) or for later.
 clip from numbered contact sheets of its frames to find the best moments, the hook and the subject; FFmpeg's
 measurements add motion and sound, which still frames can't show. Plans come back as JSON held to a schema (structured
 outputs), with adaptive thinking at a low (viewing, translation) or medium (planning) effort. The models are settings:
-`CLAUDE_VISION_MODEL` and `CLAUDE_PLANNER_MODEL` (default `claude-haiku-5-5`), `CLAUDE_PRO_MODEL` (default
-`claude-sonnet-5-5`, which also gets Anthropic's server-side fallback when it declines); `off` hands that job to Groq.
+`CLAUDE_VISION_MODEL` (default `claude-haiku-5-5`), `CLAUDE_PLANNER_MODEL` and `CLAUDE_PRO_MODEL` (default
+`claude-opus-5-5`, which plans, directs each style with its skill and makes the chat changes, with Anthropic's
+server-side fallback when it declines); `off` hands that job to Groq.
 `npm run check` looks each model up with a free, read-only call.
 
 **`GROQ_API_KEY`:** captions (Whisper word timestamps) always, and the same viewing and planning as Claude whenever
@@ -125,5 +126,5 @@ and creators can add a trending sound when they post. No ElevenLabs service is u
   stickers instead.
 - **Freesound API**: free for non-commercial use only; commercial use needs a negotiated agreement. The SFX Kit (CC0)
   replaces it.
-- **HeyGen HyperFrames** (Apache-2.0): free, and built the same way as our Depth word look. Ideas only. Its bundled
+- **HeyGen HyperFrames** (Apache-2.0): free, and built the same way as our 9 styles' pages. Ideas only. Its bundled
   Pixabay sounds and its MusicGen fallback (non-commercial) are not used.

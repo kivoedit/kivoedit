@@ -27,7 +27,7 @@ Usage: npm run edit -- <folder or files...> [options]
   --captions    ${CAPTION_STYLE_IDS.join(" | ")} | off | auto (default: auto = vibe's style)
   --music       ${MUSIC_MODES.join(" | ")}                         (default: auto)
   --note        free text for the AI, e.g. "start with the sunset shot"
-  --design      depth: giant words behind the person (Depth word)
+  --design      a style: ${DESIGNS.join(" | ")}
   --brief       a format's style brief (what the app's format cards send), e.g. "Gym montage: hard cuts on every beat"
   --template    a template card (car, velocity, viral, gym, cinematic, ...): its style, length, captions, effects,
                 music feel and brief, as when you pick it in the app (flags given here still win)
@@ -36,7 +36,7 @@ Usage: npm run edit -- <folder or files...> [options]
   --res        1080p | 720p                                   (default: 1080p)
   --watermark   add the free-plan watermark
   --seed        number; change it to get a different edit      (default: 1)
-  --pro         plan like a Pro account: the CLAUDE_PRO_MODEL (Sonnet) plans, not CLAUDE_PLANNER_MODEL
+  --pro         plan like a Pro account: CLAUDE_PRO_MODEL plans, not CLAUDE_PLANNER_MODEL (both Opus unless set)
   --no-claude   view and plan with Groq alone, as before Claude (default: Claude first, then Groq, as in the app)
   --director    KivoEdit's director on: Claude finishes the draft in the template's style with the editing skills,
                 then checks the render and fixes what it sees (default: AI_DIRECTOR); --no-director turns it off

@@ -1,9 +1,9 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
-import { liveSkills } from "@/engine/skills/registry";
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
 import { FORMATS, TEMPLATES } from "@/lib/formats";
 import { PLANS } from "@/lib/plans";
+import { PRO_STYLES } from "@/lib/styles";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
@@ -138,7 +138,7 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
   const start = signedIn ? "/app" : login("/app");
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
-    { value: liveSkills().length, label: "Editing skills built in" },
+    { value: PRO_STYLES.length, label: "Styles, each with its own AI skill" },
     { value: TEMPLATES.length, label: "Templates, face or faceless" },
     { value: CAPTION_STYLE_IDS.length, label: "Caption styles" },
     { value: CAPTION_LANGUAGES.length, label: "Caption languages" },

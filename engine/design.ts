@@ -13,7 +13,7 @@ import { glassBeats, glassSfx } from "./looks/glass";
 import { pulseBeats, pulseSfx } from "./looks/pulse";
 
 /**
- * Designed looks: motion-graphics templates (our own HTML + CSS, drawn by Chrome: engine/design-page.ts) layered
+ * The 9 styles: motion-graphics designs (our own HTML + CSS, drawn by Chrome: engine/design-page.ts) layered
  * around the person, who is cut out of the frame by the matte (engine/segment.ts) so graphics can sit behind them.
  *
  * The planner puts a beat on every key phrase (edl.graphics: hook, labels, numbers, lists, emphasis words); each look
@@ -26,18 +26,15 @@ import { pulseBeats, pulseSfx } from "./looks/pulse";
  *             outlined echo low in front
  *  chrome     a chrome word behind the head on the key lines, with thin lines drawing around it; small captions low
  *             with the strong word in italic serif; glass chips, a crowd, steps and charts; full-screen ribbed scenes
- *  depth      giant words behind the head, one per key phrase, the fill changing with each section
- *  slam       the same giant words slammed in hard, with a hit and a tiny camera jolt
- *  gold       one gold word behind the head per key phrase, with karaoke captions
- *  halo       a glowing ring behind the head that changes colour per section; glass chips, cards, count-ups and lists
- *  studio     a studio set behind the person (one colour per section); gold headings and glass cards
- *  explainer  paper and grid behind the person; marker headings with a highlighter, sticky notes and drawn arrows
- *  ribbon     two scrolling word ribbons cross behind the person; bold slabs slam in
- *  collage    paper cut-outs behind the person, who gets a white sticker outline; ransom-note headings, torn labels
- *             and stamps
  *  poster     a new 1980s poster behind the person on every phrase, its hero word a chunky headline; tiny caps
  *             captions, script on torn paper strips, counters, numbered cards and full-screen posters; film grain,
  *             a vignette and letterbox bars (engine/looks/poster.ts)
+ *  notebook   the person in tilted cards on a paper page, big type built word by word, marks drawn by hand
+ *             (engine/looks/notebook.ts)
+ *  gilded     a cream word behind the head on every thought under a dark gold dusk; small captions with one word in
+ *             gold italic; 3D page fly-overs and full-screen gold scenes (engine/looks/gilded.ts)
+ *  velvet     a wine-red studio behind the person, a glass phone card, bold captions with one word in gold script, a
+ *             trend line, a gold orb and a heavy word to close (engine/looks/velvet.ts)
  *  pulse      a glowing blue word repeated as a marquee behind the head on every phrase, stepping with each word said;
  *             captions on every word, the key word boxed in blue italic serif; a live pill, counters, pulse charts,
  *             numbered rows, search bars, toggles, clicks and full-screen scenes (engine/looks/pulse.ts)
@@ -65,13 +62,8 @@ export interface DesignInfo {
   handles: Graphic["type"][];
   /** Colour sets the look cycles through, one per section. */
   variants: number;
-  /**
-   * The editor's live preview can play it: the words sit over the picture there (it has no cut-out), which reads
-   * right for words behind the head but not for a new background, so those looks play the last render instead.
-   */
-  live: boolean;
-  /** The giant word's style (the Depth family, and Headline). */
-  word?: "depth" | "slam" | "gold" | "headline";
+  /** The giant word's style (Headline's: its beats are giant words, laid out from the words said). */
+  word?: "headline";
   /**
    * The camera locked to the head, `zoom` times in (engine/head-lock.ts): the head stays where the words were laid out
    * around it, at the size the zoom shows it.
@@ -84,19 +76,18 @@ export interface DesignInfo {
   says?: boolean;
   /** A soft shadow around the head while a word is up, so the word reads against any background. */
   shade?: boolean;
-  /** A tiny camera jolt as each word lands. */
-  jolt?: boolean;
   /** A new background (the person goes over it), one still per section's colour. */
   set?: boolean;
-  /** A looping layer behind the person, one per section (the halo ring, the ribbons). */
+  /** A looping layer behind the person, one per section (Glass's neon ribbon). */
   loop?: { fps: number; seconds: number };
   /**
    * The loop's soft glow drawn once per section, a still under the loop. Big soft gradients made most of what a loop
-   * frame cost to capture and to keep (Halo: 249 ms and 1.5 MB a frame with them, 109 ms and 250 KB without).
+   * frame cost to capture and to keep (a glowing ring measured 249 ms and 1.5 MB a frame with them, 109 ms and 250 KB
+   * without).
    */
   glow?: boolean;
-  /** Around the person: a soft shadow on the new background, a white sticker outline. */
-  person?: { shadow?: boolean; outline?: boolean };
+  /** Around the person: a soft shadow on the new background. */
+  person?: { shadow?: boolean };
   /** FFmpeg filters for the footage behind the person (darker and calmer, so the graphics glow). */
   bgGrade?: string;
   /**
@@ -131,32 +122,24 @@ const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis",
 const POSTER_FINISH = "format=yuv420p,noise=alls=7:allf=t+u,vignette=angle=PI/5,drawbox=x=0:y=0:w=iw:h=ih*0.05:color=0x16110D:t=fill,drawbox=x=0:y=ih*0.95:w=iw:h=ih*0.051:color=0x16110D:t=fill";
 
 export const DESIGN_INFO: Record<Design, DesignInfo> = {
-  headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: false, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true },
-  chrome: { label: "Chrome", blurb: "A chrome word behind you on the key lines, small captions with one word in italic, glass chips and full-screen scenes", caption: "classic", matte: "moments", handles: ALL, variants: 2, live: false, says: true, shade: true },
-  depth: { label: "Depth word", blurb: "Giant words behind your head on every key phrase", caption: "bold", matte: "moments", handles: ALL, variants: 4, live: true, word: "depth", shade: true },
-  slam: { label: "Slam word", blurb: "Giant words slam in behind your head with a hit and a jolt", caption: "impact", matte: "moments", handles: ALL, variants: 4, live: true, word: "slam", jolt: true, shade: true },
-  gold: { label: "Gold word", blurb: "A gold word behind your head on every key phrase, karaoke captions", caption: "karaoke", matte: "moments", handles: ALL, variants: 4, live: true, word: "gold", shade: true },
-  halo: { label: "Halo", blurb: "A glowing ring behind you; chips, cards and count-ups pop as you talk", caption: "neon", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.16:saturation=0.55:contrast=1.05,vignette=angle=PI/3.2" },
-  studio: { label: "Studio", blurb: "A studio set behind you that changes each section, gold headings and glass cards", caption: "karaoke", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
-  explainer: { label: "Explainer", blurb: "Paper and grid behind you: marker headings, sticky notes and drawn arrows", caption: "marker", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true } },
-  ribbon: { label: "Ribbon", blurb: "Two word ribbons scroll behind you, bold slabs slam in", caption: "impact", matte: "always", handles: ALL, variants: 4, live: false, loop: { fps: 12, seconds: 4 }, bgGrade: "eq=brightness=-0.1:saturation=0.75:contrast=1.04,vignette=angle=PI/4" },
-  collage: { label: "Collage", blurb: "Paper cut-outs behind you, a sticker outline, ransom-note titles and stamps", caption: "retro", matte: "always", handles: ALL, variants: 4, live: false, set: true, person: { shadow: true, outline: true } },
-  poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, live: false, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH, room: 0.125 },
-  notebook: { label: "Notebook", blurb: "You in tilted cards on a paper page, big type built word by word, marks drawn by hand", caption: "boxed", matte: "moments", handles: ALL, variants: 2, live: false, says: true, set: true, cards: true },
-  gilded: { label: "Gilded", blurb: "A cream word behind you on every thought under a dark gold dusk, small captions with one word in gold italic, 3D page fly-overs and full-screen gold scenes", caption: "cinema", matte: "moments", handles: ALL, variants: 2, live: false, says: true, shade: true },
-  velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, live: false, says: true, set: true, person: { shadow: true } },
-  pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, live: false, says: true, sayBand: { top: 0.655, bottom: 0.755 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
-  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, live: false, says: true, sayBand: { top: 0.645, bottom: 0.765 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
+  headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true },
+  chrome: { label: "Chrome", blurb: "A chrome word behind you on the key lines, small captions with one word in italic, glass chips and full-screen scenes", caption: "classic", matte: "moments", handles: ALL, variants: 2, says: true, shade: true },
+  poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH, room: 0.125 },
+  notebook: { label: "Notebook", blurb: "You in tilted cards on a paper page, big type built word by word, marks drawn by hand", caption: "boxed", matte: "moments", handles: ALL, variants: 2, says: true, set: true, cards: true },
+  gilded: { label: "Gilded", blurb: "A cream word behind you on every thought under a dark gold dusk, small captions with one word in gold italic, 3D page fly-overs and full-screen gold scenes", caption: "cinema", matte: "moments", handles: ALL, variants: 2, says: true, shade: true },
+  velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, says: true, set: true, person: { shadow: true } },
+  pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.655, bottom: 0.755 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
+  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.645, bottom: 0.765 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
   // No one on screen: its sets are its stages (paper, sky, city, dusk, sea chart, street plan: ARCHIVE_STAGES), and it
   // shows the words itself (one huge word a phrase), so captions only come back for a translation.
-  archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, live: false, says: true, set: true },
+  archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, says: true, set: true },
 };
 
 export function isDesign(v: unknown): v is Design {
   return typeof v === "string" && Object.prototype.hasOwnProperty.call(DESIGN_INFO, v);
 }
 
-/** Looks whose giant words are the whole design (Depth word and its variants). */
+/** Looks whose beats are giant words (Headline). */
 export const isWordLook = (look: Design) => Boolean(DESIGN_INFO[look].word);
 
 /**
@@ -251,8 +234,6 @@ export interface DesignData {
   captions: { top: number; bottom: number } | null;
   /** SVG path data for the icons in use. */
   icons: Record<string, string>;
-  /** ribbon loops: the words on the ribbons. */
-  loopText?: string;
   loopSeconds?: number;
 }
 
@@ -789,10 +770,10 @@ function chromeBeats(edl: EDL): Beat[] {
 }
 
 /**
- * Every beat a look draws, from the edit's graphics (Depth word when no look is given). Headline's come from the words
- * said; with nothing said, from the graphics like the other word looks. Chrome's from both.
+ * Every beat a look draws (Headline when no look is given). Each style builds its own; Headline's come from the words
+ * said, and with nothing said, from the edit's graphics (wordBeats).
  */
-export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
+export function designBeats(edl: EDL, look: Design = "headline"): Beat[] {
   if (look === "chrome") return chromeBeats(edl);
   if (look === "poster") return posterBeats(edl);
   if (look === "notebook") return notebookBeats(edl);
@@ -801,19 +782,16 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
   if (look === "pulse") return pulseBeats(edl);
   if (look === "glass") return glassBeats(edl);
   if (look === "archive") return archiveBeats(edl);
-  if (look === "headline") {
-    const phrases = headlineBeats(edl);
-    if (phrases.length) return phrases;
-  }
+  const phrases = headlineBeats(edl);
+  return phrases.length ? phrases : wordBeats(edl);
+}
+
+/** Headline with nothing said: a giant word behind the head for each graphic (the key word of a hook or label, a number, each list item). */
+function wordBeats(edl: EDL): Beat[] {
   const spoken: Word[] = edl.words ?? [];
   const D = edl.duration;
   const raw: RawBeat[] = [];
-  let side = 0; // alternates cards and chips between the sides
-  let callouts = 0;
-  const nextSide = (): Slot => (side++ % 2 === 0 ? "right" : "left");
-  const chipSlot = (): Slot => (["chest", "right", "left"] as Slot[])[side++ % 3]!;
   const add = (b: RawBeat) => raw.push({ tone: raw.length, ...b });
-  const iconOf = (g: Graphic) => guessIcon(`${g.text ?? ""} ${g.value ?? ""}`);
   // A list whose points then get their own numbered labels says everything twice: the numbered labels win.
   const numberedAt = (edl.graphics ?? []).filter((g) => g.type === "callout" && NUMBERED.test(g.text ?? "")).map((g) => g.start);
   const hookTexts = new Set((edl.graphics ?? []).filter((g) => g.type === "hook").map((g) => clean(g.text ?? "")));
@@ -825,63 +803,16 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
     const start = Math.max(0, g.start);
     const end = Math.min(D, Math.max(g.end, start + 1));
     const text = (g.text ?? "").trim();
-    const numbered = g.type === "callout" && NUMBERED.test(text);
-    const label = numbered ? text.replace(NUMBERED, "") : text;
+    const label = g.type === "callout" && NUMBERED.test(text) ? text.replace(NUMBERED, "") : text;
     const base = { start, end, accent: accentOf(label) };
     const big = (w: string, s: number, e: number) => {
       if (w) add({ ...base, kind: "big", z: "behind", slot: "behind", text: w, start: s, end: e });
     };
-
-    if (isWordLook(look)) {
-      if (g.type === "hook" || g.type === "callout" || g.type === "emphasis" || g.type === "cta") big(g.type === "emphasis" ? text.toUpperCase() : keyWord(label), start, Math.max(end, start + 1.3));
-      else if (g.type === "number" && g.value) big(g.value.toUpperCase(), start, end);
-      else if (g.type === "list") {
-        const items = itemTimes(g, spoken);
-        items.forEach((it, i) => big(keyWord(it.text), it.at, items[i + 1]?.at ?? end));
-      }
-      continue;
-    }
-
-    const headings = look === "studio" || look === "explainer" || look === "collage";
-    // Halo and Studio turn every third short label into a giant word behind the head, so not every beat is a card.
-    const shortLabel = g.type === "callout" && !numbered && label.split(/\s+/).length <= 2 && label.length <= 14;
-    if (shortLabel && (look === "halo" || look === "studio") && callouts++ % 3 === 2) {
-      big(keyWord(label), start, Math.max(end, start + 1.2));
-      continue;
-    }
-    switch (g.type) {
-      case "hook":
-        if (headings) add({ ...base, kind: "heading", z: "behind", slot: "behind", text, end: Math.max(end, start + 2.2) });
-        else add({ ...base, kind: "title", z: "front", slot: "top", text });
-        break;
-      case "callout":
-        if (numbered && headings) add({ ...base, kind: "heading", z: "behind", slot: "behind", text: label || text, end: Math.max(end, start + 2) });
-        else if (numbered || label.length > 24) add({ ...base, kind: "card", z: "front", slot: nextSide(), text: label || text, icon: iconOf(g), value: numbered ? (text.match(/\d+/)?.[0] ?? undefined) : undefined });
-        else if (look === "halo" || look === "ribbon") add({ ...base, kind: "chip", z: "front", slot: chipSlot(), text: label, icon: iconOf(g) });
-        else add({ ...base, kind: "card", z: "front", slot: nextSide(), text: label, icon: iconOf(g) });
-        break;
-      case "number": {
-        if (!g.value) break;
-        // The label never repeats the number ("30 days" + "30 days" → no label; "30" + "30 days" → "days").
-        const v = g.value.toLowerCase().trim();
-        const lt = text.toLowerCase();
-        const lbl = !lt || v.includes(lt) ? "" : lt.startsWith(v) ? text.slice(g.value.trim().length).trim() : text;
-        add({ ...base, kind: "number", z: "front", slot: "chest", text: lbl, value: g.value, icon: iconOf(g) });
-        break;
-      }
-      case "list": {
-        const items = itemTimes(g, spoken);
-        if (!items.length) break;
-        if (headings && text) add({ ...base, kind: "heading", z: "behind", slot: "behind", text, end: Math.max(end, start + 2) });
-        add({ ...base, kind: "list", z: "front", slot: "side", text: headings ? "" : text, items, end: Math.max(end, (items[items.length - 1]?.at ?? start) + 1.2) });
-        break;
-      }
-      case "emphasis":
-        if (text) add({ ...base, kind: "big", z: look === "ribbon" ? "front" : "behind", slot: look === "ribbon" ? "chest" : "behind", text: text.toUpperCase(), end: Math.max(end, start + 1.1) });
-        break;
-      case "cta":
-        if (text) add({ ...base, kind: "cta", z: "front", slot: "chest", text, icon: "arrow" });
-        break;
+    if (g.type === "hook" || g.type === "callout" || g.type === "emphasis" || g.type === "cta") big(g.type === "emphasis" ? text.toUpperCase() : keyWord(label), start, Math.max(end, start + 1.3));
+    else if (g.type === "number" && g.value) big(g.value.toUpperCase(), start, end);
+    else if (g.type === "list") {
+      const items = itemTimes(g, spoken);
+      items.forEach((it, i) => big(keyWord(it.text), it.at, items[i + 1]?.at ?? end));
     }
   }
   const all = raw.map((b, i) => ({ ...b, id: 0, scene: 0, variant: 0, tone: b.tone ?? i }) as Beat);
@@ -891,17 +822,17 @@ export function designBeats(edl: EDL, look: Design = "depth"): Beat[] {
 }
 
 /**
- * Sections: a new one starts with each heading, list or ribbon word, and long stretches are split at a sentence start
- * so the colours never sit unchanged for more than ~9 s. Each takes the next colour set.
+ * Sections: a new one starts with each heading, list or numbered card (or full-screen scene), and long stretches are
+ * split at a sentence start so the colours never sit unchanged for more than ~9 s. Each takes the next colour set.
  */
-export function designScenes(spoken: Word[], duration: number, look: Design = "depth", beats: Beat[] = []): Scene[] {
+export function designScenes(spoken: Word[], duration: number, look: Design = "headline", beats: Beat[] = []): Scene[] {
   if (look === "poster") return posterScenes(spoken, duration, beats);
   if (look === "archive") return archiveScenes(beats, duration);
   const marks = isWordLook(look)
     ? []
     : look === "chrome" || look === "gilded" || look === "velvet"
       ? beats.filter((b) => FULL_SCREEN.has(b.kind)).map((b) => b.start)
-      : beats.filter((b) => b.kind === "heading" || b.kind === "list" || (b.kind === "card" && b.value) || (look === "ribbon" && b.kind === "big") || (look === "halo" && b.kind === "number")).map((b) => b.start);
+      : beats.filter((b) => b.kind === "heading" || b.kind === "list" || (b.kind === "card" && b.value)).map((b) => b.start);
   const cuts = [...new Set(marks.filter((t) => t > 2.5 && t < duration - 2.5).map((t) => Math.round(t * 100) / 100))].sort((a, b) => a - b);
   // Sentence starts (after a pause or end punctuation): where a long section can be split.
   const starts = spoken.filter((w, i) => i > 0 && (/[.!?।]$/.test(spoken[i - 1]!.text) || w.start - spoken[i - 1]!.end > 0.45)).map((w) => w.start);
@@ -1092,24 +1023,13 @@ export function matteRanges(beats: Beat[]): Array<[number, number]> {
   return r;
 }
 
-/** The words on the ribbons for a section: its giant word or title, else a card's key word, else a line of our own. */
-export function ribbonText(beats: Beat[], scene: Scene, idx: number): string {
-  const inScene = beats.filter((b) => b.start >= scene.start - 0.05 && b.start < scene.end);
-  const pick = inScene.find((b) => b.kind === "big") ?? inScene.find((b) => b.kind === "title") ?? inScene.find((b) => b.kind === "chip" || b.kind === "card");
-  const text = pick ? keyWord(pick.text) : "";
-  return text || ["WATCH THIS", "KEEP GOING", "LISTEN UP", "REAL TALK"][idx % 4]!;
-}
-
-/** When a slammed word lands (the camera jolts then): the end of its entrance. */
-export const SLAM_LAND = 0.13;
-
 /**
- * Sound for every beat, landing as it appears: a deep hit under giant words (harder for Slam, a shine for Gold), a
- * whoosh under titles, pops on chips, swooshes on cards (a marker on the explainer, paper on the collage), a count-up
- * that lands with the number (a stamp on the collage), rising steps on list items, and a soft whoosh on each section
- * change with nothing else on it.
+ * Sound for every beat, landing as it appears. Each style has its own; Headline's and Chrome's are here: a whoosh as a
+ * giant word comes in (a low hit under the first of each section, a shimmer on chrome), and Chrome's glassy pops on
+ * chips and crowds, a riser into each full-screen scene, a count-up along a chart's line and steps on its slider; then
+ * a soft whoosh on each section change with nothing else on it. Captions and Headline's echo make no sound.
  */
-export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"): SfxEvent[] {
+export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "headline"): SfxEvent[] {
   if (look === "poster") return posterSfx(beats, scenes);
   if (look === "notebook") return notebookSfx(beats, scenes);
   if (look === "gilded") return gildedSfx(beats, scenes);
@@ -1118,53 +1038,25 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "depth"
   if (look === "glass") return glassSfx(beats, scenes);
   if (look === "archive") return archiveSfx(beats, scenes);
   const ev: SfxEvent[] = [];
-  const card = look === "explainer" ? "scribble" : look === "collage" ? "paper" : "swoosh";
   for (const b of beats) {
     switch (b.kind) {
-      case "title":
-        ev.push({ t: b.start, kind: look === "ribbon" ? "thump" : "whoosh", intensity: "medium", priority: 3, why: "title" });
-        ev.push({ t: b.start + 0.02, kind: "impact", intensity: "soft", priority: 3, gain: 0.8, why: "title lands" });
-        break;
-      case "heading":
-        ev.push({ t: b.start, kind: look === "explainer" ? "scribble" : look === "collage" ? "paper" : "whoosh", intensity: "medium", why: "heading" });
-        break;
-      case "chip":
-        ev.push({ t: b.start, kind: look === "ribbon" ? "thump" : "pop", intensity: look === "ribbon" ? "medium" : "soft", why: "chip" });
-        break;
-      case "card":
-        ev.push({ t: b.start, kind: look === "ribbon" ? "thump" : card, intensity: "soft", why: "card" });
-        break;
-      case "cta":
-        ev.push({ t: b.start, kind: "notify", intensity: "soft", why: "call to action" });
-        break;
       case "big":
-        if (look === "slam") ev.push({ t: b.start + SLAM_LAND - 0.04, kind: "impact", intensity: "hard", priority: 3, why: `slammed word ${b.text}` });
-        else if (look === "gold") ev.push({ t: b.start, kind: "shine", intensity: "medium", why: `gold word ${b.text}` });
-        else if (look === "depth") ev.push({ t: b.start, kind: "impact", intensity: "medium", why: `giant word ${b.text}` });
-        else if (look === "headline") {
+        if (look === "headline") {
           // A whoosh as each word whips in, and a low hit under the first word of each section (it draws itself).
           const first = b.lead ?? !beats.some((o) => o.kind === "big" && o.scene === b.scene && o.start < b.start - 1e-6);
           ev.push({ t: b.start, kind: "whoosh", intensity: "soft", gain: first ? 0.85 : 0.45, why: `giant word ${b.text}` });
           if (first) ev.push({ t: b.start + 0.03, kind: "boom", intensity: "soft", priority: 3, why: `new section: ${b.text}` });
-        } else if (look === "chrome") {
+        } else {
           // A soft whoosh as the chrome word rises, and a shimmer as the light runs across it.
           ev.push({ t: b.start, kind: "whoosh", intensity: "soft", gain: 0.7, why: `chrome word ${b.text}` });
           ev.push({ t: b.start + 0.32, kind: "shine", intensity: "soft", gain: 0.6, priority: 1, why: `light across ${b.text}` });
         }
-        else ev.push({ t: b.start, kind: look === "ribbon" ? "impact" : "boom", intensity: look === "ribbon" ? "medium" : "soft", why: `giant word ${b.text}` });
         break;
-      case "number":
-        if (look === "collage") ev.push({ t: b.start + 0.05, kind: "stamp", intensity: "medium", why: "number stamped" });
-        else {
-          ev.push({ t: b.start + 0.08, kind: "countup", span: 0.6, why: "number counting up" });
-          ev.push({ t: b.start + 0.7, kind: "number-land", why: "number lands" });
-        }
+      // Chrome's: a glassy pop for a chip or a crowd (and a shimmer as its one figure lights), a riser into each
+      // full-screen scene and a hit as it lands, a count-up along a chart's line, a step as the slider reaches each item.
+      case "chip":
+        ev.push({ t: b.start, kind: "pop", intensity: "soft", why: "chip" });
         break;
-      case "list":
-        (b.items ?? []).forEach((it, i) => ev.push({ t: it.at, kind: look === "explainer" ? "check" : "step", index: i, why: `list item ${i + 1}` }));
-        break;
-      // Chrome's: a riser into each full-screen scene and a hit as it lands, a glassy pop for a chip or a crowd (and a
-      // shimmer as its one figure lights), a count-up along a chart's line, a step as the slider reaches each item.
       case "scene":
         ev.push({ t: b.start + 0.1, kind: "riser", span: 0.9, intensity: "soft", priority: 3, why: `scene: ${b.text || b.value}` });
         ev.push({ t: b.start + 0.3, kind: "impact", intensity: "soft", gain: 0.8, priority: 3, why: "scene lands" });
@@ -1208,34 +1100,30 @@ export const BACKDROP = { in: 0.4, fadeIn: 0.06, out: 0.12 };
 /** How long a beat stays drawn after its end (its exit), by look: the drawn clip runs from its start to end + this. */
 export const BEAT_TAIL = 0.45;
 
-/** The camera jolts for Slam word: a quick push-in that settles, at each word's landing. */
-export function joltTimes(look: Design, beats: Beat[]): number[] {
-  if (!DESIGN_INFO[look].jolt) return [];
-  return beats.filter((b) => b.kind === "big").map((b) => b.start + SLAM_LAND);
-}
-
-/** Every look in a few words about the speaker ("halo (a glowing ring behind the speaker; ...)"), for agents and the AI. */
+/** Every look in a few words about the speaker ("headline (a giant word behind the speaker's head ...)"), for agents and the AI. */
 export function lookMenu(): string {
   const about = (t: string) => t.replace(/\byour head\b/g, "the speaker's head").replace(/\bbehind you\b/g, "behind the speaker").replace(/\bas you talk\b/g, "as they talk");
   return DESIGNS.map((d) => `${d} (${about(DESIGN_INFO[d].blurb.charAt(0).toLowerCase() + DESIGN_INFO[d].blurb.slice(1))})`).join("; ");
 }
 
 /**
- * A designed look asked for by name, in a chat request or the first prompt ("make it a halo edit", "studio look",
- * "text behind me", "no look"), or null. Word looks go first, so "gold words behind me" is Gold word.
+ * A designed look asked for by name, in a chat request or the first prompt ("make it a gilded edit", "velvet look",
+ * "text behind me", "no look"), or null. The looks retired for the 9 styles still answer to their words, as the style
+ * that took their place: slammed words are Pulse, gold words Gilded, text behind me Headline, a studio Velvet, a
+ * whiteboard Notebook, ribbons Glass, a collage Poster. Gold and slammed words go first, so "gold words behind me" is
+ * Gilded.
  */
 const LOOK_WORDS: Array<[Design | "none", RegExp]> = [
   ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (designed )?(look|design|template|halo|ring|studio( set)?|ribbons?|collage|archive( look| style)?|paper cut-?outs?|explainer( look)?|headline (look|style)|(slam|gold|depth|chrome|pulse|glass) (words?|look)|text behind (me|my head))\b|\bplain (look|edit|video)\b/],
   ["headline", /\bheadline (look|style|edit|template|design)\b/],
   ["chrome", /\bchrome (look|style|edit|template|design|words?|text|titles?)\b|\blayered (talking )?(reel|look|edit|style)\b/],
-  ["slam", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
-  ["gold", /\bgold(en)? (words?|text|titles?)\b|\bgold (word |words )?(look|style)\b/],
-  ["depth", /\b(text|words?|titles?) behind (me|my head|the (speaker|person|head)|you|your head|him|her|them)\b|\bdepth (words?|look|text|effect|style)\b/],
-  ["halo", /\bhalo\b|\bglowing ring\b|\bring behind (me|my head|the (speaker|person|head)|you)\b/],
-  ["studio", /\bstudio (look|set|style|background|backdrop|template|edit)\b/],
-  ["explainer", /\bexplainer[- ](look|style|template|design|edit|video)\b|\b(make it|turn it into|switch to|use|try|go with|as|like) (an? |the )?explainer\b|\bwhiteboard\b|\bsticky notes?\b|\bpaper and marker\b/],
-  ["ribbon", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
-  ["collage", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
+  ["pulse", /\bslam(med|ming)?( in)? (words?|text|titles?)\b|\bslam (word |words )?(look|style|edit)\b|\bwords? (that )?slam\b/],
+  ["gilded", /\bgold(en)? (words?|text|titles?)\b|\bgold (word |words )?(look|style)\b/],
+  ["headline", /\b(text|words?|titles?) behind (me|my head|the (speaker|person|head)|you|your head|him|her|them)\b|\bdepth (words?|look|text|effect|style)\b/],
+  ["velvet", /\bstudio (look|set|style|background|backdrop|template|edit)\b/],
+  ["notebook", /\bexplainer[- ](look|style|template|design|edit|video)\b|\b(make it|turn it into|switch to|use|try|go with|as|like) (an? |the )?explainer\b|\bwhiteboard\b|\bsticky notes?\b|\bpaper and marker\b/],
+  ["glass", /\bribbons?\b|\bscrolling (words|text|banners?)\b/],
+  ["poster", /\bcollage\b|\bpaper cut-?outs?\b|\bransom[- ]note\b|\bscrapbook\b/],
   ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? (retro )?posters?( look| style| edit)?\b/],
   ["poster", /\bposters? (look|style|edit|template|design|backgrounds?|backdrops?)\b|\b(retro|80s|1980s|eighties) posters?\b|\bretro (look|edit)\b|\b(make it|turn it into) (a |the )?poster\b/],
   ["none", /\b(no|remove|without|turn off|drop|lose|skip|get rid of)\b( the| this| that| any)? notebook( look| style| page)?\b/],
