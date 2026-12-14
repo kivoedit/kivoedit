@@ -46,7 +46,7 @@ function Clip({ item, sound, onSound, copy }: { item: ShowcaseItem; sound: boole
   const tab = copy ? -1 : undefined;
   return (
     <figure aria-hidden={copy || undefined} className="group m-0 w-[228px] shrink-0 sm:w-[260px]">
-      <div data-tilt="9" className="relative aspect-[9/16] overflow-hidden rounded-[26px] border-[5px] border-white bg-night-4 shadow-[0_24px_50px_-26px_rgb(12_12_12/0.45),0_0_0_1px_rgb(12_12_12/0.06)]">
+      <div className="relative aspect-[9/16] overflow-hidden rounded-[26px] border-[5px] border-white bg-night-4 shadow-[0_24px_50px_-26px_rgb(12_12_12/0.45),0_0_0_1px_rgb(12_12_12/0.06)]">
         <video ref={ref} src={armed ? item.src : undefined} poster={item.poster} muted={!sound} loop playsInline preload="none" className="pointer-events-none absolute inset-0 size-full object-cover" />
         <span className="chip-glass pointer-events-none absolute left-2.5 top-2.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold tracking-[-0.01em] text-ink">{item.label}</span>
         <button

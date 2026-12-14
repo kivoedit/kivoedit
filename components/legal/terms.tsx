@@ -2,7 +2,7 @@ import Link from "next/link";
 import { legal, type LegalShell } from "@/components/marketing/Legal";
 import { PLANS, TRIAL } from "@/lib/plans";
 
-/** The Terms of Service, drawn by the shell it's given (components/marketing/LegalPage.tsx). */
+/** The Terms of Service, drawn by the shell it's given (LegalPage in components/marketing/Legal.tsx). */
 export function TermsDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const trialPlan = PLANS[TRIAL.plan];

@@ -1,16 +1,9 @@
 import type { Metadata } from "next";
-import { Footer } from "@/components/marketing/Footer";
-import { NotFoundClip } from "@/components/marketing/NotFoundClip";
-import MarketingLayout from "./(marketing)/layout";
+import { NotFoundView } from "@/components/marketing/NotFoundView";
 
-export const metadata: Metadata = { title: "Page not found", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Page not found" };
 
-/** Every unknown address: the site's 404 (a clip missing from the timeline), inside the site's shell. */
+/** Ref 06's 404 in design.md primary (see NotFoundView). */
 export default function NotFound() {
-  return (
-    <MarketingLayout>
-      <NotFoundClip />
-      <Footer />
-    </MarketingLayout>
-  );
+  return <NotFoundView />;
 }

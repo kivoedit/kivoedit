@@ -1,89 +1,103 @@
 import type { Metadata } from "next";
-import { EndCard } from "@/components/marketing/EndCard";
-import { FAQ } from "@/components/marketing/faq";
-import { Footer } from "@/components/marketing/Footer";
+import { PageHero } from "@/components/marketing/Landing";
 import { TrialCard } from "@/components/marketing/LandingSections";
 import { PricingTable } from "@/components/marketing/PricingTable";
+import { Footer } from "@/components/marketing/Footer";
 import { FaqList } from "@/components/marketing/Sections";
-import { ClipHero, CaptionWords, Cut } from "@/components/marketing/Signature";
-import { TimelineRail, type RailClip } from "@/components/marketing/TimelineRail";
 import { TrustedBy } from "@/components/marketing/TrustedBy";
-import { BetaIncluded, PlanCompare } from "@/components/site/PlanCompare";
-import { faqItems, isBillingQuestion } from "@/components/site/SiteFaq";
-import { PricingBeta } from "@/components/site/SitePricing";
 import { getSession } from "@/lib/api";
+import { orderedPlans } from "@/lib/plans";
+import { BetaIncluded, PLAN_ROWS as ROWS } from "@/components/site/PlanCompare";
+import { faqItems } from "@/components/site/SiteFaq";
+import { PricingBeta } from "@/components/site/SitePricing";
 import { currentOffer } from "@/lib/offer";
 
-// The pricing page.
-export const metadata: Metadata = {
-  title: "Pricing",
-  description: "Simple plans counted in finished videos. No credits, no surprise charges, cancel anytime.",
-  alternates: { canonical: "/pricing" },
-};
-
-/** Questions under the plans while nobody can pay: what a video is and who owns it. */
+/** Questions under the beta card while nobody can pay. */
 const BETA_QUESTIONS = ["What counts as a video?", "How long does an edit take?", "Who owns my videos?", "How long do you keep my clips?"];
 
-const RAIL: RailClip[] = [
-  { id: "plans", label: "Plans", color: "#18a874" },
-  { id: "compare", label: "Compare", color: "#3461d1" },
-  { id: "questions", label: "Questions", color: "#5b6b9a" },
-  { id: "end", label: "Wrap", color: "#ff1461" },
-];
+export const metadata: Metadata = { title: "Pricing", description: "Simple plans counted in finished videos. No credits, no surprise charges, cancel anytime." };
 
-/**
- * Pricing, as a short edit: the framed intro, the plans (the $1 trial first and the monthly plans once checkout is on;
- * the free beta card until then), every limit side by side, the questions about paying, the end card. What's for sale
- * follows the server's settings (lib/offer.ts).
- */
 export default async function PricingPage() {
   const signedIn = Boolean(await getSession().catch(() => null));
+  const plans = orderedPlans().filter((p) => p.usd.monthly > 0);
   const offer = currentOffer();
-  const questions = offer.checkout ? FAQ.filter(isBillingQuestion) : faqItems(BETA_QUESTIONS);
   return (
     <>
-      <ClipHero
-        clip="Clip 01"
-        eyebrow="Pricing"
-        title={offer.checkout ? "Count videos, not credits" : "Free while we're in beta"}
-        sub={
-          offer.checkout
-            ? "Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click."
-            : "Paid plans and the $1 trial open after the beta. Until then, there's nothing to pay."
-        }
-      />
-      <section id="plans" aria-label="Plans" className="scroll-mt-28 px-5 pb-16">
-        <div className="mx-auto max-w-[1180px]">
+      <div className="relative isolate overflow-hidden">
+        <div className="mx-auto max-w-6xl px-5 pb-28 pt-16 sm:px-6 sm:pt-24">
+          <PageHero
+            eyebrow="Pricing"
+            title={
+              offer.checkout ? (
+                <>
+                  Count videos, <span className="accent">not credits.</span>
+                </>
+              ) : (
+                <>
+                  Free while we&rsquo;re <span className="accent">in beta.</span>
+                </>
+              )
+            }
+            sub={offer.checkout ? "Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click." : "Paid plans and the $1 trial open after the beta. Until then, there's nothing to pay."}
+          />
           {offer.checkout ? (
             <>
-              <TrialCard signedIn={signedIn} />
-              <TrustedBy className="mt-10 justify-center" />
-              <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
-              <div className="mt-6">
-                <PricingTable compareLink={false} />
-              </div>
+          <div className="mt-14">
+            <TrialCard signedIn={signedIn} />
+          </div>
+          <TrustedBy className="mt-10 justify-center" />
+          <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
+          <div className="mt-6">
+            <PricingTable compareLink={false} />
+          </div>
+          <div data-reveal className="card mt-24 overflow-x-auto rounded-[20px]">
+            <table className="w-full min-w-[600px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-edge">
+                  <th className="eyebrow p-5 font-semibold text-faint">Compare plans</th>
+                  {plans.map((p) => (
+                    <th key={p.id} className="p-5 text-[19px] font-semibold tracking-[-0.02em] text-snow">
+                      {p.name}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ROWS.map((r) => (
+                  <tr key={r.label} className="border-b border-edge transition-colors last:border-0 hover:bg-white/[0.02]">
+                    <td className="p-5 text-fog">{r.label}</td>
+                    {plans.map((p) => (
+                      <td key={p.id} className="p-5 text-snow/85">
+                        {r.get(p)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mx-auto mt-24 max-w-3xl">
+            <h2 className="mb-8 text-center text-[clamp(32px,4.2vw,52px)] font-medium tracking-[-0.035em] text-snow">
+              Billing <span className="accent">questions.</span>
+            </h2>
+            <FaqList groups={["Plans & billing"]} />
+          </div>
             </>
           ) : (
-            <PricingBeta inviteOnly={offer.inviteOnly} />
+            <>
+              <PricingBeta inviteOnly={offer.inviteOnly} />
+              <BetaIncluded />
+              <div className="mx-auto mt-24 max-w-3xl">
+                <h2 className="mb-8 text-center text-[clamp(32px,4.2vw,52px)] font-medium tracking-[-0.035em] text-snow">
+                  Good <span className="accent">to know.</span>
+                </h2>
+                <FaqList items={faqItems(BETA_QUESTIONS)} />
+              </div>
+            </>
           )}
         </div>
-      </section>
-      <Cut time="00:00:20" label={offer.checkout ? "Clip 02 · Every limit" : "Clip 02 · What you get"} />
-      <div id="compare" className="scroll-mt-28 pb-16">
-        {offer.checkout ? <PlanCompare /> : <BetaIncluded />}
       </div>
-      <Cut time="00:00:40" label="Clip 03 · Questions" />
-      <section id="questions" aria-labelledby="questions-h" className="scroll-mt-28 px-5 pb-20 pt-6">
-        <div className="mx-auto max-w-[780px]">
-          <h2 id="questions-h" className="mb-8 text-center text-[clamp(30px,3.6vw,44px)] font-semibold tracking-[-0.035em] text-snow">
-            <CaptionWords text={offer.checkout ? "Billing questions" : "Good to know"} />
-          </h2>
-          <FaqList items={questions} name="pricing-faq" />
-        </div>
-      </section>
-      <EndCard offer={offer} />
       <Footer />
-      <TimelineRail clips={RAIL} />
     </>
   );
 }

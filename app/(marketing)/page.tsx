@@ -7,31 +7,15 @@ import { legal } from "@/components/marketing/Legal";
 import { PricingTable } from "@/components/marketing/PricingTable";
 import { ReviewWall } from "@/components/marketing/Reviews";
 import { FaqTop } from "@/components/marketing/Sections";
-import { Cut } from "@/components/marketing/Signature";
-import { TimelineRail, type RailClip } from "@/components/marketing/TimelineRail";
 import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { PricingBeta } from "@/components/site/SitePricing";
-import { WorksWith } from "@/components/site/WorksWith";
 import { getSession } from "@/lib/api";
 import { currentOffer } from "@/lib/offer";
 
-/** The page's sections as clips on the signature timeline, in their colours. */
-const RAIL: RailClip[] = [
-  { id: "hero", label: "Intro", color: "#3461d1" },
-  { id: "reviews", label: "Reviews", color: "#f5b400" },
-  { id: "videos", label: "Styles", color: "#ff1461" },
-  { id: "how", label: "How", color: "#7c4dff" },
-  { id: "works-with", label: "Your AI", color: "#ff8a3d" },
-  { id: "pricing", label: "Pricing", color: "#18a874" },
-  { id: "faq", label: "FAQ", color: "#5b6b9a" },
-];
-
 /**
  * Landing, in the order the founder set: hero (try it free / see it in action) → reviews → videos edited by KivoEdit →
- * how it works in 3 steps → your AI → plans (the $1 trial first, then the monthly plans, once checkout is on; the free
- * beta card until then) → FAQ → footer. Reviews and numbers only ever show real data. KivoEdit's signature runs through
- * it: the page plays like an edit, with a timeline whose playhead follows the scroll, caption titles and cuts between
- * sections (components/marketing/Signature.tsx, TimelineRail.tsx).
+ * how it works in 3 steps → plans (the $1 trial first, then the monthly plans, once checkout is on; the free beta card until then) → FAQ → footer. Reviews and numbers only
+ * ever show real data.
  */
 export default async function HomePage() {
   const signedIn = Boolean(await getSession().catch(() => null));
@@ -41,13 +25,8 @@ export default async function HomePage() {
     <>
       <Hero signedIn={signedIn} />
       <ReviewWall />
-      <Cut time="00:00:12" label="Clip 02 · The styles" />
       <Showcase />
-      <Cut time="00:00:24" label="Clip 03 · How it works" />
       <Steps signedIn={signedIn} />
-      <Cut time="00:00:36" label="Clip 04 · Your AI" />
-      <WorksWith titleClass="font-semibold tracking-[-0.035em]" />
-      <Cut time="00:00:44" label="Clip 05 · Pricing" />
       <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
         <div className="mx-auto max-w-[1180px]">
           {offer.checkout ? (
@@ -94,7 +73,6 @@ export default async function HomePage() {
         </div>
       </section>
       <Footer />
-      <TimelineRail clips={RAIL} />
     </>
   );
 }

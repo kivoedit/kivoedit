@@ -93,7 +93,7 @@ function Card({ r, demo, hidden }: { r: PublicReview; demo: boolean; hidden?: bo
     <figure
       aria-hidden={hidden || undefined}
       inert={hidden || undefined}
-      className="m-0 flex w-[360px] shrink-0 flex-col gap-2.5 rounded-[22px] border border-white/10 bg-white px-6 py-[22px] shadow-[0_12px_28px_-18px_rgb(15_23_42/0.18)]"
+      className="m-0 flex w-[360px] shrink-0 flex-col gap-2.5 rounded-[22px] border border-[rgb(15_23_42/0.08)] bg-white px-6 py-[22px] shadow-[0_12px_28px_-18px_rgb(15_23_42/0.18)]"
     >
       <div className="flex items-center justify-between">
         <span className="text-[24px] leading-[1.55] tracking-[2px] text-star" role="img" aria-label={`${r.rating} out of 5 stars`}>

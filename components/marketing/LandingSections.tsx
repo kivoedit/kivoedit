@@ -1,10 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
-import { effectsOf, FORMATS } from "@/lib/formats";
-import { PRO_STYLES } from "@/lib/styles";
-import { STYLE_BUDDIES } from "../brand/buddy-art";
-import { CREW_EMOJI } from "../brand/crew";
+import { effectsOf, FORMATS, TEMPLATE_CATEGORIES } from "@/lib/formats";
 import { CAPTION_LANGUAGES } from "@/engine/types";
 import { maxClipsFree, maxClipsPaid, PLANS, TRIAL } from "@/lib/plans";
 import showcase from "@/lib/showcase.json";
@@ -18,12 +15,6 @@ import { clipById } from "./showcase-data";
 
 /* ======================= 3. Videos edited by KivoEdit ======================= */
 
-/** The knitted friend who directs a style ("Bold 📣"), for the showcase's facts. */
-const editorOf = (formatId: string) => {
-  const s = PRO_STYLES.find((p) => p.f.id === formatId);
-  return s ? `${STYLE_BUDDIES[s.buddy].name} ${CREW_EMOJI[s.buddy]}` : null;
-};
-
 export function Showcase() {
   const items: ShowcaseItem[] = FORMATS.filter((f) => f.clip && clipById(f.clip)).map((f) => {
     const clip = clipById(f.clip!)!;
@@ -34,7 +25,7 @@ export function Showcase() {
       src: clip.src,
       poster: clip.poster,
       facts: [
-        ["Editor", editorOf(f.id) ?? (f.mode === "enhance" ? "Your own cut" : "Kivo picks")],
+        ["Template", TEMPLATE_CATEGORIES.find((c) => c.id === f.category)?.label ?? (f.mode === "enhance" ? "Your own cut" : "AI picks")],
         ["Effects", effectsOf(f)],
         ["Captions", f.captionNote ?? (f.captions === "auto" ? "AI picks" : CAPTION_STYLES[f.captions].label)],
         ["Length", f.length === "auto" ? "Fits your footage" : `${f.length} seconds`],
@@ -46,8 +37,12 @@ export function Showcase() {
     <section id="videos" aria-labelledby="videos-h" className="scroll-mt-28 border-t border-edge bg-surface py-24 sm:py-28">
       <Head
         id="videos-h"
-        title="Videos edited by KivoEdit"
-        sub="Pick a style, drop your footage, get this. Every clip is a real KivoEdit export of free stock footage: turn the sound on to hear the music and the cuts."
+        title={
+          <>
+            Videos edited by <span className="accent">KivoEdit</span>
+          </>
+        }
+        sub="Pick a template, drop your footage, get this. Every clip is a real KivoEdit export of free stock footage: turn the sound on to hear the music and the cuts."
         className="mb-8 px-5 sm:mb-10"
       />
       <div data-reveal>
@@ -182,7 +177,7 @@ function PostIllus() {
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
   { title: "Drop your raw clips", text: `Phone videos, a podcast or a Google Drive link. Up to ${maxClipsPaid()} clips at once (${maxClipsFree()} on Free).`, art: <UploadIllus /> },
-  { title: "Pick a style, or just say it", text: "Headline, Gilded, Archive and six more, each directed by its own knitted editor, or describe the edit in plain words. Cuts, captions, music and the look in minutes.", art: <EditIllus /> },
+  { title: "Pick a template, or just say it", text: "Car edit, podcast clip, film look and more, or describe the edit in plain words. Cuts, captions, music and effects in about 2 minutes.", art: <EditIllus /> },
   { title: "Download and post", text: `Export in 9:16, 1:1 or 16:9, with captions in ${CAPTION_LANGUAGES.length} languages. Ask for changes in plain words, any time.`, art: <PostIllus /> },
 ];
 
@@ -193,7 +188,7 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
         <Head id="how-h" title="How it works in 3 steps" sub="No timeline skills, no presets to learn. You bring the footage; KivoEdit does the editing." />
         <ol className="grid gap-4 md:grid-cols-3">
           {STEPS.map((s, i) => (
-            <li key={s.title} data-reveal data-tilt="5" style={delay(i * 100)} className="relative flex flex-col rounded-[24px] border border-edge bg-surface p-3 transition duration-300 hover:border-edge-2 hover:shadow-soft">
+            <li key={s.title} data-reveal style={delay(i * 100)} className="flex flex-col rounded-[24px] border border-edge bg-surface p-3 transition duration-300 hover:border-edge-2 hover:shadow-soft">
               {s.art}
               <div className="px-3 pb-3 pt-5">
                 <p className="flex items-center gap-2.5 text-[18px] font-semibold tracking-[-0.02em] text-snow">
@@ -258,7 +253,7 @@ export function TrialCard({ signedIn }: { signedIn: boolean }) {
             ))}
           </div>
           <ul className="mt-6 grid gap-x-4 gap-y-2.5 text-[14px] text-fog sm:grid-cols-2">
-            {["Every style and caption style", "Full editor and AI chat", "Shorts from long videos", "Changes in plain words"].map((t) => (
+            {["Every template and caption style", "Full editor and AI chat", "Shorts from long videos", "Changes in plain words"].map((t) => (
               <li key={t} className="flex items-center gap-2">
                 <IconCheck className="size-4 shrink-0 text-snow" />
                 {t}

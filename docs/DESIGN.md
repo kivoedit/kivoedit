@@ -106,37 +106,12 @@ scroll into view and pause off screen.
 
 ## The site's pages
 
-Every page of the site lives in `app/(marketing)` with one shell: the pink announcement bar (it follows
-`lib/offer.ts`), the pill header, the page, then each page's own footer. The 404 (`app/not-found.tsx`) uses the same
-shell. Old `/v3` links go to the same page without it (`next.config.ts`). The Styles page stays at `/templates`:
-`/styles` was once sent there permanently, and browsers remember that.
-
-**The signature: every page plays like an edit** (`components/marketing/Signature.tsx`, `TimelineRail.tsx`,
-`EndCard.tsx`). Inner pages open on `ClipHero`, a shot framed by viewfinder corners with a blinking REC chip. Titles
-are boxed captions that light up word by word as they scroll (`CaptionWords`). A `Cut` (a dashed line with scissors,
-a timecode and the next clip's name) sits between sections. A small editing timeline in the bottom corner shows each
-section as a coloured clip, with Kivo riding the playhead. Pages end on a dark end card with a clapperboard strip
-("That's a wrap"). The 404 is a clip missing from the timeline. Legal text lives in `components/legal` and is drawn by
-`LegalPage`. Pricing follows `lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the
-trial, the plans and the comparison table once it's on.
-
-## The studio look
-
-The whole site is dark and cinematic, chosen with the UI UX Pro Max skill (`.claude/skills/ui-ux-pro-max`; its
-"short video editor" palette: video pink on deep navy, with timeline blue). The marketing shell puts `.studio` on its
-wrapper; inside it the colour tokens turn dark (`app/globals.css`, "STUDIO"), so every section follows at once. A
-popup drawn outside the shell takes the same colours with `.studio-vars`. Pink (`hot`) is for what you click. Text
-stays at 4.5:1 or better on the background.
-
-- **3D, without lag.** Only CSS transforms and opacity move. The hero's stage (`HeroStage.tsx`) is a ring of the nine
-  styles' poster images turning in perspective (one CSS animation), with one phone in front playing a real edit and
-  a timeline under it. It leans toward the mouse and tips back as you scroll (one style write per frame). Cards with
-  `data-tilt` lean toward the mouse with a soft light (`Tilt.tsx`: one listener for the whole page, mouse and trackpad
-  only).
-- **Grain**: one static noise tile over the page, never animated.
-- **Off switches**: reduced motion, the lite tier and paused motion stop the ring, the playhead and the tilt, and
-  show the same stage standing still.
-- **Icons** are SVG (`components/icons.tsx`), not emoji, in the site's interface.
+Every page of the site lives in `app/(marketing)` with one shell: the pink announcement bar, the pill header, the
+page, then each page's own footer. This is the original KivoEdit site, restored on 15 December 2026 after a trial of
+other designs. The bar, the home page's pricing section, the Pricing page and the FAQ follow `lib/offer.ts`: they
+offer the $1 trial and the plans only while checkout is on, and show the free beta until then. Old `/v3` links go to
+the same page without it (`next.config.ts`). Legal text lives in `components/legal` and is drawn by `LegalPage`
+(`components/marketing/Legal.tsx`).
 
 ## Speed budget
 
