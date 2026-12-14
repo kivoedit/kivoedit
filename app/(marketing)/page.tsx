@@ -8,19 +8,16 @@ import { PricingTable } from "@/components/marketing/PricingTable";
 import { ReviewWall } from "@/components/marketing/Reviews";
 import { FaqTop } from "@/components/marketing/Sections";
 import { TrustedBy } from "@/components/marketing/TrustedBy";
-import { PricingBeta } from "@/components/site/SitePricing";
 import { getSession } from "@/lib/api";
-import { currentOffer } from "@/lib/offer";
 
 /**
  * Landing, in the order the founder set: hero (try it free / see it in action) → reviews → videos edited by KivoEdit →
- * how it works in 3 steps → plans (the $1 trial first, then the monthly plans, once checkout is on; the free beta card until then) → FAQ → footer. Reviews and numbers only
+ * how it works in 3 steps → plans (the $1 trial first, then the monthly plans) → FAQ → footer. Reviews and numbers only
  * ever show real data.
  */
 export default async function HomePage() {
   const signedIn = Boolean(await getSession().catch(() => null));
   const start = signedIn ? "/app" : "/login?next=%2Fapp";
-  const offer = currentOffer();
   return (
     <>
       <Hero signedIn={signedIn} />
@@ -29,29 +26,19 @@ export default async function HomePage() {
       <Steps signedIn={signedIn} />
       <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
         <div className="mx-auto max-w-[1180px]">
-          {offer.checkout ? (
-            <>
-              <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
-              <TrialCard signedIn={signedIn} />
-              <TrustedBy className="mt-10 justify-center" />
-              <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
-              <div className="mt-6">
-                <PricingTable />
-              </div>
-            </>
-          ) : (
-            <>
-              <Head id="pricing-h" title={offer.inviteOnly ? "Open to invited creators" : "Free while we're in beta"} sub="Paid plans and the $1 trial open after the beta." />
-              <PricingBeta inviteOnly={offer.inviteOnly} />
-            </>
-          )}
+          <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
+          <TrialCard signedIn={signedIn} />
+          <TrustedBy className="mt-10 justify-center" />
+          <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
+          <div className="mt-6">
+            <PricingTable />
+          </div>
         </div>
       </section>
       <section id="faq" aria-labelledby="faq-h" className="scroll-mt-28 px-5 py-24 sm:py-28">
         <div className="mx-auto max-w-[760px]">
           <Head id="faq-h" title="Got questions? We've got answers." className="mb-10 sm:mb-12" />
           <FaqTop
-            checkout={offer.checkout}
             footer={
               <div className="flex flex-col items-start justify-between gap-4 rounded-[16px] border border-edge bg-white px-5 py-5 sm:flex-row sm:items-center sm:px-6">
                 <div>

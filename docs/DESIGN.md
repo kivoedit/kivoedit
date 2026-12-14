@@ -108,8 +108,8 @@ scroll into view and pause off screen.
 
 Every page of the site lives in `app/(marketing)` with one shell: the pink announcement bar, the pill header, the
 page, then each page's own footer. This is the original KivoEdit site, restored on 15 December 2026 after a trial of
-other designs. The bar, the home page's pricing section, the Pricing page and the FAQ follow `lib/offer.ts`: they
-offer the $1 trial and the plans only while checkout is on, and show the free beta until then. Old `/v3` links go to
+other designs. The pink bar, the home page and the Pricing page always offer the $1 trial and the plans. While
+checkout is off, the trial link lands on the billing page, which says payments are being set up. Old `/v3` links go to
 the same page without it (`next.config.ts`). Legal text lives in `components/legal` and is drawn by `LegalPage`
 (`components/marketing/Legal.tsx`).
 
