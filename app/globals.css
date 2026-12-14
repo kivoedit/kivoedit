@@ -536,3 +536,16 @@ html[data-motion="paused"] .illus * { animation: none !important; }
 @keyframes snip-l { to { transform: translateX(-10px) rotate(-1.5deg); } }
 @keyframes snip-r { to { transform: translateX(10px) rotate(1.5deg); } }
 @keyframes snip-turn { from { transform: rotate(-35deg) scale(0.8); } to { transform: rotate(0) scale(1); } }
+
+/* Inner pages' hero, framed like a shot in the preview (components/marketing/Signature.tsx, ClipHero). */
+.vf-c { position: absolute; width: 28px; height: 28px; border-color: var(--color-deep); opacity: 0.85; pointer-events: none; }
+.vf-tl { left: 0; top: 0; border-left-width: 3px; border-top-width: 3px; border-top-left-radius: 10px; }
+.vf-tr { right: 0; top: 0; border-right-width: 3px; border-top-width: 3px; border-top-right-radius: 10px; }
+.vf-bl { left: 0; bottom: 0; border-left-width: 3px; border-bottom-width: 3px; border-bottom-left-radius: 10px; }
+.vf-br { right: 0; bottom: 0; border-right-width: 3px; border-bottom-width: 3px; border-bottom-right-radius: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-tier="lite"]):not([data-motion="paused"]) .rec-dot { animation: rec-blink 1.2s steps(2, jump-none) infinite; }
+}
+@keyframes rec-blink { 50% { opacity: 0.25; } }
+/* The clapperboard stripes on top of an end card (components/marketing/EndCard.tsx). */
+.clap-strip { background: repeating-linear-gradient(-55deg, #fff 0 18px, #10153a 18px 36px); opacity: 0.9; }

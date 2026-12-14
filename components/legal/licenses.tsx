@@ -10,7 +10,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
  * What KivoEdit sends to the browser that others wrote: the live preview's caption renderer (jassub, with libass and
  * its text libraries compiled to WebAssembly) and the caption fonts. Keep in step with package.json and public/fonts.
  */
-/** The Open-source notices, drawn by the shell it's given (components/site/SiteLegal.tsx). */
+/** The Open-source notices, drawn by the shell it's given (components/marketing/LegalPage.tsx). */
 export function LicensesDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const fonts: Array<[string, string]> = [

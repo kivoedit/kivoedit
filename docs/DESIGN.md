@@ -101,19 +101,24 @@ is 2G; the visitor asked for reduced motion; or the address has `?lite=1` (for t
 behind glass, endless animation and the mascots' body motion. Safari reports no memory, so iPhones count as full,
 and the full tier is built to stay light too.
 
-On the new site (`app/(site)`, `components/site`), lite pages also show the scroll story as a plain sentence and play
-videos only when tapped. Everywhere, at most 6 videos play at once (`LoopVideo`), each loads its file only when it is
-about to scroll into view, and each pauses off screen.
+Marketing videos (`ShowcaseVideo`, `components/marketing/media.tsx`) load their file only when they are about to
+scroll into view and pause off screen.
 
 ## The site's pages
 
-The site's pages live in `app/(site)` with its shell (offer bar, floating nav, footer): the home page, pricing, the
-Styles page, the FAQ and the legal pages. Unknown addresses get the 404 with Kivo (`app/not-found.tsx`, in the same
-shell). They were previewed under `/v3` before going live on 15 December 2026; `next.config.ts` sends old `/v3` links
-to the same page without it. The Styles page stays at `/templates`: `/styles` was once sent there permanently, and
-browsers remember that. Legal text lives in `components/legal` and is drawn by `SiteLegal`. Pricing follows
-`lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the trial, the plans and the
-comparison table once it's on.
+Every page of the site lives in `app/(marketing)` with one shell: the pink announcement bar (it follows
+`lib/offer.ts`), the pill header, the page, then each page's own footer. The 404 (`app/not-found.tsx`) uses the same
+shell. Old `/v3` links go to the same page without it (`next.config.ts`). The Styles page stays at `/templates`:
+`/styles` was once sent there permanently, and browsers remember that.
+
+**The signature: every page plays like an edit** (`components/marketing/Signature.tsx`, `TimelineRail.tsx`,
+`EndCard.tsx`). Inner pages open on `ClipHero`, a shot framed by viewfinder corners with a blinking REC chip. Titles
+are boxed captions that light up word by word as they scroll (`CaptionWords`). A `Cut` (a dashed line with scissors,
+a timecode and the next clip's name) sits between sections. A small editing timeline in the bottom corner shows each
+section as a coloured clip, with Kivo riding the playhead. Pages end on a dark end card with a clapperboard strip
+("That's a wrap"). The 404 is a clip missing from the timeline. Legal text lives in `components/legal` and is drawn by
+`LegalPage`. Pricing follows `lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the
+trial, the plans and the comparison table once it's on.
 
 ## Speed budget
 

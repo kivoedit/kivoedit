@@ -14,5 +14,5 @@ export const legal = () => ({
 
 export const UPDATED = "16 November 2026";
 
-/** What a legal document is drawn in (components/legal): the site's look, components/site/SiteLegal.tsx. */
+/** What a legal document is drawn in (components/legal): the site's look, components/marketing/LegalPage.tsx. */
 export type LegalShell = (p: { title: string; intro: ReactNode; updated?: string; children: ReactNode }) => ReactNode;

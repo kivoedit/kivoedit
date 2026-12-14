@@ -35,3 +35,35 @@ export function Cut({ time, label }: { time: string; label: string }) {
     </div>
   );
 }
+
+/**
+ * The top of an inner page, framed like a shot in KivoEdit's preview: viewfinder corners, a recording chip with the
+ * page's clip number and timecode, and the title as boxed captions. `children` sits under the subtitle (buttons,
+ * topic chips).
+ */
+export function ClipHero({ clip, eyebrow, title, sub, children }: { clip: string; eyebrow: string; title: string; sub?: ReactNode; children?: ReactNode }) {
+  return (
+    <header className="relative isolate overflow-hidden px-5 pb-10 pt-12 sm:pb-14 sm:pt-16">
+      <div aria-hidden className="hero-blob hero-blob-a" />
+      <div aria-hidden className="hero-blob hero-blob-b" />
+      <div className="viewfinder relative mx-auto max-w-[980px] px-6 py-12 text-center sm:px-12 sm:py-16">
+        <span aria-hidden className="vf-c vf-tl" />
+        <span aria-hidden className="vf-c vf-tr" />
+        <span aria-hidden className="vf-c vf-bl" />
+        <span aria-hidden className="vf-c vf-br" />
+        <p className="anim-up-10 inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-deep py-1.5 pl-2.5 pr-3.5 text-[12px] font-bold text-white shadow-[0_10px_24px_-12px_rgb(21_26_58/0.6)]">
+          <span aria-hidden className="rec-dot size-2 rounded-full bg-hot" />
+          <span className="hidden font-mono tabular-nums text-white/70 sm:inline">REC 00:00:00</span>
+          <span>
+            {clip} · {eyebrow}
+          </span>
+        </p>
+        <h1 className="anim-up-20 mx-auto mt-6 max-w-[14em] text-[clamp(38px,5.4vw,66px)] font-semibold leading-[1.06] tracking-[-0.04em] text-snow [--d:100ms]">
+          <CaptionWords text={title} />
+        </h1>
+        {sub && <div className="anim-up-20 mx-auto mt-5 max-w-[36rem] text-[17px] leading-[1.6] text-fog sm:text-lg [--d:200ms]">{sub}</div>}
+        {children && <div className="anim-up-20 [--d:300ms]">{children}</div>}
+      </div>
+    </header>
+  );
+}

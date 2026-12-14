@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { legal, type LegalShell } from "@/components/marketing/Legal";
 
-/** The Cookie Policy, drawn by the shell it's given (components/site/SiteLegal.tsx). */
+/** The Cookie Policy, drawn by the shell it's given (components/marketing/LegalPage.tsx). */
 export function CookiesDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const cookies: Array<[string, string, string]> = [

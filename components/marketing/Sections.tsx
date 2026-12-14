@@ -15,13 +15,13 @@ function Row({ q, a, name }: { q: string; a: string; name?: string }) {
   );
 }
 
-/** FAQ accordion (native <details>), optionally filtered by group. */
-export function FaqList({ groups, limit }: { groups?: string[]; limit?: number }) {
-  const items = FAQ.filter((f) => !groups || groups.includes(f.group)).slice(0, limit);
+/** FAQ accordion (native <details>): the questions given, or the FAQ filtered by group. */
+export function FaqList({ groups, limit, items: given, name }: { groups?: string[]; limit?: number; items?: (typeof FAQ)[number][]; name?: string }) {
+  const items = (given ?? FAQ.filter((f) => !groups || groups.includes(f.group))).slice(0, limit);
   return (
-    <div className="space-y-2 rounded-[24px] bg-surface p-2.5 sm:p-3">
+    <div data-reveal className="space-y-2 rounded-[24px] bg-surface p-2.5 sm:p-3">
       {items.map((f) => (
-        <Row key={f.q} q={f.q} a={f.a} />
+        <Row key={f.q} q={f.q} a={f.a} name={name} />
       ))}
     </div>
   );
