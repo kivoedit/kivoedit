@@ -4,8 +4,8 @@
 #   1. makes a read-only deploy key for GitHub, as the checkout's owner, unless there's one. Its public half goes in the
 #      repo's Settings → Deploy keys with write access off: it lets this server read the repo, nothing more, and the
 #      private half never leaves the server;
-#   2. pins GitHub's SSH host key (checked against the fingerprint GitHub publishes) and finds the way out: port 22,
-#      else ssh.github.com on port 443;
+#   2. pins GitHub's SSH host key (checked against the fingerprint GitHub publishes) beside the deploy key, and finds
+#      the way out: port 22, else ssh.github.com on port 443;
 #   3. writes /etc/kivoedit/autodeploy.env and starts kivoedit-autodeploy.timer, which checks main every minute.
 #
 # Safe to run again: it keeps the key. Off: sudo systemctl disable --now kivoedit-autodeploy.timer
@@ -20,13 +20,17 @@ command -v systemctl >/dev/null || { echo "Auto-deploy needs systemd." >&2; exit
 OWNER="$(stat -c %U "$APP_DIR")"
 OWNER_HOME="$(getent passwd "$OWNER" | cut -d: -f6)"
 KEY="$OWNER_HOME/.ssh/kivoedit_github_readonly"
-KNOWN=/etc/kivoedit/github_known_hosts
+# GitHub's pinned host key sits beside the deploy key, where the checkout's owner (who runs ssh) can read it:
+# /etc/kivoedit is root-only (it holds the backup passphrase), so a file there reads as "no host key known".
+KNOWN="$OWNER_HOME/.ssh/kivoedit_github_known_hosts"
 # GitHub's Ed25519 host key, and the fingerprint GitHub publishes for it (docs.github.com, "GitHub's SSH key fingerprints").
 GITHUB_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 GITHUB_FP="SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU"
 
 mkdir -p /etc/kivoedit
+[ -d "$OWNER_HOME/.ssh" ] || install -d -m 700 -o "$OWNER" -g "$(id -gn "$OWNER")" "$OWNER_HOME/.ssh"
 printf 'github.com %s\n[ssh.github.com]:443 %s\n' "$GITHUB_KEY" "$GITHUB_KEY" > "$KNOWN"
+chown "$OWNER:$(id -gn "$OWNER")" "$KNOWN"
 chmod 644 "$KNOWN"
 if [ "$(ssh-keygen -lf "$KNOWN" | awk 'NR == 1 { print $2 }')" != "$GITHUB_FP" ]; then
   echo "The pinned GitHub key doesn't match GitHub's published fingerprint: stopping." >&2
@@ -34,7 +38,6 @@ if [ "$(ssh-keygen -lf "$KNOWN" | awk 'NR == 1 { print $2 }')" != "$GITHUB_FP" ]
 fi
 
 if [ ! -f "$KEY" ]; then
-  [ -d "$OWNER_HOME/.ssh" ] || install -d -m 700 -o "$OWNER" -g "$(id -gn "$OWNER")" "$OWNER_HOME/.ssh"
   runuser -u "$OWNER" -- ssh-keygen -q -t ed25519 -N "" -C "kivoedit-server-readonly" -f "$KEY"
 fi
 
