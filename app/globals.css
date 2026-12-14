@@ -508,3 +508,31 @@ html[data-motion="paused"] .illus * { animation: none !important; }
 @keyframes kivo-enter { from { transform: translateY(46%) scale(0.5); opacity: 0; } 55% { transform: translateY(-10%) scale(1.05); opacity: 1; } to { transform: none; opacity: 1; } }
 @keyframes story-word { from { opacity: 0.22; } to { opacity: 1; } }
 @keyframes story-pop { 0% { transform: scale(0); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
+
+/* KivoEdit's signature: the page plays like an edit (components/marketing/Signature.tsx, TimelineRail.tsx). */
+@layer components {
+  /* Caption titles: a blue box jumps word to word like boxed captions following speech; said words stay lit. */
+  .cap-w { display: inline-block; border-radius: 0.18em; padding: 0 0.1em; margin: 0 -0.04em; }
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      html:not([data-tier="lite"]):not([data-motion="paused"]) .cap-title { view-timeline: --cap block; }
+      html:not([data-tier="lite"]):not([data-motion="paused"]) .cap-w {
+        animation: cap-hit linear both; animation-timeline: --cap;
+        animation-range: cover calc(12% + var(--k) * 30%) cover calc(12% + var(--k) * 30% + 9%);
+      }
+      html:not([data-tier="lite"]):not([data-motion="paused"]) .cut-l { animation: snip-l linear both; animation-timeline: view(); animation-range: cover 30% cover 50%; }
+      html:not([data-tier="lite"]):not([data-motion="paused"]) .cut-r { animation: snip-r linear both; animation-timeline: view(); animation-range: cover 30% cover 50%; }
+      html:not([data-tier="lite"]):not([data-motion="paused"]) .cut-snip { animation: snip-turn linear both; animation-timeline: view(); animation-range: cover 25% cover 55%; }
+    }
+  }
+  /* A wave drawn along the bottom of each timeline clip, like audio under the picture. */
+  .rail-wave { background: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.9) 0 2px, transparent 2px 5px); -webkit-mask-image: linear-gradient(#000, #000); mask-image: radial-gradient(60% 100% at 50% 100%, #000 40%, transparent 100%); }
+}
+@keyframes cap-hit {
+  0% { opacity: 0.28; background: transparent; color: inherit; transform: none; }
+  15%, 70% { opacity: 1; background: var(--color-volt); color: #fff; transform: scale(1.05) rotate(-1.5deg); }
+  100% { opacity: 1; background: transparent; color: inherit; transform: none; }
+}
+@keyframes snip-l { to { transform: translateX(-10px) rotate(-1.5deg); } }
+@keyframes snip-r { to { transform: translateX(10px) rotate(1.5deg); } }
+@keyframes snip-turn { from { transform: rotate(-35deg) scale(0.8); } to { transform: rotate(0) scale(1); } }

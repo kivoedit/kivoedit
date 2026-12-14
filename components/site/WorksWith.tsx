@@ -17,13 +17,13 @@ const Logo = ({ logo, className = "size-[18px]" }: { logo: AppLogo; className?: 
  * Your AI runs KivoEdit over MCP: what it is in two lines and the apps, beside a short chat showing how it goes (an
  * illustration of the flow, not a real conversation).
  */
-export function WorksWith() {
+export function WorksWith({ titleClass = "font-display font-extrabold tracking-[-0.04em]" }: { titleClass?: string }) {
   return (
     <section id="works-with" aria-labelledby="works-h" className="scroll-mt-24 px-3 py-6 sm:px-5">
       <div className="rise-in mx-auto grid max-w-[1240px] items-center gap-10 overflow-hidden rounded-[36px] bg-[linear-gradient(135deg,#fff6ec_0%,#ffeef4_55%,#eef3ff_100%)] px-6 py-14 sm:rounded-[44px] sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.05fr]">
         <div>
           <p className="tag tag-blue">✨ New</p>
-          <h2 id="works-h" className="mt-4 font-display text-[clamp(32px,4.4vw,52px)] font-extrabold leading-[1.03] tracking-[-0.04em] text-ink">
+          <h2 id="works-h" className={`mt-4 text-[clamp(32px,4.4vw,52px)] leading-[1.05] text-ink ${titleClass}`}>
             Edit right inside Claude and ChatGPT
           </h2>
           <p className="mt-4 max-w-[30rem] text-[16.5px] leading-relaxed text-fog">

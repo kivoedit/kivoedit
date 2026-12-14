@@ -10,7 +10,7 @@ const PRODUCT = [
   "Do I need editing experience?",
   "What footage works best?",
   "Can I change the edit after it's made?",
-  "Can it edit videos with no one talking, like car or gym edits?",
+  "Can it edit videos with no one talking?",
   "Does it work for talking-head videos?",
   "Can KivoEdit work on a video I already edited?",
   "What is MCP?",
