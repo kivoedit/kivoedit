@@ -10,7 +10,7 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 | Key | Needed for | Without it | Where to get it | Cost to start |
 |---|---|---|---|---|
 | `ANTHROPIC_API_KEY` | Claude, the main AI: viewing the clips, **planning the edit**, hooks and motion graphics, plain-words chat changes, caption translation | Groq does the same work (the backup AI); with no Groq key either, the basic rule-based editor on FFmpeg's measurements and a chat that understands only simple requests | console.anthropic.com → Settings → API keys | Pay as you go; prices in section 2 |
-| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL`, `CLAUDE_EDITOR_MODEL` | Which Claude model views the clips; which plans and directs edits on Free, Agent and Creator, makes their chat changes (and translates captions); which does that on Pro; which makes the chat changes on every plan when set | Defaults to `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-5` and unset (the model that plans). `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model). One Anthropic key covers every Claude model | — | — |
+| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL`, `CLAUDE_EDITOR_MODEL` | Which Claude model views the clips; which plans and directs edits on Free, Agent and Creator, makes their chat changes (and translates captions); which does that on Pro; which makes the AI editor's chat changes on every plan | Defaults to `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-5` and `claude-sonnet-5-5` (`off`: the model that plans). `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model). One Anthropic key covers every Claude model | — | — |
 | `GROQ_API_KEY` | Word-by-word transcripts → **captions**, filler-word removal, exact jump cuts; and the backup AI (viewing, planning, chat changes, translation) whenever Claude isn't set up, is slow or busy, or declines | No captions (talking clips are still cut at pauses found in the audio) and no backup when Claude is busy; with no Claude key either, the basic rule-based editor | console.groq.com/keys | Free tier (rate-limited, testing only); production needs the paid Developer tier |
 | `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` | Which Groq model plans when Claude can't, and the models tried after it in order (comma-separated) when it is slow, busy, out of quota or retired | Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` | — | — |
 | `VISION_MODEL`, `VISION_PARALLEL`, `VISION_MAX_FRAMES` | Which Groq vision model views the clips when Claude can't; how many clips are viewed at once (1–6) and the most frames read per clip (4–27), for Claude and Groq alike | Defaults to `qwen/qwen3.8-27b`, 2 and 24. `VISION_MODEL=off` (with no Claude) analyses with FFmpeg only. On Groq's free tier use 1 and 12 | — | — |
@@ -91,8 +91,9 @@ the test computer, so only the AI's own time is compared.
 
 No cut on either model clipped a word or left a pause over the style's limit. Sonnet made the same cuts at about half
 the cost per chat change and a quarter per directed edit; Opus showed better judgment (an unfinished last sentence, a
-line left without its subject) and used more of each style's moves. `CLAUDE_EDITOR_MODEL=claude-sonnet-5-5` moves the
-chat changes to Sonnet and leaves the director on Opus.
+line left without its subject) and used more of each style's moves. So the default is Opus for the first edit (the
+director) and Sonnet for chat changes (`CLAUDE_EDITOR_MODEL=claude-sonnet-5-5`); `CLAUDE_EDITOR_MODEL=off` puts the
+chat changes back on the model that plans.
 
 Each job's `report.json` carries the cost (`costUsd`): every Claude call priced as it's made, at its model's rate
 (section 2; override with `CLAUDE_HAIKU_INPUT_PRICE`, `CLAUDE_HAIKU_OUTPUT_PRICE`, `CLAUDE_SONNET_INPUT_PRICE`, …),

@@ -1,14 +1,13 @@
 import Link from "next/link";
 import { legal, type LegalShell } from "@/components/marketing/Legal";
 
-/** The Cookie Policy, drawn by the shell it's given: the old site's or the new one's (components/site/SiteLegal.tsx). */
+/** The Cookie Policy, drawn by the shell it's given (components/site/SiteLegal.tsx). */
 export function CookiesDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const cookies: Array<[string, string, string]> = [
     ["better-auth.session_token (__Secure- prefix on https)", "Keeps you signed in. Secure, HTTP-only, can't be read by scripts.", "30 days, renewed while you use KivoEdit"],
     ["Sign-in security cookies (better-auth state / verification)", "Protect Google sign-in and email links against forgery.", "Minutes — deleted after sign-in"],
     ["kivo_in", "Says only that this browser is signed in (the value is 1, nothing about you), so our pages can show \"Open app\" instead of \"Sign in\". Cleared when you sign out.", "30 days"],
-    ["kivo_v3", "Only for the KivoEdit team: shows a preview of the new website.", "90 days, or until the preview is turned off"],
   ];
   const storage: Array<[string, string]> = [
     ["kivoedit-cookie-notice", "Remembers that you've seen the cookie notice."],

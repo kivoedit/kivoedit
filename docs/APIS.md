@@ -54,9 +54,9 @@ clip from numbered contact sheets of its frames to find the best moments, the ho
 measurements add motion and sound, which still frames can't show. Plans come back as JSON held to a schema (structured
 outputs), with adaptive thinking at a low (viewing, translation) or medium (planning) effort. The models are settings:
 `CLAUDE_VISION_MODEL` (default `claude-haiku-5-5`), `CLAUDE_PLANNER_MODEL` and `CLAUDE_PRO_MODEL` (default
-`claude-opus-5-5`, which plans, directs each style with its skill and makes the chat changes, with Anthropic's
-server-side fallback when it declines), and `CLAUDE_EDITOR_MODEL` (unset: the chat changes use the model that plans;
-`claude-sonnet-5-5` made the same cuts for half the cost, [COSTS.md](COSTS.md)); `off` hands that job to Groq. One key
+`claude-opus-5-5`, which plans and directs each style with its skill, with Anthropic's server-side fallback when it
+declines; `off` hands that job to Groq), and `CLAUDE_EDITOR_MODEL` (default `claude-sonnet-5-5`, which makes the chat
+changes: the same cuts as Opus for half the cost, [COSTS.md](COSTS.md); `off`: the model that plans makes them). One key
 covers every Claude model, so mixing models needs no other connection.
 `npm run check` looks each model up with a free, read-only call.
 

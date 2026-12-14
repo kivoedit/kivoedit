@@ -63,6 +63,14 @@ const nextConfig: NextConfig = {
     // (e.g. paths with spaces) the dev watcher picks that up and reloads the page in a loop.
     browserToTerminal: false,
   },
+  async redirects() {
+    // The new site was previewed under /v3 before it became the site: old links land on the page they meant.
+    return [
+      { source: "/v3", destination: "/", permanent: true },
+      { source: "/v3/:path*", destination: "/:path*", permanent: true },
+      { source: "/api/preview", destination: "/", permanent: false },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

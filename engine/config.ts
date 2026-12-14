@@ -48,12 +48,13 @@ export const config = {
     return process.env.CLAUDE_PRO_MODEL || "claude-opus-5-5";
   },
   /**
-   * Makes the chat changes of KivoEdit's AI editor on every plan, when set (e.g. claude-sonnet-5-5); unset = the model
-   * that plans (the planner model, the Pro model on Pro). Measured 13 December 2026 on the same three cuts: Sonnet 5.5
-   * made the same cuts as Opus 5.5 for half the cost ($0.027 against $0.055 a change).
+   * Makes the chat changes of KivoEdit's AI editor on every plan: Sonnet 5.5 by default, while first edits stay on the
+   * planning model (Opus). Measured 13 December 2026 on the same three cuts: Sonnet 5.5 made the same cuts as Opus 5.5
+   * for half the cost ($0.027 against $0.055 a change). off = the model that plans (the planner model, the Pro model on
+   * Pro).
    */
   get claudeEditorModel() {
-    return process.env.CLAUDE_EDITOR_MODEL || "";
+    return process.env.CLAUDE_EDITOR_MODEL || "claude-sonnet-5-5";
   },
   /**
    * KivoEdit's AI editor (engine/agent-tools.ts): Claude makes chat changes step by step with editing tools, on

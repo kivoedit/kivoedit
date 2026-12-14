@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
-import { NotFoundView } from "@/components/marketing/NotFoundView";
+import { SiteNotFound } from "@/components/site/SiteNotFound";
+import SiteLayout from "./(site)/layout";
 
-export const metadata: Metadata = { title: "Page not found" };
+export const metadata: Metadata = { title: "Page not found", robots: { index: false, follow: false } };
 
-/** Ref 06's 404 in design.md primary (see NotFoundView). */
+/** Every unknown address: the site's 404 (Kivo looking a little lost), inside the site's shell. */
 export default function NotFound() {
-  return <NotFoundView />;
+  return (
+    <SiteLayout>
+      <SiteNotFound />
+    </SiteLayout>
+  );
 }

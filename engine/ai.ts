@@ -18,9 +18,9 @@ export type ThinkingLevel = (typeof ThinkingLevel)[keyof typeof ThinkingLevel];
 
 /**
  * What a call is for, which picks the Claude model: "plan" a new edit or direct it (CLAUDE_PRO_MODEL on Pro, else
- * CLAUDE_PLANNER_MODEL); "edit", a chat change the AI editor makes step by step (CLAUDE_EDITOR_MODEL when set, else as
- * "plan"); "chat", a change the one-shot chat planner makes (CLAUDE_PRO_MODEL on every plan); "quick", translation and
- * other small jobs (CLAUDE_PLANNER_MODEL). Opus 5.5 unless set.
+ * CLAUDE_PLANNER_MODEL); "edit", a chat change the AI editor makes step by step (CLAUDE_EDITOR_MODEL, Sonnet 5.5 unless set; off =
+ * as "plan"); "chat", a change the one-shot chat planner makes (CLAUDE_PRO_MODEL on every plan); "quick", translation and
+ * other small jobs (CLAUDE_PLANNER_MODEL). Opus 5.5 unless set, except "edit".
  */
 export type AiTask = "plan" | "edit" | "chat" | "quick";
 /** The running job's plan, as far as the AI is concerned. */

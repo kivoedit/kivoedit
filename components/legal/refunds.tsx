@@ -2,7 +2,7 @@ import Link from "next/link";
 import { legal, type LegalShell } from "@/components/marketing/Legal";
 import { PLANS, TRIAL } from "@/lib/plans";
 
-/** The Refund Policy, drawn by the shell it's given: the old site's or the new one's (components/site/SiteLegal.tsx). */
+/** The Refund Policy, drawn by the shell it's given (components/site/SiteLegal.tsx). */
 export function RefundsDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const trialPlan = PLANS[TRIAL.plan];

@@ -77,9 +77,8 @@ function ProTile({ s, on, onPick }: { s: ProStyle; on: boolean; onPick: (id: str
 }
 
 /**
- * The template library: the designed styles (each with its knitted friend), then every template, each card a real
- * KivoEdit edit of free stock footage playing muted while on screen. Viral edits (cars, sport, gym, parties) need no
- * one talking; creator templates cut someone talking to camera.
+ * The template library: the 9 styles (each with its knitted friend), then any other template, each card a real
+ * KivoEdit edit of free stock footage playing muted while on screen. A kind of template with no cards gets no tab.
  */
 export function StyleGrid({ value, onPick, reference = null, onReference }: { value: string; onPick: (id: string) => void; reference?: string | null; onReference?: () => void }) {
   const [cat, setCat] = useState<TemplateCategory | "all" | "styles">("all");
@@ -90,7 +89,7 @@ export function StyleGrid({ value, onPick, reference = null, onReference }: { va
   const tabs: Array<{ id: TemplateCategory | "all" | "styles"; label: string; count: number }> = [
     { id: "all", label: "All", count: all.length + PRO_STYLES.length + (onReference ? 2 : 1) },
     ...(PRO_STYLES.length ? [{ id: "styles" as const, label: "Styles", count: PRO_STYLES.length }] : []),
-    ...TEMPLATE_CATEGORIES.map((c) => ({ ...c, count: all.filter((f) => f.category === c.id).length })),
+    ...TEMPLATE_CATEGORIES.map((c) => ({ ...c, count: all.filter((f) => f.category === c.id).length })).filter((c) => c.count > 0),
   ];
   return (
     <div>

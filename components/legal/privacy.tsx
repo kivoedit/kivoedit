@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { legal, type LegalShell } from "@/components/marketing/Legal";
 
-/** The Privacy Policy, drawn by the shell it's given: the old site's or the new one's (components/site/SiteLegal.tsx). */
+/** The Privacy Policy, drawn by the shell it's given (components/site/SiteLegal.tsx). */
 export function PrivacyDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const providers: Array<[string, string, string]> = [

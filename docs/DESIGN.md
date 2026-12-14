@@ -105,18 +105,15 @@ On the new site (`app/(site)`, `components/site`), lite pages also show the scro
 videos only when tapped. Everywhere, at most 6 videos play at once (`LoopVideo`), each loads its file only when it is
 about to scroll into view, and each pauses off screen.
 
-## The new site's pages (founders preview)
+## The site's pages
 
-Every page with a new version lives under `/v3` (`app/(site)/v3`): the home page, pricing, the Styles page, the FAQ,
-the legal pages and a 404 with Kivo. `proxy.ts` sends a browser with the `kivo_v3` cookie (founders turn it on at
-`/api/preview?v3=1`) from each old address to its `/v3` version, so everyone else keeps the old pages until the switch.
-The Styles page stays at `/templates`: `/styles` was once sent there permanently, and browsers remember that. Legal text
-lives in `components/legal` and is drawn by either site's shell (`LegalPage` or `SiteLegal`), so the two can't drift.
-Pricing follows `lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the trial, the plans
-and the comparison table once it's on.
-
-The switch: move `app/(site)/v3/*` up into `app/(site)/`, delete `app/(marketing)`, drop the redirects in `proxy.ts`, and
-give the 404 a catch-all in `app/(site)` so it shows inside the new shell.
+The site's pages live in `app/(site)` with its shell (offer bar, floating nav, footer): the home page, pricing, the
+Styles page, the FAQ and the legal pages. Unknown addresses get the 404 with Kivo (`app/not-found.tsx`, in the same
+shell). They were previewed under `/v3` before going live on 15 December 2026; `next.config.ts` sends old `/v3` links
+to the same page without it. The Styles page stays at `/templates`: `/styles` was once sent there permanently, and
+browsers remember that. Legal text lives in `components/legal` and is drawn by `SiteLegal`. Pricing follows
+`lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the trial, the plans and the
+comparison table once it's on.
 
 ## Speed budget
 

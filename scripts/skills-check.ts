@@ -1234,9 +1234,11 @@ await test("ai.claude", () =>
   withEnv({ ...AI_DEFAULTS, ANTHROPIC_API_KEY: "" }, async () => {
     assert(claudeModelFor("plan") === null && !aiReady() && !visionReady(), "with no AI key nothing should be picked (the rules edit)");
     return withEnv({ ANTHROPIC_API_KEY: "sk-ant-offline-models" }, async () => {
-      // Unless set, Opus 5.5 plans, directs and makes chat changes on every plan, and Haiku 5.5 views the clips.
-      const tasks = ["plan", "edit", "chat", "quick"] as const;
-      assert(tasks.every((t) => claudeModelFor(t, "standard") === "claude-opus-5-5" && claudeModelFor(t, "pro") === "claude-opus-5-5") && config.claudeVisionModel === "claude-haiku-5-5", "Opus should plan, direct and make chat changes by default, and Haiku view the clips");
+      // Unless set, Opus 5.5 plans and directs on every plan, Sonnet 5.5 makes the AI editor's chat changes, and Haiku 5.5
+      // views the clips.
+      const tasks = ["plan", "chat", "quick"] as const;
+      assert(tasks.every((t) => claudeModelFor(t, "standard") === "claude-opus-5-5" && claudeModelFor(t, "pro") === "claude-opus-5-5") && config.claudeVisionModel === "claude-haiku-5-5", "Opus should plan and direct by default, and Haiku view the clips");
+      assert(claudeModelFor("edit", "standard") === "claude-sonnet-5-5" && claudeModelFor("edit", "pro") === "claude-sonnet-5-5", "Sonnet should make the AI editor's chat changes by default, on every plan");
       assert(config.aiDirector && config.aiEditor, "the director and the AI editor should be on by default");
       await withEnv({ AI_DIRECTOR: "off", AI_EDITOR: "off" }, () => assert(!config.aiDirector && !config.aiEditor, "AI_DIRECTOR=off and AI_EDITOR=off should turn them off"));
       // Set apart: the planner model on Free, Agent and Creator (and the quick jobs), the Pro model on Pro and for the
@@ -1246,9 +1248,11 @@ await test("ai.claude", () =>
         assert(claudeModelFor("plan", "pro") === "claude-sonnet-5-5" && claudeModelFor("chat", "standard") === "claude-sonnet-5-5", "the Pro model should plan on Pro and make the one-shot chat changes");
         assert((await withAiTier("pro", async () => claudeModelFor("plan"))) === "claude-sonnet-5-5" && claudeModelFor("plan") === "claude-haiku-5-5", "a Pro job should plan with the Pro model; outside a job the tier is standard");
         await withEnv({ CLAUDE_PRO_MODEL: "off" }, () => assert(claudeModelFor("chat", "pro") === "claude-haiku-5-5", "CLAUDE_PRO_MODEL=off should leave chat changes to the planner model"));
-        // The AI editor's chat changes follow planning unless CLAUDE_EDITOR_MODEL is set, then use it on every plan;
-        // the director stays on the planning model.
-        assert(claudeModelFor("edit", "standard") === "claude-haiku-5-5" && claudeModelFor("edit", "pro") === "claude-sonnet-5-5", "unset, the AI editor should use the model that plans");
+        // The AI editor's chat changes use CLAUDE_EDITOR_MODEL on every plan; off = they follow planning. The director
+        // stays on the planning model.
+        await withEnv({ CLAUDE_EDITOR_MODEL: "off" }, () =>
+          assert(claudeModelFor("edit", "standard") === "claude-haiku-5-5" && claudeModelFor("edit", "pro") === "claude-sonnet-5-5", "CLAUDE_EDITOR_MODEL=off should leave the AI editor on the model that plans"),
+        );
         await withEnv({ CLAUDE_EDITOR_MODEL: "claude-opus-5-5" }, () =>
           assert(claudeModelFor("edit", "standard") === "claude-opus-5-5" && claudeModelFor("edit", "pro") === "claude-opus-5-5" && claudeModelFor("plan", "standard") === "claude-haiku-5-5", "CLAUDE_EDITOR_MODEL should make the chat changes on every plan, and only them"),
         );
