@@ -16,13 +16,13 @@ export function HowItWorks() {
   const edit = clipById("gym");
   return (
     <section id="how" aria-labelledby="how-h" className="scroll-mt-24 px-3 py-6 sm:px-5">
-      <div className="mx-auto max-w-[1240px] rounded-[36px] bg-surface px-5 py-20 sm:rounded-[44px] sm:px-10 sm:py-24">
+      <div className="rise-in mx-auto max-w-[1240px] rounded-[36px] bg-[linear-gradient(160deg,#f4f7ff_0%,#fdf3f7_100%)] px-5 py-20 sm:rounded-[44px] sm:px-10 sm:py-24">
         <div className="grid items-center gap-14 lg:grid-cols-[1fr_auto] lg:gap-20">
           <div>
             <SectionHead id="how-h" align="left" eyebrow="✂️ How it works" title="Raw clip in. Ready to post out." sub="Real footage, really edited: tap Before to see the raw clips KivoEdit started from. You bring the footage; Kivo does the editing." />
             <ol className="mt-10 grid gap-3">
               {STEPS.map((s) => (
-                <li key={s.n} className="grid grid-cols-[60px_1fr] items-center gap-x-4 gap-y-2 rounded-[24px] bg-white p-4 pr-5 shadow-[0_1px_2px_rgb(12_12_12/0.05)] sm:grid-cols-[76px_1fr] sm:gap-x-5">
+                <li key={s.n} className="grid grid-cols-[60px_1fr] items-center gap-x-4 gap-y-2 rounded-[24px] bg-white p-4 pr-5 shadow-[0_1px_2px_rgb(12_12_12/0.05)] transition-[transform,box-shadow] duration-300 hover:-translate-y-0.5 hover:shadow-[0_18px_36px_-18px_rgb(21_26_58/0.3)] sm:grid-cols-[76px_1fr] sm:gap-x-5">
                   <span className="flex size-[60px] items-end justify-center gap-0.5 overflow-hidden rounded-[18px] pb-1 sm:row-span-2 sm:size-[76px] sm:rounded-[20px]" style={{ background: s.tint }}>
                     {s.who.map(([c, m]) => (
                       <Kivo key={c} character={c} mood={m} size={s.who.length > 1 ? "46%" : "72%"} nap={false} />

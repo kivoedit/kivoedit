@@ -26,11 +26,12 @@ export default function HomeV3() {
     <>
       <Hero offer={offer} />
       <ScrollStory />
-      <StyleCrew className="pb-20 sm:pb-28" />
+      <StyleCrew dark />
+      <div className="h-16 sm:h-24" />
       <HowItWorks />
       <section aria-labelledby="watch-h" className="px-5 py-20 sm:py-28">
         <SectionHead id="watch-h" eyebrow="🎬 Live status" title="Watch Kivo edit" sub="Every step shows up as it happens, with what Kivo found and how far along it is. Leave the page and it keeps going." />
-        <div className="mt-12">
+        <div className="rise-in mt-12">
           <WatchItEdit />
         </div>
       </section>

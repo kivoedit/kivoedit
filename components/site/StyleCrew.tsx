@@ -12,25 +12,34 @@ import { clipById } from "../marketing/showcase-data";
  * scripts/build-showcase.ts), with its knitted friend sitting on the label and holding up its emoji. "AI decides",
  * with Kivo, comes first. A card opens the composer with that style picked. On phones the cards are a shelf to swipe;
  * wider screens show them all. Videos load only near the screen and play only while visible (ShowcaseVideo).
- * `className` adds to the section's (room below it, where the next section brings none).
+ * `className` adds to the section's (room below it, where the next section brings none); `dark` sets it on the navy
+ * band with a glow (the home page).
  */
-export function StyleCrew({ id = "styles", headingId = "styles-h", className = "" }: { id?: string; headingId?: string; className?: string }) {
+export function StyleCrew({ id = "styles", headingId = "styles-h", className = "", dark = false }: { id?: string; headingId?: string; className?: string; dark?: boolean }) {
   if (!PRO_STYLES.length) return null;
   const cards: Array<{ buddy: BuddyId; label: string; href: string; clip: string | null | undefined }> = [
     { buddy: "auto", label: "AI decides", href: "/app", clip: undefined },
     ...PRO_STYLES.map(({ buddy, f }) => ({ buddy, label: f.label, href: `/app?format=${f.id}`, clip: f.clip })),
   ];
   return (
-    <section id={id} aria-labelledby={headingId} className={`scroll-mt-24 px-5 pt-16 sm:pt-24 ${className}`}>
-      <div className="mx-auto max-w-[1180px]">
+    <section id={id} aria-labelledby={headingId} className={dark ? `crew-band relative isolate mx-2 scroll-mt-24 overflow-hidden rounded-[32px] px-5 py-16 sm:mx-4 sm:rounded-[44px] sm:py-24 ${className}` : `scroll-mt-24 px-5 pt-16 sm:pt-24 ${className}`}>
+      {dark && <div aria-hidden className="stitched-stars -z-10 opacity-70" />}
+      <div className="rise-in mx-auto max-w-[1180px]">
         <div className="flex flex-col gap-2 px-1 lg:flex-row lg:items-end lg:justify-between lg:gap-10">
           <div>
             <p className="tag tag-soft w-fit">🧶 Meet the crew</p>
-            <h2 id={headingId} className="mt-3 shrink-0 font-display text-[clamp(28px,3.6vw,42px)] font-extrabold leading-[1.05] tracking-[-0.035em] text-ink">
-              Pro styles
+            <h2 id={headingId} className={`mt-3 shrink-0 font-display font-extrabold leading-[1.02] tracking-[-0.035em] ${dark ? "text-[clamp(34px,5vw,60px)] text-white" : "text-[clamp(28px,3.6vw,42px)] text-ink"}`}>
+              {dark ? (
+                <>
+                  {PRO_STYLES.length} styles.{" "}
+                  <span className="bg-gradient-to-r from-[#ffd166] via-[#ff8fb1] to-[#9db8ff] bg-clip-text text-transparent">{PRO_STYLES.length} AI editors.</span>
+                </>
+              ) : (
+                "Pro styles"
+              )}
             </h2>
           </div>
-          <p className="max-w-[34rem] text-[15.5px] leading-relaxed text-fog lg:text-right">
+          <p className={`max-w-[34rem] text-[15.5px] leading-relaxed lg:text-right ${dark ? "text-white/70" : "text-fog"}`}>
             Every card is a real edit in that style. Each style has its own friend and its own editing skills, and that friend directs your video the way the style is made.
           </p>
         </div>
@@ -41,7 +50,7 @@ export function StyleCrew({ id = "styles", headingId = "styles-h", className = "
             return (
               <li
                 key={buddy}
-                className="group relative aspect-[9/16] w-[41vw] max-w-[210px] shrink-0 snap-start overflow-hidden rounded-[22px] border-[3px] border-white shadow-[0_14px_30px_-18px_rgb(21_26_58/0.45)] ring-1 ring-black/5 transition-transform duration-300 lg:w-auto lg:max-w-none hover:-translate-y-1"
+                className={`group relative aspect-[9/16] w-[41vw] max-w-[210px] shrink-0 snap-start overflow-hidden rounded-[22px] border-[3px] transition-[transform,box-shadow] duration-300 lg:w-auto lg:max-w-none hover:-translate-y-1.5 hover:rotate-[-1deg] ${dark ? "border-white/15 shadow-[0_20px_40px_-20px_rgb(0_0_0/0.7)] hover:shadow-[0_30px_60px_-20px_rgb(120_150_255/0.45)]" : "border-white shadow-[0_14px_30px_-18px_rgb(21_26_58/0.45)] ring-1 ring-black/5"}`}
                 style={{ background: `radial-gradient(120% 70% at 50% 34%, ${b.light} 0%, ${b.main}38 52%, #fff 100%)` }}
               >
                 {clip ? (

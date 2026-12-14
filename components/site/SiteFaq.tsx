@@ -49,7 +49,7 @@ export function SiteFaq({ offer }: { offer: Offer }) {
   return (
     <>
       <section id="faq" aria-labelledby="faq-h" className="scroll-mt-24 px-5 py-20 sm:py-24">
-        <div className="mx-auto max-w-[780px]">
+        <div className="rise-in mx-auto max-w-[780px]">
           <SectionHead id="faq-h" eyebrow="🙋 FAQ" title="Questions, answered" />
           <div className="mt-10">
             <FaqItems items={items} name="faq" />
@@ -73,7 +73,7 @@ export function ClosingCta({ offer }: { offer: Offer }) {
   return (
     <>
       <section aria-label="Get started" className="px-3 pb-6 sm:px-5">
-        <div className="relative mx-auto max-w-[1240px] overflow-hidden rounded-[36px] bg-gradient-to-b from-[#eef5ff] to-[#d6e8ff] px-6 pt-16 text-center sm:rounded-[44px] sm:pt-20">
+        <div className="rise-in relative mx-auto max-w-[1240px] overflow-hidden rounded-[36px] bg-[radial-gradient(80%_70%_at_50%_0%,#ffffff_0%,transparent_70%),linear-gradient(160deg,#dfe9ff_0%,#ffe3ee_100%)] px-6 pt-16 text-center sm:rounded-[44px] sm:pt-20">
           <p className="mx-auto max-w-[12em] font-display text-[clamp(38px,6vw,72px)] font-black leading-[1] tracking-[-0.045em] text-ink">Your next video, edited by Kivo</p>
           <p className="mx-auto mt-5 max-w-[30rem] text-[17px] text-fog">Drop in the clips you already have. Kivo does the rest.</p>
           <div className="mt-8 flex justify-center">
