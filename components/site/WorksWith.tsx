@@ -20,10 +20,10 @@ const Logo = ({ logo, className = "size-[18px]" }: { logo: AppLogo; className?: 
 export function WorksWith({ titleClass = "font-display font-extrabold tracking-[-0.04em]" }: { titleClass?: string }) {
   return (
     <section id="works-with" aria-labelledby="works-h" className="scroll-mt-24 px-3 py-6 sm:px-5">
-      <div className="rise-in mx-auto grid max-w-[1240px] items-center gap-10 overflow-hidden rounded-[36px] bg-[linear-gradient(135deg,#fff6ec_0%,#ffeef4_55%,#eef3ff_100%)] px-6 py-14 sm:rounded-[44px] sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.05fr]">
+      <div className="rise-in mx-auto grid max-w-[1240px] items-center gap-10 overflow-hidden rounded-[36px] bg-[linear-gradient(135deg,#221445_0%,#2b0f33_50%,#0f1e4d_100%)] ring-1 ring-white/10 px-6 py-14 sm:rounded-[44px] sm:px-12 sm:py-16 lg:grid-cols-[1fr_1.05fr]">
         <div>
           <p className="tag tag-blue">✨ New</p>
-          <h2 id="works-h" className={`mt-4 text-[clamp(32px,4.4vw,52px)] leading-[1.05] text-ink ${titleClass}`}>
+          <h2 id="works-h" className={`mt-4 text-[clamp(32px,4.4vw,52px)] leading-[1.05] text-snow ${titleClass}`}>
             Edit right inside Claude and ChatGPT
           </h2>
           <p className="mt-4 max-w-[30rem] text-[16.5px] leading-relaxed text-fog">
@@ -31,7 +31,7 @@ export function WorksWith({ titleClass = "font-display font-extrabold tracking-[
           </p>
           <ul className="mt-7 flex flex-wrap gap-2">
             {APPS.map(([logo, name]) => (
-              <li key={logo} className="inline-flex h-11 items-center gap-2 rounded-full bg-white pl-3 pr-4 text-[14.5px] font-semibold text-ink shadow-[inset_0_0_0_1px_var(--color-edge),0_6px_16px_-10px_rgb(21_26_58/0.35)]">
+              <li key={logo} className="inline-flex h-11 items-center gap-2 rounded-full bg-white pl-3 pr-4 text-[14.5px] font-semibold text-snow shadow-[inset_0_0_0_1px_var(--color-edge),0_6px_16px_-10px_rgb(21_26_58/0.35)]">
                 <Logo logo={logo} />
                 {name}
               </li>
@@ -41,23 +41,23 @@ export function WorksWith({ titleClass = "font-display font-extrabold tracking-[
 
         <div aria-hidden className="relative mx-auto w-full max-w-[520px]">
           <div className="rounded-[28px] bg-white p-4 shadow-[0_30px_60px_-30px_rgb(21_26_58/0.45)] ring-1 ring-edge sm:p-5">
-            <div className="flex items-center gap-2 border-b border-edge pb-3 text-[13px] font-semibold text-ink">
-              <span className="flex size-7 items-center justify-center rounded-full bg-[#f4ede6] text-[#c96442]">
+            <div className="flex items-center gap-2 border-b border-edge pb-3 text-[13px] font-semibold text-snow">
+              <span className="flex size-7 items-center justify-center rounded-full bg-[#3a2a22] text-[#c96442]">
                 <Logo logo="claude" className="size-4" />
               </span>
               Claude
               <span className="ml-auto rounded-full bg-surface px-2 py-0.5 text-[11px] font-medium text-fog">KivoEdit connected</span>
             </div>
             <div className="mt-4 flex justify-end">
-              <p className="max-w-[80%] rounded-[18px] rounded-br-md bg-ink px-4 py-2.5 text-[14px] leading-snug text-white">
+              <p className="max-w-[80%] rounded-[18px] rounded-br-md bg-hot px-4 py-2.5 text-[14px] leading-snug text-white">
                 Cut my 3 gym clips into a 20 s Reel in the Pulse style 💪
               </p>
             </div>
             <div className="mt-3 flex items-start gap-2">
-              <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-[#f4ede6] text-[#c96442]">
+              <span className="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-[#3a2a22] text-[#c96442]">
                 <Logo logo="claude" className="size-4" />
               </span>
-              <div className="min-w-0 flex-1 rounded-[18px] rounded-tl-md bg-surface px-4 py-3 text-[14px] leading-snug text-ink">
+              <div className="min-w-0 flex-1 rounded-[18px] rounded-tl-md bg-surface px-4 py-3 text-[14px] leading-snug text-snow">
                 On it. KivoEdit is editing with Zap, the Pulse editor.
                 <div className="mt-3 grid gap-1.5 text-[12.5px] text-fog">
                   <span className="flex items-center gap-2">✅ Cut the pauses and bad takes</span>

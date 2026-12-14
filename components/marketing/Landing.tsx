@@ -7,7 +7,8 @@ import { PRO_STYLES } from "@/lib/styles";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
-import { HeroFan, HeroPhones, SeeItInAction } from "./HeroClient";
+import { SeeItInAction } from "./HeroClient";
+import { HeroStage } from "./HeroStage";
 import { TrustedBy } from "./TrustedBy";
 import { CountUp } from "./LandingClient";
 import { ScrollLift } from "./motion";
@@ -145,41 +146,44 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
     { value: CAPTION_LANGUAGES.length, label: "Caption languages" },
   ];
   return (
-    <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
-      <div className="relative overflow-hidden rounded-[28px] bg-surface">
-        <HeroPhones />
-        <ScrollLift className="relative z-10 mx-auto flex max-w-[880px] flex-col items-center px-5 pb-16 pt-10 text-center sm:max-w-[360px] sm:px-0 sm:pb-24 sm:pt-20 md:max-w-[480px] lg:max-w-[880px] lg:px-5 lg:pb-28 lg:pt-24">
-          <HeroFan />
+    <section id="hero" aria-labelledby="hero-h" className="relative px-4 sm:px-6">
+      <div className="mx-auto grid max-w-[1240px] items-center gap-6 pb-10 pt-8 lg:grid-cols-[1.05fr_1fr] lg:gap-4 lg:pb-16 lg:pt-14">
+        <ScrollLift className="relative z-10 flex flex-col items-center text-center lg:items-start lg:text-left">
           <TrustRow />
-          <h1 id="hero-h" className="mt-8 text-snow">
-            <span className="anim-line text-[clamp(34px,5.4vw,70px)] font-semibold leading-[1.06] tracking-[-0.04em]" style={delay(120)}>
-              The <span className="hero-pill">#1 AI Editing</span> Platform
+          <h1 id="hero-h" className="mt-8">
+            <span className="anim-line text-[clamp(40px,6.4vw,88px)] font-bold leading-[0.98] tracking-[-0.055em]" style={delay(120)}>
+              <span className="studio-title">The </span>
+              <span className="hero-glow">#1 AI Editing</span>
+              <span className="studio-title"> Platform</span>
             </span>
-            <span className="anim-line mx-auto mt-4 max-w-[24ch] text-[clamp(23px,2.7vw,34px)] font-medium leading-[1.2] tracking-[-0.03em] text-fog" style={delay(260)}>
-              Turns raw clips into finished, post-ready videos <span className="accent">in minutes.</span>
+            <span className="anim-line mt-5 max-w-[24ch] text-[clamp(20px,2.3vw,28px)] font-medium leading-[1.25] tracking-[-0.03em] text-fog lg:mx-0 mx-auto" style={delay(260)}>
+              Turns raw clips into finished, post-ready videos <span className="text-snow">in minutes.</span>
             </span>
           </h1>
-          <p className="anim mt-6 max-w-[32rem] text-[clamp(16px,1.4vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
+          <p className="anim mt-6 max-w-[34rem] text-[clamp(16px,1.3vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
             Drop in your raw clips and pick one of {PRO_STYLES.length} styles, each with its own knitted AI editor. Kivo cuts the pauses, writes the captions, adds music and the look, then changes anything you ask in plain words.
           </p>
-          <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
-            <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
+          <div className="mt-9 flex w-full flex-col items-center gap-3 sm:w-auto sm:flex-row">
+            <Link href={start} className="btn btn-primary btn-hero w-full min-w-[210px] sm:w-auto anim" style={delay(540)}>
               Try it for free <IconArrowRight className="size-[18px]" />
             </Link>
             <SeeItInAction className="anim w-full sm:w-auto" style={delay(600)} />
           </div>
-          <ul className="anim mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog" style={delay(680)}>
+          <ul className="anim mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog lg:justify-start" style={delay(680)}>
             {[`${PLANS.free.videos} free videos`, "No card needed", "Change anything by chatting"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
-                <IconCheck className="size-4 text-snow" />
+                <IconCheck className="size-4 text-hot" />
                 {t}
               </li>
             ))}
           </ul>
           <TrustedBy className="anim mt-7" style={delay(740)} />
         </ScrollLift>
+        <div className="anim relative -mx-4 sm:mx-0" style={delay(300)}>
+          <HeroStage />
+        </div>
       </div>
-      <StatRow items={facts} onLoad className="mt-14 px-2 sm:mt-16" />
+      <StatRow items={facts} onLoad className="stat-bar mt-4 px-2 py-8 sm:mt-6" />
     </section>
   );
 }

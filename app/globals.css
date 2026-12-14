@@ -549,3 +549,98 @@ html[data-motion="paused"] .illus * { animation: none !important; }
 @keyframes rec-blink { 50% { opacity: 0.25; } }
 /* The clapperboard stripes on top of an end card (components/marketing/EndCard.tsx). */
 .clap-strip { background: repeating-linear-gradient(-55deg, #fff 0 18px, #10153a 18px 36px); opacity: 0.9; }
+
+/* ======================================================================================================
+   STUDIO: the site's dark, cinematic theme (docs/DESIGN.md, "The studio look"). The marketing shell puts `.studio`
+   on its wrapper; inside it the site's colour tokens turn dark, so every page and section follows at once. Palette:
+   the "short video editor" profile of the UI UX Pro Max skill (video pink on deep navy, timeline blue), in
+   KivoEdit's own pink and blue. Text keeps at least 4.5:1 on the background.
+   ====================================================================================================== */
+.studio, .studio-vars {
+  --color-snow: #f3f5ff;
+  --color-fog: #b6bdd6;
+  --color-faint: #8e96b6;
+  --color-edge: rgb(255 255 255 / 0.09);
+  --color-edge-2: rgb(255 255 255 / 0.17);
+  --color-surface: #0d1230;
+  --color-volt-soft: #141a3d;
+  --color-night-4: #161c40;
+  --studio-bg: #060918;
+  --studio-card: #0e1332;
+  --shadow-soft: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 20px 40px -24px rgb(0 0 0 / 0.8);
+  --shadow-lift: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 30px 60px -24px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(255 255 255 / 0.08);
+  --shadow-nav: 0 12px 40px -16px rgb(0 0 0 / 0.7);
+  color: var(--color-snow);
+}
+.studio {
+  color-scheme: dark;
+  min-height: 100vh;
+  background:
+    radial-gradient(60% 40% at 15% 0%, rgb(255 20 97 / 0.13), transparent 70%),
+    radial-gradient(55% 40% at 90% 8%, rgb(52 97 209 / 0.22), transparent 70%),
+    var(--studio-bg);
+  color: var(--color-snow);
+}
+html:has(.studio) { background: #060918; color-scheme: dark; }
+/* Film grain over everything: one static SVG noise tile, no animation, so it costs nothing per frame. */
+.studio::before {
+  content: ""; position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: 0.05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:is(.studio, .studio-vars) :is(.bg-white, .card) { background-color: var(--studio-card); }
+:is(.studio, .studio-vars) .bg-white\/90 { background-color: rgb(14 19 50 / 0.72); }
+:is(.studio, .studio-vars) .bg-surface { background-color: var(--color-surface); }
+:is(.studio, .studio-vars) :is(.glass, .liquid-glass) { background: rgb(14 19 50 / 0.6); }
+:is(.studio, .studio-vars) .trust-ring { background: #fff; }
+:is(.studio, .studio-vars) .btn-white { background: rgb(255 255 255 / 0.06); color: var(--color-snow); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16); }
+:is(.studio, .studio-vars) .btn-white:hover { background: rgb(255 255 255 / 0.12); }
+:is(.studio, .studio-vars) .pill-white { background: #fff; color: #10153a; }
+:is(.studio, .studio-vars) .pill-ink { background: var(--color-hot); color: #fff; box-shadow: 0 10px 30px -10px rgb(255 20 97 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.25); }
+:is(.studio, .studio-vars) .pill-ink:hover { background: #ff3b7c; }
+:is(.studio, .studio-vars) .btn-primary { background: linear-gradient(180deg, #ff3b7c, #ff1461); color: #fff; box-shadow: 0 12px 32px -12px rgb(255 20 97 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.3); }
+:is(.studio, .studio-vars) .btn-primary:hover { background: linear-gradient(180deg, #ff5a92, #ff2a70); }
+:is(.studio, .studio-vars) .bg-deep { background-color: #1a2150; }
+:is(.studio, .studio-vars) .vf-c { border-color: rgb(255 255 255 / 0.5); }
+:is(.studio, .studio-vars) :focus-visible { outline: 2px solid #ff5a92; outline-offset: 3px; }
+:is(.studio, .studio-vars) .cap-w { color: inherit; }
+
+/* Section titles in the studio: big, tight, with a soft light falling on them. */
+.studio-title { background: linear-gradient(180deg, #fff 30%, #b7c2ee); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* 3D tilt (components/marketing/Tilt.tsx sets --rx/--ry/--mx/--my on the card under the pointer). transform only. */
+[data-tilt] { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0); transition: transform 0.5s var(--ease-out-expo); transform-style: preserve-3d; will-change: transform; }
+[data-tilt].is-tilting { transition: transform 0.08s linear; }
+[data-tilt]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.3s; background: radial-gradient(400px circle at var(--mx, 50%) var(--my, 50%), rgb(255 255 255 / 0.12), transparent 45%); }
+[data-tilt].is-tilting::after { opacity: 1; }
+html[data-tier="lite"] [data-tilt], html[data-motion="paused"] [data-tilt] { transform: none !important; }
+@media (prefers-reduced-motion: reduce) { [data-tilt] { transform: none !important; } }
+
+/* The hero's 3D stage (components/marketing/HeroStage.tsx). A ring of 9 poster cards around the Y axis, a phone in
+   front, a glow under them. Only transforms move; the ring's turn is one CSS animation on one element. */
+.stage-wrap { perspective: 1400px; perspective-origin: 50% 40%; --r: clamp(150px, 26vw, 300px); --cw: clamp(70px, 10.5vw, 128px); }
+.stage { transform-style: preserve-3d; transform: translateZ(var(--sz, 0px)) rotateX(calc(-8deg + var(--sx, 0deg))) rotateY(var(--sy, 0deg)); }
+.stage-glow { position: absolute; left: 10%; right: 10%; bottom: 6%; height: 26%; border-radius: 50%; background: radial-gradient(closest-side, rgb(255 20 97 / 0.45), rgb(52 97 209 / 0.25) 55%, transparent); filter: blur(30px); }
+.stage-ring { position: absolute; left: 50%; top: 44%; transform-style: preserve-3d; animation: ring-turn 48s linear infinite; }
+.stage-card { position: absolute; width: var(--cw); aspect-ratio: 9 / 16; left: calc(var(--cw) / -2); top: calc(var(--cw) * -0.89); overflow: hidden; border-radius: 14px; border: 2px solid rgb(255 255 255 / 0.14); background: #0b0f26; box-shadow: 0 20px 40px -20px rgb(0 0 0 / 0.9); transform: rotateY(calc(360deg / var(--n) * var(--i))) translateZ(var(--r)); backface-visibility: hidden; }
+.stage-phone { position: absolute; left: 50%; top: 50%; width: clamp(128px, 15vw, 196px); transform: translate(-50%, -54%) translateZ(calc(var(--r) + 40px)); }
+.stage-track { container-type: inline-size; }
+.stage-playhead { left: 0; animation: stage-playhead-run 6s linear infinite; }
+@keyframes ring-turn { to { transform: rotateY(-360deg); } }
+@keyframes stage-playhead-run { to { transform: translateX(100cqw); } }
+html[data-tier="lite"] :is(.stage-ring, .stage-playhead, .rec-dot), html[data-motion="paused"] :is(.stage-ring, .stage-playhead, .rec-dot) { animation: none; }
+@media (prefers-reduced-motion: reduce) { :is(.stage-ring, .stage-playhead) { animation: none; } }
+/* The hero's highlighted words: brand pink lit from below. */
+.hero-glow { background: linear-gradient(100deg, #ff6aa0, #ff1461 45%, #8f7dff); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 8px 30px rgb(255 20 97 / 0.35)); }
+/* The facts under the hero: a glass strip with hairlines between. */
+.stat-bar { border-radius: 24px; background: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.08); max-width: 1180px; }
+:is(.studio, .studio-vars) .border-white { border-color: rgb(255 255 255 / 0.14); }
+:is(.studio, .studio-vars) .trust-ring > span { background: #fff; }
+/* On the dark site the cookie notice (root layout, outside the shell) takes the studio colours too. */
+html:has(.studio) [role="region"][aria-label="Cookies"] { background: rgb(14 19 50 / 0.85); color: #b6bdd6; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12), 0 20px 40px -16px rgb(0 0 0 / 0.8); }
+html:has(.studio) [role="region"][aria-label="Cookies"] a { color: #f3f5ff; }
+html:has(.studio) [role="region"][aria-label="Cookies"] .btn-primary { background: linear-gradient(180deg, #ff3b7c, #ff1461); }
+/* Glows behind the page headings: brand pink and blue, blended like light, never cut off at the section's edge. */
+.studio { overflow-x: clip; }
+.studio .hero-blob { opacity: 0.32; mix-blend-mode: screen; }
+.studio .hero-blob-a { background: radial-gradient(closest-side, #ff1461, transparent); }
+.studio .hero-blob-b { background: radial-gradient(closest-side, #3461d1, transparent); }

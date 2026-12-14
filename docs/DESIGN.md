@@ -120,6 +120,24 @@ section as a coloured clip, with Kivo riding the playhead. Pages end on a dark e
 `LegalPage`. Pricing follows `lib/offer.ts`: the beta card and what a beta account gets while checkout is off, the
 trial, the plans and the comparison table once it's on.
 
+## The studio look
+
+The whole site is dark and cinematic, chosen with the UI UX Pro Max skill (`.claude/skills/ui-ux-pro-max`; its
+"short video editor" palette: video pink on deep navy, with timeline blue). The marketing shell puts `.studio` on its
+wrapper; inside it the colour tokens turn dark (`app/globals.css`, "STUDIO"), so every section follows at once. A
+popup drawn outside the shell takes the same colours with `.studio-vars`. Pink (`hot`) is for what you click. Text
+stays at 4.5:1 or better on the background.
+
+- **3D, without lag.** Only CSS transforms and opacity move. The hero's stage (`HeroStage.tsx`) is a ring of the nine
+  styles' poster images turning in perspective (one CSS animation), with one phone in front playing a real edit and
+  a timeline under it. It leans toward the mouse and tips back as you scroll (one style write per frame). Cards with
+  `data-tilt` lean toward the mouse with a soft light (`Tilt.tsx`: one listener for the whole page, mouse and trackpad
+  only).
+- **Grain**: one static noise tile over the page, never animated.
+- **Off switches**: reduced motion, the lite tier and paused motion stop the ring, the playhead and the tilt, and
+  show the same stage standing still.
+- **Icons** are SVG (`components/icons.tsx`), not emoji, in the site's interface.
+
 ## Speed budget
 
 - **Showcase loops** (`public/showcase`, listed in `lib/showcase.json`): 720×1280, 30 fps, at most 10 s and 1.2 MB.

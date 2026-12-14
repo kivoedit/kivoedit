@@ -16,7 +16,7 @@ const TRACK = [
 /** The 404 in the site's signature: the page is a clip missing from the timeline, and Kivo can't find it either. */
 export function NotFoundClip() {
   return (
-    <section aria-labelledby="nf-h" className="relative isolate overflow-hidden px-5 pb-24 pt-12 sm:pt-16">
+    <section aria-labelledby="nf-h" className="relative isolate px-5 pb-24 pt-12 sm:pt-16">
       <div aria-hidden className="hero-blob hero-blob-a" />
       <div aria-hidden className="hero-blob hero-blob-b" />
       <div className="viewfinder relative mx-auto max-w-[900px] px-6 pb-10 pt-12 text-center sm:px-12 sm:pt-16">

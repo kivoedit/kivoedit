@@ -193,7 +193,7 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
         <Head id="how-h" title="How it works in 3 steps" sub="No timeline skills, no presets to learn. You bring the footage; KivoEdit does the editing." />
         <ol className="grid gap-4 md:grid-cols-3">
           {STEPS.map((s, i) => (
-            <li key={s.title} data-reveal style={delay(i * 100)} className="flex flex-col rounded-[24px] border border-edge bg-surface p-3 transition duration-300 hover:border-edge-2 hover:shadow-soft">
+            <li key={s.title} data-reveal data-tilt="5" style={delay(i * 100)} className="relative flex flex-col rounded-[24px] border border-edge bg-surface p-3 transition duration-300 hover:border-edge-2 hover:shadow-soft">
               {s.art}
               <div className="px-3 pb-3 pt-5">
                 <p className="flex items-center gap-2.5 text-[18px] font-semibold tracking-[-0.02em] text-snow">

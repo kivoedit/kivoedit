@@ -6,6 +6,7 @@ import { FaqList } from "@/components/marketing/Sections";
 import { CaptionWords, ClipHero, Cut } from "@/components/marketing/Signature";
 import { TimelineRail, type RailClip } from "@/components/marketing/TimelineRail";
 import { isBillingQuestion } from "@/components/site/SiteFaq";
+import { IconCard, IconKey, IconPlug, IconScissors } from "@/components/icons";
 import { currentOffer } from "@/lib/offer";
 
 // Cached and re-rendered every 10 minutes: questions about paying show only while someone can pay (lib/offer.ts).
@@ -20,12 +21,12 @@ export const metadata: Metadata = {
 
 type Group = (typeof FAQ)[number]["group"];
 
-/** Each topic as a clip: its title, emoji and colour on the timeline. */
-const TOPICS: Record<Group, { title: string; emoji: string; color: string }> = {
-  Product: { title: "Editing with Kivo", emoji: "✂️", color: "#3461d1" },
-  "Connect your AI": { title: "Your own AI", emoji: "🤖", color: "#ff8a3d" },
-  "Plans & billing": { title: "Plans and billing", emoji: "⭐", color: "#18a874" },
-  Privacy: { title: "Privacy", emoji: "🔒", color: "#7c4dff" },
+/** Each topic as a clip: its title, icon and colour on the timeline. */
+const TOPICS: Record<Group, { title: string; Icon: typeof IconScissors; color: string }> = {
+  Product: { title: "Editing with Kivo", Icon: IconScissors, color: "#5b84ff" },
+  "Connect your AI": { title: "Your own AI", Icon: IconPlug, color: "#ff8a3d" },
+  "Plans & billing": { title: "Plans and billing", Icon: IconCard, color: "#18c487" },
+  Privacy: { title: "Privacy", Icon: IconKey, color: "#a48bff" },
 };
 
 const slug = (g: string) => g.toLowerCase().replace(/[^a-z]+/g, "-");
@@ -45,10 +46,13 @@ export default function FaqPage() {
             <a
               key={g}
               href={`#${slug(g)}`}
-              className="inline-flex items-center gap-2 rounded-full bg-white py-2 pl-2.5 pr-4 text-[14px] font-semibold text-snow shadow-[inset_0_0_0_1px_var(--color-edge-2)] transition hover:-translate-y-0.5"
+              className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white py-2 pl-3.5 pr-4 text-[14px] font-semibold text-snow shadow-[inset_0_0_0_1px_var(--color-edge-2)] transition hover:-translate-y-0.5"
             >
-              <span aria-hidden className="size-2.5 rounded-full" style={{ background: TOPICS[g].color }} />
-              {TOPICS[g].emoji} {TOPICS[g].title}
+              {(() => {
+                const T = TOPICS[g].Icon;
+                return <T aria-hidden className="size-4" style={{ color: TOPICS[g].color }} />;
+              })()}
+              {TOPICS[g].title}
             </a>
           ))}
         </nav>
@@ -59,8 +63,11 @@ export default function FaqPage() {
           <section id={slug(g)} aria-labelledby={`${slug(g)}-h`} className="scroll-mt-28 px-5 pb-12 pt-6">
             <div className="mx-auto max-w-[780px]">
               <h2 id={`${slug(g)}-h`} className="mb-6 flex items-center gap-3 text-[clamp(26px,3vw,36px)] font-semibold tracking-[-0.03em] text-snow">
-                <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-[14px] text-[20px]" style={{ background: `${TOPICS[g].color}1f` }}>
-                  {TOPICS[g].emoji}
+                <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-[14px]" style={{ background: `${TOPICS[g].color}24`, color: TOPICS[g].color }}>
+                  {(() => {
+                    const T = TOPICS[g].Icon;
+                    return <T className="size-5" />;
+                  })()}
                 </span>
                 <CaptionWords text={TOPICS[g].title} />
               </h2>

@@ -43,7 +43,7 @@ export function Cut({ time, label }: { time: string; label: string }) {
  */
 export function ClipHero({ clip, eyebrow, title, sub, children }: { clip: string; eyebrow: string; title: string; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <header className="relative isolate overflow-hidden px-5 pb-10 pt-12 sm:pb-14 sm:pt-16">
+    <header className="relative isolate px-5 pb-10 pt-12 sm:pb-14 sm:pt-16">
       <div aria-hidden className="hero-blob hero-blob-a" />
       <div aria-hidden className="hero-blob hero-blob-b" />
       <div className="viewfinder relative mx-auto max-w-[980px] px-6 py-12 text-center sm:px-12 sm:py-16">

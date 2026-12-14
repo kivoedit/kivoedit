@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CaptionSample } from "@/components/art";
-import { IconArrowRight } from "@/components/icons";
+import { IconArrowRight, IconCaptions, IconScissors, IconType } from "@/components/icons";
 import { EndCard } from "@/components/marketing/EndCard";
 import { Footer } from "@/components/marketing/Footer";
 import { Showcase } from "@/components/marketing/LandingSections";
@@ -26,9 +26,9 @@ export const metadata: Metadata = {
 };
 
 const MORE = [
-  { emoji: "💬", title: "Add captions", text: "Keep your own cut. Kivo adds word-by-word captions, key words, emojis and zooms." },
-  { emoji: "📱", title: "Long video to Shorts", text: "One podcast, interview or vlog in; two to five captioned Shorts out, each a different moment." },
-  { emoji: "🌍", title: `Captions in ${CAPTION_LANGUAGES.length} languages`, text: `${CAPTION_LANGUAGES.map((l) => LANGUAGE_NAMES[l]).join(", ")}, timed to the speech.` },
+  { Icon: IconCaptions, title: "Add captions", text: "Keep your own cut. Kivo adds word-by-word captions, key words, emojis and zooms." },
+  { Icon: IconScissors, title: "Long video to Shorts", text: "One podcast, interview or vlog in; two to five captioned Shorts out, each a different moment." },
+  { Icon: IconType, title: `Captions in ${CAPTION_LANGUAGES.length} languages`, text: `${CAPTION_LANGUAGES.map((l) => LANGUAGE_NAMES[l]).join(", ")}, timed to the speech.` },
 ];
 
 const TILE_SCENE: SceneId[] = ["podcast", "studio", "beach", "kitchen", "city", "sunset", "street", "gym", "city", "studio", "beach", "podcast"];
@@ -78,10 +78,10 @@ export default function TemplatesPage() {
           </h2>
           <ul className="mt-10 grid gap-3 sm:gap-4 md:grid-cols-3">
             {MORE.map((m) => (
-              <li key={m.title} data-reveal>
+              <li key={m.title} data-reveal data-tilt="6" className="relative rounded-[24px]">
                 <Link href={START_HREF} className="group flex h-full flex-col rounded-[24px] border border-edge bg-white p-6 transition duration-300 hover:-translate-y-1 hover:shadow-soft">
-                  <span aria-hidden className="grid size-11 place-items-center rounded-[14px] bg-surface text-[20px]">
-                    {m.emoji}
+                  <span aria-hidden className="grid size-11 place-items-center rounded-[14px] bg-hot/15 text-hot">
+                    <m.Icon className="size-5" />
                   </span>
                   <span className="mt-4 flex items-center justify-between gap-3 text-[19px] font-semibold tracking-[-0.02em] text-snow">
                     {m.title}
@@ -107,7 +107,7 @@ export default function TemplatesPage() {
           </div>
           <ul className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3">
             {CAPTION_STYLE_IDS.map((id, i) => (
-              <li key={id} className="group overflow-hidden rounded-[22px] border-[3px] border-white bg-white shadow-[0_14px_30px_-18px_rgb(21_26_58/0.45)] ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[26px]">
+              <li key={id} data-tilt="8" className="group relative overflow-hidden rounded-[22px] border-[3px] border-white bg-white shadow-[0_14px_30px_-18px_rgb(21_26_58/0.45)] ring-1 ring-black/5 transition duration-300 hover:-translate-y-1 sm:rounded-[26px]">
                 <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden px-3">
                   <Scene id={TILE_SCENE[i % TILE_SCENE.length]!} drift={false} />
                   <span className="relative">

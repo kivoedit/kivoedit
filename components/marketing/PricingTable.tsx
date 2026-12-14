@@ -63,7 +63,7 @@ function Card({
 }) {
   const t = TONES[tone];
   return (
-    <div data-reveal className={cx("relative flex flex-col rounded-[24px] border bg-white p-6 transition duration-300 hover:shadow-lift", t.card)}>
+    <div data-reveal data-tilt="4" className={cx("relative flex flex-col rounded-[24px] border bg-white p-6 transition duration-300 hover:shadow-lift", t.card)}>
       <div className="flex min-h-7 items-center justify-between gap-2">
         <h3 className="text-[20px] font-semibold tracking-[-0.02em] text-snow">{name}</h3>
         {tag && <span className={cx("rounded-full px-2.5 py-1 text-[11.5px] font-bold tracking-[0.02em]", t.tag)}>{tag}</span>}

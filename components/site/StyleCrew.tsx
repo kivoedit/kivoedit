@@ -50,6 +50,7 @@ export function StyleCrew({ id = "styles", headingId = "styles-h", className = "
             return (
               <li
                 key={buddy}
+                data-tilt="10"
                 className={`group relative aspect-[9/16] w-[41vw] max-w-[210px] shrink-0 snap-start overflow-hidden rounded-[22px] border-[3px] transition-[transform,box-shadow] duration-300 lg:w-auto lg:max-w-none hover:-translate-y-1.5 hover:rotate-[-1deg] ${dark ? "border-white/15 shadow-[0_20px_40px_-20px_rgb(0_0_0/0.7)] hover:shadow-[0_30px_60px_-20px_rgb(120_150_255/0.45)]" : "border-white shadow-[0_14px_30px_-18px_rgb(21_26_58/0.45)] ring-1 ring-black/5"}`}
                 style={{ background: `radial-gradient(120% 70% at 50% 34%, ${b.light} 0%, ${b.main}38 52%, #fff 100%)` }}
               >
