@@ -238,6 +238,23 @@ Grow when a measured trigger trips, not on a date: `/api/health` shows how long 
    fill. Add a connection pooler once more than about five processes connect (each opens up to `DB_POOL_SIZE`, 10).
 3. **More workers** on the same queue, and shared caches in object storage so any worker can serve a change without paying to view the clips again.
 
+### Many visitors (the website)
+
+Visitors who only browse cost far less than edits, and the site is built so a spike lands on caches:
+
+- **Site pages are cached.** The home page, Pricing, Styles, Templates, FAQ and the legal pages are prerendered and
+  re-rendered in the background at most every 10 minutes (`revalidate` in `app/(marketing)/layout.tsx`). No session
+  lookup, database query or render runs per visit; "Open KivoEdit" for signed-in visitors is picked by CSS from the
+  `kivo_in` cookie (proxy.ts, app/layout.tsx). Keep it that way: nothing in those pages may read cookies, headers or
+  the session.
+- **Media is cacheable.** Showcase videos, mascots and fonts are sent with a one-day cache (next.config.ts), so
+  browsers don't ask again and a CDN can hold them.
+- **Put Cloudflare's proxy in front** (the orange cloud on the `@` and `www` records, SSL mode *Full (strict)*) once
+  traffic grows: it then serves the cached pages and media from its edge, and the server only sees what changes.
+- **Before a second web server:** move the rate limiter (`lib/ratelimit.ts`, in memory per process) to Postgres or
+  Redis, so the limits hold across servers. Then any number of `web` containers can run behind a load balancer: they
+  keep no other state, and sessions live in Postgres.
+
 ## Launch checklist
 - [ ] `/api/health` OK, sign-in email arrives, Google sign-in works
 - [ ] Upload a real phone clip over 50 MB from a browser on `https://kivoedit.com` → edit finishes → download works (proves Supabase's CORS, the raised upload limit and signed links)

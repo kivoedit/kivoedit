@@ -6,7 +6,8 @@ import { CAPTION_LANGUAGES } from "@/engine/types";
 import { maxClipsPaid, PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import showcase from "@/lib/showcase.json";
 import { LogoMark } from "../art";
-import { IconArrowRight, IconArrowUpRight, IconCheck, IconSpark, IconUpload } from "../icons";
+import { Kivo } from "../brand/Kivo";
+import { IconArrowRight, IconArrowUpRight, IconCheck, IconUpload } from "../icons";
 import { cx } from "../ui";
 import { delay, H2, Head, login } from "./Landing";
 import { ShowcaseVideo } from "./media";
@@ -104,13 +105,17 @@ function EditIllus() {
   const wave = Array.from({ length: 40 }, (_, i) => 25 + Math.round(70 * Math.abs(Math.sin(i * 0.55) * Math.cos(i * 0.21 + 1))));
   return (
     <Illus className="p-4">
-      <div className="flex items-center justify-between">
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-edge bg-white px-2.5 py-1 text-[11.5px] font-semibold text-snow">
-          <IconSpark className="size-3.5 animate-[spin_4s_linear_infinite]" /> KivoEdit is editing
+      <div className="flex items-end justify-between">
+        <span className="flex items-end gap-2">
+          {/* Kivo dances while he edits, like he does in the app while your video is being made. */}
+          <Kivo size={38} dance nap={false} tap={false} />
+          <span className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-edge bg-white px-2.5 py-1 text-[11.5px] font-semibold text-snow">
+            <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-volt" /> KivoEdit is editing
+          </span>
         </span>
-        <span className="font-mono text-[12px] text-faint">00:08</span>
+        <span className="mb-1.5 font-mono text-[12px] text-faint">00:08</span>
       </div>
-      <div className="relative mt-4 space-y-2">
+      <div className="relative mt-3 space-y-2">
         <div className="flex h-10 gap-[3px]">
           {shots.map(([w, pos], i) => (
             <span
@@ -181,7 +186,7 @@ const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
   { title: "Download and post", text: `Export in 9:16, 1:1 or 16:9, with captions in ${CAPTION_LANGUAGES.length} languages. Ask for changes in plain words, any time.`, art: <PostIllus /> },
 ];
 
-export function Steps({ signedIn }: { signedIn: boolean }) {
+export function Steps() {
   return (
     <section id="how" aria-labelledby="how-h" className="scroll-mt-28 px-5 py-24 sm:py-28">
       <div className="mx-auto max-w-[1180px]">
@@ -202,8 +207,11 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
         </ol>
 
         <div data-reveal className="mt-12 flex justify-center">
-          <Link href={signedIn ? "/app" : TRIAL_HREF} className="btn btn-primary btn-lg">
-            {signedIn ? "Open KivoEdit" : TRIAL_CTA} <IconArrowRight className="size-4" />
+          <Link href={TRIAL_HREF} className="if-out btn btn-primary btn-lg">
+            {TRIAL_CTA} <IconArrowRight className="size-4" />
+          </Link>
+          <Link href="/app" className="if-in btn btn-primary btn-lg">
+            Open KivoEdit <IconArrowRight className="size-4" />
           </Link>
         </div>
       </div>
@@ -214,8 +222,9 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
 /* ======================= Try it for $1 (a trial card with real facts, no countdown) ======================= */
 
 /** The one $1 offer on the site: it leads the pricing section, above the monthly plans. */
-export function TrialCard({ signedIn }: { signedIn: boolean }) {
-  const trial = signedIn ? "/app/billing?plan=trial" : login("/app/billing?plan=trial");
+export function TrialCard() {
+  // Sign-in first; a visitor who is already signed in goes straight on to the trial (app/login/page.tsx).
+  const trial = TRIAL_HREF;
   const plan = PLANS[TRIAL.plan];
   const facts: Array<[string, string]> = [
     [String(TRIAL.days), "days of full access"],

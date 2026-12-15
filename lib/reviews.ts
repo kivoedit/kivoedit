@@ -118,11 +118,21 @@ export const publicReviews = cache(async (limit = 30): Promise<PublicReview[]> =
   } catch (err) {
     // Drizzle's message is just the SQL; the database's own reason is on `cause`.
     const c = (err as { cause?: { message?: unknown; code?: unknown } } | null)?.cause;
+    // No database to reach (development without Postgres running): the page renders without reviews either way, so
+    // say how to start it, once, instead of an error on every render (Next.js shows each one as an issue).
+    if (process.env.NODE_ENV !== "production" && (c?.code === "ECONNREFUSED" || (err as { code?: unknown } | null)?.code === "ECONNREFUSED")) {
+      if (!warnedNoDatabase) console.warn("[reviews] no database running, so the site shows no reviews. Start it with `npm run services:up`.");
+      warnedNoDatabase = true;
+      return [];
+    }
     const cause = c ? `${String(c.message ?? c)}${c.code ? ` (${String(c.code)})` : ""}` : null;
     console.error("[reviews] could not load public reviews:", cause ?? (err instanceof Error ? err.message : err));
     return [];
   }
 });
+
+/** Said once per process: development without a database (see publicReviews). */
+let warnedNoDatabase = false;
 
 /** Adds a real review received elsewhere; it goes live straight away (the admin vouched for it). */
 export async function addImportedReview(input: ImportedReviewInput) {

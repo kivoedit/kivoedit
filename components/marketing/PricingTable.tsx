@@ -29,9 +29,9 @@ type Tone = "featured" | "pro" | "plain";
  * the checklist. The recommended plan has the blue button and sits a little higher; the rest stay quiet.
  */
 const TONES: Record<Tone, { card: string; tag: string; box: string; check: string; cta: string }> = {
-  featured: { card: "border-snow shadow-lift md:-translate-y-3", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-primary" },
-  pro: { card: "border-edge", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
-  plain: { card: "border-edge", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
+  featured: { card: "border-snow shadow-lift md:-translate-y-3 md:hover:-translate-y-4", tag: "bg-deep text-white", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-primary" },
+  pro: { card: "border-edge hover:-translate-y-1 hover:border-edge-2", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
+  plain: { card: "border-edge hover:-translate-y-1 hover:border-edge-2", tag: "bg-night-4 text-snow", box: "bg-surface text-snow ring-edge", check: "text-snow", cta: "btn-white" },
 };
 
 function Card({
@@ -63,14 +63,17 @@ function Card({
 }) {
   const t = TONES[tone];
   return (
-    <div data-reveal className={cx("relative flex flex-col rounded-[24px] border bg-white p-6 transition duration-300 hover:shadow-lift", t.card)}>
+    <div data-reveal className={cx("relative flex flex-col rounded-[24px] border bg-white p-6 transition-[opacity,transform,translate,box-shadow,border-color] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] hover:shadow-lift", t.card)}>
       <div className="flex min-h-7 items-center justify-between gap-2">
         <h3 className="text-[20px] font-semibold tracking-[-0.02em] text-snow">{name}</h3>
         {tag && <span className={cx("rounded-full px-2.5 py-1 text-[11.5px] font-bold tracking-[0.02em]", t.tag)}>{tag}</span>}
       </div>
       <p className="mt-1.5 min-h-10 text-[14px] leading-snug text-fog">{tagline}</p>
       <p className="mt-4 flex items-baseline gap-1.5">
-        <span className="text-[50px] font-semibold leading-none tracking-[-0.05em] tabular-nums text-snow">{price}</span>
+        {/* Keyed by the price, so switching Monthly / Yearly slides the new number in. */}
+        <span key={price} className="anim-up-10 text-[50px] font-semibold leading-none tracking-[-0.05em] tabular-nums text-snow">
+          {price}
+        </span>
         <span className="text-[15px] font-medium text-faint">{per}</span>
       </p>
       <p className="mt-2 min-h-4 text-[12.5px] text-faint">{note}</p>
@@ -120,7 +123,7 @@ function BillingSwitch({ yearly, onChange }: { yearly: boolean; onChange: (y: bo
   );
 }
 
-/** The monthly plans, one straight row. The $1 trial is its own card above them (TrialCard); free starter videos come with every account. */
+/** The monthly plans, one straight row. The $1 trial is its own card above them (TrialCard); there is no free plan. */
 export function PricingTable({ compareLink = true }: { compareLink?: boolean }) {
   const [yearly, setYearly] = useState(false);
   const paid = orderedPlans().filter((p) => p.usd.monthly > 0);

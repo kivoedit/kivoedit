@@ -298,7 +298,7 @@ export function EditStatus({ status: l, variant, onStop }: { status: LiveStatus 
         ) : (
           <>
             <div className="flex items-center gap-3">
-              <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} size={38} nap={false} tap={false} />
+              <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} dance={l.s.status === "running"} size={38} nap={false} tap={false} />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13.5px] font-medium text-snow">{headline(l.s)}</p>
                 <p className="truncate text-[12px] text-fog">{subline(l) || nowText(l) || " "}</p>
@@ -332,7 +332,7 @@ export function EditStatus({ status: l, variant, onStop }: { status: LiveStatus 
       ) : (
         <>
           <div className="flex flex-col items-center text-center">
-            <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} size={96} nap={false} />
+            <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} dance={l.s.status === "running"} size={96} nap={false} />
             <p className="mt-3 text-[24px] font-bold tracking-[-0.02em]">{headline(l.s)}</p>
             <p className="mt-1 min-h-5 text-[14.5px] text-fog">{subline(l)}</p>
           </div>

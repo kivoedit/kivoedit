@@ -8,27 +8,24 @@ import { PricingTable } from "@/components/marketing/PricingTable";
 import { ReviewWall } from "@/components/marketing/Reviews";
 import { FaqTop } from "@/components/marketing/Sections";
 import { TrustedBy } from "@/components/marketing/TrustedBy";
-import { getSession } from "@/lib/api";
 import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 
 /**
  * Landing, in the order the founder set: hero (start for $1 / see it in action) → reviews → videos edited by KivoEdit →
  * how it works in 3 steps → plans (the $1 trial first, then the monthly plans) → FAQ → footer. Reviews and numbers only
- * ever show real data.
+ * ever show real data. One cached page for everyone (app/(marketing)/layout.tsx): no per-visitor work on the server.
  */
-export default async function HomePage() {
-  const signedIn = Boolean(await getSession().catch(() => null));
-  const start = signedIn ? "/app" : TRIAL_HREF;
+export default function HomePage() {
   return (
     <>
-      <Hero signedIn={signedIn} />
+      <Hero />
       <ReviewWall />
       <Showcase />
-      <Steps signedIn={signedIn} />
+      <Steps />
       <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
         <div className="mx-auto max-w-[1180px]">
           <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
-          <TrialCard signedIn={signedIn} />
+          <TrialCard />
           <TrustedBy className="mt-10 justify-center" />
           <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
           <div className="mt-6">
@@ -52,8 +49,11 @@ export default async function HomePage() {
                     .
                   </p>
                 </div>
-                <Link href={start} className="btn btn-primary btn-sm w-full sm:w-auto">
-                  {signedIn ? "Make my first video" : TRIAL_CTA} <IconArrowRight className="size-4" />
+                <Link href={TRIAL_HREF} className="if-out btn btn-primary btn-sm w-full sm:w-auto">
+                  {TRIAL_CTA} <IconArrowRight className="size-4" />
+                </Link>
+                <Link href="/app" className="if-in btn btn-primary btn-sm w-full sm:w-auto">
+                  Make my first video <IconArrowRight className="size-4" />
                 </Link>
               </div>
             }

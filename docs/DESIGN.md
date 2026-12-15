@@ -85,7 +85,11 @@ keeping the knit texture, the cap and the eyes, and writes `public/brand/crew/<i
   then follows the composer (`onStageChange`): it listens while files are dragged over, cheers for a moment when
   footage lands, works while it sends and frowns at a problem. The bubble's second line says what to do next, or how
   many of your edits are running, with a link to them.
-- **Reactions** (`Kivo.tsx`, CSS in `app/globals.css`): a slow breath, a hop with a squash when tapped, a bounce
+- **Dancing** (`dance`): while an edit runs, the mascot on the status screen and the chat's status card dances (the
+  same groove on the home page's "editing" step): hop, land, sway on a 120 bpm beat with a squash on every landing, a
+  twirl every third bar, a floor shadow that shrinks in the air, and two notes in Kivo blue drifting up. The mood
+  stays in its bubble, so you still see what's happening. Kivo in the logo nods every few seconds and hops on hover.
+- **Reactions** (`Kivo.tsx`, CSS in `app/globals.css`): two slow breaths then a curious tilt and bounce, a hop with a squash when tapped, a bounce
   while cheering, a shake on an error, a tilt while thinking, and a nap after 30 s without input (idle only; `nap`).
   A mood pops its emoji up in a white bubble beside the character (👋 🤔 🎉 💤…); with `prop`, an idle friend shows its
   own emoji instead, so a row of style cards reads at a glance. The bubble hides on marks 64 px wide or less.

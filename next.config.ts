@@ -76,6 +76,13 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       // Signed media links must never be cached by shared caches or leak via Referer.
       { source: "/api/((?!storage/).*)", headers: [{ key: "Cache-Control", value: "no-store" }] },
+      // The site's own media (showcase videos and posters, mascots, fonts): Next serves public/ with max-age=0, so
+      // every visit asked this server again and no CDN could hold them. A day in browsers and CDNs, then served stale
+      // while it refreshes for a week: a replaced file shows within a day, and a traffic spike lands on the cache.
+      ...["/showcase/:path*", "/brand/:path*", "/fonts/:path*"].map((source) => ({
+        source,
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
+      })),
     ];
   },
 };

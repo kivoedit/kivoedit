@@ -134,8 +134,7 @@ function TrustRow() {
   );
 }
 
-export function Hero({ signedIn }: { signedIn: boolean }) {
-  const start = signedIn ? "/app" : TRIAL_HREF;
+export function Hero() {
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
     { value: PRO_STYLES.length, label: "Styles, each with its own AI skill" },
@@ -162,8 +161,12 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
             Talking videos or faceless edits like cars, gym and travel. Pick a template or just say what you want: KivoEdit cuts, captions, adds music and effects, then changes anything you ask in plain words.
           </p>
           <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
-            <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
-              {signedIn ? "Open KivoEdit" : TRIAL_CTA} <IconArrowRight className="size-[18px]" />
+            {/* The page is cached for everyone: CSS picks the signed-in button (html[data-in], app/layout.tsx). */}
+            <Link href={TRIAL_HREF} className="if-out btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
+              {TRIAL_CTA} <IconArrowRight className="size-[18px]" />
+            </Link>
+            <Link href="/app" className="if-in btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
+              Open KivoEdit <IconArrowRight className="size-[18px]" />
             </Link>
             <SeeItInAction className="anim w-full sm:w-auto" style={delay(600)} />
           </div>
