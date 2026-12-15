@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { cx } from "../ui";
 
 export const NAV_LINKS = [
-  { href: "/#reviews", id: "reviews", label: "Reviews" },
+  { href: "/#crew", id: "crew", label: "The crew" },
   { href: "/#videos", id: "videos", label: "Templates" },
   { href: "/#how", id: "how", label: "How it works" },
   { href: "/#pricing", id: "pricing", label: "Pricing" },

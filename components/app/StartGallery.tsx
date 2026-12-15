@@ -8,7 +8,7 @@ import { CaptionSample } from "../art";
 import { STYLE_BUDDIES } from "../brand/buddy-art";
 import { CREW_EMOJI } from "../brand/crew";
 import { Kivo } from "../brand/Kivo";
-import { IconReference, IconWand } from "../icons";
+import { IconCheck, IconReference, IconWand } from "../icons";
 import { clipById, ShowcaseVideo } from "../marketing/media";
 import { Scene, type SceneId } from "../scenes";
 import { cx } from "../ui";
@@ -16,22 +16,23 @@ import { cx } from "../ui";
 const TILE_SCENES: SceneId[] = ["podcast", "studio", "beach", "kitchen", "city", "sunset", "street", "gym", "city", "studio", "beach", "podcast"];
 const SAMPLE = ["this", "is", "your", "clip"];
 
-const tile = (on: boolean) =>
-  cx(
-    "group relative aspect-[9/16] w-full overflow-hidden rounded-[18px] border-[3px] border-white text-left outline-none transition duration-200",
-    on ? "ring-[3px] ring-snow ring-offset-2 ring-offset-white" : "ring-1 ring-black/5 hover:-translate-y-1 hover:shadow-[0_18px_34px_-18px_rgb(12_12_12/0.3)] focus-visible:ring-[3px] focus-visible:ring-snow/60",
-  );
+/** A template card: 9:16, lifts on hover, ringed in knit blue when picked (app.css .ke-tile). */
+const tile = (_on: boolean) => "ke-tile group";
 
 function Check() {
-  return <span className="absolute right-2 top-2 z-10 flex size-6 items-center justify-center rounded-full bg-deep text-[12px] font-bold text-white shadow">✓</span>;
+  return (
+    <span className="ke-pop absolute right-2 top-2 z-20 flex size-7 items-center justify-center rounded-full bg-volt text-white shadow-[0_4px_12px_-2px_rgb(52_97_209/0.6)] ring-2 ring-white">
+      <IconCheck className="size-3.5" strokeWidth={3} />
+    </span>
+  );
 }
 
 function Label({ title, sub }: { title: string; sub: string }) {
   return (
     // z-10: playing videos get their own compositing layer and would otherwise paint over the label.
-    <span className="chip-glass pointer-events-none absolute inset-x-1.5 bottom-1.5 z-10 rounded-[12px] px-2.5 py-2">
-      <span className="block text-[13px] font-semibold leading-tight text-ink">{title}</span>
-      <span className="mt-0.5 block truncate text-[11px] text-fog">{sub}</span>
+    <span className="chip-glass pointer-events-none absolute inset-x-2 bottom-2 z-10 rounded-[14px] px-3 py-2">
+      <span className="block text-[13.5px] font-semibold leading-tight text-ink">{title}</span>
+      <span className="mt-0.5 block truncate text-[11.5px] text-fog">{sub}</span>
     </span>
   );
 }
@@ -51,13 +52,12 @@ function ProTile({ s, on, onPick }: { s: ProStyle; on: boolean; onPick: (id: str
       aria-checked={on}
       aria-label={`${s.f.label}: ${s.f.blurb}. With ${b.name}.`}
       onClick={() => onPick(on ? "auto" : s.f.id)}
-      className={tile(on)}
-      style={clip ? undefined : { background: `radial-gradient(120% 70% at 50% 34%, ${b.light} 0%, ${b.main}38 52%, #fff 100%)` }}
+      className={cx(tile(on), !clip && "knit bg-surface")}
     >
       {clip ? (
         <>
           <ShowcaseVideo clip={clip} />
-          <span className="pointer-events-none absolute left-1.5 top-1.5 z-10 inline-flex items-center gap-1 rounded-full bg-white/90 py-0.5 pl-1.5 pr-2 text-[11.5px] font-bold shadow-sm ring-1 ring-black/5" style={{ color: b.deep }}>
+          <span className="pointer-events-none absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-white/92 py-0.5 pl-1.5 pr-2 text-[11.5px] font-bold text-snow shadow-sm ring-1 ring-black/5">
             <span aria-hidden>{CREW_EMOJI[s.buddy]}</span>
             {b.name}
           </span>
@@ -93,24 +93,17 @@ export function StyleGrid({ value, onPick, reference = null, onReference }: { va
   ];
   return (
     <div>
-      <div role="tablist" aria-label="Template type" className="no-scrollbar -mx-1 mb-4 flex gap-1.5 overflow-x-auto px-1">
+      <div role="tablist" aria-label="Template type" className="no-scrollbar -mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 py-0.5">
         {tabs.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            role="tab"
-            aria-selected={cat === c.id}
-            onClick={() => setCat(c.id)}
-            className={cx("h-9 shrink-0 rounded-full px-4 text-[13.5px] font-semibold transition", cat === c.id ? "bg-deep text-white" : "border border-edge bg-white text-fog hover:text-snow")}
-          >
+          <button key={c.id} type="button" role="tab" aria-selected={cat === c.id} onClick={() => setCat(c.id)} className="ke-chip h-9 px-4 text-[13.5px] font-semibold">
             {c.label}
-            <span className={cx("ml-1.5 text-[12px] font-medium", cat === c.id ? "text-white/60" : "text-faint")}>{c.count}</span>
+            <span className={cx("text-[12px] font-medium tabular-nums", cat === c.id ? "text-white/65" : "text-faint")}>{c.count}</span>
           </button>
         ))}
       </div>
-      <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div role="radiogroup" aria-label="Template" className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5">
         {cat === "all" && (
-          <button type="button" role="radio" aria-checked={value === "auto" && !reference} onClick={() => onPick("auto")} className={cx(tile(value === "auto" && !reference), "bg-surface")}>
+          <button type="button" role="radio" aria-checked={value === "auto" && !reference} onClick={() => onPick("auto")} className={cx(tile(value === "auto" && !reference), "knit bg-surface")}>
             <span className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-4 pb-14 text-center">
               <Kivo character="auto" mood={value === "auto" && !reference ? "cheer" : "idle"} size="52%" nap={false} tap={false} still />
               <span className="text-[13px] leading-snug text-fog">Kivo watches your footage and picks the style</span>
@@ -123,10 +116,10 @@ export function StyleGrid({ value, onPick, reference = null, onReference }: { va
           // "Edit like this video": the user's own reference instead of a template.
           <button type="button" role="radio" aria-checked={Boolean(reference)} onClick={onReference} className={cx(tile(Boolean(reference)), "bg-deep")}>
             <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-white/10 text-white ring-1 ring-white/15">
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-white/10 text-white ring-1 ring-white/20 transition duration-300 group-hover:scale-105">
                 <IconReference className="size-6" />
               </span>
-              <span className="text-[13px] leading-snug text-white/70">{reference ? "KivoEdit will copy how this video is edited" : "Upload a video you love. Yours gets edited the same way"}</span>
+              <span className="text-[13px] leading-snug text-white/80">{reference ? "KivoEdit will copy how this video is edited" : "Upload a video you love. Yours gets edited the same way"}</span>
             </span>
             {reference && <Check />}
             <Label title="Edit like a video" sub={reference ?? "Copy any edit's style"} />
@@ -153,10 +146,10 @@ export function StyleGrid({ value, onPick, reference = null, onReference }: { va
 /** Caption looks for "Add captions": each tile shows the style on a scene, the second word lit like it will be. */
 export function CaptionGrid({ value, onPick }: { value: CaptionStyleId | "auto"; onPick: (id: CaptionStyleId | "auto") => void }) {
   return (
-    <div role="radiogroup" aria-label="Caption style" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-      <button type="button" role="radio" aria-checked={value === "auto"} onClick={() => onPick("auto")} className={cx(tile(value === "auto"), "bg-surface")}>
+    <div role="radiogroup" aria-label="Caption style" className="grid grid-cols-2 gap-3.5 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
+      <button type="button" role="radio" aria-checked={value === "auto"} onClick={() => onPick("auto")} className={cx(tile(value === "auto"), "knit bg-surface")}>
         <span className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 pb-14 text-center">
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-snow shadow-[0_8px_24px_-12px_rgb(12_12_12/0.35)] ring-1 ring-black/5">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-white text-volt shadow-[0_8px_24px_-12px_rgb(21_26_58/0.35)] ring-1 ring-black/5">
             <IconWand className="size-6" />
           </span>
           <span className="text-[13px] leading-snug text-fog">Picked to suit your video</span>
@@ -190,12 +183,13 @@ export function ShortsSteps() {
     ["Get your Shorts", "Each one vertical, cut tight, captioned, with a hook. Switch between them and edit any by chatting."],
   ];
   return (
-    <ol className="grid gap-3 sm:grid-cols-3">
+    <ol className="grid gap-3.5 sm:grid-cols-3">
       {steps.map(([t, d], i) => (
-        <li key={t} className="rounded-[18px] border border-edge bg-surface p-4">
-          <span className="flex size-8 items-center justify-center rounded-full bg-deep text-[13px] font-bold text-white">{i + 1}</span>
-          <p className="mt-3 text-[15px] font-semibold text-snow">{t}</p>
-          <p className="mt-1 text-[13.5px] leading-relaxed text-fog">{d}</p>
+        <li key={t} className="ke-card relative overflow-hidden p-5">
+          <span className="flex size-9 items-center justify-center rounded-full bg-volt font-display text-[15px] font-bold text-white">{i + 1}</span>
+          <p className="mt-4 text-[15.5px] font-semibold text-snow">{t}</p>
+          <p className="mt-1.5 text-[13.5px] leading-relaxed text-fog">{d}</p>
+          {i < steps.length - 1 && <span aria-hidden className="absolute right-5 top-[38px] hidden w-10 border-t-2 border-dashed border-edge-2 sm:block" />}
         </li>
       ))}
     </ol>

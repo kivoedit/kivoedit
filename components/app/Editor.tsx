@@ -40,6 +40,7 @@ import { MicButton } from "../MicButton";
 import { buddyFor } from "../brand/buddy-art";
 import { Kivo } from "../brand/Kivo";
 import { fmt, TRACK } from "./edit/format";
+import { Ruler } from "./edit/Ruler";
 import { useDraft } from "./edit/useDraft";
 import type { PlayerHandle } from "./preview/PreviewPlayer";
 import { composeEdits } from "@/engine/derive";
@@ -79,10 +80,17 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const SUGGESTIONS = ["Add a hook at the start", "Make it 20 seconds", "Captions in Spanish", "Start with the best shot", "Bigger captions", "Switch to square", "Remove the motion graphics"];
 
 const KIND: Record<string, string> = { generate: "First edit", variation: "Variation", prompt: "Chat edit", fix: "Quick fix" };
-const CLIP_COLORS = ["#8fb8ef", "#e9a0bd", "#8fd3b8", "#f0c48a", "#b6a6ec", "#88c6e8", "#efa98f", "#a9b8cc"];
+/** Shots from the same clip share a colour: tints of knit blue and navy (the palette is locked), under the thumbnails. */
+const CLIP_COLORS = ["#9fb4ea", "#c7d3f3", "#7f97d9", "#b4bfd9", "#dbe3f7", "#8e9bc0", "#aebde6", "#cfd6e6"];
 const GFX_LABEL: Record<string, string> = { hook: "Hook", callout: "Callout", number: "Number", list: "List", emphasis: "Impact", cta: "End card", progress: "Progress" };
 /** Timeline zoom steps: 100% fits the whole edit in view. */
 const ZOOMS = [1, 1.5, 2, 3, 4];
+/** The panel's tabs. */
+const PANELS = [
+  ["chat", "Chat", IconChat],
+  ["style", "Style", IconPalette],
+  ["edit", "Edit", IconSliders],
+] as const;
 
 /**
  * The heavy parts load only when they're used, so the editor opens fast on old phones: the WebGL live preview (when a
@@ -507,23 +515,30 @@ export function Editor({ initial }: { initial: Detail }) {
   const frame = aspect === "16:9" ? "aspect-video w-full max-w-[880px]" : aspect === "1:1" ? "aspect-square h-full max-h-[60vh]" : "aspect-[9/16] h-full max-h-[62vh]";
   const total = live && liveEdl ? liveEdl.duration : (version?.timeline.duration ?? 0);
   const zoomAt = ZOOMS.indexOf(zoom);
+  const panelAt = PANELS.findIndex(([id]) => id === panel);
+  const usageHint =
+    panel === "edit"
+      ? "By hand · free"
+      : version
+        ? [freeLeft === null ? "" : freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each", chatHint].filter(Boolean).join(" · ")
+        : "";
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas">
+    <div className="flex h-dvh flex-col bg-white">
       {/* Toolbar: where you are, which version, what state it is in, and the way out (download). */}
-      <header className="relative z-20 flex min-h-14 flex-wrap items-center gap-x-2 gap-y-2 border-b border-edge bg-canvas/80 px-2.5 py-2 backdrop-blur-xl sm:px-4">
-        <Link href="/app/projects" aria-label="Back to projects" title="Projects" className="flex size-10 shrink-0 items-center justify-center rounded-full text-fog transition hover:bg-black/[0.04] hover:text-snow">
+      <header className="relative z-20 flex min-h-[60px] flex-wrap items-center gap-x-2 gap-y-2 border-b border-edge bg-white/90 px-2 py-2 backdrop-blur-xl sm:px-4">
+        <Link href="/app/projects" aria-label="Back to projects" title="Projects" className="ke-icon-btn size-10 rounded-full">
           <IconChevronLeft className="size-5" />
         </Link>
-        <h1 className="min-w-0 max-w-[44vw] truncate text-[15px] font-semibold tracking-[-0.01em] text-snow sm:max-w-[30vw]">{d.title}</h1>
+        <h1 className="min-w-0 max-w-[40vw] truncate font-display text-[17px] font-bold tracking-[-0.03em] text-snow sm:max-w-[30vw]">{d.title}</h1>
         {version && <VersionMenu versions={d.versions} current={version} onPick={setSelected} shorts={shortsBatch} />}
         {active ? (
-          <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
-            <span className="size-1.5 animate-blink rounded-full bg-snow" /> Editing
+          <span role="status" className="ke-pill ke-pill-blue">
+            <span aria-hidden className="ke-live-dot" /> Editing
           </span>
         ) : editing && draftApi.dirty ? (
-          <span role="status" className="font-label inline-flex h-7 items-center gap-1.5 rounded-full bg-night-4 px-2.5 text-[12px] font-semibold text-snow">
-            <span className="size-1.5 rounded-full bg-snow" /> Unsaved changes
+          <span role="status" className="ke-pill ke-pill-quiet text-snow">
+            <span aria-hidden className="size-1.5 rounded-full bg-volt" /> Unsaved changes
           </span>
         ) : null}
         {version && (
@@ -536,14 +551,14 @@ export function Editor({ initial }: { initial: Detail }) {
             )}
             <Seg<Aspect> value={aspect} onChange={(a) => a !== aspect && !handBusy && handEdit({ aspect: a, summary: `Format ${a}` })} options={[{ value: "9:16", label: "9:16" }, { value: "1:1", label: "1:1" }, { value: "16:9", label: "16:9" }]} />
             {plan?.watermark && (
-              <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="font-label hidden h-9 items-center rounded-full border border-edge-2 px-3.5 text-[13px] font-semibold text-snow transition hover:bg-volt-soft sm:inline-flex">
+              <button type="button" onClick={() => openPaywall({ reason: "watermark" })} className="hidden h-10 items-center rounded-full border border-edge-2 px-4 text-[13px] font-semibold text-snow transition hover:bg-surface sm:inline-flex">
                 Remove watermark
               </button>
             )}
             <a
               href={version.downloadUrl}
               onClick={() => setTimeout(() => setAskReview(true), 1200)}
-              className="btn-glow font-label inline-flex h-9 items-center gap-1.5 rounded-full bg-volt px-4 text-[13.5px] font-semibold text-white transition active:scale-[0.98]"
+              className="btn-glow inline-flex h-10 items-center gap-2 rounded-full bg-volt px-4 text-[14px] font-semibold text-white active:scale-[0.98] sm:px-5"
             >
               <IconDownload className="size-4" /> Download
             </a>
@@ -552,11 +567,11 @@ export function Editor({ initial }: { initial: Detail }) {
       </header>
 
       {/* minmax(0, …) columns: a long row of chips must scroll inside its panel, never widen the page. */}
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_392px]">
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_400px]">
         {/* Viewer + timeline (phones: scrolls on its own above the sheet) */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 p-2 max-lg:overflow-y-auto sm:gap-3 sm:p-3">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 bg-surface/60 p-2 max-lg:overflow-y-auto sm:gap-3 sm:p-3">
           {shortTakes.length > 1 && (
-            <nav aria-label="Your Shorts" className="no-scrollbar -mb-1 flex shrink-0 gap-2 overflow-x-auto">
+            <nav aria-label="Your Shorts" className="no-scrollbar -mb-0.5 flex shrink-0 gap-2 overflow-x-auto p-0.5">
               {shortTakes.map((v, i) => {
                 const on = version?.id === v.id;
                 return (
@@ -566,18 +581,18 @@ export function Editor({ initial }: { initial: Detail }) {
                     onClick={() => setSelected(v.id)}
                     aria-current={on ? "true" : undefined}
                     className={cx(
-                      "flex shrink-0 items-center gap-2.5 rounded-[14px] border p-1.5 pr-3 text-left transition",
-                      on ? "border-snow bg-white shadow-[0_8px_20px_-12px_rgb(12_12_12/0.35)]" : "border-edge bg-surface hover:border-edge-2",
+                      "flex shrink-0 items-center gap-2.5 rounded-[16px] border bg-white p-1.5 pr-3.5 text-left transition",
+                      on ? "border-volt shadow-[0_0_0_3px_rgb(52_97_209/0.14)]" : "border-edge hover:border-edge-2",
                     )}
                   >
                     {v.thumbUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={v.thumbUrl} alt="" className="h-11 w-[25px] rounded-md object-cover" />
+                      <img src={v.thumbUrl} alt="" className="h-11 w-[25px] rounded-[6px] object-cover" />
                     ) : (
-                      <span className="h-11 w-[25px] rounded-md bg-night-4" />
+                      <span className="h-11 w-[25px] rounded-[6px] bg-night-4" />
                     )}
                     <span className="min-w-0">
-                      <span className="font-label block text-[12.5px] font-semibold text-snow">Short {i + 1}</span>
+                      <span className={cx("block text-[12.5px] font-semibold", on ? "text-volt" : "text-snow")}>Short {i + 1}</span>
                       <span className="block max-w-[150px] truncate text-[12px] text-fog">{v.title || fmt(v.duration)}</span>
                     </span>
                   </button>
@@ -585,11 +600,11 @@ export function Editor({ initial }: { initial: Detail }) {
               })}
             </nav>
           )}
-          <div ref={stageRef} className="relative flex min-h-[200px] flex-1 flex-col overflow-hidden rounded-[22px] border border-edge bg-surface lg:min-h-[420px]">
+          <div ref={stageRef} className="ke-stage knit flex min-h-[200px] flex-1 flex-col overflow-hidden lg:min-h-[420px]">
             <div className="relative flex min-h-0 flex-1 items-center justify-center p-3 sm:p-6">
               <ReviewPrompt open={askReview && !active} projectId={d.id} onClose={() => setAskReview(false)} />
               {version ? (
-                <div className={cx("relative overflow-hidden rounded-2xl border-4 border-white bg-night-4 shadow-[0_30px_70px_-30px_rgb(12_12_12/0.35)] ring-1 ring-black/5", frame)}>
+                <div className={cx("ke-frame", frame)}>
                   {live && liveEdl && preview.data ? (
                     <PreviewPlayer
                       ref={videoRef}
@@ -627,31 +642,33 @@ export function Editor({ initial }: { initial: Detail }) {
                     />
                   )}
                   {!playing && !active && (
-                    <button type="button" onClick={togglePlay} aria-label="Play" className="absolute inset-0 m-auto flex size-16 items-center justify-center rounded-full bg-white/90 text-snow shadow-[0_14px_30px_-12px_rgb(12_12_12/0.35)] backdrop-blur-md transition hover:bg-white active:scale-95">
-                      <IconPlay className="ml-0.5 size-7" fill="currentColor" />
+                    <button type="button" onClick={togglePlay} aria-label="Play" className="ke-play ke-fade absolute inset-0 m-auto flex size-16 items-center justify-center rounded-full bg-white/95 text-volt shadow-[0_14px_34px_-12px_rgb(21_26_58/0.55)]">
+                      <IconPlay className="ml-1 size-7" fill="currentColor" />
                     </button>
                   )}
                   {active ? (
-                    <div role="status" className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
-                      <Spinner className="size-3 shrink-0" />{" "}
+                    <div role="status" className="ke-glass ke-rise pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-[14px] px-3 py-2 text-[12.5px] font-medium text-snow">
+                      <Spinner className="size-3 shrink-0 text-volt" />{" "}
                       {/* Short: the player can be narrow (a 9:16 video in the middle column). */}
-                      {live
-                        ? `Live preview · ${etaShort(jobStatus) ?? "rendering"}`
-                        : draftApi.saving
-                          ? "Saving your changes…"
-                          : `${runningLabel(jobStatus) ?? "Making your change"}${etaShort(jobStatus) ? ` · ${etaShort(jobStatus)}` : "…"}`}
+                      <span className="min-w-0 truncate">
+                        {live
+                          ? `Live preview · ${etaShort(jobStatus) ?? "rendering"}`
+                          : draftApi.saving
+                            ? "Saving your changes…"
+                            : `${runningLabel(jobStatus) ?? "Making your change"}${etaShort(jobStatus) ? ` · ${etaShort(jobStatus)}` : "…"}`}
+                      </span>
                     </div>
                   ) : (
                     editing &&
                     draftApi.unrendered &&
                     !live && (
-                      <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-xl bg-white/90 px-3 py-2 text-[12.5px] text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.25)] backdrop-blur">
-                        <span className="size-1.5 rounded-full bg-snow" /> {!previewable ? "This look shows once it renders. This is the last render." : showRender ? "This is the last render." : "Loading the live preview…"}
+                      <div className="ke-glass pointer-events-none absolute inset-x-3 top-3 flex items-center gap-2 rounded-[14px] px-3 py-2 text-[12.5px] font-medium text-snow">
+                        <span className="size-1.5 shrink-0 rounded-full bg-volt" /> {!previewable ? "This look shows once it renders. This is the last render." : showRender ? "This is the last render." : "Loading the live preview…"}
                       </div>
                     )
                   )}
                   {liveEdl && preview.data && !noPreview && previewable && (
-                    <div className="absolute bottom-3 right-3 flex rounded-full bg-white/90 p-0.5 text-[12px] shadow-[0_8px_20px_-10px_rgb(12_12_12/0.3)] backdrop-blur" role="group" aria-label="What the player shows">
+                    <div className="ke-glass absolute bottom-3 right-3 flex rounded-full p-0.5 text-[12px]" role="group" aria-label="What the player shows">
                       {(
                         [
                           [false, "Live preview"],
@@ -663,7 +680,7 @@ export function Editor({ initial }: { initial: Detail }) {
                           type="button"
                           aria-pressed={showRender === v}
                           onClick={() => setShowRender(v)}
-                          className={cx("font-label h-7 rounded-full px-2.5 font-semibold transition", showRender === v ? "bg-snow text-white" : "text-fog hover:text-snow")}
+                          className={cx("ke-hit relative h-7 rounded-full px-2.5 font-semibold transition", showRender === v ? "bg-snow text-white" : "text-fog hover:text-snow")}
                         >
                           {label}
                         </button>
@@ -671,30 +688,33 @@ export function Editor({ initial }: { initial: Detail }) {
                     </div>
                   )}
                   {noPreview && editing && draftApi.unrendered && (
-                    <p className="font-label absolute inset-x-3 bottom-3 rounded-2xl bg-white/90 px-3 py-2 text-center text-[12px] font-semibold text-snow shadow-[0_8px_20px_-10px_rgb(12_12_12/0.3)] backdrop-blur">
-                      This device plays the saved video: save to see your changes.
-                    </p>
+                    <p className="ke-glass absolute inset-x-3 bottom-3 rounded-[14px] px-3 py-2 text-center text-[12px] font-semibold text-snow">This device plays the saved video: save to see your changes.</p>
                   )}
                 </div>
               ) : active && d.job ? (
-                <EditStatus status={jobStatus} variant="full" onStop={stopEdit} />
+                <div className="flex max-h-full w-full justify-center overflow-y-auto py-1 scroll-thin">
+                  <EditStatus status={jobStatus} variant="full" onStop={stopEdit} />
+                </div>
               ) : d.status === "draft" ? (
-                <div className="max-w-sm text-center text-snow">
-                  <p className="text-[24px] font-bold tracking-[-0.02em]">This upload didn&apos;t finish</p>
-                  <p className="mt-2 text-[15px] text-fog">Start a new video and add your clips again.</p>
-                  <Link href="/app" className="btn-glow font-label mt-6 inline-flex h-11 items-center rounded-full bg-volt px-5 text-[14.5px] font-semibold text-white">
-                    New video
+                <div className="flex max-h-full max-w-sm flex-col items-center overflow-y-auto py-1 text-center text-snow scroll-thin">
+                  <Kivo mood="think" size={88} nap={false} />
+                  <p className="ke-title mt-4 text-[26px]">This upload didn&apos;t finish</p>
+                  <p className="mt-2 text-[15px] leading-relaxed text-fog">Start a new video and add your clips again.</p>
+                  <Link href="/app" className="btn-glow mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-volt px-5 text-[14.5px] font-semibold text-white">
+                    <IconPlus className="size-4" /> New video
                   </Link>
                 </div>
               ) : (
-                <EditFailed message={d.error} onRetry={retry} busy={sending} canRetry={Boolean(d.options)} />
+                <div className="flex max-h-full w-full justify-center overflow-y-auto py-1 scroll-thin">
+                  <EditFailed message={d.error} onRetry={retry} busy={sending} canRetry={Boolean(d.options)} />
+                </div>
               )}
             </div>
 
             {/* Transport: the player's own controls, so the picture stays clean. */}
             {version && (
-              <div className="flex items-center gap-2 border-t border-edge bg-white/70 px-3 py-2 text-snow backdrop-blur sm:gap-3 sm:px-4">
-                <button type="button" onClick={togglePlay} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (space)" : "Play (space)"} className="btn-primary flex size-10 shrink-0 items-center justify-center rounded-full transition active:scale-95">
+              <div className="flex items-center gap-2 border-t border-edge bg-white/85 px-2.5 py-2 text-snow backdrop-blur sm:gap-3 sm:px-4">
+                <button type="button" onClick={togglePlay} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (space)" : "Play (space)"} className="btn-glow flex size-10 shrink-0 items-center justify-center rounded-full bg-volt text-white active:scale-95">
                   {playing ? <IconPause className="size-4" fill="currentColor" /> : <IconPlay className="ml-0.5 size-4" fill="currentColor" />}
                 </button>
                 <span className="shrink-0 font-mono text-[12.5px] tabular-nums text-snow">
@@ -711,10 +731,10 @@ export function Editor({ initial }: { initial: Detail }) {
                   className="scrub min-w-0 flex-1"
                   style={{ "--p": `${total ? (Math.min(time, total) / total) * 100 : 0}%` } as CSSProperties}
                 />
-                <button type="button" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Turn sound on" : "Mute"} aria-pressed={!muted} className={cx("flex size-10 shrink-0 items-center justify-center rounded-full transition hover:bg-night-4", muted ? "text-faint" : "text-snow")}>
+                <button type="button" onClick={() => setMuted((m) => !m)} aria-label={muted ? "Turn sound on" : "Mute"} aria-pressed={!muted} className={cx("ke-icon-btn size-10 rounded-full", muted ? "text-faint" : "text-snow aria-pressed:bg-transparent aria-pressed:text-snow")}>
                   {muted ? <IconMute className="size-[18px]" /> : <IconVolume className="size-[18px]" />}
                 </button>
-                <button type="button" onClick={() => void stageRef.current?.requestFullscreen?.().catch(() => undefined)} aria-label="Full screen" className="hidden size-10 shrink-0 items-center justify-center rounded-full text-faint transition hover:bg-night-4 hover:text-snow sm:flex">
+                <button type="button" onClick={() => void stageRef.current?.requestFullscreen?.().catch(() => undefined)} aria-label="Full screen" className="ke-icon-btn hidden size-10 rounded-full sm:flex">
                   <IconExpand className="size-[18px]" />
                 </button>
               </div>
@@ -722,9 +742,9 @@ export function Editor({ initial }: { initial: Detail }) {
           </div>
 
           {version && (
-            <section aria-label="Timeline" className={cx("shrink-0 rounded-[22px] border border-edge bg-night-2 p-3 sm:px-4", sheet === "open" && panel !== "edit" && "max-lg:hidden")}>
-              <div className="mb-1.5 flex items-center justify-between gap-2 sm:gap-3">
-                <p className={cx("font-label min-w-0 truncate text-[12.5px]", picking ? "font-semibold text-volt" : "text-fog")} aria-live="polite">
+            <section aria-label="Timeline" className={cx("shrink-0 rounded-[20px] border border-edge bg-white p-2.5 shadow-[0_1px_2px_rgb(21_26_58/0.04)] sm:px-4 sm:py-3", sheet === "open" && panel !== "edit" && "max-lg:hidden")}>
+              <div className="mb-2 flex items-center justify-between gap-2 sm:gap-3">
+                <p className={cx("min-w-0 truncate text-[12.5px]", picking ? "font-semibold text-volt" : "text-fog")} aria-live="polite">
                   {editing && draftApi.draft
                     ? `${count(draftApi.draft.shots.length, "shot")} · ${draftApi.draft.graphics.length} text · drag to reorder`
                     : picking
@@ -736,44 +756,40 @@ export function Editor({ initial }: { initial: Detail }) {
                         : `${count((shownTimeline ?? version.timeline).shots.length, "shot")} · ${(shownTimeline ?? version.timeline).graphics.length} text${(shownTimeline ?? version.timeline).music ? " · music" : ""}`}
                 </p>
                 <div className="flex shrink-0 items-center gap-1">
-                {!editing && panel === "chat" && (picking || part ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      pickFrom.current = null;
-                      setPicking(false);
-                      setPart(null);
-                    }}
-                    className="font-label h-8 rounded-full px-3 text-[12.5px] font-semibold text-fog transition hover:bg-night-3 hover:text-snow"
-                  >
-                    {picking ? "Cancel" : "Clear"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={startPicking}
-                    disabled={!canPick}
-                    className="font-label flex h-8 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[12.5px] font-semibold text-snow transition hover:border-edge-2 disabled:opacity-40"
-                  >
-                    <IconCrop className="size-3.5" />
-                    Select a part
-                  </button>
-                ))}
-                <div className="flex items-center gap-0.5" role="group" aria-label="Timeline zoom">
-                  <button type="button" onClick={() => setZoom(ZOOMS[zoomAt - 1]!)} disabled={zoomAt <= 0} aria-label="Zoom out" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
-                    <IconMinus className="size-4" />
-                  </button>
-                  <span className="font-label w-11 text-center text-[12px] tabular-nums text-fog">{Math.round(zoom * 100)}%</span>
-                  <button type="button" onClick={() => setZoom(ZOOMS[zoomAt + 1]!)} disabled={zoomAt >= ZOOMS.length - 1} aria-label="Zoom in" className="flex size-8 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow disabled:opacity-35">
-                    <IconPlus className="size-4" />
-                  </button>
-                </div>
+                  {!editing && panel === "chat" && (picking || part ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pickFrom.current = null;
+                        setPicking(false);
+                        setPart(null);
+                      }}
+                      className="ke-hit relative h-8 rounded-full px-3 text-[12.5px] font-semibold text-fog transition hover:bg-surface hover:text-snow"
+                    >
+                      {picking ? "Cancel" : "Clear"}
+                    </button>
+                  ) : (
+                    <button type="button" onClick={startPicking} disabled={!canPick} className="ke-chip ke-hit h-8 font-semibold text-snow">
+                      <IconCrop className="size-3.5 text-volt" />
+                      Select a part
+                    </button>
+                  ))}
+                  <span aria-hidden className="mx-1 hidden h-5 w-px bg-edge sm:block" />
+                  <div className="flex items-center gap-0.5" role="group" aria-label="Timeline zoom">
+                    <button type="button" onClick={() => setZoom(ZOOMS[zoomAt - 1]!)} disabled={zoomAt <= 0} aria-label="Zoom out" className="ke-icon-btn ke-hit relative size-8 rounded-full">
+                      <IconMinus className="size-4" />
+                    </button>
+                    <span className="w-11 text-center font-mono text-[11.5px] tabular-nums text-fog">{Math.round(zoom * 100)}%</span>
+                    <button type="button" onClick={() => setZoom(ZOOMS[zoomAt + 1]!)} disabled={zoomAt >= ZOOMS.length - 1} aria-label="Zoom in" className="ke-icon-btn ke-hit relative size-8 rounded-full">
+                      <IconPlus className="size-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
               <div className="flex gap-2">
                 <TrackLabels music={!editing && Boolean((shownTimeline ?? version.timeline).music)} />
                 <div ref={scrollerRef} className="scroll-thin min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
-                  <div className="p-1" style={{ width: `${zoom * 100}%` }}>
+                  <div className="px-1 pb-1 pt-2" style={{ width: `${zoom * 100}%` }}>
                     {editing ? (
                       <TimelineEditor api={draftApi} selected={selShot} onSelect={setSelShot} selectedGraphic={selGfx} onSelectGraphic={setSelGfx} time={time} onSeek={seek} />
                     ) : (
@@ -789,7 +805,7 @@ export function Editor({ initial }: { initial: Detail }) {
         {/* Chat and hand edits. Phones: a sheet under the preview, folded to its tabs and the chat box, or open. */}
         <aside
           className={cx(
-            "flex min-w-0 shrink-0 flex-col border-edge bg-night-2 max-lg:rounded-t-[22px] max-lg:border-t max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-18px_40px_-28px_rgb(12_12_12/0.35)] lg:min-h-0 lg:border-l",
+            "flex min-w-0 shrink-0 flex-col border-edge bg-white max-lg:rounded-t-[26px] max-lg:border-t max-lg:pb-[env(safe-area-inset-bottom)] max-lg:shadow-[0_-18px_40px_-26px_rgb(21_26_58/0.4)] lg:min-h-0 lg:border-l",
             sheet === "open" && (panel === "edit" ? "max-lg:h-[44dvh]" : "max-lg:h-[54dvh]"),
           )}
         >
@@ -827,19 +843,14 @@ export function Editor({ initial }: { initial: Detail }) {
               }
               setSheet((s) => (s === "open" ? "peek" : "open"));
             }}
-            className="flex h-7 w-full shrink-0 touch-none items-center justify-center lg:hidden"
+            className="ke-grip ke-hit h-8 shrink-0 lg:hidden"
           >
-            <span aria-hidden className="h-1 w-10 rounded-full bg-edge-2" />
+            <span aria-hidden />
           </button>
-          <div className="flex items-center gap-2 border-b border-edge px-3 pb-2.5 lg:pt-2.5">
-            <div role="tablist" aria-label="Editor panel" className="flex rounded-full border border-edge bg-night-3 p-0.5">
-              {(
-                [
-                  ["chat", "Chat", IconChat],
-                  ["style", "Style", IconPalette],
-                  ["edit", "Edit", IconSliders],
-                ] as const
-              ).map(([id, label, Icon]) => (
+          <div className="flex items-center gap-3 border-b border-edge px-3 pb-3 lg:pt-3">
+            <div role="tablist" aria-label="Editor panel" className="ke-seg w-full max-w-[300px] shrink-0" style={{ "--n": PANELS.length, "--i": Math.max(0, panelAt) } as CSSProperties}>
+              <span aria-hidden className="ke-seg-thumb" />
+              {PANELS.map(([id, label, Icon]) => (
                 <button
                   key={id}
                   type="button"
@@ -852,28 +863,33 @@ export function Editor({ initial }: { initial: Detail }) {
                       setSheet("open");
                     }
                   }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                    e.preventDefault();
+                    const next = PANELS[(panelAt + (e.key === "ArrowRight" ? 1 : -1) + PANELS.length) % PANELS.length]!;
+                    PREFETCH[next[0]]();
+                    setPanel(next[0]);
+                    setSheet("open");
+                    const tabs = e.currentTarget.parentElement;
+                    requestAnimationFrame(() => tabs?.querySelector<HTMLButtonElement>("[aria-selected=true]")?.focus());
+                  }}
+                  tabIndex={panel === id ? 0 : -1}
                   onPointerEnter={PREFETCH[id]}
                   onFocus={PREFETCH[id]}
-                  className={cx("font-label inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold transition", panel === id ? "bg-white text-ink shadow-[0_4px_14px_rgb(0_0_0/0.35)]" : "text-fog hover:text-snow")}
+                  className="h-9 text-[13.5px]"
                 >
                   <Icon className="size-4" /> {label}
                 </button>
               ))}
             </div>
-            <p className="font-label hidden min-w-0 truncate text-[12px] text-faint xl:block">
-              {panel === "edit"
-                ? "By hand · free"
-                : version
-                  ? [freeLeft === null ? "" : freeLeft > 0 ? `${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} left` : "AI changes use 1 video each", chatHint].filter(Boolean).join(" · ")
-                  : ""}
-            </p>
+            <p className="hidden min-w-0 truncate text-[12px] text-faint xl:block">{usageHint}</p>
           </div>
 
           {panel === "edit" ? (
             version ? (
               <div className={cx("flex min-h-0 flex-1 flex-col", sheet === "peek" && "max-lg:hidden")}>
                 {error && (
-                  <p role="alert" className="mx-3 mt-3 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
+                  <p role="alert" className="mx-3 mt-3 rounded-[14px] bg-danger/10 px-3 py-2 text-[13px] text-[#b91c1c]">
                     {error.message}
                   </p>
                 )}
@@ -897,13 +913,13 @@ export function Editor({ initial }: { initial: Detail }) {
                 />
               </div>
             ) : (
-              <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can trim shots, fix captions, add text and change the audio here.</p>
+              <PanelWaiting text="When your first edit is ready you can trim shots, fix captions, add text and change the audio here." />
             )
           ) : panel === "style" ? (
             version ? (
               <div className={cx("flex min-h-0 flex-1 flex-col", sheet === "peek" && "max-lg:hidden")}>
                 {error && (
-                  <p role="alert" className="mx-3 mt-3 rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
+                  <p role="alert" className="mx-3 mt-3 rounded-[14px] bg-danger/10 px-3 py-2 text-[13px] text-[#b91c1c]">
                     {error.message}
                   </p>
                 )}
@@ -921,21 +937,21 @@ export function Editor({ initial }: { initial: Detail }) {
                 />
               </div>
             ) : (
-              <p className="m-4 rounded-2xl border border-edge bg-night-3 p-4 text-[14px] leading-relaxed text-fog">Your first edit is on its way. When it&apos;s ready you can change its look and style here.</p>
+              <PanelWaiting text="When your first edit is ready you can change its look and style here." />
             )
           ) : (
             <>
-              <div ref={chatRef} className={cx("scroll-thin flex-1 space-y-3 overflow-y-auto p-4", sheet === "peek" && "max-lg:hidden")}>
+              <div ref={chatRef} className={cx("scroll-thin flex-1 space-y-3 overflow-y-auto px-3.5 py-4 sm:px-4", sheet === "peek" && "max-lg:hidden")}>
                 {d.messages.map((m, i) => (
-                  <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-8 flex items-end gap-2"}>
+                  <div key={m.id} className={m.role === "user" ? "ml-10 flex justify-end" : "mr-6 flex items-end gap-2"}>
                     {m.role === "assistant" &&
                       // The friend sits by the last reply of a run, like a chat avatar.
-                      (d.messages[i + 1]?.role === "assistant" ? <span aria-hidden className="w-7 shrink-0" /> : <Kivo character={voice} size={28} nap={false} tap={false} still className="mb-0.5 shrink-0" />)}
-                    <div className={cx("min-w-0 whitespace-pre-line rounded-[18px] px-3.5 py-2.5 text-[14px] leading-relaxed", m.role === "user" ? "rounded-br-md bg-deep text-white" : "rounded-bl-md border border-edge bg-night-3 text-snow")}>
+                      (d.messages[i + 1]?.role === "assistant" ? <span aria-hidden className="w-8 shrink-0" /> : <Kivo character={voice} size={32} nap={false} tap={false} still className="mb-0.5 shrink-0" />)}
+                    <div className={cx("ke-bubble", m.role === "user" ? "ke-bubble-me" : "ke-bubble-kivo")}>
                       {m.text}
                       {m.role === "assistant" && m.versionId && m.versionId !== version?.id && d.versions.some((v) => v.id === m.versionId) && (
-                        <button className="font-label mt-1.5 block text-[12.5px] font-semibold text-snow underline underline-offset-2" onClick={() => setSelected(m.versionId)}>
-                          Show this version
+                        <button className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[12.5px] font-semibold text-volt transition hover:border-volt" onClick={() => setSelected(m.versionId)}>
+                          <IconPlay className="size-3" fill="currentColor" /> Show this version
                         </button>
                       )}
                     </div>
@@ -943,10 +959,10 @@ export function Editor({ initial }: { initial: Detail }) {
                 ))}
                 {active && d.job && <EditStatus status={jobStatus} variant="card" onStop={stopEdit} />}
                 {waiting.map((w, i) => (
-                  <div key={`wait-${i}-${w}`} className="ml-10 flex justify-end">
-                    <div className="rounded-[18px] rounded-br-md bg-deep/75 px-3.5 py-2.5 text-[14px] leading-relaxed text-white">
+                  <div key={`wait-${i}-${w}`} className="ke-rise ml-10 flex justify-end">
+                    <div className="ke-bubble ke-bubble-wait">
                       {w}
-                      <span className="font-label mt-0.5 flex flex-wrap items-center gap-x-2 text-[11.5px] text-white/65">
+                      <span className="mt-1 flex flex-wrap items-center gap-x-2 text-[11.5px] text-white/80">
                         Sends when the change on screen is done (keep this page open)
                         <button type="button" onClick={() => setWaiting((q) => q.filter((_, k) => k !== i))} className="font-semibold underline underline-offset-2 hover:text-white">
                           Remove
@@ -957,19 +973,27 @@ export function Editor({ initial }: { initial: Detail }) {
                 ))}
                 {/* Changes made while one renders: already in the preview, rendered next. */}
                 {chain && active && chain.edits.slice(chain.sent ? 1 : 0).map((e, i) => (
-                  <div key={`next-${i}`} className="ml-10 flex justify-end">
-                    <div className="rounded-[18px] rounded-br-md bg-deep/75 px-3.5 py-2.5 text-[14px] leading-relaxed text-white">
+                  <div key={`next-${i}`} className="ke-rise ml-10 flex justify-end">
+                    <div className="ke-bubble ke-bubble-wait">
                       ✎ {e.summary ?? "Edit"}
-                      <span className="font-label mt-0.5 block text-[11.5px] text-white/65">In the preview · renders next</span>
+                      <span className="mt-0.5 block text-[11.5px] text-white/80">In the preview · renders next</span>
                     </div>
                   </div>
                 ))}
                 {version && !active && d.messages.length <= 3 && (
-                  <div className="pt-2">
-                    <p className="font-label mb-2 text-[12px] font-medium text-faint">Try asking</p>
+                  <div className="pt-3">
+                    <p className="ke-label mb-2">Try asking</p>
                     <div className="flex flex-wrap gap-1.5">
                       {SUGGESTIONS.map((s) => (
-                        <button key={s} type="button" onClick={() => setInput(s)} className="font-label rounded-full border border-edge px-3 py-1.5 text-[12.5px] text-fog transition hover:border-edge-2 hover:bg-surface hover:text-snow">
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => {
+                            setInput(s);
+                            inputRef.current?.focus();
+                          }}
+                          className="ke-chip h-8 text-[12.5px]"
+                        >
                           {s}
                         </button>
                       ))}
@@ -979,7 +1003,7 @@ export function Editor({ initial }: { initial: Detail }) {
               </div>
 
               <div className={cx("space-y-2.5 border-t border-edge p-3", sheet === "peek" && "max-lg:border-t-0 max-lg:pt-1")}>
-                <div className={cx("no-scrollbar flex gap-1.5 overflow-x-auto", sheet === "peek" && !part && "max-lg:hidden")}>
+                <div className={cx("no-scrollbar -mx-3 flex gap-1.5 overflow-x-auto px-3", sheet === "peek" && !part && "max-lg:hidden")}>
                   {part && PART_FIXES.filter((f) => !(f.footage && talkingEdit)).map((f) => (
                     <button
                       key={f.label}
@@ -989,43 +1013,38 @@ export function Editor({ initial }: { initial: Detail }) {
                         setSheet("open");
                         void sendText(f.text);
                       }}
-                      className="font-label h-8 shrink-0 rounded-full border border-volt/25 bg-white px-3 text-[12.5px] font-medium text-snow transition hover:border-volt/50 disabled:opacity-40"
+                      className="ke-chip ke-chip-blue h-8 text-[12.5px]"
                     >
                       {f.label}
                     </button>
                   ))}
-                  {!part && FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
-                    <button
-                      key={f.fix}
-                      type="button"
-                      disabled={f.edit ? handBusy : disabled}
-                      onClick={() => (f.edit ? handEdit(f.edit) : revise({ fix: f.fix }))}
-                      className="font-label h-8 shrink-0 rounded-full border border-edge bg-white px-3 text-[12.5px] font-medium text-fog transition hover:border-edge-2 hover:text-snow disabled:opacity-40"
-                    >
+                  {!part && version && FIXES.filter((f) => !f.when || f.when(vOptions)).map((f) => (
+                    <button key={f.fix} type="button" disabled={f.edit ? handBusy : disabled} onClick={() => (f.edit ? handEdit(f.edit) : revise({ fix: f.fix }))} className="ke-chip h-8 text-[12.5px]">
+                      {f.edit && <span aria-hidden className="size-1.5 rounded-full bg-volt" title="Free, in the preview at once" />}
                       {f.label}
                     </button>
                   ))}
                 </div>
                 {part && partAt && (
-                  <div className="flex items-center gap-2 rounded-full border border-volt/25 bg-volt/[0.07] py-1 pl-3 pr-1">
+                  <div className="ke-rise flex items-center gap-2 rounded-full border border-[var(--ke-line)] bg-[var(--ke-wash)] py-1 pl-3 pr-1">
                     <IconCrop className="size-3.5 shrink-0 text-volt" />
-                    <p className="font-label min-w-0 truncate text-[12.5px] text-snow">
+                    <p className="min-w-0 truncate text-[12.5px] text-snow">
                       <span className="font-semibold">{capital(partLabel(part))}</span>
                       <span className="text-fog">
                         {" "}
                         · {fmt(partAt.start)}–{fmt(partAt.end)} · only this part changes
                       </span>
                     </p>
-                    <button type="button" onClick={() => setPart(null)} aria-label="Clear the selected part" className="ml-auto flex size-7 shrink-0 items-center justify-center rounded-full text-fog transition hover:bg-black/[0.06] hover:text-snow">
+                    <button type="button" onClick={() => setPart(null)} aria-label="Clear the selected part" className="ke-icon-btn ke-hit relative ml-auto size-7 rounded-full hover:bg-white">
                       <IconX className="size-3.5" />
                     </button>
                   </div>
                 )}
                 {error && (
-                  <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
+                  <p role="alert" className="rounded-[14px] bg-danger/10 px-3 py-2 text-[13px] text-[#b91c1c]">
                     {error.message}{" "}
                     {error.upgrade && (
-                      <Link href="/app/billing" className="font-semibold text-snow underline">
+                      <Link href="/app/billing" className="font-semibold text-volt underline">
                         Upgrade
                       </Link>
                     )}
@@ -1052,7 +1071,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     }
                     if (await sendText(text)) setInput("");
                   }}
-                  className="hairline flex items-end gap-1.5 rounded-[16px] p-1.5 transition focus-within:shadow-[0_0_0_4px_rgb(12_12_12/0.05)]"
+                  className="ke-field flex h-auto items-end gap-1.5 rounded-[18px] p-1.5"
                 >
                   <textarea
                     ref={inputRef}
@@ -1067,7 +1086,7 @@ export function Editor({ initial }: { initial: Detail }) {
                     disabled={!version}
                     aria-label="Tell KivoEdit what to change"
                     placeholder={!version ? "Your first edit is on its way…" : chatLeft === 0 ? "No AI chat changes left: try a quick fix or the timeline" : part ? `What should change in ${partLabel(part)}?` : "Tell KivoEdit what to change…"}
-                    className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] text-snow outline-none placeholder:text-faint sm:text-[14.5px]"
+                    className="max-h-32 min-h-10 flex-1 resize-none bg-transparent px-2.5 py-2 text-[16px] leading-snug text-snow outline-none placeholder:text-faint sm:text-[14.5px]"
                   />
                   <MicButton
                     onText={(t, final) => {
@@ -1076,7 +1095,12 @@ export function Editor({ initial }: { initial: Detail }) {
                       if (final) voiceBase.current = null;
                     }}
                   />
-                  <button type="submit" disabled={sending || !version || !input.trim()} className="flex size-10 shrink-0 items-center justify-center rounded-full btn-glow text-white transition active:scale-95 disabled:bg-night-4 disabled:text-faint disabled:shadow-none" aria-label="Send">
+                  <button
+                    type="submit"
+                    disabled={sending || !version || !input.trim()}
+                    className={cx("flex size-10 shrink-0 items-center justify-center rounded-full transition active:scale-95", sending || (version && input.trim()) ? "btn-glow bg-volt text-white" : "bg-night-4 text-faint")}
+                    aria-label="Send"
+                  >
                     {sending ? <Spinner className="size-3.5" /> : <IconArrowUp className="size-4" />}
                   </button>
                 </form>
@@ -1085,6 +1109,18 @@ export function Editor({ initial }: { initial: Detail }) {
           )}
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** The Style and Edit tabs before the first edit lands. */
+function PanelWaiting({ text }: { text: string }) {
+  return (
+    <div className="m-4 flex items-start gap-3 rounded-[18px] border border-edge bg-surface p-4">
+      <Kivo mood="think" size={40} nap={false} tap={false} className="shrink-0" />
+      <p className="text-[14px] leading-relaxed text-fog">
+        <span className="font-semibold text-snow">Kivo is still on your first edit.</span> {text}
+      </p>
     </div>
   );
 }
@@ -1103,51 +1139,65 @@ function VersionMenu({ versions, current, onPick, shorts = false }: { versions: 
     return n ? `Short ${n}` : `v${v.number}`;
   };
   if (versions.length < 2) {
-    return <span className="font-label inline-flex h-7 items-center rounded-full bg-night-3 px-2.5 text-[12px] font-semibold text-fog">{name(current)}</span>;
+    return <span className="ke-pill ke-pill-quiet font-mono">{name(current)}</span>;
   }
   return (
     <Popover
       side="bottom"
-      className="w-[min(300px,calc(100vw-2rem))] p-1.5!"
+      className="w-[min(320px,calc(100vw-2rem))] p-1.5!"
       trigger={(open) => (
-        <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${name(current)} of ${versions.length}. Choose a version`} className="font-label inline-flex h-8 items-center gap-1 rounded-full border border-edge bg-night-3 pl-3 pr-2 text-[12.5px] font-semibold text-snow transition hover:border-edge-2">
-          {name(current)}
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-label={`${name(current)} of ${versions.length}. Choose a version`}
+          className={cx("ke-hit relative inline-flex h-8 items-center gap-1.5 rounded-full border bg-white pl-3 pr-2 text-[12.5px] font-semibold text-snow transition", open ? "border-volt" : "border-edge hover:border-edge-2")}
+        >
+          <span className="font-mono">{name(current)}</span>
+          <span className="text-faint">of {versions.length}</span>
           <IconChevronDown className={cx("size-3.5 text-fog transition", open && "rotate-180")} />
         </button>
       )}
     >
       {(close) => (
-        <ul role="listbox" aria-label="Versions" className="scroll-thin max-h-[60vh] space-y-0.5 overflow-y-auto">
-          {versions.map((v) => (
-            <li key={v.id}>
-              <button
-                type="button"
-                role="option"
-                aria-selected={v.id === current.id}
-                onClick={() => {
-                  onPick(v.id);
-                  close();
-                }}
-                className={cx("flex w-full items-center gap-3 rounded-xl p-2 text-left transition", v.id === current.id ? "bg-volt-soft" : "hover:bg-night-3")}
-              >
-                {v.thumbUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={v.thumbUrl} alt="" className="h-12 w-[34px] shrink-0 rounded-md object-cover" />
-                ) : (
-                  <span className="h-12 w-[34px] shrink-0 rounded-md bg-night-4" />
-                )}
-                <span className="min-w-0 flex-1">
-                  <span className={cx("font-label block text-[13.5px] font-semibold", v.id === current.id ? "text-snow" : "text-fog")}>
-                    {name(v).startsWith("Short") ? name(v) : `Version ${v.number}`} · {fmt(v.duration)}
-                  </span>
-                  <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? v.title ?? undefined}>
-                    {v.instruction ?? (shorts && v.title ? v.title : (KIND[v.kind] ?? v.kind))}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div>
+          <p className="ke-label px-2.5 pb-1.5 pt-2">Versions · newest first</p>
+          <ul role="listbox" aria-label="Versions" className="scroll-thin max-h-[60vh] space-y-0.5 overflow-y-auto">
+            {versions.map((v) => {
+              const on = v.id === current.id;
+              return (
+                <li key={v.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={on}
+                    onClick={() => {
+                      onPick(v.id);
+                      close();
+                    }}
+                    className={cx("flex w-full items-center gap-3 rounded-[14px] p-2 text-left transition", on ? "bg-[var(--ke-wash)]" : "hover:bg-surface")}
+                  >
+                    {v.thumbUrl ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={v.thumbUrl} alt="" className={cx("h-12 w-[34px] shrink-0 rounded-[8px] object-cover", on && "ring-2 ring-volt")} />
+                    ) : (
+                      <span className="h-12 w-[34px] shrink-0 rounded-[8px] bg-night-4" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className={cx("block text-[13.5px] font-semibold", on ? "text-volt" : "text-snow")}>
+                        {name(v).startsWith("Short") ? name(v) : `Version ${v.number}`} <span className="font-normal text-faint">· {fmt(v.duration)}</span>
+                      </span>
+                      <span className="block truncate text-[12.5px] text-fog" title={v.instruction ?? v.title ?? undefined}>
+                        {v.instruction ?? (shorts && v.title ? v.title : (KIND[v.kind] ?? v.kind))}
+                      </span>
+                    </span>
+                    {on && <span className="ke-pill ke-pill-blue h-6 px-2 text-[11px]">On screen</span>}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
       )}
     </Popover>
   );
@@ -1155,9 +1205,9 @@ function VersionMenu({ versions, current, onPick, shorts = false }: { versions: 
 
 /** Names for the timeline rows, kept outside the scroll area so they stay put while the tracks zoom. */
 function TrackLabels({ music }: { music: boolean }) {
-  const row = "font-label flex items-center gap-1.5 text-[11.5px] font-medium text-faint";
+  const row = "flex items-center gap-1.5 text-[11.5px] font-medium text-faint";
   return (
-    <div aria-hidden className="hidden w-[60px] shrink-0 pt-1 sm:block">
+    <div aria-hidden className="hidden w-[60px] shrink-0 pt-2 sm:block">
       <div style={{ height: TRACK.ruler }} />
       <div className={row} style={{ height: TRACK.video }}>
         <IconFilm className="size-3.5" /> Video
@@ -1213,38 +1263,31 @@ function TimelineView({ tl, time, onSeek, part, onPick }: { tl: Timeline; time: 
     const r = e.currentTarget.getBoundingClientRect();
     onSeek(Math.max(0, Math.min(D, ((e.clientX - r.left) / r.width) * D)));
   };
-  const ticks = Array.from({ length: Math.floor(D) + 1 }, (_, i) => i).filter((t) => D < 40 || t % 5 === 0);
   const fw = tl.strip ? (H * tl.strip.w) / tl.strip.h : 0;
   const span = part && part.to <= shots.length ? partSpan(shots.map((s) => s.d), part) : null;
   const outside = (i: number) => Boolean(span && part && (i + 1 < part.from || i + 1 > part.to));
   return (
     <div className={cx("relative select-none", !onPick && "cursor-pointer")} onClick={onPick ? undefined : seek}>
-      <div className="relative" style={{ height: TRACK.ruler }} aria-hidden>
-        {ticks.map((t) => (
-          <span key={t} className="absolute top-0 h-full border-l border-edge-2/70" style={{ left: `${(t / D) * 100}%` }}>
-            {(t % 5 === 0 || D < 12) && <span className="absolute left-1 top-0 font-mono text-[9px] leading-none text-faint">{t}s</span>}
-          </span>
-        ))}
-      </div>
-      <div className="relative overflow-hidden rounded-lg bg-night-4" style={{ height: H }}>
+      <Ruler duration={D} />
+      <div className="relative" style={{ height: H }}>
         {shots.map((s, i) => (
           <div
             key={i}
-            className={cx("absolute inset-y-0 overflow-hidden border-r-2 border-white transition-opacity", outside(i) && "opacity-40")}
-            style={{ left: `${(s.start / D) * 100}%`, width: `${(s.d / D) * 100}%`, background: CLIP_COLORS[clips.indexOf(s.clip) % CLIP_COLORS.length] }}
+            className={cx("ke-shot", outside(i) && "opacity-35")}
+            style={{ left: `calc(${(s.start / D) * 100}% + 1px)`, width: `calc(${(s.d / D) * 100}% - 2px)`, background: CLIP_COLORS[clips.indexOf(s.clip) % CLIP_COLORS.length] }}
             title={`Shot ${i + 1} · ${s.d.toFixed(1)}s${s.effect !== "none" ? ` · ${s.effect.replace("_", " ")}` : ""}${s.transition !== "cut" ? ` · ${s.transition}` : ""}`}
           >
             {tl.strip && i < tl.strip.count && (
               <span aria-hidden className="absolute inset-y-0 left-0" style={{ width: fw, backgroundImage: `url(${tl.strip.url})`, backgroundSize: `${fw * tl.strip.count}px ${H}px`, backgroundPosition: `-${fw * i}px 0`, backgroundRepeat: "no-repeat" }} />
             )}
-            <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-transparent" />
-            <span className="absolute bottom-1 left-1.5 font-mono text-[10px] font-semibold text-white/90">{i + 1}</span>
-            {s.transition !== "cut" && <span className="absolute inset-y-0 left-0 w-[3px] bg-white" />}
-            {s.effect !== "none" && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-white/80" />}
-            {s.speech && <span className="absolute right-1.5 bottom-1 text-[9px] font-semibold uppercase tracking-wide text-white/85">voice</span>}
+            <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-[rgb(21_26_58/0.5)] via-transparent to-transparent" />
+            <span className="ke-shot-num">{i + 1}</span>
+            {s.transition !== "cut" && <span className="absolute inset-y-1 left-0 w-[3px] rounded-r-full bg-white" />}
+            {s.effect !== "none" && <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-white shadow-[0_0_0_1.5px_rgb(21_26_58/0.25)]" />}
+            {s.speech && <span className="absolute bottom-1 right-1.5 text-[9px] font-semibold uppercase tracking-wide text-white">voice</span>}
           </div>
         ))}
-        {span && <div aria-hidden className="pointer-events-none absolute inset-y-0 rounded-lg ring-[3px] ring-inset ring-volt" style={{ left: `${(span.start / D) * 100}%`, width: `${((span.end - span.start) / D) * 100}%` }} />}
+        {span && <div aria-hidden className="pointer-events-none absolute inset-y-[-3px] rounded-[10px] ring-[2.5px] ring-volt shadow-[0_0_0_5px_rgb(52_97_209/0.15)]" style={{ left: `${(span.start / D) * 100}%`, width: `${((span.end - span.start) / D) * 100}%` }} />}
         {onPick &&
           shots.map((s, i) => (
             <button
@@ -1253,7 +1296,7 @@ function TimelineView({ tl, time, onSeek, part, onPick }: { tl: Timeline; time: 
               onClick={() => onPick(i)}
               aria-label={`Shot ${i + 1}, ${s.d.toFixed(1)} seconds`}
               aria-pressed={Boolean(part && i + 1 >= part.from && i + 1 <= part.to)}
-              className="absolute inset-y-0 rounded-md outline-none transition hover:bg-white/25 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-volt"
+              className="absolute inset-y-0 rounded-[8px] outline-none transition hover:bg-white/30 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-volt"
               style={{ left: `${(s.start / D) * 100}%`, width: `${(s.d / D) * 100}%` }}
             />
           ))}
@@ -1262,27 +1305,14 @@ function TimelineView({ tl, time, onSeek, part, onPick }: { tl: Timeline; time: 
         {tl.graphics
           .filter((g) => g.type !== "progress")
           .map((g, i) => (
-            <div
-              key={i}
-              className="absolute inset-y-0 flex items-center gap-1 overflow-hidden rounded-md border border-edge-2 bg-white px-1.5 text-[10.5px] font-medium text-snow"
-              style={{ left: `${(g.start / D) * 100}%`, width: `${Math.max(2, ((g.end - g.start) / D) * 100)}%` }}
-              title={`${GFX_LABEL[g.type] ?? g.type}: ${g.text}`}
-            >
-              <IconSpark className="size-2.5 shrink-0" />
+            <div key={i} className="ke-gfx" style={{ left: `${(g.start / D) * 100}%`, width: `${Math.max(2, ((g.end - g.start) / D) * 100)}%` }} title={`${GFX_LABEL[g.type] ?? g.type}: ${g.text}`}>
+              <IconSpark className="size-2.5 shrink-0 text-volt" />
               <span className="truncate">{g.text || GFX_LABEL[g.type] || g.type}</span>
             </div>
           ))}
       </div>
-      {tl.music && (
-        <div
-          className="rounded-md bg-[repeating-linear-gradient(90deg,rgb(61_82_104/0.42)_0_2px,transparent_2px_5px)] [mask-image:linear-gradient(transparent,black_30%,black_70%,transparent)]"
-          style={{ height: TRACK.music, marginTop: TRACK.gap }}
-          title={`Music: ${tl.music}`}
-        />
-      )}
-      <div aria-hidden className="pointer-events-none absolute -top-0.5 bottom-0 w-0.5 -translate-x-1/2 rounded-full bg-snow" style={{ left: `${Math.min(100, (time / D) * 100)}%` }}>
-        <span className="absolute -left-[3px] -top-0.5 size-2 rounded-full bg-snow" />
-      </div>
+      {tl.music && <div className="ke-wave" style={{ height: TRACK.music, marginTop: TRACK.gap }} title={`Music: ${tl.music}`} />}
+      <div aria-hidden className="ke-playhead" style={{ left: `${Math.min(100, (time / D) * 100)}%` }} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { PLANS } from "@/lib/plans";
+import { PLANS, TRIAL, TRIAL_CTA } from "@/lib/plans";
 
 export const alt = "KivoEdit: turn your raw footage into fully edited videos in about 2 minutes";
 export const size = { width: 1200, height: 630 };
@@ -81,9 +81,11 @@ export default function OpengraphImage() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
               <div style={{ display: "flex", alignItems: "center", height: 58, padding: "0 28px", flexShrink: 0, whiteSpace: "nowrap", borderRadius: 14, background: "#3461d1", color: "#ffffff", fontFamily: "Poppins", fontWeight: 600, fontSize: 22 }}>
-                Try it for free
+                {TRIAL_CTA}
               </div>
-              <span style={{ fontSize: 19, fontWeight: 600, color: "#6b6f76", whiteSpace: "nowrap" }}>{PLANS.free.videos} free videos, no card needed</span>
+              <span style={{ fontSize: 19, fontWeight: 600, color: "#6b6f76", whiteSpace: "nowrap" }}>
+                {TRIAL.days} days of {PLANS[TRIAL.plan].name}, cancel anytime
+              </span>
             </div>
           </div>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "center", flex: 1, paddingRight: 40 }}>{posters.map(phone)}</div>

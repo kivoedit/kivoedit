@@ -113,19 +113,19 @@ export function MicButton({ onText, className, size = "md", serverFallback = tru
         aria-label={active ? "Stop voice input" : "Speak instead of typing"}
         title={active ? "Stop" : "Speak instead of typing"}
         className={cx(
-          "relative flex shrink-0 items-center justify-center rounded-full border transition",
+          "ke-hit relative flex shrink-0 items-center justify-center rounded-full border transition active:scale-95",
           dim,
-          active ? "border-danger bg-danger text-white" : state === "transcribing" ? "border-edge bg-night-3 text-fog" : "border-edge bg-night-3 text-snow/80 hover:border-edge-2 hover:text-snow",
+          active ? "border-volt bg-volt text-white" : state === "transcribing" ? "border-edge bg-surface text-fog" : "border-edge bg-white text-snow/80 hover:border-edge-2 hover:text-snow",
         )}
       >
-        {active && <span className="absolute inset-0 animate-ping rounded-full bg-danger/40" aria-hidden />}
+        {active && <span className="absolute inset-0 animate-ping rounded-full bg-volt/35 [html[data-tier=lite]_&]:hidden" aria-hidden />}
         <svg viewBox="0 0 24 24" className="relative size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <rect x="9" y="3" width="6" height="11" rx="3" />
           <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
         </svg>
       </button>
       {(active || state === "transcribing" || hint) && (
-        <span role="status" className="absolute left-1/2 top-full z-20 mt-2 w-max max-w-[240px] -translate-x-1/2 rounded-lg bg-deep px-2.5 py-1.5 text-[11.5px] font-medium text-white shadow-lg">
+        <span role="status" className="ke-pop absolute left-1/2 top-full z-20 mt-2 w-max max-w-[240px] -translate-x-1/2 rounded-[10px] bg-deep px-3 py-1.5 text-[12px] font-medium text-white shadow-[0_10px_24px_-12px_rgb(21_26_58/0.6)]">
           {hint ?? (state === "transcribing" ? "Turning speech into text…" : "Listening… tap to stop")}
         </span>
       )}

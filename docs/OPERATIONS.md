@@ -287,7 +287,6 @@ All optional; the defaults suit the 2 vCPU server.
 | `SIGNUP_ALLOWLIST` | required in production | Who may create an account; see [Sign-in protection](#sign-in-protection) |
 | `SIGNUP_OPEN` | off | `true`: anyone can create an account (the public launch) |
 | `FOUNDER_EMAILS` | (none) | Accounts with Pro's limits while checkout is off |
-| `FREE_HAND_EDITS_PER_DAY` | (none: no limit) | A cap on the timeline edits a Free account can render per 24 hours (each is a full render) |
 | `JOB_DEADLINE_MIN` | 60 | Longest an edit may run before it is stopped and refunded |
 | `MIN_FREE_DISK_GB` | 15 (2 in development) | The worker takes no job with less free disk |
 | `CACHE_MAX_AGE_DAYS` | `RAW_RETENTION_DAYS` + 1 | Age at which the worker's cache files are deleted |

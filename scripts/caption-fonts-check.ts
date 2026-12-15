@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { buildAss } from "../engine/captions";
 import { CAPTION_STYLES } from "../engine/captionStyles";
-import { config } from "../engine/config";
+import { config, loadEnv } from "../engine/config";
 import { ffmpeg } from "../engine/ffmpeg";
 import { hasBundledFont } from "../engine/fonts";
 import { CAPTION_STYLE_IDS, type EDL, type Word } from "../engine/types";
@@ -15,6 +15,8 @@ import { CAPTION_STYLE_IDS, type EDL, type Word } from "../engine/types";
 const OUT = path.resolve("out/caption-fonts");
 
 async function main() {
+  // FFMPEG_PATH and FONTS_DIR may be set in .env.
+  loadEnv();
   await mkdir(OUT, { recursive: true });
   const words: Word[] = ["this", "is", "your", "clip", "with", "volt"].map((text, i) => ({ text, start: i * 0.3, end: i * 0.3 + 0.28 }));
   const frames: string[] = [];

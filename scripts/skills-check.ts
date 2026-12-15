@@ -77,7 +77,7 @@ import { emptyHistory, HISTORY_LIMIT, record, redo, undo, type History } from ".
 import { BUDDY_IDS, buddyFor, STYLE_BUDDIES } from "../components/brand/buddy-art";
 import { CREW_EMOJI, CREW_IDS, CREW_YARN, crewImage, MOOD_EMOJI } from "../components/brand/crew";
 import { KIVO_CREW, KIVO_MOODS } from "../components/brand/kivo-art";
-import { chatLimit, chatLine, chatUsedNote, directedLimit, directorLine, directorUsedNote, onTrialPeriod, orderedPlans, PLANS, TRIAL, trialSteps, trialTerms } from "../lib/plans";
+import { chatLimit, chatLine, chatUsedNote, directedLimit, directorLine, directorUsedNote, NO_PLAN_MESSAGE, onTrialPeriod, orderedPlans, PLAN_ORDER, PLANS, TRIAL, TRIAL_CTA, trialSteps, trialTerms } from "../lib/plans";
 import { PRO_STYLES } from "../lib/styles";
 import { fmtBytes, fmtSpeed, keepSamples, speedOf, timeLeft, type Sample } from "../lib/upload-meter";
 import { shotFraming, trackAt, velocityPts } from "../engine/motion";
@@ -391,9 +391,25 @@ await test("plans.trial", () => {
   return terms;
 });
 
+await test("plans.no-free", () => {
+  // There is no Free plan (decided 15 December 2026): "free" is only an account with no plan. It makes no videos, no
+  // AI-directed videos and no chat changes, isn't offered anywhere plans are listed, and the site's words say so.
+  const none = PLANS.free;
+  assert(none.videos === 0 && none.directedEdits === 0 && none.chatChanges === 0 && none.revisionsPerVideo === 0, `no plan should make nothing: ${JSON.stringify(none)}`);
+  assert(!PLAN_ORDER.includes("free") && orderedPlans().every((p) => p.usd.monthly > 0), `plans on offer: ${PLAN_ORDER.join(", ")}`);
+  // No plan holds clips like the trial does, so clips added before starting it aren't refused.
+  const trialPlan = PLANS[TRIAL.plan];
+  assert(none.maxClips >= trialPlan.maxClips && none.maxFootageMinutes >= trialPlan.maxFootageMinutes, "no plan should take the clips the trial will");
+  assert(TRIAL_CTA === `Start for $${TRIAL.price}` && NO_PLAN_MESSAGE.includes(`$${TRIAL.price} trial`), `${TRIAL_CTA} / ${NO_PLAN_MESSAGE}`);
+  const offers = FAQ.filter((f) => /\bfree (videos?|plan)\b|\bon Free\b|\bFree,/i.test(f.a) && !/^Is there a free plan\?$/.test(f.q));
+  assert(!offers.length, `the FAQ still offers a free plan: ${offers.map((f) => f.q).join(" | ")}`);
+  assert(FAQ.some((f) => f.q === "Is there a free plan?" && f.a.startsWith("No.")), "the FAQ should say there's no free plan");
+  return `${PLAN_ORDER.join(", ")}; ${TRIAL_CTA}`;
+});
+
 await test("plans.director", () => {
   // Each plan's AI-director allowance (lib/plans.ts directedEdits), its card line, and the trial held to its video.
-  const want = { free: 2, agent: 5, creator: 15, pro: 40 };
+  const want = { free: 0, agent: 5, creator: 15, pro: 40 };
   for (const p of orderedPlans()) {
     assert(p.directedEdits === want[p.id], `${p.name}: ${p.directedEdits} directed videos, want ${want[p.id]}`);
     assert(p.directedEdits <= p.videos, `${p.name}: more directed videos than videos`);
@@ -416,14 +432,12 @@ await test("plans.director", () => {
     agent: note(PLANS.agent),
     takes: note(PLANS.creator, 2, 3),
     all: note(PLANS.creator, 3, 3),
-    free: note(PLANS.free, 1, 1, false, null),
     trial: note(PLANS.creator, 1, 1, true, new Date("2026-12-16T00:00:00Z")),
   };
   assert(notes.creator === "This video was made without the AI director: your 15 AI-directed videos this month are used. They're back on Jan 1, or Pro has 40 a month.", notes.creator);
   assert(notes.pro === "This video was made without the AI director: your 40 AI-directed videos this month are used. They're back on Jan 1.", notes.pro);
   assert(notes.agent.endsWith("They're back on Jan 1, or Creator has 15 a month."), notes.agent);
   assert(notes.takes.startsWith("2 of these 3 videos were made without the AI director") && notes.all.startsWith("These videos were made"), `${notes.takes} / ${notes.all}`);
-  assert(notes.free === "This video was made without the AI director: your 2 free AI-directed videos are used. Creator has 15 a month.", notes.free);
   assert(notes.trial === "This video was made without the AI director: your trial's AI-directed video is used. Creator starts on Dec 16 with 15 a month.", notes.trial);
   return `${orderedPlans().map((p) => `${p.name} ${p.directedEdits}`).join(", ")}; at full use ${most.map(({ p, usd }) => `${p.name} $${usd.toFixed(2)} of $${p.usd.yearlyPerMonth}`).join(", ")}`;
 });
@@ -431,12 +445,11 @@ await test("plans.director", () => {
 await test("plans.chat", async () => {
   // Each plan's AI chat changes (lib/plans.ts chatChanges), its card line, the trial held to its video's free changes,
   // what a plan can cost at full use, the note when they're used, and where agents and the pricing pages say so.
-  const want = { free: 6, agent: 60, creator: 60, pro: 200 };
+  const want = { free: 0, agent: 60, creator: 60, pro: 200 };
   for (const p of orderedPlans()) {
     assert(p.chatChanges === want[p.id], `${p.name}: ${p.chatChanges} AI chat changes, want ${want[p.id]}`);
     assert(p.features.includes(chatLine(p.chatChanges, p.period)), `${p.name}'s card doesn't say "${chatLine(p.chatChanges, p.period)}": ${p.features.join(" | ")}`);
   }
-  assert(PLANS.free.chatChanges === PLANS.free.videos * PLANS.free.revisionsPerVideo, "Free keeps the changes its two videos include");
   assert(chatLimit(PLANS.creator, true) === TRIAL.videos * PLANS.creator.revisionsPerVideo && chatLimit(PLANS.creator, false) === 60, `the trial gets its video's free changes: ${chatLimit(PLANS.creator, true)}`);
   assert(chatLine(60, "month") === "60 AI chat changes a month" && chatLine(6, "lifetime") === "6 AI chat changes", chatLine(60, "month"));
   // At full use (every video, every AI-directed edit ~$0.50, the rest ~$0.05, and every AI chat change ~$0.07, measured
@@ -455,14 +468,12 @@ await test("plans.chat", async () => {
     creator: note(PLANS.creator),
     pro: note(PLANS.pro),
     agent: note(PLANS.agent, { via: "agent" }),
-    free: note(PLANS.free, {}, false, null),
     trial: note(PLANS.creator, {}, true, new Date("2026-12-16T00:00:00Z")),
     last: note(PLANS.creator, { last: true }),
   };
   assert(notes.creator === `You've used your 60 AI chat changes this month. They're back on Jan 1, or Pro has 200 a month.${still}`, notes.creator);
   assert(notes.pro === `You've used your 200 AI chat changes this month. They're back on Jan 1.${still}`, notes.pro);
   assert(notes.agent === "You've used your 60 AI chat changes this month. They're back on Jan 1, or Pro has 200 a month. Exact edits (kivoedit_edit_timeline) and settings (kivoedit_restyle) still work.", notes.agent);
-  assert(notes.free === `You've used your 6 free AI chat changes. Creator has 60 a month.${still}`, notes.free);
   assert(notes.trial === `You've used your trial's 5 AI chat changes. Creator starts on Dec 16 with 60 a month.${still}`, notes.trial);
   assert(notes.last === `That was the last of your 60 AI chat changes this month. They're back on Jan 1, or Pro has 200 a month.${still}`, notes.last);
   // The agent skill and the FAQ give each plan's number.
@@ -1241,10 +1252,10 @@ await test("ai.claude", () =>
       assert(claudeModelFor("edit", "standard") === "claude-sonnet-5-5" && claudeModelFor("edit", "pro") === "claude-sonnet-5-5", "Sonnet should make the AI editor's chat changes by default, on every plan");
       assert(config.aiDirector && config.aiEditor, "the director and the AI editor should be on by default");
       await withEnv({ AI_DIRECTOR: "off", AI_EDITOR: "off" }, () => assert(!config.aiDirector && !config.aiEditor, "AI_DIRECTOR=off and AI_EDITOR=off should turn them off"));
-      // Set apart: the planner model on Free, Agent and Creator (and the quick jobs), the Pro model on Pro and for the
+      // Set apart: the planner model on Agent, Creator and the trial (and the quick jobs), the Pro model on Pro and for the
       // one-shot chat planner's changes.
       await withEnv({ CLAUDE_PLANNER_MODEL: "claude-haiku-5-5", CLAUDE_PRO_MODEL: "claude-sonnet-5-5" }, async () => {
-        assert(claudeModelFor("plan", "standard") === "claude-haiku-5-5" && claudeModelFor("quick", "pro") === "claude-haiku-5-5", "the planner model should plan on Free, Agent and Creator and do the quick jobs");
+        assert(claudeModelFor("plan", "standard") === "claude-haiku-5-5" && claudeModelFor("quick", "pro") === "claude-haiku-5-5", "the planner model should plan on Agent, Creator and the trial and do the quick jobs");
         assert(claudeModelFor("plan", "pro") === "claude-sonnet-5-5" && claudeModelFor("chat", "standard") === "claude-sonnet-5-5", "the Pro model should plan on Pro and make the one-shot chat changes");
         assert((await withAiTier("pro", async () => claudeModelFor("plan"))) === "claude-sonnet-5-5" && claudeModelFor("plan") === "claude-haiku-5-5", "a Pro job should plan with the Pro model; outside a job the tier is standard");
         await withEnv({ CLAUDE_PRO_MODEL: "off" }, () => assert(claudeModelFor("chat", "pro") === "claude-haiku-5-5", "CLAUDE_PRO_MODEL=off should leave chat changes to the planner model"));

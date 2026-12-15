@@ -1,6 +1,12 @@
 import type { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
 
-/** Plans are shared by the pricing page, the API (limits) and the worker. Count videos, not credits. */
+/**
+ * Plans are shared by the pricing page, the API (limits) and the worker. Count videos, not credits.
+ *
+ * There is no Free plan: everyone starts with the $1 trial (TRIAL below) or a paid plan. "free" is only the state of an
+ * account with no plan — a new account, or one whose plan has ended (db/schema.ts user.plan defaults to it). It makes
+ * no videos and no changes (lib/actions.ts sends it to the paywall), and it's never offered as a plan.
+ */
 export type PlanId = "free" | "agent" | "creator" | "pro";
 
 export interface Plan {
@@ -9,7 +15,7 @@ export interface Plan {
   tagline: string;
   usd: { monthly: number; yearlyPerMonth: number };
   inr: { monthly: number; yearlyPerMonth: number };
-  /** Videos included. Free = lifetime total, paid = per billing period. */
+  /** Videos included per billing period (none with no plan). */
   videos: number;
   period: "lifetime" | "month";
   maxFootageMinutes: number;
@@ -51,8 +57,8 @@ export interface Plan {
 export const CAPTION_STYLE_COUNT: (typeof CAPTION_STYLE_IDS)["length"] = 12;
 export const CAPTION_LANGUAGE_COUNT: (typeof CAPTION_LANGUAGES)["length"] = 8;
 
-/** Display order. */
-export const PLAN_ORDER: PlanId[] = ["free", "agent", "creator", "pro"];
+/** Display order: the plans anyone can buy (no plan isn't one). */
+export const PLAN_ORDER: PlanId[] = ["agent", "creator", "pro"];
 export const PLAN_RANK: Record<PlanId, number> = { free: 0, agent: 1, creator: 2, pro: 3 };
 
 /** A plan card's AI-director line (tested against each plan's directedEdits). */
@@ -61,25 +67,27 @@ export const directorLine = (directed: number, period: Plan["period"]) => `AI di
 export const chatLine = (changes: number, period: Plan["period"]) => `${changes} AI chat change${changes === 1 ? "" : "s"}${period === "month" ? " a month" : ""}`;
 
 export const PLANS: Record<PlanId, Plan> = {
+  // No plan: nothing to make until the $1 trial or a plan starts. Clips and footage allow what the trial will (Creator),
+  // so clips added before starting it aren't refused (lib/actions.ts, worker/process.ts).
   free: {
     id: "free",
-    name: "Free",
-    tagline: "Try KivoEdit on your own footage",
+    name: "No plan",
+    tagline: "Start with the $1 trial",
     usd: { monthly: 0, yearlyPerMonth: 0 },
     inr: { monthly: 0, yearlyPerMonth: 0 },
-    videos: 2,
+    videos: 0,
     period: "lifetime",
-    maxFootageMinutes: 3,
-    maxClips: 10,
+    maxFootageMinutes: 15,
+    maxClips: 30,
     resolution: "720p",
     watermark: true,
     maxVariations: 1,
-    revisionsPerVideo: 3,
-    directedEdits: 2,
-    chatChanges: 6,
+    revisionsPerVideo: 0,
+    directedEdits: 0,
+    chatChanges: 0,
     priority: 0,
     appEditor: true,
-    features: ["2 videos to try", directorLine(2, "lifetime"), chatLine(6, "lifetime"), "In-app editor and AI agents", "Up to 3 min of footage per video", "720p export with watermark", `All ${CAPTION_STYLE_COUNT} caption styles`],
+    features: [],
   },
   agent: {
     id: "agent",
@@ -151,6 +159,10 @@ export const PLANS: Record<PlanId, Plan> = {
  */
 export const TRIAL = { price: 1, days: 3, videos: 1, plan: "creator" as const };
 
+/** The site's main button and where it goes: sign in, then straight to the trial's checkout (Plan & billing). */
+export const TRIAL_CTA = `Start for $${TRIAL.price}`;
+export const TRIAL_HREF = `/login?next=${encodeURIComponent("/app/billing?plan=trial")}`;
+
 const videosWord = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
 
 /** The AI director's allowance as the quota counts it (lib/usage.ts): the $1 trial is held to its own videos. */
@@ -162,7 +174,7 @@ export const chatLimit = (plan: Plan, trial: boolean) => (trial ? Math.min(plan.
 /**
  * The chat's note under a first edit made without the AI director because the plan's allowance was used
  * (worker/process.ts). `off` of the `total` videos the job made were made without it; `resets` is when the allowance
- * comes back (lib/usage.ts quota; null on Free, whose videos don't come back).
+ * comes back (lib/usage.ts quota).
  */
 export function directorUsedNote(q: { plan: Plan; trial: boolean; limit: number; resets: Date | null }, off: number, total: number): string {
   const who = off >= total ? (total > 1 ? "These videos were" : "This video was") : `${off} of these ${total} videos ${off === 1 ? "was" : "were"}`;
@@ -171,15 +183,14 @@ export function directorUsedNote(q: { plan: Plan; trial: boolean; limit: number;
   const next = orderedPlans().find((p) => PLAN_RANK[p.id] > PLAN_RANK[q.plan.id] && p.directedEdits > q.limit && (p.appEditor || !q.plan.appEditor));
   const more = next ? `${next.name} has ${next.directedEdits} a month` : null;
   if (q.trial) return `${who} made without the AI director: your trial's AI-directed ${q.limit === 1 ? "video is" : "videos are"} used. ${q.plan.name} starts${day ? ` on ${day}` : ""} with ${q.plan.directedEdits} a month.`;
-  if (q.plan.period === "lifetime") return `${who} made without the AI director: your ${q.limit} free AI-directed videos are used.${more ? ` ${more}.` : ""}`;
   return `${who} made without the AI director: your ${q.limit} AI-directed videos this month are used. They're back${day ? ` on ${day}` : " next month"}${more ? `, or ${more}` : ""}.`;
 }
 
 /**
  * The plan's AI chat changes are used: the answer to a request in words (lib/actions.ts startRevision, and
  * worker/process.ts when another change used the last one first), or with `last`, the note under the change that used
- * the last one. `resets` is when they come back (lib/usage.ts quota; null on Free, whose changes don't). `via`: what
- * still works for whoever asked, the person in the app or their AI.
+ * the last one. `resets` is when they come back (lib/usage.ts quota). `via`: what still works for whoever asked, the
+ * person in the app or their AI.
  */
 export function chatUsedNote(q: { plan: Plan; trial: boolean; limit: number; resets: Date | null }, o: { last?: boolean; via?: "app" | "agent" } = {}): string {
   const day = q.resets?.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -187,14 +198,8 @@ export function chatUsedNote(q: { plan: Plan; trial: boolean; limit: number; res
   const next = orderedPlans().find((p) => PLAN_RANK[p.id] > PLAN_RANK[q.plan.id] && p.chatChanges > q.limit && (p.appEditor || !q.plan.appEditor));
   const more = next ? `${next.name} has ${next.chatChanges} a month` : null;
   const changes = `AI chat change${q.limit === 1 ? "" : "s"}`;
-  const whose = q.trial ? `your trial's ${q.limit} ${changes}` : q.plan.period === "lifetime" ? `your ${q.limit} free ${changes}` : `your ${q.limit} ${changes} this month`;
-  const back = q.trial
-    ? ` ${q.plan.name} starts${day ? ` on ${day}` : ""} with ${q.plan.chatChanges} a month.`
-    : q.plan.period === "lifetime"
-      ? more
-        ? ` ${more}.`
-        : ""
-      : ` They're back${day ? ` on ${day}` : " next month"}${more ? `, or ${more}` : ""}.`;
+  const whose = q.trial ? `your trial's ${q.limit} ${changes}` : `your ${q.limit} ${changes} this month`;
+  const back = q.trial ? ` ${q.plan.name} starts${day ? ` on ${day}` : ""} with ${q.plan.chatChanges} a month.` : ` They're back${day ? ` on ${day}` : " next month"}${more ? `, or ${more}` : ""}.`;
   const still = o.via === "agent" ? " Exact edits (kivoedit_edit_timeline) and settings (kivoedit_restyle) still work." : " Quick fixes, the Style tab and timeline edits still work.";
   return `${o.last ? `That was the last of ${whose}.` : `You've used ${whose}.`}${back}${still}`;
 }
@@ -244,9 +249,11 @@ export const trialSteps = (): Array<{ when: string; what: string; detail: string
   ];
 };
 
-/** Clips a video can start from: the most on any paid plan, and on Free. */
+/** Clips a video can start from: the most on any plan. */
 export const maxClipsPaid = () => Math.max(...Object.values(PLANS).filter((p) => p.usd.monthly > 0).map((p) => p.maxClips));
-export const maxClipsFree = () => PLANS.free.maxClips;
+
+/** What an account with no plan is told when it tries to make or change a video (lib/actions.ts → the paywall). */
+export const NO_PLAN_MESSAGE = `Start your $${TRIAL.price} trial or pick a plan to make videos: ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} for $${TRIAL.price}.`;
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];
 export const orderedPlans = () => PLAN_ORDER.map((id) => PLANS[id]);

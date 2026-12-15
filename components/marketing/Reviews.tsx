@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { liveStats, MINUTES_SAVED_PER_VIDEO } from "@/lib/stats";
+import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import { publicReviews, type PublicReview } from "@/lib/reviews";
 import { IconArrowRight } from "../icons";
 import { glossy, H2 } from "./Landing";
@@ -205,8 +206,11 @@ export async function ReviewWall() {
         </div>
       )}
       <div data-reveal className="mt-12 flex justify-center px-5">
-        <Link href={`/login?next=${encodeURIComponent("/app")}`} className={`${glossy} btn-lg`}>
-          Try it for free <IconArrowRight className="size-4" />
+        <Link href={TRIAL_HREF} className={`if-out ${glossy} btn-lg`}>
+          {TRIAL_CTA} <IconArrowRight className="size-4" />
+        </Link>
+        <Link href="/app" className={`if-in ${glossy} btn-lg`}>
+          Open KivoEdit <IconArrowRight className="size-4" />
         </Link>
       </div>
     </section>

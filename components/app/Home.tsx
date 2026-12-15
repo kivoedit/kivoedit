@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import type { CaptionStyleId, Vibe } from "@/engine/types";
 import { Kivo } from "../brand/Kivo";
 import type { KivoMood } from "../brand/kivo-art";
+import { Stitched } from "../brand/Stitch";
 import { IconArrowRight, IconFilm } from "../icons";
 import { cx } from "../ui";
 import { Composer, type ComposerHandle, type ComposerMode, type ComposerPlan, type ComposerStage } from "./Composer";
@@ -12,12 +13,12 @@ import { CaptionGrid, ShortsSteps, StyleGrid } from "./StartGallery";
 
 const greeting = (h: number) => (h < 5 ? "Working late" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening");
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const STATUS: Record<string, { label: string; cls: string }> = {
-  ready: { label: "Ready", cls: "bg-success/15 text-success" },
-  processing: { label: "Editing", cls: "bg-night-4 text-snow" },
-  queued: { label: "Queued", cls: "bg-night-4 text-snow" },
-  failed: { label: "Failed", cls: "bg-danger/15 text-danger" },
-  draft: { label: "Draft", cls: "bg-surface text-fog ring-1 ring-edge" },
+const STATUS: Record<string, { label: string; cls: string; live?: boolean }> = {
+  ready: { label: "Ready", cls: "ke-pill-quiet" },
+  processing: { label: "Editing", cls: "ke-pill-blue", live: true },
+  queued: { label: "Queued", cls: "ke-pill-blue", live: true },
+  failed: { label: "Failed", cls: "ke-pill-danger" },
+  draft: { label: "Draft", cls: "ke-pill-quiet" },
 };
 const d = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
@@ -97,7 +98,7 @@ export function Home({
     ) : running > 0 ? (
       <>
         I&apos;m editing {running} {running === 1 ? "video" : "videos"} for you.{" "}
-        <Link href="/app/projects" className="font-medium text-snow underline underline-offset-2">
+        <Link href="/app/projects" className="font-semibold text-volt underline underline-offset-2">
           See {running === 1 ? "it" : "them"}
         </Link>
       </>
@@ -114,40 +115,46 @@ export function Home({
   }, []);
 
   return (
-    <div className="relative isolate min-h-[calc(100dvh-4rem)] overflow-hidden">
+    <div className="relative isolate min-h-[calc(100dvh-4rem)] overflow-x-clip">
       <div className="mx-auto max-w-[1120px] px-4 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-5 sm:pt-6">
           <div className="flex min-w-0 items-end gap-2.5">
             <span className="kivo-enter shrink-0" style={d(80)}>
-              <Kivo mood={mood} size={54} />
+              <Kivo mood={mood} size={58} eager />
             </span>
-            <div className="anim mb-2 min-w-0 rounded-[18px] rounded-bl-[6px] border border-edge bg-white px-3.5 py-2 shadow-[0_8px_22px_-14px_rgb(12_12_12/0.3)]" style={d(220)}>
+            <div className="anim mb-2.5 min-w-0 rounded-[20px] rounded-bl-[6px] border border-edge bg-white px-4 py-2.5 shadow-[0_10px_26px_-16px_rgb(21_26_58/0.35)]" style={d(220)}>
               <p className="text-[14.5px] font-semibold text-snow" suppressHydrationWarning>
                 {hello}
                 {first ? `, ${first}` : ""}!
               </p>
-              <p className="text-[13px] leading-snug text-fog">{line}</p>
+              <p className="text-[13.5px] leading-snug text-fog" aria-live="polite">
+                {line}
+              </p>
             </div>
           </div>
-          <Link href="/app/projects" className="chip-glass anim-tile hidden h-10 items-center gap-2.5 rounded-full pl-3.5 pr-1.5 text-[13.5px] text-fog transition hover:text-snow sm:inline-flex" style={d(200)}>
-            <span aria-hidden className={cx("size-2 rounded-full", running > 0 ? "animate-blink bg-snow" : "bg-edge-2")} />
+          <Link
+            href="/app/projects"
+            className="anim-tile hidden h-10 items-center gap-2.5 rounded-full border border-edge bg-white pl-3.5 pr-1.5 text-[13.5px] text-fog shadow-[0_1px_2px_rgb(21_26_58/0.04)] transition hover:border-edge-2 hover:text-snow sm:inline-flex"
+            style={d(200)}
+          >
+            <span aria-hidden className={cx("size-2 rounded-full", running > 0 ? "ke-live-dot bg-volt text-volt" : "bg-edge-2")} />
             {running > 0 ? "Edits running" : "No edits running"}
-            <span className="min-w-7 rounded-full bg-night-4 px-2 py-0.5 text-center text-[12px] font-semibold tabular-nums text-snow">{running}</span>
+            <span className={cx("min-w-7 rounded-full px-2 py-0.5 text-center text-[12px] font-semibold tabular-nums", running > 0 ? "bg-volt text-white" : "bg-surface text-snow ring-1 ring-edge")}>{running}</span>
           </Link>
         </div>
 
-        <div className="mx-auto max-w-[860px] pb-6 pt-6 text-center sm:pt-8">
-          <h1 className="anim text-[clamp(28px,3.2vw,40px)] font-medium leading-[1.1] tracking-[-0.02em] text-snow" style={d(240)}>
-            What are we <span className="accent">making</span> today?
+        <div className="mx-auto max-w-[880px] pb-8 pt-7 text-center sm:pt-10">
+          <h1 className="ke-title anim text-[clamp(30px,4vw,46px)]" style={d(240)}>
+            What are we <Stitched delay={700}>making</Stitched> today?
           </h1>
-          <p className="anim mx-auto mt-3 max-w-[560px] text-[16px] text-fog" style={d(320)}>
-            Drop your footage, then pick a template, show KivoEdit a video to copy, or just tell the AI what you want. Face or faceless, every edit comes back ready to post.
+          <p className="anim mx-auto mt-3.5 max-w-[580px] text-[16px] leading-relaxed text-fog" style={d(320)}>
+            Drop your footage, then pick a template, show KivoEdit a video to copy, or just say what you want. Face or faceless, every edit comes back ready to post.
           </p>
 
-          <div ref={composerTop} className="anim mt-7 scroll-mt-20 text-left" style={d(400)}>
+          <div ref={composerTop} className="anim mt-8 scroll-mt-20 text-left" style={d(400)}>
             {!appEditor && (
-              <div className="mb-4 flex flex-col items-start gap-3 rounded-[16px] border border-edge bg-surface p-4 sm:flex-row sm:items-center">
-                <p className="flex-1 text-sm text-snow">
+              <div className="mb-4 flex flex-col items-start gap-3 rounded-[20px] border border-edge bg-surface p-4 sm:flex-row sm:items-center">
+                <p className="flex-1 text-[14px] leading-relaxed text-snow">
                   You are on the <b>{plan.name}</b> plan: your AI agent (Claude, Codex, Cursor or ChatGPT) does the editing. Uploads and downloads work here; to edit inside KivoEdit, upgrade to Creator.
                 </p>
                 <div className="flex shrink-0 gap-2">
@@ -179,12 +186,12 @@ export function Home({
         </div>
 
         <section aria-labelledby="gallery-h" className="anim pb-14" style={d(520)}>
-          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 id="gallery-h" className="text-[19px] font-semibold tracking-[-0.01em] text-snow">
+          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+            <div className="max-w-2xl">
+              <h2 id="gallery-h" className="ke-h2 text-[21px]">
                 {GALLERY[mode].title}
               </h2>
-              <p className="mt-1 text-[14px] text-fog">{GALLERY[mode].sub}</p>
+              <p className="mt-1.5 text-[14.5px] leading-relaxed text-fog">{GALLERY[mode].sub}</p>
             </div>
           </div>
           {mode === "edit" && (
@@ -214,22 +221,22 @@ export function Home({
         </section>
 
         {recent.length > 0 && (
-          <section aria-labelledby="recent-h" className="anim mx-auto max-w-[860px] pb-24" style={d(620)}>
+          <section aria-labelledby="recent-h" className="anim mx-auto max-w-[880px] pb-24" style={d(620)}>
             <div className="flex items-center justify-between">
-              <h2 id="recent-h" className="text-[15px] font-semibold text-snow">
+              <h2 id="recent-h" className="ke-h2 text-[17px]">
                 Recent videos
               </h2>
-              <Link href="/app/projects" className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-2 text-[14px] font-medium text-fog transition hover:text-snow">
+              <Link href="/app/projects" className="inline-flex min-h-10 items-center gap-1.5 rounded-full px-3 text-[14px] font-medium text-fog transition hover:bg-surface hover:text-snow">
                 See all <IconArrowRight className="size-3.5" />
               </Link>
             </div>
-            <ol className="mt-2 divide-y divide-edge rounded-[18px] border border-edge bg-white">
+            <ol className="ke-card mt-3 divide-y divide-edge overflow-hidden">
               {recent.slice(0, 5).map((p) => {
                 const st = STATUS[p.status] ?? STATUS.draft!;
                 return (
                   <li key={p.id}>
-                    <Link href={`/app/p/${p.id}`} className="flex min-h-16 items-center gap-3 px-3 py-2 transition first:rounded-t-[18px] last:rounded-b-[18px] hover:bg-surface">
-                      <span className="relative h-12 w-[28px] shrink-0 overflow-hidden rounded-md bg-night-4 ring-1 ring-black/5">
+                    <Link href={`/app/p/${p.id}`} className="group flex min-h-[68px] items-center gap-3.5 px-3.5 py-2.5 transition hover:bg-surface">
+                      <span className="relative h-12 w-[30px] shrink-0 overflow-hidden rounded-[8px] bg-night-4 ring-1 ring-[rgb(21_26_58/0.06)]">
                         {p.thumbUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={p.thumbUrl} alt="" loading="lazy" className="size-full object-cover" />
@@ -238,11 +245,17 @@ export function Home({
                         )}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px] text-snow">{p.title}</span>
-                        <span className="mt-0.5 block text-[12.5px] text-faint sm:hidden">{day(p.updatedAt)}</span>
+                        <span className="block truncate text-[15px] font-medium text-snow">{p.title}</span>
+                        <span className="mt-0.5 block text-[12.5px] text-faint sm:hidden">
+                          {st.label} · {day(p.updatedAt)}
+                        </span>
                       </span>
-                      <span className={cx("hidden shrink-0 rounded-full px-2 py-0.5 text-[12px] font-semibold sm:inline", st.cls)}>{st.label}</span>
-                      <span className="hidden w-14 shrink-0 text-right text-[13px] text-faint sm:block">{day(p.updatedAt)}</span>
+                      <span className={cx("ke-pill hidden shrink-0 sm:inline-flex", st.cls)}>
+                        {st.live && <span aria-hidden className="ke-live-dot" />}
+                        {st.label}
+                      </span>
+                      <span className="hidden w-14 shrink-0 text-right text-[13px] tabular-nums text-faint sm:block">{day(p.updatedAt)}</span>
+                      <IconArrowRight aria-hidden className="size-4 shrink-0 text-edge-2 transition group-hover:translate-x-0.5 group-hover:text-snow" />
                     </Link>
                   </li>
                 );

@@ -216,8 +216,8 @@ figure as ±40% until the same two jobs have run on the server itself (launch ch
   web at 1 GB, and tells the kernel to kill a render before Postgres.
 - **One worker.** A second render fits in memory but not in CPU: on 2 vCPUs both run about half as fast, so throughput
   stays flat while waits and memory double. Keep `WORKERS=1` (`deploy.sh` warns otherwise).
-- **Disk fills first.** Phone footage is large (4K is roughly 350–450 MB a minute): a Free project at its 3-minute limit
-  is about 1.3 GB, a Pro project at 30 minutes about 12 GB. The worker keeps its downloaded copy of a project's clips
+- **Disk fills first.** Phone footage is large (4K is roughly 350–450 MB a minute): a Creator project at its 15-minute limit
+  is about 6 GB, a Pro project at 30 minutes about 12 GB. The worker keeps its downloaded copy of a project's clips
   for `KEEP_CLIPS_HOURS` (2) after its last job and removes idle projects' copies first when a job needs room, refuses
   to start a job with less than `MIN_FREE_DISK_GB` (15) free, removes the files of deleted projects, expires its cache
   by age and keeps rendered shots under `RENDER_CACHE_GB` (8). `deploy/monitor.sh`
@@ -237,6 +237,23 @@ Grow when a measured trigger trips, not on a date: `/api/health` shows how long 
 2. **Managed Postgres.** Point-in-time restore replaces the nightly dump, and the database leaves the disk that renders
    fill. Add a connection pooler once more than about five processes connect (each opens up to `DB_POOL_SIZE`, 10).
 3. **More workers** on the same queue, and shared caches in object storage so any worker can serve a change without paying to view the clips again.
+
+### Many visitors (the website)
+
+Visitors who only browse cost far less than edits, and the site is built so a spike lands on caches:
+
+- **Site pages are cached.** The home page, Pricing, Styles, Templates, FAQ and the legal pages are prerendered and
+  re-rendered in the background at most every 10 minutes (`revalidate` in `app/(marketing)/layout.tsx`). No session
+  lookup, database query or render runs per visit; "Open KivoEdit" for signed-in visitors is picked by CSS from the
+  `kivo_in` cookie (proxy.ts, app/layout.tsx). Keep it that way: nothing in those pages may read cookies, headers or
+  the session.
+- **Media is cacheable.** Showcase videos, mascots and fonts are sent with a one-day cache (next.config.ts), so
+  browsers don't ask again and a CDN can hold them.
+- **Put Cloudflare's proxy in front** (the orange cloud on the `@` and `www` records, SSL mode *Full (strict)*) once
+  traffic grows: it then serves the cached pages and media from its edge, and the server only sees what changes.
+- **Before a second web server:** move the rate limiter (`lib/ratelimit.ts`, in memory per process) to Postgres or
+  Redis, so the limits hold across servers. Then any number of `web` containers can run behind a load balancer: they
+  keep no other state, and sessions live in Postgres.
 
 ## Launch checklist
 - [ ] `/api/health` OK, sign-in email arrives, Google sign-in works

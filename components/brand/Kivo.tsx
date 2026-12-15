@@ -25,6 +25,7 @@ export function Kivo({
   still = false,
   eager = false,
   prop = false,
+  dance = false,
   className,
   style,
 }: {
@@ -43,6 +44,8 @@ export function Kivo({
   eager?: boolean;
   /** While idle, show the character's own emoji in the bubble (components/brand/crew.ts). */
   prop?: boolean;
+  /** Dance (an edit in progress): a groove with a twirl, a floor shadow and music notes; the mood stays in its bubble. */
+  dance?: boolean;
   className?: string;
   style?: CSSProperties;
 }) {
@@ -88,6 +91,7 @@ export function Kivo({
       data-character={character}
       data-mood={shown}
       data-still={still ? "" : undefined}
+      data-dance={dance ? "" : undefined}
       data-tap={tap ? "" : undefined}
       role={label ? "img" : undefined}
       aria-label={label}
@@ -108,6 +112,12 @@ export function Kivo({
       {/* eslint-disable-next-line @next/next/no-img-element -- a still sprite with its own srcset, many per page */}
       <img src={img.src} srcSet={img.srcSet} sizes={px !== null ? `${px}px` : "160px"} alt="" width={360} height={403} draggable={false} decoding="async" loading={eager ? "eager" : "lazy"} />
       {emoji && <span className="kivo-mood">{emoji}</span>}
+      {dance && (
+        <>
+          <span className="kivo-note">♪</span>
+          <span className="kivo-note">♫</span>
+        </>
+      )}
     </span>
   );
 }

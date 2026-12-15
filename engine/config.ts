@@ -29,7 +29,7 @@ export const config = {
     return (process.env.ANTHROPIC_API_KEY ?? "").trim();
   },
   /**
-   * Plans and directs edits on Free, Agent and Creator, makes their chat changes step by step (AI_EDITOR), and does the
+   * Plans and directs edits on Agent, Creator and the $1 trial, makes their chat changes step by step (AI_EDITOR), and does the
    * quick jobs (caption translation). Opus 5.5 by default: the director edits each style with its skill. off = Groq
    * plans.
    */

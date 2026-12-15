@@ -1,5 +1,5 @@
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS, LANGUAGE_NAMES } from "@/engine/types";
-import { maxClipsFree, maxClipsPaid, PLANS, TRIAL } from "@/lib/plans";
+import { chatLimit, maxClipsPaid, PLANS, TRIAL } from "@/lib/plans";
 
 const usd = (v: number) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 const paid = [PLANS.agent, PLANS.creator, PLANS.pro];
@@ -19,7 +19,7 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
     q: "Do I need editing experience?",
     a: "No. There is no timeline to learn and no preset to set up: you bring the footage and say what you want in plain words. If you like editing by hand, the timeline editor is there too, to trim and move shots and change text, captions and music.",
   },
-  { group: "Product", q: "What footage works best?", a: `Normal phone clips — workouts, trips, food, nights out, day-in-the-life, talking to camera. Vertical or horizontal, with or without speech. Up to ${maxClipsPaid()} clips per video on paid plans (${maxClipsFree()} on Free), or paste a Google Drive, Dropbox or direct video link.` },
+  { group: "Product", q: "What footage works best?", a: `Normal phone clips — workouts, trips, food, nights out, day-in-the-life, talking to camera. Vertical or horizontal, with or without speech. Up to ${maxClipsPaid()} clips per video, or paste a Google Drive, Dropbox or direct video link.` },
   { group: "Product", q: "How long does an edit take?", a: "A few minutes for a short video once your clips finish uploading; longer videos take longer. Styles that cut you out of the background, like Headline or Velvet, take the longest: often 5 to 15 minutes for a 30-second video. You can leave the page while it edits. Changes from the chat are faster, because KivoEdit has already watched your footage." },
   { group: "Product", q: "Can I change the edit after it's made?", a: "As much as you like. In the chat, ask for anything you'd tell an editor: “make it 20 seconds”, “more zooms”, “start with the sunset”, “add a hook”, “no captions”, “switch to square”, “calmer music”. Or open the timeline and change it by hand. Every change becomes a new version, so you can always go back." },
   { group: "Product", q: "Can it edit videos with no one talking?", a: "Yes. Archive makes a story film from a voiceover with no one on screen, and with “AI decides” you can describe the edit in plain words (“cut my car clips to the beat”): KivoEdit cuts your footage to the music. No face needed." },
@@ -33,7 +33,7 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
   { group: "Connect your AI", q: "What is MCP?", a: "MCP (Model Context Protocol) is a standard way for AI assistants to use tools. Connect KivoEdit once, then ask Claude, Codex, Cursor or ChatGPT to “make a 30-second reel from these clips” and it uses KivoEdit for you." },
   { group: "Connect your AI", q: "What is the agent skill?", a: "A ready-made SKILL.md you add to Claude Code, Codex or Cursor. It teaches your agent how to edit with KivoEdit — uploads, templates, caption fonts, Shorts and follow-up changes — so you can just ask for the video." },
   { group: "Connect your AI", q: "Why is the Agent plan cheaper?", a: "On the Agent plan your own AI runs the conversation and KivoEdit does the watching, cutting and rendering. Editing inside KivoEdit (chat, timeline, quick fixes) is on Creator and Pro." },
-  { group: "Connect your AI", q: "Do I need my own AI to use KivoEdit?", a: "No. KivoEdit AI is built in on Free, Creator and Pro — the chat inside the editor does everything. Connecting your own AI is optional (and the whole point of the Agent plan)." },
+  { group: "Connect your AI", q: "Do I need my own AI to use KivoEdit?", a: "No. KivoEdit AI is built in on Creator and Pro, and in the $1 trial — the chat inside the editor does everything. Connecting your own AI is optional (and the whole point of the Agent plan)." },
   {
     group: "Plans & billing",
     q: `How does the $${TRIAL.price} trial work?`,
@@ -41,19 +41,24 @@ export const FAQ: Array<{ q: string; a: string; group: "Product" | "Connect your
   },
   {
     group: "Plans & billing",
+    q: "Is there a free plan?",
+    a: `No. Instead, the $${TRIAL.price} trial lets you try everything on your own footage: ${TRIAL.days} days of ${trialPlan.name} for $${TRIAL.price}, and you can cancel in one click before it renews.`,
+  },
+  {
+    group: "Plans & billing",
     q: "How much does KivoEdit cost?",
-    a: `Every account starts with ${PLANS.free.videos} free videos. Paid plans billed monthly: ${paid.map((p) => `${p.name} ${usd(p.usd.monthly)}`).join(", ")} a month. Billed yearly: ${paid.map((p) => `${p.name} ${usd(p.usd.yearlyPerMonth)}`).join(", ")} a month. Every plan counts finished videos, and failed edits never count.`,
+    a: `Start with the $${TRIAL.price} trial, or pick a plan. Billed monthly: ${paid.map((p) => `${p.name} ${usd(p.usd.monthly)}`).join(", ")} a month. Billed yearly: ${paid.map((p) => `${p.name} ${usd(p.usd.yearlyPerMonth)}`).join(", ")} a month. Every plan counts finished videos, and failed edits never count.`,
   },
   {
     group: "Plans & billing",
     q: "What does the AI director do?",
-    a: `On a video of someone talking, the AI director makes your edit in the style you picked, using that style's own editing skill, then watches the result and fixes what it sees. ${PLANS.free.name} includes it on ${PLANS.free.directedEdits} videos, ${andList(paid.map((p) => `${p.name} on ${p.directedEdits} a month`))}. After those, videos get KivoEdit's standard AI edit, and you can still change any video by chatting. Videos with no one talking, like car or gym edits, don't use it.`,
+    a: `On a video of someone talking, the AI director makes your edit in the style you picked, using that style's own editing skill, then watches the result and fixes what it sees. It's included on ${andList(paid.map((p) => `${p.directedEdits} videos a month on ${p.name}`))}, and on the $${TRIAL.price} trial's video. After those, videos get KivoEdit's standard AI edit, and you can still change any video by chatting. Videos with no one talking, like car or gym edits, don't use it.`,
   },
-  { group: "Plans & billing", q: "What counts as a video?", a: "Each finished edit (or each variation) is one video. Every video includes free changes (3 on Free, 5 on Agent and Creator, 10 on Pro). Failed edits never count." },
+  { group: "Plans & billing", q: "What counts as a video?", a: "Each finished edit (or each variation) is one video. Every video includes free changes (5 on Agent and Creator, 10 on Pro). Failed edits never count." },
   {
     group: "Plans & billing",
     q: "How many changes can I ask for in the chat?",
-    a: `Each request in words that changes your video, in KivoEdit's chat or from your own AI, uses one AI chat change: ${PLANS.free.name} includes ${PLANS.free.chatChanges}, ${andList(paid.map((p) => `${p.name} ${p.chatChanges} a month`))}. Answers that change nothing don't use one, and quick fixes, the Style tab and timeline edits never do. Once they're used, all of those still work, and paid plans get them back with the next month.`,
+    a: `Each request in words that changes your video, in KivoEdit's chat or from your own AI, uses one AI chat change: ${andList(paid.map((p) => `${p.name} ${p.chatChanges} a month`))} (the $${TRIAL.price} trial includes ${chatLimit(trialPlan, true)}). Answers that change nothing don't use one, and quick fixes, the Style tab and timeline edits never do. Once they're used, all of those still work, and they come back with the next month.`,
   },
   { group: "Plans & billing", q: "Can I cancel anytime?", a: "Yes, in one click. Your plan stays active until the end of the period you paid for. No credits that expire in confusing ways." },
   { group: "Privacy", q: "Who owns my videos?", a: "You do. Your clips are used only to make your videos. We don't use your footage to train AI models." },

@@ -2,15 +2,17 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
 import { FORMATS, TEMPLATES } from "@/lib/formats";
-import { PLANS } from "@/lib/plans";
+import { PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import { PRO_STYLES } from "@/lib/styles";
+import { Kivo } from "../brand/Kivo";
+import type { KivoCharacter } from "../brand/kivo-art";
+import { Stitched } from "../brand/Stitch";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
-import { HeroFan, HeroPhones, SeeItInAction } from "./HeroClient";
+import { HeroFan, HeroPhones, HeroPrompt, SeeItInAction } from "./HeroClient";
 import { TrustedBy } from "./TrustedBy";
 import { CountUp } from "./LandingClient";
-import { ScrollLift } from "./motion";
 
 export const login = (next: string) => `/login?next=${encodeURIComponent(next)}`;
 /** design.md button-secondary: the glossy blue conversion button. */
@@ -37,7 +39,7 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
 /** Section titles: Inter semibold, tight, ink. */
 export function H2({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
   return (
-    <h2 id={id} className={cx("text-[clamp(32px,3.6vw,46px)] font-semibold leading-[1.1] tracking-[-0.035em] text-snow", className)}>
+    <h2 id={id} className={cx("font-display text-[clamp(32px,3.8vw,50px)] font-bold leading-[1.06] tracking-[-0.035em] text-snow", className)}>
       {children}
     </h2>
   );
@@ -60,7 +62,7 @@ export function PageHero({ eyebrow, title, sub, children, left }: { eyebrow: str
       <div className="anim-up-10">
         <Eyebrow>{eyebrow}</Eyebrow>
       </div>
-      <h1 className={cx("anim-up-20 mt-3 max-w-3xl text-[clamp(38px,5vw,60px)] font-medium leading-[1.08] tracking-[-0.035em] text-snow", !left && "mx-auto")} style={delay(100)}>
+      <h1 className={cx("anim-up-20 mt-3 max-w-3xl font-display text-[clamp(38px,5.2vw,64px)] font-extrabold leading-[1.03] tracking-[-0.04em] text-snow", !left && "mx-auto")} style={delay(100)}>
         {title}
       </h1>
       {sub && (
@@ -134,8 +136,75 @@ function TrustRow() {
   );
 }
 
-export function Hero({ signedIn }: { signedIn: boolean }) {
-  const start = signedIn ? "/app" : login("/app");
+/** A mascot in a white tile, set inside the headline's words like a letter. */
+function WordTile({ character, mood }: { character: KivoCharacter; mood: "cheer" | "snip" | "idle" }) {
+  return (
+    <span className="hl-tile word-tile" aria-hidden>
+      <Kivo character={character} mood={mood} nap={false} tap={false} eager />
+    </span>
+  );
+}
+
+/** The crew on the hero's timeline, left to right, each with the part of the edit they do (components/brand/kivo-art.ts). */
+const LINEUP: Array<{ id: KivoCharacter; job: string; lead?: boolean }> = [
+  { id: "snip", job: "cuts" },
+  { id: "cap", job: "captions" },
+  { id: "kivo", job: "directs", lead: true },
+  { id: "beat", job: "music" },
+  { id: "hue", job: "looks" },
+];
+
+/**
+ * KivoEdit's crew standing on a sewn timeline at the foot of the hero: a playhead sweeps across and each one hops as it
+ * passes, like a beat landing on a clip. Each character is the part of an edit they do. Holds still for the lite tier
+ * and reduced motion (the crew is still there, just not hopping).
+ */
+function CrewLine() {
+  return (
+    <div className="crew-line anim" style={delay(820)} aria-label="Kivo and the crew: Snip cuts, Cap writes captions, Kivo directs, Beat does the music, Hue does the look" role="img">
+      {/* The stage: the crew stands on the sewn timeline, the playhead sweeps over it. */}
+      <div aria-hidden className="crew-stage">
+        <span className="crew-playhead">
+          <span />
+        </span>
+        {LINEUP.map((c, i) => (
+          <span key={c.id} className={cx("crew-member", c.lead && "crew-lead")} style={{ "--x": (i + 0.5) / LINEUP.length } as CSSProperties}>
+            <span className="crew-body">
+              <Kivo character={c.id} nap={false} tap={false} eager size="100%" />
+            </span>
+          </span>
+        ))}
+      </div>
+      <div aria-hidden className="crew-names">
+        {LINEUP.map((c) => (
+          <span key={c.id} className="crew-name">
+            <b>{c.id[0]!.toUpperCase() + c.id.slice(1)}</b>
+            <span>{c.job}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Start from a style: a few of the 9, each with its knitted friend, straight into the app's composer. */
+function StyleChips() {
+  const picks = PRO_STYLES.filter((s) => ["headline", "chrome", "notebook", "poster", "glass", "archive"].includes(s.f.id));
+  return (
+    <ul className="anim mt-4 flex flex-wrap items-center justify-center gap-2" style={delay(560)} aria-label="Start from a style">
+      {picks.map((s) => (
+        <li key={s.f.id}>
+          <Link href={login(`/app?format=${s.f.id}`)} className="style-chip">
+            <Kivo character={s.buddy} size={22} nap={false} tap={false} still />
+            {s.f.label}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Hero() {
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
     { value: PRO_STYLES.length, label: "Styles, each with its own AI skill" },
@@ -145,38 +214,45 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
   ];
   return (
     <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
-      <div className="relative overflow-hidden rounded-[28px] bg-surface">
+      <div className="hero-panel relative overflow-hidden rounded-[32px] bg-surface">
         <HeroPhones />
-        <ScrollLift className="relative z-10 mx-auto flex max-w-[880px] flex-col items-center px-5 pb-16 pt-10 text-center sm:max-w-[360px] sm:px-0 sm:pb-24 sm:pt-20 md:max-w-[480px] lg:max-w-[880px] lg:px-5 lg:pb-28 lg:pt-24">
+        <div className="relative z-10 mx-auto flex max-w-[900px] flex-col items-center px-5 pb-10 pt-10 text-center sm:max-w-[380px] sm:px-0 sm:pb-12 sm:pt-16 md:max-w-[500px] lg:max-w-[900px] lg:px-5 lg:pb-14 lg:pt-20">
           <HeroFan />
           <TrustRow />
-          <h1 id="hero-h" className="mt-8 text-snow">
-            <span className="anim-line text-[clamp(34px,5.4vw,70px)] font-semibold leading-[1.06] tracking-[-0.04em]" style={delay(120)}>
-              The <span className="hero-pill">#1 AI Editing</span> Platform
+          <h1 id="hero-h" className="mt-7 font-display font-extrabold text-snow">
+            <span className="anim-line text-[clamp(42px,6.8vw,88px)] leading-[1] tracking-[-0.045em]" style={delay(120)}>
+              Raw clips <WordTile character="snip" mood="snip" /> in.
             </span>
-            <span className="anim-line mx-auto mt-4 max-w-[24ch] text-[clamp(23px,2.7vw,34px)] font-medium leading-[1.2] tracking-[-0.03em] text-fog" style={delay(260)}>
-              Turns raw video into fully edited videos in about <span className="accent">2 minutes.</span>
+            <span className="anim-line text-[clamp(42px,6.8vw,88px)] leading-[1] tracking-[-0.045em]" style={delay(220)}>
+              <Stitched delay={900}>Scroll-stopping</Stitched> edits <WordTile character="kivo" mood="cheer" /> out.
             </span>
           </h1>
-          <p className="anim mt-6 max-w-[32rem] text-[clamp(16px,1.4vw,18px)] leading-[1.6] text-fog" style={delay(420)}>
-            Talking videos or faceless edits like cars, gym and travel. Pick a template or just say what you want: KivoEdit cuts, captions, adds music and effects, then changes anything you ask in plain words.
+          <p className="anim mx-auto mt-7 max-w-[36rem] text-[clamp(16px,1.45vw,19px)] leading-[1.6] text-fog" style={delay(380)}>
+            KivoEdit is the AI video editor with a crew: it cuts the pauses, captions every word, scores it to the beat and styles it, in about 2 minutes. Then change anything just by asking.
           </p>
-          <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
-            <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
-              Try it for free <IconArrowRight className="size-[18px]" />
+          <HeroPrompt className="anim mt-8 w-full max-w-[640px]" style={delay(480)} />
+          <StyleChips />
+          <div className="mt-7 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
+            {/* The page is cached for everyone: CSS picks the signed-in button (html[data-in], app/layout.tsx). */}
+            <Link href={TRIAL_HREF} className="if-out btn btn-primary btn-lg anim-pulse w-full min-w-[200px] sm:w-auto" style={delay(620)}>
+              {TRIAL_CTA} <IconArrowRight className="size-[18px]" />
             </Link>
-            <SeeItInAction className="anim w-full sm:w-auto" style={delay(600)} />
+            <Link href="/app" className="if-in btn btn-primary btn-lg anim-pulse w-full min-w-[200px] sm:w-auto" style={delay(620)}>
+              Open KivoEdit <IconArrowRight className="size-[18px]" />
+            </Link>
+            <SeeItInAction className="anim btn-lg w-full sm:w-auto" style={delay(680)} />
           </div>
-          <ul className="anim mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog" style={delay(680)}>
-            {[`${PLANS.free.videos} free videos`, "No card needed", "Ready in about 2 minutes"].map((t) => (
+          <ul className="anim mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog" style={delay(740)}>
+            {[`$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}`, "Cancel anytime", "Ready in about 2 minutes"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <IconCheck className="size-4 text-snow" />
                 {t}
               </li>
             ))}
           </ul>
-          <TrustedBy className="anim mt-7" style={delay(740)} />
-        </ScrollLift>
+          <TrustedBy className="anim mt-6" style={delay(780)} />
+          <CrewLine />
+        </div>
       </div>
       <StatRow items={facts} onLoad className="mt-14 px-2 sm:mt-16" />
     </section>

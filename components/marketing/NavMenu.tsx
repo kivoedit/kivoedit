@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { TRIAL_CTA } from "@/lib/plans";
 import { IconMenu, IconX } from "../icons";
 import { cx } from "../ui";
 import { NAV_LINKS, useCurrent } from "./NavLinks";
@@ -9,7 +10,7 @@ import { NAV_LINKS, useCurrent } from "./NavLinks";
  * Phone menu: the header bar's menu button opens a white sheet under the bar with the links (they slide in one after
  * another) and the two calls to action. Closes on the backdrop, Escape, any link, or when the window grows.
  */
-export function NavMenu({ signedIn, trialHref }: { signedIn: boolean; trialHref: string }) {
+export function NavMenu({ trialHref }: { trialHref: string }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -76,20 +77,16 @@ export function NavMenu({ signedIn, trialHref }: { signedIn: boolean; trialHref:
               ))}
             </nav>
             <div className="mt-2 grid gap-2 border-t border-edge pt-3">
-              {signedIn ? (
-                <Link href="/app" onClick={() => close(false)} className={cx("btn btn-primary btn-md w-full", linkIn)}>
-                  Open KivoEdit
-                </Link>
-              ) : (
-                <>
-                  <Link href={trialHref} onClick={() => close(false)} className={cx("btn btn-primary btn-md w-full", linkIn)}>
-                    Try it free
-                  </Link>
-                  <Link href="/login" onClick={() => close(false)} className={cx("btn btn-white btn-md w-full", linkIn)}>
-                    Sign in
-                  </Link>
-                </>
-              )}
+              {/* Both, picked by CSS (html[data-in]): the page is the same cached page for everyone. */}
+              <Link href="/app" onClick={() => close(false)} className={cx("if-in btn btn-primary btn-md w-full", linkIn)}>
+                Open KivoEdit
+              </Link>
+              <Link href={trialHref} onClick={() => close(false)} className={cx("if-out btn btn-primary btn-md w-full", linkIn)}>
+                {TRIAL_CTA}
+              </Link>
+              <Link href="/login" onClick={() => close(false)} className={cx("if-out btn btn-white btn-md w-full", linkIn)}>
+                Sign in
+              </Link>
             </div>
           </div>
         </>

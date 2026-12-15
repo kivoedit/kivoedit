@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { CAPTION_LANGUAGES, LANGUAGE_NAMES, type AnimationLevel, type CaptionLanguage, type CaptionStyleId, type GraphicsLevel, type MusicMode, type Vibe } from "@/engine/types";
 import { api, ApiError, UploadError, uploadFile } from "@/lib/client-api";
@@ -10,11 +10,12 @@ import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
 import { aboutLabel } from "@/lib/job-status";
+import { PLANS, TRIAL } from "@/lib/plans";
 import { buddyOfFormat } from "@/lib/styles";
 import { Kivo } from "../brand/Kivo";
 import { MicButton } from "../MicButton";
-import { IconArrowUp, IconCheck, IconFilm, IconLink, IconReference, IconSliders, IconUpload, IconWave, IconX } from "../icons";
-import { Spinner, cx } from "../ui";
+import { IconArrowUp, IconCheck, IconFilm, IconLink, IconPlus, IconReference, IconSliders, IconUpload, IconWave, IconX } from "../icons";
+import { Progress, Spinner, cx } from "../ui";
 import { Menu, Popover, Seg, Toggle } from "../ui-client";
 
 interface Clip {
@@ -74,6 +75,8 @@ export interface ComposerPlan {
   remaining: number;
   /** Videos the AI director can still make in the plan's window (lib/usage.ts quota). */
   directedLeft: number;
+  /** No plan (there's no free one): clips can be added, and making the video starts with the $1 trial or a plan. */
+  noPlan: boolean;
 }
 
 /** What the composer makes: a new edit from raw clips, captions on the user's own cut, or Shorts from one long video. */
@@ -580,6 +583,7 @@ export const Composer = forwardRef<
   useEffect(() => () => void (meter.current.timer && clearTimeout(meter.current.timer)), []);
 
   const modeInfo = MODES.find((m) => m.id === mode)!;
+  const modeAt = MODES.findIndex((m) => m.id === mode);
   const createLabel =
     phase === "creating"
       ? "Setting up"
@@ -592,14 +596,13 @@ export const Composer = forwardRef<
             : canResume
               ? "Try again"
               : mode === "shorts" ? `Create ${shortsCount} Shorts` : variations > 1 ? `Create ${variations}` : "Create";
+  const tool = "ke-icon-btn ke-hit relative size-9 rounded-full border border-edge bg-white text-snow/80 hover:border-edge-2";
 
   return (
     <div className="w-full">
       <div
-        className={cx(
-          "relative rounded-[22px] p-2 shadow-[0_30px_80px_-40px_rgb(12_12_12/0.2)] transition",
-          dragging ? "border-[1.2px] border-snow bg-night-2 ring-4 ring-black/[0.06]" : "hairline",
-        )}
+        className="ke-composer p-2 sm:p-2.5"
+        data-drag={dragging ? "" : undefined}
         onDragOver={(e) => {
           e.preventDefault();
           if (!busy) setDragging(true);
@@ -614,9 +617,12 @@ export const Composer = forwardRef<
         }}
       >
         {dragging && (
-          <div className="pointer-events-none absolute inset-2 z-10 flex flex-col items-center justify-center rounded-[16px] border-2 border-dashed border-snow/40 bg-white/90 text-snow">
-            <IconUpload className="size-8" />
-            <p className="mt-2 text-sm font-medium">Drop your {mode === "shorts" ? "video" : "clips"}</p>
+          <div className="ke-drag-veil ke-fade">
+            <span className="ke-drop-icon flex size-14 items-center justify-center rounded-[16px] bg-volt text-white shadow-[0_14px_28px_-12px_rgb(52_97_209/0.8)]">
+              <IconUpload className="size-6" />
+            </span>
+            <p className="mt-4 text-[16px] font-semibold text-snow">Drop to add your {mode === "shorts" ? "video" : "clips"}</p>
+            <p className="mt-1 text-[13px] text-fog">{mode === "shorts" ? "One long video makes several Shorts" : "Add as many as your plan allows; you can add more after"}</p>
           </div>
         )}
         <input
@@ -643,7 +649,8 @@ export const Composer = forwardRef<
         />
 
         {/* What KivoEdit makes: three modes, each with its own gallery below the composer. */}
-        <div role="tablist" aria-label="What do you want to make?" className="no-scrollbar flex gap-1 overflow-x-auto rounded-[16px] bg-surface p-1">
+        <div role="tablist" aria-label="What do you want to make?" className="ke-seg" style={{ "--n": MODES.length, "--i": modeAt } as CSSProperties}>
+          <span aria-hidden className="ke-seg-thumb" />
           {MODES.map((m) => (
             <button
               key={m.id}
@@ -652,53 +659,56 @@ export const Composer = forwardRef<
               aria-selected={mode === m.id}
               disabled={busy}
               onClick={() => mode !== m.id && setMode(m.id)}
-              className={cx(
-                "h-10 flex-1 shrink-0 whitespace-nowrap rounded-[12px] px-3.5 text-[14px] font-semibold transition",
-                mode === m.id ? "bg-white text-snow shadow-[0_1px_3px_rgb(12_12_12/0.12),0_0_0_1px_rgb(12_12_12/0.06)]" : "text-faint hover:text-snow",
-              )}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+                e.preventDefault();
+                const next = MODES[(modeAt + (e.key === "ArrowRight" ? 1 : -1) + MODES.length) % MODES.length]!;
+                setMode(next.id);
+                const tabs = e.currentTarget.parentElement;
+                requestAnimationFrame(() => tabs?.querySelector<HTMLButtonElement>("[aria-selected=true]")?.focus());
+              }}
+              tabIndex={mode === m.id ? 0 : -1}
+              className="h-10 px-2 text-[14px]"
             >
               <span className="sm:hidden">{m.short}</span>
               <span className="hidden sm:inline">{m.label}</span>
             </button>
           ))}
         </div>
-        <p className="px-3 pb-1 pt-2.5 text-[13px] text-fog">{modeInfo.hint}</p>
+        <p key={mode} className="ke-fade px-3 pb-1 pt-3 text-[13.5px] leading-snug text-fog">
+          {modeInfo.hint}
+        </p>
 
         {(clips.length > 0 || links.length > 0 || styleRef) && (
-          <div className="no-scrollbar flex gap-2 overflow-x-auto px-2 pb-1 pt-2">
+          <div className="no-scrollbar flex gap-2.5 overflow-x-auto px-2 pb-1 pt-3">
             {styleRef && (
-              <div className="group relative w-[58px] shrink-0" title={`Style reference: ${styleRef.name}`}>
-                <div className="relative flex aspect-[9/16] items-center justify-center overflow-hidden rounded-lg bg-deep ring-2 ring-snow ring-offset-1 ring-offset-white">
-                  {styleRef.preview ? <video src={`${styleRef.preview}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover opacity-80" /> : <IconLink className="size-5 text-white/80" />}
-                  <span className="absolute inset-x-0 top-0 bg-deep/85 py-0.5 text-center text-[9px] font-bold uppercase tracking-wide text-white">Style</span>
-                  {styleRef.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(styleRef.duration)}</span>}
+              <div className="ke-thumb ke-rise" title={`Style reference: ${styleRef.name}`}>
+                <div className="ke-thumb-frame flex items-center justify-center bg-deep ring-2 ring-volt ring-offset-2 ring-offset-white">
+                  {styleRef.preview ? <video src={`${styleRef.preview}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover opacity-85" /> : <IconLink className="size-5 text-white/80" />}
+                  <span className="absolute inset-x-0 top-0 bg-volt py-0.5 text-center text-[9px] font-bold uppercase tracking-wide text-white">Style</span>
+                  {styleRef.duration !== null && <span className="absolute bottom-1 right-1 rounded-[5px] bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(styleRef.duration)}</span>}
                   {styleRef.file && <UploadMark f={up.__reference} size={styleRef.file.size} name={styleRef.file.name} />}
                 </div>
                 {!busy && (
-                  <button
-                    type="button"
-                    aria-label="Remove the style reference"
-                    onClick={clearReference}
-                    className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-deep text-white opacity-0 shadow transition group-hover:opacity-100 focus:opacity-100"
-                  >
+                  <button type="button" aria-label="Remove the style reference" onClick={clearReference} className="ke-thumb-x ke-hit absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-deep text-white shadow-[0_2px_6px_rgb(21_26_58/0.35)] ring-2 ring-white">
                     <IconX className="size-3" />
                   </button>
                 )}
               </div>
             )}
-            {styleRef && (clips.length > 0 || links.length > 0) && <span aria-hidden className="my-2 w-px shrink-0 bg-edge" />}
+            {styleRef && (clips.length > 0 || links.length > 0) && <span aria-hidden className="my-3 w-px shrink-0 bg-edge" />}
             {clips.map((c) => (
-              <div key={c.key} className="group relative w-[58px] shrink-0">
-                <div className="relative aspect-[9/16] overflow-hidden rounded-lg bg-night-4">
+              <div key={c.key} className="ke-thumb ke-rise">
+                <div className="ke-thumb-frame">
                   {c.audio ? (
-                    <div className="flex size-full flex-col items-center justify-center gap-1 bg-night-3 text-snow">
-                      <IconWave className="size-5" />
+                    <div className="flex size-full flex-col items-center justify-center gap-1 bg-surface text-snow">
+                      <IconWave className="size-5 text-volt" />
                       <span className="text-[10px] font-semibold">Voiceover</span>
                     </div>
                   ) : (
                     <video src={`${c.url}#t=0.5`} muted playsInline preload="metadata" className="size-full object-cover" />
                   )}
-                  {c.duration !== null && <span className="absolute bottom-0.5 right-0.5 rounded bg-white/90 px-1 font-mono text-[9px] text-ink">{fmtDur(c.duration)}</span>}
+                  {c.duration !== null && <span className="absolute bottom-1 right-1 rounded-[5px] bg-white/90 px-1 font-mono text-[9px] font-medium text-ink">{fmtDur(c.duration)}</span>}
                   <UploadMark f={up[c.key]} size={c.file.size} name={c.file.name} />
                 </div>
                 {!busy && (
@@ -709,7 +719,7 @@ export const Composer = forwardRef<
                       URL.revokeObjectURL(c.url);
                       setClips((p) => p.filter((x) => x.key !== c.key));
                     }}
-                    className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-deep text-white opacity-0 shadow transition group-hover:opacity-100 focus:opacity-100"
+                    className="ke-thumb-x ke-hit absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-deep text-white shadow-[0_2px_6px_rgb(21_26_58/0.35)] ring-2 ring-white"
                   >
                     <IconX className="size-3" />
                   </button>
@@ -717,27 +727,37 @@ export const Composer = forwardRef<
               </div>
             ))}
             {links.map((l) => (
-              <div key={l} className="group relative flex h-[103px] w-[150px] shrink-0 flex-col justify-between rounded-lg border border-edge bg-night-3 p-2.5">
-                <IconLink className="size-4 text-snow" />
-                <p className="line-clamp-3 break-all text-[11px] leading-snug text-snow/70">{l.replace(/^https?:\/\//, "")}</p>
+              <div key={l} className="ke-thumb ke-rise w-[150px]">
+                <div className="flex h-[106.67px] flex-col justify-between rounded-[12px] border border-edge bg-surface p-2.5">
+                  <span className="flex size-7 items-center justify-center rounded-lg bg-white text-volt ring-1 ring-edge">
+                    <IconLink className="size-3.5" />
+                  </span>
+                  <p className="line-clamp-3 break-all text-[11px] leading-snug text-fog">{l.replace(/^https?:\/\//, "")}</p>
+                </div>
                 {!busy && (
-                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((x) => x !== l))} className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full bg-deep text-white opacity-0 shadow group-hover:opacity-100 focus:opacity-100">
+                  <button type="button" aria-label="Remove link" onClick={() => setLinks((p) => p.filter((x) => x !== l))} className="ke-thumb-x ke-hit absolute -right-1.5 -top-1.5 flex size-6 items-center justify-center rounded-full bg-deep text-white shadow-[0_2px_6px_rgb(21_26_58/0.35)] ring-2 ring-white">
                     <IconX className="size-3" />
                   </button>
                 )}
               </div>
             ))}
             {!busy && mode !== "shorts" && (
-              <button type="button" onClick={() => inputRef.current?.click()} className="flex h-[103px] w-[58px] shrink-0 items-center justify-center rounded-lg border border-dashed border-edge-2 text-fog hover:border-fog hover:text-snow" aria-label="Add more clips">
-                +
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                className="flex h-[106.67px] w-[60px] shrink-0 flex-col items-center justify-center gap-1 rounded-[12px] border-[1.5px] border-dashed border-edge-2 text-faint transition hover:border-volt hover:bg-[var(--ke-wash)] hover:text-volt"
+                aria-label="Add more clips"
+              >
+                <IconPlus className="size-5" />
+                <span className="text-[10px] font-semibold">Add</span>
               </button>
             )}
           </div>
         )}
 
         {showLink && (
-          <div className="mx-2 mt-2 flex items-center gap-2 rounded-xl border border-edge bg-night-3 pl-3 pr-1.5">
-            <IconLink className="size-4 shrink-0 text-fog" />
+          <div className="ke-field ke-rise mx-1 mt-3 flex h-12 w-auto items-center gap-2 pl-3 pr-1.5">
+            <IconLink className="size-4 shrink-0 text-faint" />
             <input
               autoFocus
               value={linkDraft}
@@ -745,39 +765,45 @@ export const Composer = forwardRef<
               onKeyDown={enterToSubmit(addLink)}
               placeholder="Paste a Google Drive, Dropbox or direct video link"
               aria-label="Video link"
-              className="h-11 min-w-0 flex-1 bg-transparent text-[16px] text-snow outline-none placeholder:text-faint sm:text-sm"
+              className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-snow outline-none placeholder:text-faint sm:text-[14px]"
             />
-            <button type="button" onClick={addLink} className="h-7 rounded-lg bg-deep px-3 text-xs font-semibold text-white">
+            <button type="button" onClick={addLink} className="h-9 rounded-[10px] bg-deep px-3.5 text-[13px] font-semibold text-white transition hover:bg-[#242b58] active:scale-[0.97]">
               Add
             </button>
           </div>
         )}
 
         {!hasMedia && (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={busy}
-            className="mx-2 mt-1 flex w-[calc(100%-1rem)] flex-col items-center justify-center rounded-[18px] border-2 border-dashed border-edge-2 bg-night-3/60 px-4 py-8 text-center transition hover:border-snow/30 hover:bg-surface"
-          >
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-volt text-white btn-glow">
-              <IconUpload className="size-5" />
+          <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="ke-drop knit mx-1 mt-3 flex w-[calc(100%-0.5rem)] flex-col items-center justify-center px-5 py-9 text-center sm:py-11">
+            <span className="ke-drop-icon relative size-14">
+              <span aria-hidden className="ke-frames absolute inset-1">
+                <span />
+                <span />
+              </span>
+              <span className="btn-glow relative flex size-14 items-center justify-center rounded-[16px] bg-volt text-white">
+                <IconUpload className="size-6" />
+              </span>
             </span>
-            <span className="mt-3 text-[15px] font-semibold text-snow">{styleRef ? "Now drop the footage to edit" : DROP[mode].title}</span>
-            <span className="mt-0.5 text-[13px] text-fog">{styleRef ? `it will be edited like ${styleRef.name}` : DROP[mode].sub}</span>
+            <span className="mt-5 text-[16.5px] font-semibold text-snow">{styleRef ? "Now drop the footage to edit" : DROP[mode].title}</span>
+            <span className="mt-1 max-w-[440px] text-[13.5px] leading-snug text-fog">{styleRef ? `It will be edited like ${styleRef.name}` : DROP[mode].sub}</span>
+            <span className="mt-4 flex flex-wrap justify-center gap-1.5 text-[12px] font-medium text-faint">
+              <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-edge">MP4 · MOV · WebM</span>
+              <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-edge">{mode === "shorts" ? "One video" : `Up to ${plan.maxClips} clips`}</span>
+              <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-edge">{plan.maxFootageMinutes} min of footage</span>
+            </span>
           </button>
         )}
         {!hasMedia && !reference && mode !== "enhance" && (
-          <div className="px-3 pt-2 text-center text-[13px] text-fog">
+          <div className="px-3 pt-3 text-center text-[13.5px] text-fog">
             Seen an edit you love?{" "}
-            <button type="button" disabled={busy} onClick={() => refInput.current?.click()} className="font-semibold text-snow underline decoration-edge-2 underline-offset-4 hover:decoration-snow">
+            <button type="button" disabled={busy} onClick={() => refInput.current?.click()} className="font-semibold text-volt underline decoration-[var(--ke-line)] underline-offset-4 transition hover:decoration-volt">
               Edit like that video
             </button>
           </div>
         )}
 
         {/* What's chosen so far, in words: the style card (or the caption look) the gallery below sets. */}
-        <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3 text-[13px]">
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-3.5 text-[13px]">
           {styleRef && <Chip label="Edit like" value={styleRef.name.length > 28 ? `${styleRef.name.slice(0, 26)}…` : styleRef.name} onClear={busy ? undefined : clearReference} />}
           {mode === "edit" && !reference && (
             <Chip label="Template" value={fmtCard.id === "auto" ? "AI decides" : fmtCard.label} buddy={buddyOfFormat(fmtCard)} onClear={fmtCard.id === "auto" ? undefined : () => pickFormat(formatById("auto"))} />
@@ -796,32 +822,26 @@ export const Composer = forwardRef<
           maxLength={1000}
           placeholder={PLACEHOLDER[mode]}
           aria-label="What you want (optional)"
-          className="block min-h-[84px] w-full resize-none bg-transparent px-3.5 pb-1 pt-2.5 text-[16px] text-snow outline-none placeholder:text-faint sm:min-h-0 sm:text-[15px]"
+          className="block min-h-[84px] w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[16px] leading-relaxed text-snow outline-none placeholder:text-faint sm:min-h-[72px] sm:text-[15.5px]"
         />
 
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-2.5 pb-2.5">
+        <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-2.5 pb-3">
           {QUICK[mode].map((q) => (
-            <button
-              key={q}
-              type="button"
-              onClick={() => addQuick(q)}
-              disabled={busy}
-              className="shrink-0 rounded-full border border-edge bg-white px-3 py-1.5 text-[12.5px] text-snow/80 transition hover:border-edge-2 hover:text-snow"
-            >
-              + {q}
+            <button key={q} type="button" onClick={() => addQuick(q)} disabled={busy} className="ke-chip h-8 text-[12.5px]">
+              <IconPlus className="size-3 text-faint" />
+              {q}
             </button>
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-edge px-1.5 pb-1 pt-2">
-          <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className="flex size-8 items-center justify-center rounded-full border border-edge bg-night-3 text-snow/80 hover:border-edge-2 hover:text-snow" aria-label="Upload clips" title="Upload clips">
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-edge px-1.5 pb-1 pt-2.5">
+          <button type="button" onClick={() => inputRef.current?.click()} disabled={busy} className={tool} aria-label="Upload clips" title="Upload clips">
             <IconUpload className="size-4" />
           </button>
-          <button type="button" onClick={() => setShowLink(!showLink)} disabled={busy} className={cx("flex size-8 items-center justify-center rounded-full border transition", showLink ? "border-snow bg-snow text-white" : "border-edge bg-night-3 text-snow/80 hover:text-snow")} aria-label="Paste a link" title="Paste a link">
+          <button type="button" onClick={() => setShowLink(!showLink)} disabled={busy} aria-pressed={showLink} className={cx(tool, showLink && "border-snow")} aria-label="Paste a link" title="Paste a link">
             <IconLink className="size-4" />
           </button>
           <MicButton
-            size="sm"
             onText={(t, final) => {
               if (voiceBase.current === null) voiceBase.current = prompt.trim();
               setPrompt([voiceBase.current, t].filter(Boolean).join(" "));
@@ -830,16 +850,17 @@ export const Composer = forwardRef<
           />
           {mode !== "enhance" && (
             <Popover
-              className="w-[320px]"
+              className="w-[min(340px,calc(100vw-2rem))]"
               trigger={(open) => (
                 <button
                   type="button"
                   disabled={busy}
                   className={cx(
-                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition sm:px-3",
-                    reference ? "border-snow bg-snow text-white" : open ? "border-snow/40 bg-white text-snow" : "border-edge bg-night-3 text-snow/90 hover:border-edge-2",
+                    "ke-hit relative inline-flex h-9 items-center gap-1.5 rounded-full border px-2.5 text-[12.5px] font-medium transition sm:px-3",
+                    reference ? "border-volt bg-[var(--ke-wash)] text-volt" : open ? "border-volt bg-white text-snow" : "border-edge bg-white text-snow/85 hover:border-edge-2",
                   )}
                   aria-label="Edit like a video"
+                  aria-expanded={open}
                   title="Edit like a video you love"
                 >
                   <IconReference className="size-4" />
@@ -849,7 +870,7 @@ export const Composer = forwardRef<
             >
               {(close) => (
                 <div className="text-sm">
-                  <p className="font-semibold text-snow">Edit like a video you love</p>
+                  <p className="text-[15px] font-semibold text-snow">Edit like a video you love</p>
                   <p className="mt-1 text-[13px] leading-relaxed text-fog">
                     KivoEdit studies how it&apos;s edited (the cut rhythm, speed ramps, flashes, colour, captions and music feel) and edits your footage the same way. The video itself never
                     appears in yours.
@@ -860,12 +881,12 @@ export const Composer = forwardRef<
                       close();
                       refInput.current?.click();
                     }}
-                    className="btn-primary mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-full text-sm font-semibold text-white"
+                    className="btn-glow mt-3.5 flex h-11 w-full items-center justify-center gap-2 rounded-[12px] bg-volt text-[14px] font-semibold text-white"
                   >
                     <IconUpload className="size-4" /> {reference?.file ? "Choose another video" : "Upload the video"}
                   </button>
-                  <div className="mt-2 flex items-center gap-1.5 rounded-full border border-edge bg-night-3 pl-3 pr-1">
-                    <IconLink className="size-3.5 shrink-0 text-fog" />
+                  <div className="ke-field mt-2 flex h-11 items-center gap-1.5 pl-3 pr-1">
+                    <IconLink className="size-3.5 shrink-0 text-faint" />
                     <input
                       value={refLinkDraft}
                       onChange={(e) => setRefLinkDraft(e.target.value)}
@@ -875,7 +896,7 @@ export const Composer = forwardRef<
                       })}
                       placeholder="or paste a Drive, Dropbox or video link"
                       aria-label="Reference video link"
-                      className="h-9 min-w-0 flex-1 bg-transparent text-[16px] text-snow outline-none placeholder:text-faint sm:text-[13px]"
+                      className="h-full min-w-0 flex-1 bg-transparent text-[16px] text-snow outline-none placeholder:text-faint sm:text-[13px]"
                     />
                     <button
                       type="button"
@@ -883,7 +904,7 @@ export const Composer = forwardRef<
                         referenceFromLink();
                         close();
                       }}
-                      className="h-7 rounded-full bg-deep px-3 text-xs font-semibold text-white"
+                      className="h-8 rounded-[9px] bg-deep px-3 text-[12.5px] font-semibold text-white"
                     >
                       Use
                     </button>
@@ -904,12 +925,13 @@ export const Composer = forwardRef<
               )}
             </Popover>
           )}
-          <span className="mx-0.5 h-5 w-px bg-edge" />
+          <span aria-hidden className="mx-0.5 h-5 w-px bg-edge" />
           {/* Shorts are always vertical. */}
           {mode !== "shorts" && (
             <Menu
               value={aspect}
               onChange={setAspect}
+              ariaLabel="Format"
               label={(v) => (v === "auto" ? "Auto format" : v)}
               options={[
                 { value: "auto", label: "Auto", hint: "Vertical unless you say otherwise" },
@@ -923,6 +945,7 @@ export const Composer = forwardRef<
             <Menu
               value={length}
               onChange={setLength}
+              ariaLabel="Length"
               label={(v) => (v === "auto" ? "Auto length" : `${v}s`)}
               options={[{ value: "auto", label: "Auto", hint: "Based on your footage" }, ...(["15", "30", "45", "60", "90"] as const).map((v) => ({ value: v, label: `${v} seconds` }))]}
             />
@@ -932,12 +955,14 @@ export const Composer = forwardRef<
               <Menu
                 value={String(shortsCount) as "2" | "3" | "4" | "5"}
                 onChange={(v) => setShortsCount(Number(v))}
+                ariaLabel="How many Shorts"
                 label={(v) => `${v} Shorts`}
                 options={(["2", "3", "4", "5"] as const).map((v) => ({ value: v, label: `${v} Shorts`, hint: `${v} videos from your plan` }))}
               />
               <Menu
                 value={length}
                 onChange={setLength}
+                ariaLabel="Length of each Short"
                 label={(v) => (v === "auto" ? "~45s each" : `${v}s each`)}
                 options={[{ value: "auto", label: "About 45 seconds", hint: "Each moment as long as it needs" }, ...(["30", "45", "60"] as const).map((v) => ({ value: v, label: `${v} seconds each` }))]}
               />
@@ -946,18 +971,24 @@ export const Composer = forwardRef<
           <Menu
             value={language}
             onChange={setLanguage}
+            ariaLabel="Caption language"
             label={(v) => (v === "original" ? "Captions: as spoken" : `Captions: ${LANGUAGE_NAMES[v]}`)}
             options={[{ value: "original", label: "As spoken", hint: "Captions in the language of the video" }, ...CAPTION_LANGUAGES.map((l) => ({ value: l, label: LANGUAGE_NAMES[l], hint: "Translated captions" }))]}
           />
           <Popover
-            className="w-[320px]"
+            className="w-[min(340px,calc(100vw-2rem))]"
             trigger={(open) => (
-              <button type="button" className={cx("inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs transition", open ? "border-snow/40 bg-white text-snow" : "border-edge bg-night-3 text-snow/90 hover:border-edge-2")}>
+              <button
+                type="button"
+                aria-expanded={open}
+                className={cx("ke-hit relative inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-medium transition", open ? "border-volt bg-white text-snow" : "border-edge bg-white text-snow/85 hover:border-edge-2")}
+              >
                 <IconSliders className="size-3.5" /> Options
               </button>
             )}
           >
-            <div className="space-y-4 text-sm">
+            <div className="space-y-3.5 text-sm">
+              <p className="ke-label">Fine-tune the edit</p>
               {mode !== "enhance" && (
                 <Row label="Animation">
                   <Seg value={animation} onChange={setAnimation} options={[{ value: "minimal", label: "Calm" }, { value: "medium", label: "Medium" }, { value: "max", label: "Max" }]} />
@@ -969,6 +1000,7 @@ export const Composer = forwardRef<
               <Row label="Music">
                 <Seg value={music} onChange={setMusic} options={[{ value: "auto", label: "KivoEdit picks" }, { value: "original", label: "Original" }, { value: "none", label: "None" }]} />
               </Row>
+              <div className="h-px bg-edge" />
               <Row label="Captions">
                 <Toggle checked={captionsOn} onChange={setCaptionsOn} label="Captions" />
               </Row>
@@ -987,17 +1019,22 @@ export const Composer = forwardRef<
                 <Toggle checked={zooms} onChange={setZooms} label="Auto zooms" />
               </Row>
               {mode === "edit" && (
-                <Row label={`Variations · up to ${plan.maxVariations}`}>
-                  <div className="flex items-center gap-2">
-                    <button type="button" className="size-7 rounded-full border border-edge-2 disabled:opacity-40" disabled={variations <= 1} onClick={() => setVariations(variations - 1)} aria-label="Fewer variations">
-                      −
-                    </button>
-                    <span className="w-5 text-center font-medium">{variations}</span>
-                    <button type="button" className="size-7 rounded-full border border-edge-2 disabled:opacity-40" disabled={variations >= plan.maxVariations} onClick={() => setVariations(variations + 1)} aria-label="More variations">
-                      +
-                    </button>
-                  </div>
-                </Row>
+                <>
+                  <div className="h-px bg-edge" />
+                  <Row label={`Variations · up to ${plan.maxVariations}`}>
+                    <div className="flex items-center gap-1 rounded-full border border-edge bg-surface p-0.5">
+                      <button type="button" className="ke-icon-btn ke-hit relative size-8 rounded-full" disabled={variations <= 1} onClick={() => setVariations(variations - 1)} aria-label="Fewer variations">
+                        −
+                      </button>
+                      <span className="w-6 text-center font-semibold tabular-nums" aria-live="polite">
+                        {variations}
+                      </span>
+                      <button type="button" className="ke-icon-btn ke-hit relative size-8 rounded-full" disabled={variations >= plan.maxVariations} onClick={() => setVariations(variations + 1)} aria-label="More variations">
+                        +
+                      </button>
+                    </div>
+                  </Row>
+                </>
               )}
             </div>
           </Popover>
@@ -1005,22 +1042,26 @@ export const Composer = forwardRef<
             type="button"
             onClick={submit}
             disabled={!canSubmit}
-            className="btn-primary ml-auto flex h-9 items-center gap-2 rounded-full pl-4 pr-3 text-sm font-semibold text-white transition disabled:bg-night-4 disabled:text-fog disabled:shadow-none"
+            data-primary="true"
+            className={cx(
+              "ml-auto flex h-10 items-center gap-2 rounded-full pl-4 pr-3 text-[14px] font-semibold transition active:scale-[0.98]",
+              canSubmit || busy ? "btn-glow bg-volt text-white" : "bg-night-4 text-faint",
+            )}
           >
             {busy ? <Spinner className="size-3.5" /> : null}
-            {createLabel}
+            <span className="tabular-nums">{createLabel}</span>
             {!busy && <IconArrowUp className="size-4" />}
           </button>
         </div>
 
         {links.length > 0 && (
-          <label className="mx-2 mb-1 mt-2 flex items-start gap-2 rounded-xl bg-night-3 px-3 py-2 text-xs text-snow/75">
-            <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-0.5 accent-[#0c0c0c]" />I own these videos or have permission to use them.
+          <label className="mx-1 mb-1 mt-2.5 flex items-start gap-2.5 rounded-[14px] bg-surface px-3 py-2.5 text-[13px] text-fog">
+            <input type="checkbox" checked={rights} onChange={(e) => setRights(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[var(--color-volt)]" />I own these videos or have permission to use them.
           </label>
         )}
       </div>
 
-      <div className="mt-2 min-h-5 px-2 text-xs">
+      <div className="mt-2.5 min-h-5 px-2 text-[13px]">
         <p className="sr-only" aria-live="polite">
           {phase === "creating" ? "Setting up your video" : phase === "uploading" ? "Uploading" : phase === "preparing" ? "Preparing your clips" : phase === "starting" ? "Starting the edit" : ""}
         </p>
@@ -1034,37 +1075,47 @@ export const Composer = forwardRef<
             bps={bps}
           />
         ) : error ? (
-          <p className="text-danger">
-            {error.message}{" "}
-            {error.upgrade && (
-              <button type="button" onClick={() => openPaywall({ reason: "upgrade" })} className="font-semibold text-snow underline">
-                See plans
-              </button>
-            )}
+          <p role="alert" className="flex items-start gap-2 text-[#b91c1c]">
+            <span aria-hidden className="mt-[5px] size-1.5 shrink-0 rounded-full bg-danger" />
+            <span>
+              {error.message}{" "}
+              {error.upgrade && (
+                <button type="button" onClick={() => openPaywall({ reason: "upgrade" })} className="font-semibold text-volt underline underline-offset-2">
+                  See plans
+                </button>
+              )}
+            </span>
           </p>
         ) : voiceOff ? (
-          <p className="text-danger">
+          <p className="text-[#b91c1c]">
             A voiceover alone is made in Archive, the style with no one on screen.{" "}
-            <button type="button" onClick={() => pickFormat(formatById("archive"))} className="font-semibold text-snow underline">
+            <button type="button" onClick={() => pickFormat(formatById("archive"))} className="font-semibold text-volt underline underline-offset-2">
               Use Archive
             </button>
           </p>
         ) : tooMuch ? (
-          <p className="text-danger">
+          <p className="text-[#b91c1c]">
             {fmtDur(total)} of footage — the {plan.name} plan allows {plan.maxFootageMinutes} min per video.
           </p>
         ) : tooMany ? (
-          <p className="text-danger">The {plan.name} plan allows {plan.maxClips} clips or links per video.</p>
+          <p className="text-[#b91c1c]">The {plan.name} plan allows {plan.maxClips} clips or links per video.</p>
+        ) : outOfVideos && plan.noPlan ? (
+          <p className="text-fog">
+            Start the ${TRIAL.price} trial to make this video: {TRIAL.days} days of {PLANS[TRIAL.plan].name}, cancel anytime.{" "}
+            <button type="button" onClick={() => openPaywall({ reason: "quota" })} className="font-semibold text-volt underline underline-offset-2">
+              Start for ${TRIAL.price}
+            </button>
+          </p>
         ) : outOfVideos ? (
           <p className="text-fog">
             {mode === "shorts" ? `${shortsCount} Shorts use ${shortsCount} videos and you have ${plan.remaining} left.` : "You're out of videos on this plan."}{" "}
-            <Link href="/app/billing" className="text-snow underline">
+            <Link href="/app/billing" className="font-semibold text-volt underline underline-offset-2">
               Upgrade
             </Link>
           </p>
         ) : hasMedia ? (
           <p className="text-fog">
-            {voice ? <IconWave className="mr-1 inline size-3.5" /> : <IconFilm className="mr-1 inline size-3.5" />}
+            {voice ? <IconWave className="mr-1 inline size-3.5 text-volt" /> : <IconFilm className="mr-1 inline size-3.5 text-volt" />}
             {voice ? `Voiceover · ${fmtDur(total)} · Archive makes the film` : clips.length > 0 && `${clips.length} clip${clips.length > 1 ? "s" : ""} · ${fmtDur(total)}`}
             {clips.length > 0 && links.length > 0 && " · "}
             {links.length > 0 && `${links.length} link${links.length > 1 ? "s" : ""}`}
@@ -1080,7 +1131,7 @@ export const Composer = forwardRef<
                 {estimate.ahead > 0 && ` (${estimate.ahead} ${estimate.ahead === 1 ? "edit" : "edits"} ahead of yours)`}
               </span>
             )}
-            <span className="hidden sm:inline">{" · ⌘/Ctrl + Enter to create"}</span>
+            <span className="hidden text-faint sm:inline">{" · ⌘/Ctrl + Enter to create"}</span>
           </p>
         ) : null}
       </div>
@@ -1093,16 +1144,16 @@ function UploadMark({ f, size, name }: { f: FileUp | undefined; size: number; na
   if (!f) return null;
   if (f.state === "done")
     return (
-      <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-volt text-white shadow-sm" title={`${name} uploaded`}>
-        <IconCheck className="size-2.5" strokeWidth={3} />
+      <span className="ke-pop absolute left-1 top-1 flex size-5 items-center justify-center rounded-full bg-volt text-white shadow-[0_2px_6px_rgb(52_97_209/0.5)] ring-2 ring-white" title={`${name} uploaded`}>
+        <IconCheck className="size-3" strokeWidth={3} />
         <span className="sr-only">{name} uploaded</span>
       </span>
     );
   if (f.state === "failed")
     return (
       <>
-        <span aria-hidden className="absolute inset-0 bg-danger/20" />
-        <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-danger text-[10px] font-bold text-white" title={`${name} didn't upload`}>
+        <span aria-hidden className="absolute inset-0 bg-danger/25" />
+        <span className="absolute left-1 top-1 flex size-5 items-center justify-center rounded-full bg-danger text-[11px] font-bold text-white ring-2 ring-white" title={`${name} didn't upload`}>
           !<span className="sr-only">{name} didn&apos;t upload</span>
         </span>
       </>
@@ -1111,15 +1162,15 @@ function UploadMark({ f, size, name }: { f: FileUp | undefined; size: number; na
   return (
     <>
       {/* The part still to send, veiled: scaled, not resized, so it costs nothing to animate. */}
-      <span aria-hidden className="absolute inset-0 origin-top bg-white/75 transition-transform duration-300" style={{ transform: `scaleY(${1 - pct / 100})` }} />
-      <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-mono text-[10px] font-semibold text-ink">
+      <span aria-hidden className="absolute inset-0 origin-top bg-white/80 transition-transform duration-300" style={{ transform: `scaleY(${1 - pct / 100})` }} />
+      <span className="absolute inset-x-1 top-1/2 -translate-y-1/2 rounded-full bg-white/90 py-0.5 text-center font-mono text-[10px] font-semibold text-ink shadow-sm">
         {f.state === "waiting" ? "Next" : f.state === "retrying" ? "Retry" : `${pct}%`}
       </span>
     </>
   );
 }
 
-/** Under the composer while it sends: files up so far, bytes, speed and time left, then what happens next. */
+/** Under the composer while it sends: a bar, files up so far, bytes, speed and time left, then what happens next. */
 function UploadLine({
   phase,
   files,
@@ -1135,9 +1186,14 @@ function UploadLine({
   total: number;
   bps: number | null;
 }) {
-  if (phase === "creating") return <p className="text-fog">Setting up your video…</p>;
-  if (phase === "preparing") return <p className="text-fog">All sent. Preparing your clips…</p>;
-  if (phase === "starting") return <p className="text-fog">Starting the edit…</p>;
+  const step = (text: string) => (
+    <p className="flex items-center gap-2 text-fog">
+      <Spinner className="size-3 text-volt" /> {text}
+    </p>
+  );
+  if (phase === "creating") return step("Setting up your video…");
+  if (phase === "preparing") return step("All sent. Preparing your clips…");
+  if (phase === "starting") return step("Starting the edit…");
   const done = files.filter((f) => up[f.key]?.state === "done").length;
   const retrying = files.some((f) => up[f.key]?.state === "retrying");
   const left = timeLeft(total - sent, bps);
@@ -1148,26 +1204,29 @@ function UploadLine({
     left,
   ].filter(Boolean);
   return (
-    <p className="text-fog">
-      <span className="tabular-nums">{parts.join(" · ")}</span>
-      {retrying ? " · the connection dropped, trying again" : bps === 0 ? " · the connection has stalled" : ""}
-      <span className="text-faint"> · keep this tab open</span>
-    </p>
+    <div>
+      <Progress value={sent / (total || 1)} live label="Upload" className="mb-2 h-1" />
+      <p className="text-fog">
+        <span className="tabular-nums">{parts.join(" · ")}</span>
+        {retrying ? " · the connection dropped, trying again" : bps === 0 ? " · the connection has stalled" : ""}
+        <span className="text-faint"> · keep this tab open</span>
+      </p>
+    </div>
   );
 }
 
 function Chip({ label, value, onClear, buddy = null }: { label: string; value: string; onClear?: () => void; buddy?: ReturnType<typeof buddyOfFormat> }) {
   return (
-    <span className={cx("inline-flex h-7 items-center gap-1.5 rounded-full bg-night-3 pr-1 text-[12.5px] ring-1 ring-edge", buddy ? "pl-1" : "pl-2.5")}>
-      {buddy && <Kivo character={buddy} size={22} nap={false} tap={false} still className="-my-1" />}
+    <span className={cx("inline-flex h-8 items-center gap-1.5 rounded-full bg-surface pr-1 text-[12.5px] ring-1 ring-edge", buddy ? "pl-1" : "pl-3")}>
+      {buddy && <Kivo character={buddy} size={24} nap={false} tap={false} still className="-my-1" />}
       <span className="text-faint">{label}</span>
       <span className="font-semibold text-snow">{value}</span>
       {onClear ? (
-        <button type="button" onClick={onClear} aria-label={`Clear ${label.toLowerCase()}`} className="flex size-5 items-center justify-center rounded-full text-fog hover:bg-white hover:text-snow">
+        <button type="button" onClick={onClear} aria-label={`Clear ${label.toLowerCase()}`} className="ke-hit relative flex size-6 items-center justify-center rounded-full text-faint transition hover:bg-white hover:text-snow">
           <IconX className="size-3" />
         </button>
       ) : (
-        <span className="w-1" />
+        <span className="w-1.5" />
       )}
     </span>
   );
@@ -1176,7 +1235,7 @@ function Chip({ label, value, onClear, buddy = null }: { label: string; value: s
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-3">
-      <span className="text-snow/80">{label}</span>
+      <span className="text-[13.5px] text-snow/85">{label}</span>
       {children}
     </div>
   );

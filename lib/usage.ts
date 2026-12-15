@@ -4,7 +4,7 @@ import { subscriptions, usage, user } from "@/db/schema";
 import { effectivePlan, isFounder } from "./access";
 import { trialPlanId } from "./billing-config";
 import { newId } from "./id";
-import { chatLimit, directedLimit, onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
+import { chatLimit, directedLimit, onTrialPeriod, planOf, TRIAL, type Plan } from "./plans";
 
 export const currentPeriod = (d = new Date()) => d.toISOString().slice(0, 7);
 
@@ -25,7 +25,7 @@ function quotaWindowStart(periodStart: Date | null | undefined, now = new Date()
   return monthStart;
 }
 
-/** When the window starts again: the next billing period, else the 1st of next month (UTC). Null on Free. */
+/** When the window starts again: the next billing period, else the 1st of next month (UTC). Null with no plan. */
 function windowEnds(plan: Plan, since: Date | null, renewsAt: Date | null, now = new Date()): Date | null {
   if (plan.period === "lifetime") return null;
   const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
@@ -46,7 +46,7 @@ export const DIRECTED = "director";
 export const CHAT_CHANGE = "chat-change";
 
 /**
- * Videos used in the plan's window: lifetime for Free, the current billing period for paid plans. A founder (while
+ * Videos used in the plan's window: the current billing period (no plan has none to use: lib/plans.ts). A founder (while
  * checkout is off) gets Pro's monthly allowance. The $1 trial is held to TRIAL.videos until its first paid month,
  * which starts a new window with the plan's full allowance. `directed`: the videos the AI director made in the same
  * window, against the plan's directedEdits (the trial's held to its videos too); `chat`: the AI chat changes made in it,
@@ -55,7 +55,10 @@ export const CHAT_CHANGE = "chat-change";
 export async function quota(userId: string, exec: Exec = db) {
   const [row] = await exec.select({ plan: user.plan, email: user.email, periodStart: user.planPeriodStart, renewsAt: user.planRenewsAt }).from(user).where(eq(user.id, userId));
   const founder = isFounder(row?.email);
-  const plan = founder ? PLANS.pro : planOf(row?.plan);
+  const own = planOf(row?.plan);
+  // Pro for a founder, the trial's plan for an invited tester while checkout is off (lib/access.ts), else their own.
+  const plan = effectivePlan(own, row?.email);
+  const beta = !founder && plan.id !== own.id;
   const since = plan.period === "lifetime" ? null : quotaWindowStart(row?.periodStart);
   const [sum] = await exec
     .select({
@@ -74,6 +77,8 @@ export async function quota(userId: string, exec: Exec = db) {
   return {
     plan,
     founder,
+    /** Invited to the private test with no plan while checkout is off: the trial plan's limits (lib/access.ts). */
+    beta,
     trial,
     used,
     limit,

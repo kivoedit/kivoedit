@@ -2,15 +2,18 @@ import Link from "next/link";
 import { legal, type LegalShell } from "@/components/marketing/Legal";
 import { PLANS, TRIAL } from "@/lib/plans";
 
+/** A yearly plan bought in the last 14 days is refunded in full while it has made at most this many videos. */
+const YEARLY_REFUND_VIDEOS = 2;
+
 /** The Refund Policy, drawn by the shell it's given (LegalPage in components/marketing/Legal.tsx). */
 export function RefundsDoc({ Shell }: { Shell: LegalShell }) {
   const l = legal();
   const trialPlan = PLANS[TRIAL.plan];
   return (
-    <Shell title="Refund Policy" updated="13 December 2026" intro={<>We want you to pay only for KivoEdit when it&apos;s worth it to you. Here&apos;s exactly how cancelling and refunds work.</>}>
+    <Shell title="Refund Policy" updated="15 December 2026" intro={<>We want you to pay only for KivoEdit when it&apos;s worth it to you. Here&apos;s exactly how cancelling and refunds work.</>}>
       <h2>Cancel anytime</h2>
       <p>
-        Cancel in <strong>Plan &amp; billing</strong> with one click. You keep your plan until the end of the period you&apos;ve paid for, then you move to the Free plan — no further charges.
+        Cancel in <strong>Plan &amp; billing</strong> with one click. You keep your plan until the end of the period you&apos;ve paid for, with no further charges. Your videos stay in your account to watch and download.
       </p>
 
       <h2>The ${TRIAL.price} trial</h2>
@@ -30,7 +33,7 @@ export function RefundsDoc({ Shell }: { Shell: LegalShell }) {
           <strong>Unwanted renewal:</strong> if a renewal went through by mistake and you haven&apos;t used KivoEdit since, ask within 7 days for a full refund.
         </li>
         <li>
-          <strong>Yearly plans:</strong> within 14 days of buying a yearly plan, you can ask for a full refund if you&apos;ve made no more than {PLANS.free.videos} videos on it.
+          <strong>Yearly plans:</strong> within 14 days of buying a yearly plan, you can ask for a full refund if you&apos;ve made no more than {YEARLY_REFUND_VIDEOS} videos on it.
         </li>
         <li>Otherwise we don&apos;t refund partial periods — your plan simply runs until the end of the period.</li>
       </ul>

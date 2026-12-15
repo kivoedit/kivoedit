@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { api } from "@/lib/client-api";
 import { etaLabel, shortSeconds, stepText, type JobStatus, type Phase } from "@/lib/job-status";
 import { Kivo } from "../brand/Kivo";
@@ -177,57 +177,53 @@ function took(p: Phase, now: number): string | null {
   return shortSeconds(Math.max(0, ms / 1000));
 }
 
-function Bar({ value, className }: { value: number; className?: string }) {
-  const pct = Math.round(Math.min(1, Math.max(0, value)) * 100);
+/** The progress as a mini timeline: a knit-blue fill with a playhead riding its end (app.css .ke-meter). */
+function Meter({ value, live, className }: { value: number; live: boolean; className?: string }) {
+  const v = Math.min(1, Math.max(0, value));
   return (
-    <div className={cx("h-1.5 overflow-hidden rounded-full bg-night-4", className)} role="progressbar" aria-label="Progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full origin-left rounded-full bg-snow transition-transform duration-700 ease-out" style={{ transform: `scaleX(${Math.max(0.02, pct / 100)})` }} />
+    <div className={cx("ke-meter", className)} style={{ "--v": Math.max(0.02, v) } as CSSProperties}>
+      <div className="ke-progress h-2" data-live={live ? "" : undefined} role="progressbar" aria-label="Progress" aria-valuenow={Math.round(v * 100)} aria-valuemin={0} aria-valuemax={100}>
+        <i />
+      </div>
+      <span aria-hidden className="ke-meter-head" />
     </div>
   );
 }
 
 function PhaseIcon({ p, small }: { p: Phase; small?: boolean }) {
   const box = small ? "size-5" : "size-6";
-  if (p.state === "done")
-    return (
-      <span className={cx("flex shrink-0 items-center justify-center rounded-full bg-snow text-white", box)}>
-        <IconCheck className={small ? "size-3" : "size-3.5"} />
-      </span>
-    );
-  if (p.state === "running")
-    return (
-      <span className={cx("flex shrink-0 items-center justify-center rounded-full border border-snow", box)}>
-        <Spinner className={cx("text-snow", small ? "size-2.5" : "size-3")} />
-      </span>
-    );
-  if (p.state === "stopped")
-    return (
-      <span className={cx("flex shrink-0 items-center justify-center rounded-full bg-[#e5484d] text-[11px] font-bold text-white", box)} aria-label="Stopped">
-        !
-      </span>
-    );
-  return <span className={cx("shrink-0 rounded-full border border-edge-2", box)} />;
+  return (
+    <span className={cx("ke-step-dot", box)} data-state={p.state} aria-label={p.state === "stopped" ? "Stopped" : undefined}>
+      {p.state === "done" ? (
+        <IconCheck className={small ? "size-3" : "size-3.5"} strokeWidth={2.6} />
+      ) : p.state === "running" ? (
+        <i className={cx("rounded-full bg-volt", small ? "size-1.5" : "size-2")} />
+      ) : p.state === "stopped" ? (
+        <span className="text-[11px] font-bold">!</span>
+      ) : null}
+    </span>
+  );
 }
 
 function Phases({ l, small }: { l: LiveStatus; small?: boolean }) {
   const now = serverNow(l);
   return (
-    <ol className={small ? "space-y-1.5" : "space-y-3"}>
+    <ol className={cx("ke-steps", small ? "space-y-2" : "space-y-3.5")} style={{ "--rail-x": small ? "9px" : "11px", "--rail-top": small ? "24px" : "30px", "--rail-bottom": small ? "-6px" : "-12px" } as CSSProperties}>
       {l.s.phases.map((p) => {
         const t = took(p, now);
         return (
-          <li key={p.id} className="flex items-start gap-3">
+          <li key={p.id} data-state={p.state} className="flex items-start gap-3">
             <PhaseIcon p={p} small={small} />
             <div className="min-w-0 flex-1">
               <p
                 className={cx(
                   small ? "text-[12.5px] leading-5" : "text-[14.5px] leading-6",
-                  p.state === "running" ? "font-medium text-snow" : p.state === "pending" ? "text-faint/70" : "text-fog",
+                  p.state === "running" ? "font-semibold text-snow" : p.state === "pending" ? "text-faint" : p.state === "stopped" ? "text-[#b91c1c]" : "text-fog",
                 )}
               >
                 {p.label}
               </p>
-              {p.detail && <p className={cx("truncate text-faint", small ? "text-[11.5px]" : "text-[12.5px]")}>{p.detail}</p>}
+              {p.detail && <p className={cx("truncate", p.state === "running" ? "text-volt" : "text-faint", small ? "text-[11.5px]" : "text-[12.5px]")}>{p.detail}</p>}
             </div>
             {t && <span className={cx("shrink-0 font-mono tabular-nums text-faint", small ? "text-[11px] leading-5" : "text-[12px] leading-6")}>{t}</span>}
           </li>
@@ -249,9 +245,12 @@ function NotifyMe() {
   return (
     <button
       type="button"
-      className="font-label rounded-full border border-edge-2 px-3 py-1.5 text-[12.5px] font-semibold text-snow transition hover:bg-night-3"
+      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-edge-2 bg-white px-3.5 text-[12.5px] font-semibold text-snow transition hover:bg-surface"
       onClick={() => void Notification.requestPermission().then(setPerm, () => undefined)}
     >
+      <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
+        <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16ZM10 20.5a2 2 0 0 0 4 0" />
+      </svg>
       Notify me when it&apos;s ready
     </button>
   );
@@ -260,9 +259,12 @@ function NotifyMe() {
 /** Before the first status arrives. */
 function Waiting({ small }: { small?: boolean }) {
   return (
-    <p className={cx("flex items-center gap-2 text-fog", small ? "text-[12.5px]" : "justify-center text-[14.5px]")}>
-      <Spinner className="size-3.5 text-snow" /> Getting the editor ready…
-    </p>
+    <div className={cx("flex items-center gap-3 text-fog", small ? "text-[12.5px]" : "flex-col text-center text-[14.5px]")}>
+      <Kivo mood="think" size={small ? 34 : 88} nap={false} tap={false} />
+      <p className="flex items-center gap-2">
+        <Spinner className="size-3.5 text-volt" /> Getting the editor ready…
+      </p>
+    </div>
   );
 }
 
@@ -286,10 +288,12 @@ export function EditStatus({ status: l, variant, onStop }: { status: LiveStatus 
   const p = running(l);
   // Announced to screen readers when the phase changes, not every second.
   const said = l ? (l.s.status === "queued" ? "Waiting for a free editor" : (p?.label ?? headline(l.s))) : "";
+  const dancing = l?.s.status === "running";
+  const pct = l ? Math.round(l.s.progress * 100) : 0;
 
   if (variant === "card") {
     return (
-      <div className="mr-8 rounded-[18px] border border-edge bg-surface p-3.5">
+      <div className="ke-rise mr-6 rounded-[20px] border border-edge bg-white p-3.5 shadow-[0_1px_2px_rgb(21_26_58/0.04),0_12px_28px_-22px_rgb(21_26_58/0.35)]">
         <p className="sr-only" aria-live="polite">
           {said}
         </p>
@@ -298,21 +302,24 @@ export function EditStatus({ status: l, variant, onStop }: { status: LiveStatus 
         ) : (
           <>
             <div className="flex items-center gap-3">
-              <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} size={38} nap={false} tap={false} />
+              <span className="ke-floor shrink-0">
+                <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} dance={dancing} size={42} nap={false} tap={false} />
+              </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13.5px] font-medium text-snow">{headline(l.s)}</p>
-                <p className="truncate text-[12px] text-fog">{subline(l) || nowText(l) || " "}</p>
+                <p className="truncate text-[13.5px] font-semibold text-snow">{headline(l.s)}</p>
+                <p className="truncate text-[12px] text-fog">{subline(l) || nowText(l) || " "}</p>
               </div>
-              <span className="font-mono text-[12px] tabular-nums text-fog">{Math.round(l.s.progress * 100)}%</span>
+              <span className="font-mono text-[12.5px] font-semibold tabular-nums text-volt">{pct}%</span>
             </div>
-            <Bar value={l.s.progress} className="mt-3" />
+            <Meter value={l.s.progress} live={!over} className="mt-3" />
             {l.s.phases.length > 0 && (
-              <div className="mt-3">
+              <div className="mt-3.5">
                 <Phases l={l} small />
               </div>
             )}
             {stop && !over && (
-              <div className="mt-3 flex justify-end">
+              <div className="mt-3 flex items-center justify-between gap-2 border-t border-edge pt-3">
+                <p className="text-[11.5px] text-faint">You can leave; Kivo keeps going.</p>
                 <StopButton stopping={stopping} onClick={stop} />
               </div>
             )}
@@ -323,34 +330,38 @@ export function EditStatus({ status: l, variant, onStop }: { status: LiveStatus 
   }
 
   return (
-    <div className="w-full max-w-sm text-snow">
+    <div className="w-full max-w-[400px] text-snow">
       <p className="sr-only" aria-live="polite">
         {said}
       </p>
       {!l ? (
         <Waiting />
       ) : (
-        <>
+        <div className="ke-card ke-rise px-5 pb-5 pt-6 sm:px-7 sm:pb-6 sm:pt-7">
           <div className="flex flex-col items-center text-center">
-            <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} size={96} nap={false} />
-            <p className="mt-3 text-[24px] font-bold tracking-[-0.02em]">{headline(l.s)}</p>
-            <p className="mt-1 min-h-5 text-[14.5px] text-fog">{subline(l)}</p>
+            <span className="ke-floor">
+              <Kivo character={l.s.mascot.character} mood={l.s.mascot.mood} dance={dancing} size={104} nap={false} />
+            </span>
+            <p className="ke-title mt-4 text-[24px] sm:text-[26px]">{headline(l.s)}</p>
+            <p className="mt-1.5 min-h-5 text-[14.5px] text-fog">{subline(l)}</p>
           </div>
           <div className="mt-6 flex items-center gap-3">
-            <Bar value={l.s.progress} className="flex-1" />
-            <span className="w-9 text-right font-mono text-[12px] tabular-nums text-faint">{Math.round(l.s.progress * 100)}%</span>
+            <Meter value={l.s.progress} live={!over} className="flex-1" />
+            <span className="w-11 text-right font-mono text-[13px] font-semibold tabular-nums text-volt">{pct}%</span>
           </div>
-          <div className="mt-6">
-            <Phases l={l} />
-          </div>
+          {l.s.phases.length > 0 && (
+            <div className="mt-6 border-t border-edge pt-5">
+              <Phases l={l} />
+            </div>
+          )}
           {!over && (
-            <div className="mt-7 flex flex-col items-center gap-2 text-center">
+            <div className="mt-6 flex flex-col items-center gap-2.5 border-t border-edge pt-5 text-center">
               {(l.s.eta?.high ?? 0) > 60 && <NotifyMe />}
               <p className="text-[13px] text-faint">You can leave this page. Kivo keeps editing.</p>
               {stop && <StopButton stopping={stopping} onClick={stop} />}
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );
@@ -363,10 +374,10 @@ function StopButton({ stopping, onClick }: { stopping: boolean; onClick: () => v
       type="button"
       onClick={onClick}
       disabled={stopping}
-      className="font-label inline-flex h-8 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[12.5px] font-semibold text-fog transition hover:border-edge-2 hover:text-snow disabled:opacity-60"
+      className="ke-hit relative inline-flex h-9 items-center gap-2 rounded-full border border-edge-2 bg-white px-3.5 text-[12.5px] font-semibold text-snow transition hover:border-snow/40 hover:bg-surface active:scale-[0.97] disabled:opacity-60"
     >
-      {stopping ? <Spinner className="size-3" /> : <span aria-hidden className="size-2.5 rounded-[3px] bg-current" />}
-      {stopping ? "Stopping…" : "Stop"}
+      {stopping ? <Spinner className="size-3" /> : <span aria-hidden className="size-2.5 rounded-[3px] bg-snow" />}
+      {stopping ? "Stopping…" : "Stop editing"}
     </button>
   );
 }
@@ -377,16 +388,17 @@ export function EditFailed({ message, onRetry, busy, canRetry }: { message: stri
   // Stopped on purpose (lib/job-stop.ts): nothing went wrong, so no "oops".
   const stopped = /^You stopped/.test(text);
   return (
-    <div className="flex max-w-md flex-col items-center text-center text-snow">
+    <div className="ke-card ke-rise flex w-full max-w-[420px] flex-col items-center px-6 py-7 text-center text-snow">
       <Kivo mood={stopped ? "idle" : "oops"} size={96} nap={false} />
-      <p className="mt-3 text-[24px] font-bold tracking-[-0.02em]">{stopped ? "Edit stopped" : <>The edit didn&apos;t work</>}</p>
-      <p className="mt-2 whitespace-pre-line text-[15px] text-fog">
+      <p className="ke-title mt-4 text-[24px] sm:text-[26px]">{stopped ? "Edit stopped" : <>The edit didn&apos;t work</>}</p>
+      <p className="mt-2 whitespace-pre-line text-[15px] leading-relaxed text-fog">
         {text}
         {/charged/i.test(text) ? "" : " You weren't charged."}
       </p>
-      <Button className="mt-6 rounded-full" onClick={onRetry} disabled={busy || !canRetry}>
+      <Button className="mt-6 rounded-full px-6" onClick={onRetry} disabled={busy || !canRetry} data-primary="true">
         {busy && <Spinner />} {stopped ? "Start it again" : "Try again"}
       </Button>
+      {!stopped && <p className="mt-3 text-[12.5px] text-faint">It starts again with the same settings.</p>}
     </div>
   );
 }

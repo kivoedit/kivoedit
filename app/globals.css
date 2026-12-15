@@ -1,4 +1,7 @@
 @import "tailwindcss";
+/* Site pages and the app each keep their own CSS (plain CSS with the theme tokens below). */
+@import "./styles/pages.css";
+@import "./styles/app.css";
 
 /* ---------- Fonts: open-license Google Fonts, self-hosted in public/fonts (the renderer uses the same files) ---------- */
 @font-face { font-family: "Poppins"; src: url("/fonts/Poppins-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
@@ -87,7 +90,8 @@
   --color-destructive: #ef4444;
 
   --font-sans: var(--ff-sans), "Inter", "Segoe UI", system-ui, sans-serif;
-  /* Inter everywhere; the new site's shell (.site-root) switches headings to Gabarito, which only it loads. */
+  /* Inter everywhere, titles included (font-display: Inter at its display optical size). */
+  /* Titles: Inter too, at its display optical size (app/layout.tsx loads the opsz axis), so titles and body match. */
   --font-display: var(--ff-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-label: var(--ff-sans), "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-eyebrow: var(--ff-eyebrow), var(--ff-sans), ui-sans-serif, sans-serif;
@@ -133,6 +137,8 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     font-feature-settings: "cv11", "ss01";
+    /* Inter's optical sizes: big titles get the tighter display cut, small text stays open. */
+    font-optical-sizing: auto;
   }
   ::selection { background: #d6e0fa; color: #151a3a; }
   :focus-visible { outline: 2px solid var(--color-snow); outline-offset: 2px; }
@@ -385,7 +391,8 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .kivo[data-mood="think"] > img { rotate: -5deg; }
   .kivo[data-mood="listen"] > img { rotate: 4deg; }
 
-  html:not([data-tier="lite"]) .kivo:not([data-still]) > img { animation: kivo-breathe 3.6s ease-in-out infinite; }
+  /* Idle and alive: two slow breaths, then a curious tilt and a little bounce, so he never looks like a still photo. */
+  html:not([data-tier="lite"]) .kivo:not([data-still]) > img { animation: kivo-alive 7.2s ease-in-out infinite; }
   html:not([data-tier="lite"]) .kivo:is([data-mood="sleep"]) > img { animation: kivo-breathe 5.2s ease-in-out infinite; }
   .kivo[data-mood="cheer"] > img { animation: kivo-bounce 0.7s cubic-bezier(0.3, 0.6, 0.4, 1) infinite !important; }
   .kivo:is([data-mood="wave"], [data-mood="snip"], [data-mood="paint"]) > img { animation: kivo-wiggle 1.1s ease-in-out infinite !important; }
@@ -394,13 +401,84 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   /* A tap: a hop with a squash on landing. */
   .kivo.hop > img { animation: kivo-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1) !important; }
 
-  .kivo.off, .kivo.off * { animation-play-state: paused !important; }
+  /*
+   * Dancing (Kivo.tsx `dance`: an edit is in progress). A one-bar groove at 120 bpm, one beat every 0.5 s: hop left,
+   * land, sway, hop right, land, sway, each landing squashing like a plush would. Every third bar he twirls. A floor
+   * shadow shrinks while he's in the air, and two notes in Kivo blue drift up off the beat. It replaces the mood's own
+   * motion (the mood still shows in its bubble) and, like every mascot, holds still for lite, reduced motion and off
+   * screen.
+   */
+  .kivo[data-dance] { isolation: isolate; }
+  .kivo[data-dance]::after { content: ""; position: absolute; z-index: -1; left: 16%; right: 16%; bottom: -2%; height: 9%; border-radius: 50%; background: radial-gradient(closest-side, rgb(21 26 58 / 0.24), rgb(21 26 58 / 0)); }
+  html:not([data-tier="lite"]) .kivo[data-dance] { animation: kivo-twirl 6s cubic-bezier(0.5, 0, 0.3, 1) infinite; }
+  html:not([data-tier="lite"]) .kivo[data-dance] > img { animation: kivo-dance 2s cubic-bezier(0.45, 0, 0.4, 1) infinite !important; }
+  html:not([data-tier="lite"]) .kivo[data-dance]::after { animation: kivo-dance-shadow 2s cubic-bezier(0.45, 0, 0.4, 1) infinite; }
+  .kivo-note { position: absolute; top: 34%; left: -14%; color: var(--color-volt); font-size: max(11px, 22cqw); font-weight: 700; line-height: 1; opacity: 0; pointer-events: none; }
+  .kivo-note + .kivo-note { left: auto; right: -14%; top: 52%; }
+  html:not([data-tier="lite"]) .kivo-note { animation: kivo-note 2s ease-out infinite; }
+  html:not([data-tier="lite"]) .kivo-note + .kivo-note { animation-delay: 1s; }
+  @container (max-width: 34px) { .kivo-note { display: none; } }
+
+  .kivo.off, .kivo.off *, .kivo.off::after { animation-play-state: paused !important; }
   html[data-tier="lite"] .kivo > img { animation: none !important; transition: none; }
   @media (prefers-reduced-motion: reduce) {
     .kivo > img, .kivo .kivo-mood { animation: none !important; transition: none !important; }
+    html .kivo[data-dance], html .kivo[data-dance] > img, html .kivo[data-dance]::after { animation: none !important; }
+    .kivo-note { display: none; }
   }
 }
 @keyframes kivo-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.014, 0.986); } }
+@keyframes kivo-alive {
+  0%, 50%, 100% { transform: none; }
+  25% { transform: scale(1.016, 0.984); }
+  62% { transform: rotate(-5deg); }
+  70% { transform: rotate(3deg); }
+  78% { transform: rotate(0deg) scale(1.04, 0.95); }
+  84% { transform: translateY(-6%) scale(0.98, 1.03); }
+  90% { transform: scale(1.03, 0.97); }
+}
+@keyframes kivo-dance {
+  0%, 100% { transform: translate(0, 0) rotate(0deg) scale(1.06, 0.93); }
+  12% { transform: translate(-2%, -14%) rotate(-7deg) scale(0.96, 1.05); }
+  25% { transform: translate(-3%, 0) rotate(-4deg) scale(1.05, 0.94); }
+  37% { transform: translate(-6%, -3%) rotate(-11deg) scale(1, 1); }
+  50% { transform: translate(0, 0) rotate(0deg) scale(1.06, 0.93); }
+  62% { transform: translate(2%, -14%) rotate(7deg) scale(0.96, 1.05); }
+  75% { transform: translate(3%, 0) rotate(4deg) scale(1.05, 0.94); }
+  87% { transform: translate(6%, -3%) rotate(11deg) scale(1, 1); }
+}
+@keyframes kivo-dance-shadow {
+  0%, 25%, 50%, 75%, 100% { transform: scaleX(1); opacity: 1; }
+  12%, 62% { transform: scaleX(0.66); opacity: 0.5; }
+  37% { transform: translateX(-6%) scaleX(0.92); }
+  87% { transform: translateX(6%) scaleX(0.92); }
+}
+@keyframes logo-kivo {
+  0%, 86%, 100% { transform: none; }
+  89% { transform: rotate(-9deg) translateY(4%); }
+  92% { transform: rotate(7deg) translateY(-6%); }
+  95% { transform: rotate(-3deg) scale(1.04, 0.96); }
+}
+@keyframes kivo-twirl { 0%, 82% { transform: perspective(600px) rotateY(0deg); } 94%, 100% { transform: perspective(600px) rotateY(360deg); } }
+@keyframes cut-fade { 0%, 12% { opacity: 1; } 22%, 86% { opacity: 0.32; } 96%, 100% { opacity: 1; } }
+@keyframes cut-strike { 0%, 10% { transform: scaleX(0); } 20%, 86% { transform: scaleX(1); } 96%, 100% { transform: scaleX(0); } }
+@keyframes caption-pop {
+  0% { opacity: 0; transform: translateY(40%) scale(0.7); background: transparent; }
+  8% { opacity: 1; transform: none; background: var(--color-volt); }
+  20% { background: transparent; }
+  80% { opacity: 1; transform: none; }
+  92%, 100% { opacity: 0; transform: translateY(-20%); }
+}
+@keyframes beat-snap { 0%, 8% { opacity: 0; transform: translateX(14px) scaleY(0.4); } 18%, 82% { opacity: 1; transform: none; } 92%, 100% { opacity: 0; transform: scaleY(0.4); } }
+@keyframes beat-sweep { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes look-wipe { 0%, 100% { clip-path: inset(0 0 0 78%); } 50% { clip-path: inset(0 0 0 22%); } }
+@keyframes look-line { 0%, 100% { transform: translateX(78%); } 50% { transform: translateX(22%); } }
+@keyframes check-tick { 0%, 6% { transform: scale(0); opacity: 0; } 14%, 90% { transform: scale(1); opacity: 1; } 98%, 100% { transform: scale(0); opacity: 0; } }
+@keyframes crew-sweep { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes crew-hop { 0%, 10%, 100% { transform: none; } 3% { transform: translateY(-18%) scale(0.95, 1.06); } 6.5% { transform: translateY(0) scale(1.08, 0.92); } }
+@keyframes sew-in { from { clip-path: inset(-50% 100% -50% 0); } to { clip-path: inset(-50% 0 -50% 0); } }
+@keyframes marker-in { from { background-size: 0% 100%; } to { background-size: 100% 100%; } }
+@keyframes kivo-note { 0% { opacity: 0; transform: translateY(0) rotate(-8deg) scale(0.7); } 18% { opacity: 1; } 70% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(-120%) rotate(10deg) scale(1.05); } }
 @keyframes kivo-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5%); } }
 @keyframes kivo-hop { 0% { transform: scale(1.08, 0.9); } 32% { transform: translateY(-20%) scale(0.95, 1.06); } 56% { transform: translateY(-2%) scale(1, 1); } 72% { transform: scale(1.06, 0.93); } 100% { transform: none; } }
 @keyframes kivo-bounce { 0%, 100% { transform: translateY(0) scale(1.03, 0.97); } 45% { transform: translateY(-9%) scale(0.98, 1.03); } }
@@ -411,7 +489,7 @@ html[data-motion="paused"] .illus * { animation: none !important; }
 
 /*
  * ---------- The new site (components/site; docs/DESIGN.md, "The new look") ----------
- * Light canvas, navy ink, knit blue as the one accent, Gabarito headlines, navy and white pills, gold stars.
+ * Light canvas, navy ink, knit blue as the one accent, Inter Display headlines, navy and white pills, gold stars.
  */
 @layer components {
   .pill {
@@ -440,7 +518,15 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   /* Kivo's cap brim: a red-and-white rope stripe, as a thin trim under the promo bar and on a few badges. */
   /* The logo tile: Kivo's face, peeking up from the bottom of a white rounded square. */
   .logo-mark { display: inline-block; flex: none; overflow: hidden; border-radius: 30%; background: #fff; box-shadow: inset 0 0 0 1px rgb(21 26 58 / 0.08); }
-  .logo-mark > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+  .logo-mark > img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; transform-origin: 50% 92%; }
+  /* Kivo in the logo is alive: a little nod and bounce every few seconds, a happy hop when the logo is hovered. */
+  html:not([data-tier="lite"]) .logo-mark > img { animation: logo-kivo 9s cubic-bezier(0.4, 0, 0.3, 1) 2s infinite; }
+  @media (hover: hover) {
+    html:not([data-tier="lite"]) a:hover > .logo-mark > img { animation: kivo-hop 0.62s cubic-bezier(0.25, 0.8, 0.35, 1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .logo-mark > img { animation: none !important; }
+  }
   .candy { background-image: repeating-linear-gradient(-45deg, #e23b3f 0 5px, #ffffff 5px 10px); }
   .candy-edge { position: relative; }
   .candy-edge::after { content: ""; position: absolute; inset: auto 0 0 0; height: 4px; background-image: repeating-linear-gradient(-45deg, #e23b3f 0 5px, #ffffff 5px 10px); }
@@ -455,9 +541,114 @@ html[data-motion="paused"] .illus * { animation: none !important; }
   .tag-soft { background: #e6edfc; color: #2849a8; }
 
   /* Signed-in hint (app/layout.tsx sets html[data-in] from the kivo_in cookie before the first paint). */
-  /* The new site: Gabarito headings. Set here, not in @theme, because --ff-display only exists inside (site)'s shell. */
-  .site-root { --font-display: var(--ff-display), var(--ff-sans), ui-sans-serif, system-ui, sans-serif; }
   html[data-in] .if-out, html:not([data-in]) .if-in { display: none !important; }
+
+  /*
+   * KivoEdit's own motifs (docs/DESIGN.md, "Knit & cut"): the crew is knitted, so the accents are sewn.
+   * .stitched: a hand-sewn underline in Kivo blue under a word or two (components/brand/Stitch.tsx draws the thread;
+   *   it sews itself in once, left to right). .marker: a highlighter swipe in the pale knit blue behind a phrase.
+   * .knit: the faint stitch texture of Kivo's jumper, for big panels only (hero, final call to action).
+   */
+  .stitched { position: relative; display: inline-block; white-space: nowrap; }
+  .stitched-thread { position: absolute; left: -3%; bottom: -0.2em; width: 106%; height: 0.36em; overflow: visible; pointer-events: none; }
+  .stitched-thread path { fill: none; stroke: var(--color-volt); stroke-width: 3.4; stroke-linecap: round; stroke-dasharray: 8 7; vector-effect: non-scaling-stroke; }
+  html:not([data-tier="lite"]) .stitched-thread { animation: sew-in 1.1s var(--ease-out-expo) var(--sew-delay, 0.5s) both; }
+  .marker { background-image: linear-gradient(transparent 56%, #d6e0fa 56%, #d6e0fa 94%, transparent 94%); background-repeat: no-repeat; background-size: 100% 100%; padding-inline: 0.06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  html:not([data-tier="lite"]) .marker { animation: marker-in 0.9s var(--ease-out-expo) var(--marker-delay, 0.4s) both; }
+  .knit {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' viewBox='0 0 16 14'%3E%3Cpath d='M1 2 Q4 9 8 7 Q12 9 15 2' fill='none' stroke='%23151a3a' stroke-opacity='0.045' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 16px 14px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stitched-thread, .marker { animation: none !important; }
+  }
+
+  /* ---- Home hero (components/marketing/Landing.tsx Hero) ---- */
+  .hero-panel { background-image: radial-gradient(60% 55% at 50% 0%, #fff 0%, rgb(255 255 255 / 0) 70%); }
+  /* A crew member set inside the headline's words, on a white tile tilted like a sticker. */
+  .word-tile { background: #fff; box-shadow: 0 0.06em 0.18em -0.05em rgb(21 26 58 / 0.28), inset 0 0 0 0.02em rgb(21 26 58 / 0.08); rotate: -5deg; }
+  .anim-line:nth-child(2) .word-tile { rotate: 5deg; }
+  /* The prompt box: a soft white card that wakes up (blue ring) when you type in it. */
+  .hero-prompt { display: grid; gap: 10px; padding: 14px 14px 12px 20px; text-align: left; background: #fff; border-radius: 24px; box-shadow: 0 0 0 1px var(--color-edge), 0 18px 40px -22px rgb(21 26 58 / 0.28); transition: box-shadow 0.25s ease; }
+  .hero-prompt:focus-within { box-shadow: 0 0 0 2px var(--color-volt), 0 18px 44px -20px rgb(52 97 209 / 0.4); }
+  .hero-prompt-input { width: 100%; resize: none; border: 0; outline: none; background: transparent; padding-top: 6px; font-size: 17px; line-height: 1.5; color: var(--color-snow); }
+  .hero-prompt-input::placeholder { color: var(--color-faint); }
+  /* Start-from-a-style chips, each with its knitted friend. */
+  .style-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 14px 4px 6px; border-radius: 999px; background: #fff; box-shadow: inset 0 0 0 1px var(--color-edge-2); font-size: 14px; font-weight: 600; color: var(--color-snow); transition: transform 0.25s var(--ease-out-expo), box-shadow 0.2s ease; }
+  .style-chip:hover { box-shadow: inset 0 0 0 1px var(--color-snow), 0 6px 16px -10px rgb(21 26 58 / 0.35); transform: translateY(-1px); }
+  .style-chip:active { transform: scale(0.97); }
+  /* The crew on a sewn timeline: a playhead sweeps across and each member hops as it passes (--x: where they stand). */
+  .crew-line { width: 100%; max-width: 680px; margin-top: 44px; }
+  .crew-stage, .crew-names { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .crew-stage { position: relative; align-items: end; padding-bottom: 6px;
+    background: repeating-linear-gradient(90deg, var(--color-volt) 0 9px, transparent 9px 16px) left bottom / 100% 3px no-repeat; }
+  .crew-member { position: relative; z-index: 1; display: flex; justify-content: center; }
+  .crew-body { display: block; width: clamp(44px, 11vw, 80px); transform-origin: 50% 100%; }
+  .crew-lead .crew-body { width: clamp(58px, 15vw, 108px); }
+  .crew-names { margin-top: 12px; }
+  .crew-name { display: flex; flex-direction: column; align-items: center; line-height: 1.25; }
+  .crew-name b { font-size: 13.5px; font-weight: 700; color: var(--color-snow); }
+  .crew-name span { font-size: 12.5px; color: var(--color-faint); }
+  .crew-playhead { position: absolute; inset: 0 0 0 0; pointer-events: none; display: none; }
+  .crew-playhead > span { position: absolute; left: 0; top: 8%; bottom: -6px; width: 2px; border-radius: 2px; background: var(--color-snow); opacity: 0.85; }
+  .crew-playhead > span::before { content: ""; position: absolute; top: -5px; left: -4px; width: 10px; height: 10px; border-radius: 2px; rotate: 45deg; background: var(--color-snow); }
+  html:not([data-tier="lite"]) .crew-playhead { display: block; animation: crew-sweep 7.5s linear infinite; }
+  html:not([data-tier="lite"]) .crew-body { animation: crew-hop 7.5s cubic-bezier(0.3, 0.7, 0.4, 1) infinite; animation-delay: calc(var(--x) * 7.5s); }
+  @media (prefers-reduced-motion: reduce) {
+    .crew-playhead { display: none !important; }
+    .crew-body { animation: none !important; }
+  }
+
+  /* ---- Meet the crew (components/marketing/LandingSections.tsx Crew): a tile per crew member, each with a live demo ---- */
+  .crew-tile { display: flex; flex-direction: column; border-radius: 28px; background: #fff; padding: 24px; box-shadow: inset 0 0 0 1px var(--color-edge), var(--shadow-soft); transition: transform 0.4s var(--ease-out-expo), box-shadow 0.3s ease, opacity 0.8s var(--ease-out-expo); }
+  .crew-tile:hover { transform: translateY(-3px); box-shadow: inset 0 0 0 1px var(--color-edge-2), var(--shadow-lift); }
+  .crew-demo { margin-top: auto; padding-top: 20px; }
+  /* Snip: struck out one after another, every 7 s. */
+  .cut-demo { border-radius: 18px; background: var(--color-surface); padding: 18px; box-shadow: inset 0 0 0 1px var(--color-edge); }
+  .cut-word { position: relative; border-radius: 6px; padding: 0 3px; color: var(--color-fog); }
+  .cut-word::after { content: ""; position: absolute; left: 0; right: 0; top: 52%; height: 2px; border-radius: 2px; background: var(--color-snow); transform: scaleX(0); transform-origin: left; }
+  html:not([data-tier="lite"]) .cut-word { animation: cut-fade 7s var(--ease-out-expo) infinite; animation-delay: calc(0.6s + var(--k) * 0.55s); }
+  html:not([data-tier="lite"]) .cut-word::after { animation: cut-strike 7s var(--ease-out-expo) infinite; animation-delay: calc(0.6s + var(--k) * 0.55s); }
+  html[data-tier="lite"] .cut-word { opacity: 0.35; text-decoration: line-through; }
+  /* Cap: a real frame with captions landing word by word. */
+  .caption-demo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 18px; background: var(--color-night-4); box-shadow: inset 0 0 0 1px var(--color-edge); }
+  .caption-line { position: absolute; inset-inline: 0; bottom: 14%; display: flex; justify-content: center; gap: 6px; padding-inline: 8px; font-family: "Poppins", var(--ff-sans), sans-serif; font-weight: 900; font-size: clamp(15px, 1.6vw, 20px); letter-spacing: 0.01em; color: #fff; text-shadow: 0 2px 6px rgb(0 0 0 / 0.45); }
+  .caption-word { border-radius: 6px; padding: 1px 5px; }
+  html:not([data-tier="lite"]) .caption-word { animation: caption-pop 4.2s cubic-bezier(0.3, 0.7, 0.4, 1.4) infinite; animation-delay: calc(var(--k) * 0.45s); }
+  /* Beat: a waveform with cuts snapping onto the beats under a sweeping playhead. */
+  .beat-demo .beat-wave { position: relative; overflow: hidden; display: flex; align-items: center; gap: 2px; height: 86px; border-radius: 16px; background: var(--color-surface); padding: 10px 12px; box-shadow: inset 0 0 0 1px var(--color-edge); }
+  .beat-wave > span:not([class]) , .beat-wave > .beat-on { flex: 1; border-radius: 999px; background: var(--color-edge-2); }
+  .beat-wave > .beat-on { background: var(--color-snow); }
+  .beat-cut { position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--color-volt); transform-origin: 50% 50%; }
+  html:not([data-tier="lite"]) .beat-cut { animation: beat-snap 4.8s var(--ease-out-expo) infinite; animation-delay: calc(var(--k) * 0.5s); }
+  .beat-playhead { position: absolute; inset: 2px 14px 2px 12px; pointer-events: none; }
+  .beat-playhead::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 2px; border-radius: 2px; background: var(--color-snow); }
+  html:not([data-tier="lite"]) .beat-playhead { animation: beat-sweep 4.8s linear infinite; }
+  /* Hue: raw and graded halves of one frame, the line between them sweeping. */
+  .look-demo { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: 18px; background: var(--color-night-4); box-shadow: inset 0 0 0 1px var(--color-edge); }
+  .look-raw, .look-graded { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .look-raw { filter: grayscale(0.55) contrast(0.82) brightness(1.08) saturate(0.7); }
+  .look-graded { filter: contrast(1.12) saturate(1.25); clip-path: inset(0 0 0 50%); }
+  .look-line { position: absolute; inset: 0; pointer-events: none; transform: translateX(50%); }
+  .look-line::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1px; width: 2px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08); }
+  html:not([data-tier="lite"]) .look-graded { animation: look-wipe 6s ease-in-out infinite; }
+  html:not([data-tier="lite"]) .look-line { animation: look-line 6s ease-in-out infinite; }
+  .look-tag { position: absolute; top: 10px; border-radius: 999px; background: rgb(255 255 255 / 0.92); padding: 2px 9px; font-size: 11.5px; font-weight: 700; color: var(--color-snow); }
+  /* Kivo: the render checks ticking off one by one. */
+  .check-demo { display: grid; gap: 8px; }
+  .check-demo li { display: flex; align-items: center; gap: 10px; border-radius: 14px; background: var(--color-surface); padding: 10px 12px; font-size: 14px; color: var(--color-snow); box-shadow: inset 0 0 0 1px var(--color-edge); }
+  .check-box { display: grid; place-items: center; width: 20px; height: 20px; flex: none; border-radius: 999px; background: var(--color-volt); color: #fff; }
+  html:not([data-tier="lite"]) .check-box { animation: check-tick 6s var(--ease-out-expo) infinite; animation-delay: calc(0.4s + var(--k) * 0.6s); }
+  /* The footer's crew, standing on the giant wordmark (components/marketing/Footer.tsx). */
+  .footer-crew { position: relative; z-index: 1; display: flex; align-items: flex-end; justify-content: center; gap: clamp(10px, 3.4vw, 46px); margin-bottom: -0.6%; }
+  /* The closing call to action: navy, with the knit texture in white thread. */
+  .knit-light {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='14' viewBox='0 0 16 14'%3E%3Cpath d='M1 2 Q4 9 8 7 Q12 9 15 2' fill='none' stroke='%23ffffff' stroke-opacity='0.06' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 16px 14px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cut-word, .cut-word::after, .caption-word, .beat-cut, .beat-playhead, .look-graded, .look-line, .check-box { animation: none !important; }
+  }
 
   /* Headline: "#1" in a blue tile and mascots in tiles inside the words. */
   .hl-num { display: inline-block; padding: 0.02em 0.16em 0.06em; border-radius: 0.2em; background: var(--color-volt); color: #fff; line-height: 0.95; box-shadow: inset 0 0.04em 0 rgb(255 255 255 / 0.25), 0 0.12em 0.3em -0.12em rgb(0 117 253 / 0.65); }

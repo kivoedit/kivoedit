@@ -4,10 +4,11 @@ import { CookieNotice } from "@/components/CookieNotice";
 import "./globals.css";
 
 // Open-license fonts, self-hosted by next/font at build time: no request to Google from visitors.
-// Inter for the UI, Space Grotesk for eyebrows, Geist Mono for numbers and code. Geist Pixel only draws the error
-// page's big "Error", so it isn't preloaded: browsers fetch it the one time that page shows. The headline font lives
-// in app/fonts.ts: only the layouts that use it load it.
-const sans = Inter({ subsets: ["latin"], variable: "--ff-sans", display: "swap" });
+// Inter for everything, titles included: with its optical-size axis, big titles get Inter Display's tighter letterforms
+// automatically (font-optical-sizing), so headings and body are one family. Space Grotesk for eyebrows, Geist Mono for
+// numbers and code. Geist Pixel only draws the error page's big "Error", so it isn't preloaded: browsers fetch it the
+// one time that page shows.
+const sans = Inter({ subsets: ["latin"], axes: ["opsz"], variable: "--ff-sans", display: "swap" });
 const eyebrow = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600"], variable: "--ff-eyebrow", display: "swap" });
 const pixel = Geist_Pixel({ subsets: ["latin"], axes: ["ELSH"], variable: "--ff-pixel", display: "swap", adjustFontFallback: false, preload: false });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--ff-mono", display: "swap" });
@@ -29,7 +30,7 @@ export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light",
  * for reduced motion; or ?lite=1 is in the address. Lite pages skip live blur, endless animation and autoplaying
  * video. Safari reports no memory, so iPhones count as full (and our full tier stays light anyway).
  * It also sets html[data-in] when the kivo_in cookie says this browser is signed in (proxy.ts keeps it), so cached pages
- * show "Open app" instead of "Try it free" with no flash. The cookie holds no user data.
+ * show "Open app" instead of "Start for $1" with no flash. The cookie holds no user data.
  */
 const DEVICE_TIER = `(function(){try{var n=navigator,c=n.connection||{},m=n.deviceMemory,lite=/[?&]lite=1(&|$)/.test(location.search)||(m!==undefined&&(m<=2||(n.hardwareConcurrency||8)<=2))||c.saveData===true||/(^|-)2g$/.test(c.effectiveType||"")||matchMedia("(prefers-reduced-motion: reduce)").matches;document.documentElement.setAttribute("data-tier",lite?"lite":"full");if(/(^|;\\s*)kivo_in=1/.test(document.cookie))document.documentElement.setAttribute("data-in","")}catch(e){}})()`;
 

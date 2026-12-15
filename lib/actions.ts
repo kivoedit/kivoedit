@@ -29,7 +29,7 @@ import {
 import { HttpError } from "./api";
 import { newId } from "./id";
 import { ImportError, parseVideoLink, platformImportEnabled } from "./importer";
-import { chatUsedNote } from "./plans";
+import { chatUsedNote, NO_PLAN_MESSAGE } from "./plans";
 import { enqueueJob, type Fix } from "./jobs";
 import { activeJob, getOwnedProject } from "./projects";
 import { enqueueCleanup, rawRetentionDays, sourcesPurged } from "./retention";
@@ -488,6 +488,8 @@ export async function startGeneration(
       throw new HttpError(400, "Add at least one clip or link first.");
 
     const q = await quota(userId, tx);
+    // No plan makes no videos: the $1 trial or a plan comes first (402 "quota" opens the paywall with the trial).
+    if (q.plan.id === "free") throw new HttpError(402, NO_PLAN_MESSAGE, "quota");
     if (input.mode === "shorts" && input.variations > MAX_SHORTS) {
       throw new HttpError(400, `Up to ${MAX_SHORTS} Shorts at a time.`, "limit");
     }
@@ -624,15 +626,6 @@ export function describeEdit(edit: ManualEdit): string {
   return parts.join(" · ") || "Edit";
 }
 
-/**
- * Timeline (hand) edits a Free account may render per 24 hours: FREE_HAND_EDITS_PER_DAY when it is a positive number,
- * otherwise null, no limit (the default: hand edits use no AI). Each one is still a full render, hence the option.
- */
-export const freeHandEditsPerDay = (): number | null => {
-  const n = Math.floor(Number(process.env.FREE_HAND_EDITS_PER_DAY));
-  return Number.isFinite(n) && n > 0 ? n : null;
-};
-
 /** Change an edit from the chat, a quick-fix button or the format picker. Each video includes free revisions by plan. */
 export async function startRevision(
   userId: string,
@@ -669,6 +662,9 @@ export async function startRevision(
     }
 
     const q = await quota(userId, tx);
+    // No plan changes no videos, not even by hand (each change is a full render): the $1 trial or a plan comes first.
+    // What was made before stays to watch and download.
+    if (q.plan.id === "free") throw new HttpError(402, NO_PLAN_MESSAGE, "quota");
     // A request in words is made by KivoEdit's AI (about $0.07 of Claude): the plan includes chatChanges of them in its
     // window (lib/plans.ts). Past it they wait for the window to start again; quick fixes, settings and timeline edits
     // still work. (402, like the video quota: it isn't a busy server, so nothing should send it again.)
@@ -683,21 +679,6 @@ export async function startRevision(
       const seconds = timelineSeconds(body.edit!.shots);
       if (seconds > cap + 0.5) {
         throw new HttpError(400, `The timeline is ${Math.round(seconds)} s long. Videos can be up to ${cap} s: trim or remove some shots.`, "too_long");
-      }
-    }
-    const allowance = manual && q.plan.id === "free" ? freeHandEditsPerDay() : null;
-    if (allowance !== null) {
-      // A cap on Free hand edits, when FREE_HAND_EDITS_PER_DAY sets one (paid plans: never).
-      const [row] = await tx
-        .select({ n: count() })
-        .from(jobs)
-        .where(and(eq(jobs.userId, userId), eq(jobs.type, "revise"), gte(jobs.createdAt, new Date(Date.now() - 86_400_000)), ne(jobs.status, "failed"), dsql`${jobs.payload} ? 'edit'`));
-      if ((row?.n ?? 0) >= allowance) {
-        throw new HttpError(
-          429,
-          `The Free plan includes ${allowance} timeline edits a day, and you've used them. They come back over the next 24 hours, or upgrade for unlimited edits.`,
-          "limit",
-        );
       }
     }
     const free = manual || project.revisionsUsed < q.plan.revisionsPerVideo;
@@ -734,8 +715,8 @@ export async function startRevision(
           charged,
           userMessageId,
         },
-        // Changes jump ahead of first edits on paid plans; every Free job waits at the lowest priority.
-        priority: q.plan.id === "free" ? 0 : q.plan.priority + 1,
+        // Changes jump ahead of first edits.
+        priority: q.plan.priority + 1,
       },
       tx,
     );

@@ -46,14 +46,21 @@ const ADD_TEXT: Array<{ type: GraphicType; label: string }> = [
 ];
 const GFX_NAME: Record<string, string> = { hook: "Hook", callout: "Label", number: "Number", list: "List", emphasis: "Big word", cta: "End card", progress: "Progress bar" };
 
+/** An option button: knit blue when it's the one picked. */
 const chip = (on: boolean) =>
-  cx("rounded-lg border px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-40", on ? "border-snow bg-snow text-white" : "border-edge text-snow/70 hover:border-edge-2 hover:text-snow");
+  cx(
+    "ke-hit relative inline-flex min-h-8 items-center justify-center rounded-[10px] border px-2.5 py-1.5 text-[12.5px] font-medium transition active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40",
+    on ? "border-volt bg-[var(--ke-wash)] font-semibold text-volt" : "border-edge bg-white text-snow/80 hover:border-edge-2 hover:text-snow",
+  );
+/** A row with a label and a switch. */
+const row = "flex items-center justify-between gap-3 rounded-[14px] border border-edge bg-surface px-3.5 py-3";
+const field = "ke-field h-10 rounded-[12px] px-3 text-[14px]";
 
 function Label({ children, hint }: { children: React.ReactNode; hint?: string }) {
   return (
-    <p className="mb-1.5 flex items-baseline justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-fog">
+    <p className="mb-2 flex items-baseline justify-between gap-3 text-[12px] font-semibold text-snow/80">
       <span>{children}</span>
-      {hint && <span className="normal-case tracking-normal text-faint">{hint}</span>}
+      {hint && <span className="truncate font-normal text-faint">{hint}</span>}
     </p>
   );
 }
@@ -68,9 +75,9 @@ function Nudge({ label, value, onChange, step = 0.1, min = 0 }: { label: string;
   const commit = (v: number) => Number.isFinite(v) && onChange(Math.max(min, Math.round(v * 100) / 100));
   return (
     <label className="block">
-      <span className="mb-1 block text-[11px] text-fog">{label}</span>
-      <span className="flex items-center rounded-lg border border-edge bg-night">
-        <button type="button" aria-label={`${label} earlier`} onClick={() => commit(value - step)} className="h-8 w-8 text-fog hover:text-snow">
+      <span className="mb-1 block text-[11.5px] text-fog">{label}</span>
+      <span className="ke-field flex h-10 items-center rounded-[12px] px-0">
+        <button type="button" aria-label={`${label} earlier`} onClick={() => commit(value - step)} className="ke-hit relative h-full w-9 shrink-0 rounded-l-[12px] text-[16px] text-fog transition hover:bg-surface hover:text-snow">
           −
         </button>
         <input
@@ -79,9 +86,9 @@ function Nudge({ label, value, onChange, step = 0.1, min = 0 }: { label: string;
           onChange={(e) => setText(e.target.value)}
           onBlur={() => commit(Number(text))}
           onKeyDown={(e) => e.key === "Enter" && commit(Number(text))}
-          className="h-8 w-full min-w-0 bg-transparent text-center font-mono text-xs text-snow outline-none"
+          className="h-full w-full min-w-0 bg-transparent text-center font-mono text-[13px] text-snow outline-none"
         />
-        <button type="button" aria-label={`${label} later`} onClick={() => commit(value + step)} className="h-8 w-8 text-fog hover:text-snow">
+        <button type="button" aria-label={`${label} later`} onClick={() => commit(value + step)} className="ke-hit relative h-full w-9 shrink-0 rounded-r-[12px] text-[16px] text-fog transition hover:bg-surface hover:text-snow">
           +
         </button>
       </span>
@@ -145,17 +152,17 @@ export function EditPanel({
   if (loading && !draft) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 text-sm text-fog">
-        <Spinner className="size-4" /> Loading the timeline…
+        <Spinner className="size-4 text-volt" /> Loading the timeline…
       </div>
     );
   }
   if (error || !draft || !tl) {
-    return <p className="m-4 rounded-xl bg-danger/15 px-3 py-2 text-xs text-danger">{error ?? "Make the first edit, then fine-tune it here."}</p>;
+    return <p className="m-4 rounded-[14px] bg-danger/10 px-3.5 py-2.5 text-[13px] text-[#b91c1c]">{error ?? "Make the first edit, then fine-tune it here."}</p>;
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div role="tablist" aria-label="Edit" className="flex gap-1 border-b border-edge px-3 pt-2">
+      <div role="tablist" aria-label="Edit" className="flex gap-1 border-b border-edge px-3 pt-1">
         {(
           [
             ["clips", "Clips"],
@@ -170,7 +177,7 @@ export function EditPanel({
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={cx("-mb-px border-b-2 px-2.5 pb-2 text-[13px] font-medium transition", tab === id ? "border-snow text-snow" : "border-transparent text-fog hover:text-snow")}
+            className={cx("-mb-px h-10 border-b-2 px-3 text-[13.5px] font-semibold transition", tab === id ? "border-volt text-snow" : "border-transparent text-faint hover:text-snow")}
           >
             {label}
           </button>
@@ -184,7 +191,7 @@ export function EditPanel({
         {tab === "audio" && <AudioTab api={api} />}
       </div>
 
-      <div className="border-t border-edge p-3">
+      <div className="border-t border-edge bg-white p-3">
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -192,7 +199,7 @@ export function EditPanel({
             disabled={!undoLabel}
             aria-label={undoLabel ? `Undo: ${undoLabel}` : "Undo"}
             title={undoLabel ? `Undo: ${undoLabel} (${MOD}Z)` : "Nothing to undo"}
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-edge text-snow transition hover:bg-black/[0.04] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+            className="ke-icon-btn size-10 rounded-[12px] border border-edge text-snow"
           >
             <IconUndo className="size-[18px]" />
           </button>
@@ -202,7 +209,7 @@ export function EditPanel({
             disabled={!redoLabel}
             aria-label={redoLabel ? `Redo: ${redoLabel}` : "Redo"}
             title={redoLabel ? `Redo: ${redoLabel} (${MOD}Shift+Z)` : "Nothing to redo"}
-            className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-edge text-snow transition hover:bg-black/[0.04] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent"
+            className="ke-icon-btn size-10 rounded-[12px] border border-edge text-snow"
           >
             <IconRedo className="size-[18px]" />
           </button>
@@ -211,18 +218,21 @@ export function EditPanel({
             onClick={onRender}
             disabled={!dirty || busy}
             data-primary="true"
-            className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-volt text-sm font-bold text-white btn-glow transition hover:bg-volt-bright active:translate-y-0.5 active:shadow-none disabled:bg-night-4 disabled:text-fog disabled:shadow-none"
+            className={cx(
+              "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[12px] text-[14px] font-semibold transition active:scale-[0.98]",
+              dirty || busy ? "btn-glow bg-volt text-white" : "bg-night-4 text-faint",
+            )}
           >
             {busy && <Spinner className="size-4" />}
             {busy ? (api.saving ? "Saving…" : "Rendering…") : dirty ? `Save changes · ${fmt(duration)}` : "No changes yet"}
           </button>
           {dirty && !busy && (
-            <button type="button" onClick={actions.reset} className="h-10 rounded-xl px-3 text-xs font-medium text-fog hover:bg-black/[0.04] hover:text-snow">
+            <button type="button" onClick={actions.reset} className="h-10 rounded-[12px] px-3 text-[13px] font-medium text-fog transition hover:bg-surface hover:text-snow">
               Discard
             </button>
           )}
         </div>
-        <p className="mt-2 text-center text-[11px] text-faint">Hand edits are free — they don&apos;t use your AI changes.</p>
+        <p className="mt-2 text-center text-[11.5px] text-faint">Hand edits are free — they don&apos;t use your AI changes.</p>
       </div>
     </div>
   );
@@ -260,14 +270,14 @@ function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; 
         <section aria-label={`Shot ${selected + 1}`} className="space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-sm font-semibold text-snow">
-                Shot {selected + 1} <span className="font-normal text-fog">of {draft.shots.length}</span>
+              <p className="font-display text-[17px] font-bold tracking-[-0.03em] text-snow">
+                Shot {selected + 1} <span className="font-sans text-[13px] font-normal text-faint">of {draft.shots.length}</span>
               </p>
-              <p className="truncate text-xs text-fog" title={name(s.assetId)}>
+              <p className="truncate text-[12.5px] text-fog" title={name(s.assetId)}>
                 {name(s.assetId)} · {shotLen(s).toFixed(2)}s on the timeline
               </p>
             </div>
-            <button type="button" onClick={() => onSelect(null)} className="text-xs text-fog hover:text-snow">
+            <button type="button" onClick={() => onSelect(null)} className="h-8 rounded-full border border-edge px-3 text-[12.5px] font-semibold text-snow transition hover:bg-surface">
               Done
             </button>
           </div>
@@ -285,9 +295,9 @@ function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; 
             <Seg value={String(s.speed) as (typeof SPEEDS)[number]} options={SPEEDS.map((v) => ({ value: v, label: `${v}×` }))} onChange={(v) => actions.updateShot(selected, { speed: Number(v) }, `Speed of shot ${selected + 1}`)} />
           </div>
 
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-night-3 px-3 py-2.5">
-            <span className="text-xs text-snow/85">
-              Speed ramp <span className="block text-[11px] text-fog">Races in, then slow motion. Mutes this clip&apos;s sound.</span>
+          <div className={row}>
+            <span className="text-[13px] font-medium text-snow">
+              Speed ramp <span className="block text-[11.5px] font-normal text-fog">Races in, then slow motion. Mutes this clip&apos;s sound.</span>
             </span>
             <Toggle
               checked={Boolean(s.velocity)}
@@ -349,22 +359,22 @@ function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; 
               value={s.cx}
               aria-label="Horizontal framing"
               onChange={(e) => actions.updateShot(selected, { cx: Number(e.target.value) }, `Reframed shot ${selected + 1}`)}
-              className="w-full accent-[#0c0c0c]"
+              className="w-full"
             />
-            <div className="flex justify-between text-[10px] text-faint">
+            <div className="flex justify-between text-[11px] text-faint">
               <span>Left</span>
               <span>Centre</span>
               <span>Right</span>
             </div>
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
-            <span className="text-xs text-snow/85">Stabilize shaky footage</span>
+          <div className={row}>
+            <span className="text-[13px] font-medium text-snow">Stabilize shaky footage</span>
             <Toggle checked={Boolean(s.stabilize)} onChange={(v) => actions.updateShot(selected, { stabilize: v || undefined }, v ? `Stabilized shot ${selected + 1}` : `Stabilizing off on shot ${selected + 1}`)} label="Stabilize shaky footage" />
           </div>
 
-          <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
-            <span className="text-xs text-snow/85">Play this clip&apos;s sound</span>
+          <div className={row}>
+            <span className="text-[13px] font-medium text-snow">Play this clip&apos;s sound</span>
             <Toggle checked={s.keepAudio} onChange={(v) => actions.updateShot(selected, v ? { keepAudio: true, velocity: undefined } : { keepAudio: false }, `Sound on shot ${selected + 1}`)} label="Play this clip's sound" />
           </div>
 
@@ -389,15 +399,20 @@ function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; 
               actions.deleteShot(selected);
               onSelect(draft.shots.length > 1 ? Math.max(0, Math.min(selected, draft.shots.length - 2)) : null);
             }}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-danger/40 px-3 py-2 text-xs font-medium text-danger transition hover:bg-danger/10 disabled:opacity-40"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[12px] border border-danger/35 bg-white px-3 text-[13px] font-semibold text-[#b91c1c] transition hover:bg-danger/[0.06] disabled:opacity-40"
           >
             <IconTrash className="size-3.5" /> Delete shot
           </button>
         </section>
       ) : (
-        <section className="rounded-xl border border-dashed border-edge-2 p-4 text-sm text-fog">
-          <p className="font-medium text-snow">Select a shot in the timeline</p>
-          <ul className="mt-2 list-disc space-y-1 pl-4 text-xs">
+        <section className="rounded-[18px] border border-dashed border-edge-2 bg-surface p-4 text-sm text-fog">
+          <p className="flex items-center gap-2 font-semibold text-snow">
+            <span aria-hidden className="flex size-7 items-center justify-center rounded-[9px] bg-white text-volt ring-1 ring-edge">
+              <IconPlus className="size-3.5 rotate-45" />
+            </span>
+            Select a shot in the timeline
+          </p>
+          <ul className="mt-3 list-disc space-y-1.5 pl-4 text-[12.5px] leading-snug marker:text-edge-2">
             <li>Drag shots to reorder them</li>
             <li>Trim, change speed, motion and transitions</li>
             <li>Pause on a frame and split a shot there</li>
@@ -408,7 +423,7 @@ function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; 
 
       <section aria-label="Add a clip" className="space-y-2 border-t border-edge pt-4">
         <Label>Add from your clips</Label>
-        <select value={addFrom} onChange={(e) => setAddFrom(e.target.value)} className="h-9 w-full rounded-lg border border-edge bg-night px-2 text-xs text-snow outline-none focus:border-snow/50" aria-label="Clip to add from">
+        <select value={addFrom} onChange={(e) => setAddFrom(e.target.value)} className={field} aria-label="Clip to add from">
           {tl.sources.map((src) => (
             <option key={src.id} value={src.id}>
               {src.name}
@@ -426,7 +441,7 @@ function ClipsTab({ api, selected, onSelect, time, liveTime }: { api: DraftApi; 
             actions.addShot(addFrom, addStart, addLen, selected ?? draft.shots.length - 1);
             onSelect((selected ?? draft.shots.length - 1) + 1);
           }}
-          className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-edge-2 bg-night-3 px-3 py-2 text-xs font-semibold text-snow transition hover:border-snow/40"
+          className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-[12px] border border-edge-2 bg-white px-3 text-[13px] font-semibold text-snow transition hover:border-volt hover:text-volt active:scale-[0.98]"
         >
           <IconPlus className="size-3.5" /> Add {selected !== null ? `after shot ${selected + 1}` : "at the end"}
         </button>
@@ -455,8 +470,8 @@ function CaptionsTab({ api }: { api: DraftApi }) {
 
   return (
     <>
-      <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
-        <span className="text-sm text-snow">Show captions</span>
+      <div className={row}>
+        <span className="text-[13.5px] font-medium text-snow">Show captions</span>
         <Toggle checked={c.enabled} onChange={(v) => actions.setCaptions({ enabled: v }, v ? "Captions on" : "Captions off")} label="Show captions" />
       </div>
 
@@ -473,7 +488,7 @@ function CaptionsTab({ api }: { api: DraftApi }) {
                 type="button"
                 aria-pressed={c.style === id}
                 onClick={() => actions.setCaptions({ style: id as CaptionStyleId }, `Captions: ${st.label}`)}
-                className={cx("flex h-14 flex-col items-center justify-center gap-0.5 rounded-lg border px-1 transition", c.style === id ? "border-snow bg-surface" : "border-edge bg-night hover:border-edge-2")}
+                className={cx("flex h-14 flex-col items-center justify-center gap-0.5 rounded-[12px] border px-1 transition active:scale-[0.97]", c.style === id ? "border-volt bg-[var(--ke-wash)] shadow-[0_0_0_2px_rgb(52_97_209/0.15)]" : "border-edge bg-white hover:border-edge-2")}
               >
                 <span
                   className="max-w-full truncate text-[15px] leading-none"
@@ -510,7 +525,7 @@ function CaptionsTab({ api }: { api: DraftApi }) {
       <div>
         <Label hint={tl.transcriptAvailable ? "click a word to fix it" : undefined}>Transcript</Label>
         {tl.transcriptAvailable ? (
-          <div className="rounded-xl border border-edge bg-night p-3 text-[13.5px] leading-[1.9]">
+          <div className="rounded-[14px] border border-edge bg-white p-3 text-[13.5px] leading-[1.9]">
             {words.map((w) => {
               const k = wordKey(w.assetId, w.src) + "@" + w.start;
               const fix = draft.fixes[wordKey(w.assetId, w.src)];
@@ -527,7 +542,7 @@ function CaptionsTab({ api }: { api: DraftApi }) {
                       if (e.key === "Escape") setEditing(null);
                     }}
                     aria-label={`Fix the word “${w.text}”`}
-                    className="mx-0.5 inline-block w-24 rounded border border-snow bg-night-3 px-1 text-[13px] text-snow outline-none"
+                    className="mx-0.5 inline-block w-24 rounded-[6px] border border-volt bg-white px-1 text-[13px] text-snow shadow-[0_0_0_3px_rgb(52_97_209/0.15)] outline-none"
                   />
                 );
               }
@@ -540,8 +555,8 @@ function CaptionsTab({ api }: { api: DraftApi }) {
                     setText(fix?.text ?? w.text);
                   }}
                   className={cx(
-                    "mx-[1px] rounded px-0.5 transition hover:bg-black/[0.05]",
-                    fix && (fix.text ? "bg-night-4 text-snow underline decoration-snow/40 underline-offset-4" : "text-faint line-through"),
+                    "mx-[1px] rounded px-0.5 transition hover:bg-[var(--ke-wash)]",
+                    fix && (fix.text ? "bg-[var(--ke-wash)] text-snow underline decoration-volt/50 underline-offset-4" : "text-faint line-through"),
                     !fix && "text-snow/85",
                   )}
                   title={`${fmt(w.start)}${fix ? ` · was “${w.text}”` : ""}`}
@@ -553,7 +568,7 @@ function CaptionsTab({ api }: { api: DraftApi }) {
             {!words.length && <span className="text-fog">No speech in this version.</span>}
           </div>
         ) : (
-          <p className="rounded-xl border border-edge bg-night-3 p-3 text-xs text-fog">
+          <p className="rounded-[14px] border border-edge bg-surface p-3 text-[12.5px] leading-relaxed text-fog">
             This version has no transcript, so there&apos;s nothing to correct yet. Captions need speech recognition — turn captions on and render to add them.
           </p>
         )}
@@ -582,15 +597,15 @@ function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { ap
         <Label hint={inDraft ? "added at the playhead" : undefined}>Add</Label>
         <div className="grid grid-cols-3 gap-1.5">
           {ADD_TEXT.map((a) => (
-            <button key={a.type} type="button" onClick={() => onSelectGraphic(actions.addGraphic(a.type, at, duration))} className="inline-flex items-center justify-center gap-1 rounded-lg border border-edge bg-night-3 px-2 py-2 text-xs font-medium text-snow/85 transition hover:border-snow/40 hover:text-snow">
-              <IconPlus className="size-3" /> {a.label}
+            <button key={a.type} type="button" onClick={() => onSelectGraphic(actions.addGraphic(a.type, at, duration))} className="inline-flex h-10 items-center justify-center gap-1 rounded-[12px] border border-edge bg-white px-2 text-[12.5px] font-medium text-snow/85 transition hover:border-volt hover:text-volt active:scale-[0.97]">
+              <IconPlus className="size-3.5" /> {a.label}
             </button>
           ))}
         </div>
       </div>
 
       <div className="space-y-2">
-        {list.length === 0 && <p className="rounded-xl border border-dashed border-edge-2 p-4 text-xs text-fog">No text on this video yet. A hook in the first two seconds keeps people watching.</p>}
+        {list.length === 0 && <p className="rounded-[18px] border border-dashed border-edge-2 bg-surface p-4 text-[12.5px] leading-relaxed text-fog">No text on this video yet. A hook in the first two seconds keeps people watching.</p>}
         {list.map((g) => (
           <div
             key={g.key}
@@ -598,11 +613,11 @@ function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { ap
               refs.current[g.key] = el;
             }}
             onFocusCapture={() => onSelectGraphic(g.key)}
-            className={cx("space-y-2 rounded-xl border p-3 transition", selectedGraphic === g.key ? "border-snow bg-white" : "border-edge bg-night-3")}
+            className={cx("space-y-2.5 rounded-[16px] border p-3 transition", selectedGraphic === g.key ? "border-volt bg-white shadow-[0_0_0_3px_rgb(52_97_209/0.12)]" : "border-edge bg-surface")}
           >
             <div className="flex items-center justify-between">
-              <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-faint">{GFX_NAME[g.type] ?? g.type}</span>
-              <button type="button" onClick={() => actions.deleteGraphic(g.key)} aria-label={`Remove ${GFX_NAME[g.type] ?? "text"}`} className="flex size-7 items-center justify-center rounded-lg text-fog hover:bg-black/[0.04] hover:text-danger">
+              <span className="ke-pill ke-pill-quiet h-6 px-2 text-[11px] text-snow">{GFX_NAME[g.type] ?? g.type}</span>
+              <button type="button" onClick={() => actions.deleteGraphic(g.key)} aria-label={`Remove ${GFX_NAME[g.type] ?? "text"}`} className="ke-icon-btn ke-hit relative size-8 hover:text-danger">
                 <IconTrash className="size-3.5" />
               </button>
             </div>
@@ -613,7 +628,7 @@ function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { ap
                 onChange={(e) => actions.updateGraphic(g.key, { value: e.target.value })}
                 aria-label="Number"
                 placeholder="e.g. 10K, $5,000, 73%"
-                className="h-9 w-full rounded-lg border border-edge bg-night px-2.5 font-sans text-sm font-bold text-snow outline-none focus:border-snow/50"
+                className={cx(field, "font-bold")}
               />
             )}
             {g.type !== "progress" && (
@@ -623,7 +638,7 @@ function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { ap
                 onChange={(e) => actions.updateGraphic(g.key, { text: e.target.value })}
                 aria-label={g.type === "number" ? "Label" : g.type === "list" ? "List title" : "Text"}
                 placeholder={g.type === "number" ? "Label (e.g. followers)" : "Text"}
-                className="h-9 w-full rounded-lg border border-edge bg-night px-2.5 text-sm text-snow outline-none focus:border-snow/50"
+                className={field}
               />
             )}
             {g.type === "list" && (
@@ -639,7 +654,7 @@ function TextTab({ api, selectedGraphic, onSelectGraphic, time, liveTime }: { ap
                   })
                 }
                 aria-label="List items, one per line"
-                className="w-full resize-none rounded-lg border border-edge bg-night px-2.5 py-2 text-xs text-snow outline-none focus:border-snow/50"
+                className="ke-field h-auto resize-none rounded-[12px] px-3 py-2 text-[13.5px]"
               />
             )}
             <div className="grid grid-cols-2 gap-2">
@@ -661,9 +676,9 @@ function AudioTab({ api }: { api: DraftApi }) {
   const hadMusic = Boolean(tl.music);
   return (
     <>
-      <div className="space-y-3 rounded-xl border border-edge bg-night-3 p-3">
+      <div className="space-y-3 rounded-[14px] border border-edge bg-surface p-3.5">
         <div className="flex items-center justify-between">
-          <span className="text-sm text-snow">Music</span>
+          <span className="text-[13.5px] font-medium text-snow">Music</span>
           <Toggle checked={draft.music.enabled} onChange={(v) => actions.setMusic({ enabled: v }, v ? "Music on" : "Music off")} label="Music" />
         </div>
         {!hadMusic && draft.music.enabled && <p className="text-[11px] text-fog">KivoEdit picks a track that matches the style when you render.</p>}
@@ -672,20 +687,20 @@ function AudioTab({ api }: { api: DraftApi }) {
             <span>Music volume</span>
             <span className="font-mono">{Math.round(draft.music.volume * 100)}%</span>
           </span>
-          <input type="range" min={0} max={1.5} step={0.05} value={draft.music.volume} onChange={(e) => actions.setMusic({ volume: Number(e.target.value) }, "Music volume")} className="w-full accent-[var(--color-volt)]" />
+          <input type="range" min={0} max={1.5} step={0.05} value={draft.music.volume} onChange={(e) => actions.setMusic({ volume: Number(e.target.value) }, "Music volume")} className="w-full" />
         </label>
       </div>
 
-      <label className="block rounded-xl border border-edge bg-night-3 p-3">
+      <label className="block rounded-[14px] border border-edge bg-surface p-3.5">
         <span className="mb-1 flex justify-between text-[11px] text-fog">
           <span>Clip sound (voices, ambience)</span>
           <span className="font-mono">{Math.round(draft.originalAudioVolume * 100)}%</span>
         </span>
-        <input type="range" min={0} max={2} step={0.05} value={draft.originalAudioVolume} onChange={(e) => actions.setOriginalVolume(Number(e.target.value))} className="w-full accent-[var(--color-volt)]" />
+        <input type="range" min={0} max={2} step={0.05} value={draft.originalAudioVolume} onChange={(e) => actions.setOriginalVolume(Number(e.target.value))} className="w-full" />
       </label>
 
-      <div className="flex items-center justify-between rounded-xl border border-edge bg-night-3 px-3 py-2.5">
-        <span className="text-sm text-snow">Sound effects</span>
+      <div className={row}>
+        <span className="text-[13.5px] font-medium text-snow">Sound effects</span>
         <Toggle checked={draft.sfx} onChange={actions.setSfx} label="Sound effects" />
       </div>
       {([
@@ -693,10 +708,10 @@ function AudioTab({ api }: { api: DraftApi }) {
         ["emojis", "Emojis on captions", "3D emojis pop up on words that have one"],
         ["zooms", "Auto zooms", "Zooms land on your key words"],
       ] as const).map(([key, label, hint]) => (
-        <div key={key} className="flex items-center justify-between gap-3 rounded-xl border border-edge bg-night-3 px-3 py-2.5">
+        <div key={key} className={row}>
           <span className="min-w-0">
-            <span className="block text-sm text-snow">{label}</span>
-            <span className="block text-[11px] text-fog">{hint}</span>
+            <span className="block text-[13.5px] font-medium text-snow">{label}</span>
+            <span className="block text-[11.5px] text-fog">{hint}</span>
           </span>
           <Toggle checked={draft.finish[key]} onChange={(v) => actions.setFinish(key, v)} label={label} />
         </div>

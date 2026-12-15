@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { LogoMark } from "@/components/art";
+import { Kivo } from "@/components/brand/Kivo";
 import { IconCheck } from "@/components/icons";
 import { buttonClass } from "@/components/ui";
 import { getSession } from "@/lib/api";
@@ -14,8 +15,8 @@ const FIELDS = ["response_type", "client_id", "redirect_uri", "state", "code_cha
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas px-5 py-6 text-snow sm:px-10">
-      <Link href="/" aria-label="KivoEdit home" className="inline-flex items-center gap-2.5 self-start">
+    <div className="knit flex min-h-dvh flex-col bg-surface px-5 py-6 text-snow sm:px-10">
+      <Link href="/" aria-label="KivoEdit home" className="inline-flex min-h-11 items-center gap-2.5 self-start">
         <span className="grid size-11 place-items-center rounded-full bg-white shadow-nav">
           <LogoMark className="size-[62%]" />
         </span>
@@ -31,7 +32,8 @@ function Shell({ children }: { children: ReactNode }) {
 function Problem({ text }: { text: string }) {
   return (
     <div className="rounded-[24px] bg-white p-6 ring-1 ring-edge sm:p-8">
-      <h1 className="text-[24px] font-semibold tracking-[-0.03em]">Can&apos;t connect this app</h1>
+      <Kivo size={72} mood="oops" nap={false} />
+      <h1 className="mt-3 font-display text-[24px] font-bold tracking-[-0.03em]">Can&apos;t connect this app</h1>
       <p className="mt-2 text-[15px] text-fog">{text}</p>
     </div>
   );
@@ -84,9 +86,12 @@ export default async function AuthorizePage({ searchParams }: { searchParams: Pr
   return (
     <Shell>
       <div className="rounded-[24px] bg-white p-6 shadow-[0_30px_60px_-40px_rgb(12_12_12/0.35)] ring-1 ring-edge sm:p-8">
-        <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-faint">Connect an app</p>
-        <h1 className="mt-2 text-[clamp(26px,3.4vw,32px)] font-semibold leading-[1.1] tracking-[-0.035em] [overflow-wrap:anywhere]">
-          <span className="accent">{client.name}</span> wants to use your KivoEdit
+        <div className="flex items-center justify-between gap-4">
+          <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-faint">Connect an app</p>
+          <Kivo size={64} mood="listen" still nap={false} />
+        </div>
+        <h1 className="mt-1 font-display text-[clamp(26px,3.4vw,32px)] font-extrabold leading-[1.1] tracking-[-0.04em] [overflow-wrap:anywhere]">
+          <span className="text-volt">{client.name}</span> wants to use your KivoEdit
         </h1>
         <p className="mt-2 text-[15px] text-fog [overflow-wrap:anywhere]">
           Signed in as <b className="font-semibold text-snow">{session.user.email}</b>

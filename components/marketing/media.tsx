@@ -49,7 +49,9 @@ export function ShowcaseVideo({ clip, className, style }: { clip: Pick<ShowcaseC
       aria-hidden
       tabIndex={-1}
       className={cx("absolute inset-0 size-full object-cover", className)}
-      style={style}
+      // The poster painted underneath as well: browsers can drop a video's poster while its first frame loads (slow
+      // phones, background tabs), and the card must never flash blank.
+      style={{ backgroundImage: `url(${clip.poster})`, backgroundSize: "cover", backgroundPosition: "center", ...style }}
     />
   );
 }

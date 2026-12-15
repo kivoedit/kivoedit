@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { api } from "@/lib/client-api";
+import { Kivo } from "../brand/Kivo";
 import { IconFilm, IconPlus, IconSearch, IconTrash, IconX } from "../icons";
 import { cx } from "../ui";
 
@@ -19,10 +20,10 @@ export interface ProjectCardData {
 
 /** "Ready" is the normal state, so it gets no badge: only states that need attention are called out. */
 const STATUS: Record<string, { label: string; cls: string; live?: boolean }> = {
-  draft: { label: "Draft", cls: "bg-white/90 text-fog backdrop-blur-md" },
-  queued: { label: "Queued", cls: "bg-white/90 text-snow backdrop-blur-md", live: true },
-  processing: { label: "Editing", cls: "bg-white/90 text-snow backdrop-blur-md", live: true },
-  failed: { label: "Failed", cls: "bg-white/90 text-danger backdrop-blur-md" },
+  draft: { label: "Draft", cls: "bg-white/95 text-fog" },
+  queued: { label: "Queued", cls: "bg-white/95 text-volt", live: true },
+  processing: { label: "Editing", cls: "bg-white/95 text-volt", live: true },
+  failed: { label: "Failed", cls: "bg-white/95 text-[#b91c1c]" },
 };
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
@@ -32,7 +33,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: 
 export function ProjectGrid({ items, empty }: { items: ProjectCardData[]; empty?: React.ReactNode }) {
   if (!items.length) return <>{empty}</>;
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-x-3.5 gap-y-6 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-4 xl:grid-cols-5">
       {items.map((p) => (
         <ProjectCard key={p.id} p={p} />
       ))}
@@ -46,29 +47,29 @@ function ProjectCard({ p }: { p: ProjectCardData }) {
   const st = STATUS[p.status];
   return (
     <div className={cx("group relative", busy && "pointer-events-none opacity-50")}>
-      <Link href={`/app/p/${p.id}`} className="block rounded-[20px] outline-none focus-visible:ring-2 focus-visible:ring-snow focus-visible:ring-offset-2 focus-visible:ring-offset-canvas">
-        <div className="relative aspect-[9/14] overflow-hidden rounded-[20px] bg-night-4 shadow-[0_1px_2px_rgb(14_26_51/0.05),0_18px_32px_-24px_rgb(20_70_150/0.55)] ring-1 ring-[rgb(14_26_51/0.06)] transition duration-300 ease-out group-hover:-translate-y-0.5 group-hover:shadow-[0_1px_2px_rgb(14_26_51/0.06),0_26px_40px_-22px_rgb(20_70_150/0.6)]">
+      <Link href={`/app/p/${p.id}`} className="block rounded-[22px] outline-none focus-visible:ring-2 focus-visible:ring-volt focus-visible:ring-offset-4 focus-visible:ring-offset-white">
+        <div className="relative aspect-[9/14] overflow-hidden rounded-[22px] bg-night-4 shadow-[0_1px_2px_rgb(21_26_58/0.05),0_18px_32px_-24px_rgb(21_26_58/0.45)] ring-1 ring-[rgb(21_26_58/0.06)] transition duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-1 group-hover:shadow-[0_1px_2px_rgb(21_26_58/0.06),0_28px_44px_-24px_rgb(21_26_58/0.5)]">
           {p.thumbUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={p.thumbUrl} alt="" loading="lazy" decoding="async" className="size-full object-cover transition duration-500 ease-out group-hover:scale-[1.03]" />
           ) : (
-            <div className="flex size-full flex-col items-center justify-center gap-2.5 bg-[linear-gradient(165deg,#f7fbff,#e6f0fb)] text-center">
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-snow ring-1 ring-edge">
+            <div className="knit flex size-full flex-col items-center justify-center gap-2.5 bg-surface text-center">
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-white text-volt shadow-[0_6px_16px_-10px_rgb(21_26_58/0.4)] ring-1 ring-edge">
                 <IconFilm className="size-5" />
               </span>
-              <span className="font-label px-3 text-[12px] text-fog">{p.status === "draft" ? "Add clips to start" : p.status === "failed" ? "Open to try again" : "Editing your video"}</span>
+              <span className="px-3 text-[12.5px] text-fog">{p.status === "draft" ? "Add clips to start" : p.status === "failed" ? "Open to try again" : "Editing your video"}</span>
             </div>
           )}
           {st && (
-            <span className={cx("font-label absolute left-2.5 top-2.5 z-[2] inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11.5px] font-semibold shadow-[0_4px_12px_-6px_rgb(0_0_0/0.4)] backdrop-blur", st.cls)}>
-              {st.live && <span className="size-1.5 animate-blink rounded-full bg-snow" />}
+            <span className={cx("absolute left-2.5 top-2.5 z-[2] inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11.5px] font-semibold shadow-[0_4px_12px_-6px_rgb(21_26_58/0.45)]", st.cls)}>
+              {st.live && <span aria-hidden className="ke-live-dot" />}
               {st.label}
             </span>
           )}
-          {p.duration ? <span className="font-label absolute bottom-2.5 right-2.5 z-[2] rounded-md bg-white/90 px-1.5 py-0.5 text-[11.5px] font-semibold tabular-nums text-ink backdrop-blur">{clock(p.duration)}</span> : null}
+          {p.duration ? <span className="absolute bottom-2.5 right-2.5 z-[2] rounded-[7px] bg-white/95 px-1.5 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-ink">{clock(p.duration)}</span> : null}
         </div>
-        <p className="mt-2.5 truncate text-[14px] font-semibold text-snow">{p.title}</p>
-        <p className="font-label mt-0.5 text-[12.5px] text-faint">
+        <p className="mt-3 truncate text-[14.5px] font-semibold text-snow">{p.title}</p>
+        <p className="mt-0.5 text-[12.5px] text-faint">
           {day(p.updatedAt)}
           {p.aspect ? ` · ${p.aspect}` : ""}
         </p>
@@ -88,7 +89,7 @@ function ProjectCard({ p }: { p: ProjectCardData }) {
             setBusy(false);
           }
         }}
-        className="absolute right-2 top-2 z-[3] flex size-9 items-center justify-center rounded-full bg-white/90 text-danger opacity-0 shadow backdrop-blur transition hover:bg-danger hover:text-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+        className="ke-hit absolute right-2 top-2 z-[3] flex size-9 items-center justify-center rounded-full bg-white/95 text-fog opacity-0 shadow-[0_4px_12px_-6px_rgb(21_26_58/0.45)] transition hover:bg-danger hover:text-white focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
       >
         <IconTrash className="size-4" />
       </button>
@@ -117,13 +118,11 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
 
   if (!items.length) {
     return (
-      <div className="card mx-auto mt-10 max-w-md rounded-[28px] px-8 py-12 text-center">
-        <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-night-4 text-snow">
-          <IconFilm className="size-6" />
-        </span>
-        <p className="mt-5 text-[20px] font-bold tracking-[-0.02em] text-snow">No videos yet</p>
-        <p className="mx-auto mt-2 max-w-xs text-[15px] leading-relaxed text-fog">Drop your raw clips and KivoEdit cuts, captions and scores them in about 2 minutes.</p>
-        <Link href="/app" className="btn-glow font-label mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-volt px-5 text-[14.5px] font-semibold text-white">
+      <div className="ke-card knit mx-auto mt-10 flex max-w-md flex-col items-center rounded-[28px] px-8 py-12 text-center">
+        <Kivo mood="wave" size={96} nap={false} />
+        <p className="ke-title mt-5 text-[24px]">No videos yet</p>
+        <p className="mx-auto mt-2 max-w-xs text-[15px] leading-relaxed text-fog">Drop your raw clips and KivoEdit cuts, captions and scores them for you. Every video you make lives here.</p>
+        <Link href="/app" className="btn-glow mt-6 inline-flex h-11 items-center gap-2 rounded-full bg-volt px-5 text-[14.5px] font-semibold text-white">
           <IconPlus className="size-4" /> Make your first video
         </Link>
       </div>
@@ -132,8 +131,8 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
 
   return (
     <>
-      <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <label className="relative block sm:w-72">
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <label className="relative block sm:w-80">
           <span className="sr-only">Search your videos</span>
           <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
           <input
@@ -141,10 +140,10 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search your videos"
-            className="h-11 w-full rounded-full border border-edge-2 bg-white pl-10 pr-10 text-[16px] text-snow outline-none transition placeholder:text-faint focus:bg-white focus:ring-2 focus:ring-snow/20 sm:text-[14.5px] [&::-webkit-search-cancel-button]:hidden"
+            className="ke-field rounded-full pl-10 pr-10 [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
-            <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-fog transition hover:bg-night-3 hover:text-snow">
+            <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="ke-icon-btn ke-hit absolute right-1.5 top-1/2 size-8 -translate-y-1/2 rounded-full">
               <IconX className="size-3.5" />
             </button>
           )}
@@ -157,10 +156,7 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
               role="radio"
               aria-checked={filter === f.id}
               onClick={() => setFilter(f.id)}
-              className={cx(
-                "font-label inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-medium transition",
-                filter === f.id ? "border-snow bg-snow text-white" : "border-edge-2 bg-white text-fog hover:border-snow/30 hover:text-snow",
-              )}
+              className="ke-chip h-10 px-4 text-[13.5px]"
             >
               {f.label}
               <span className={cx("tabular-nums", filter === f.id ? "text-white/70" : "text-faint")}>{counts[f.id]}</span>
@@ -172,8 +168,9 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
         <ProjectGrid
           items={shown}
           empty={
-            <div className="py-16 text-center">
-              <p className="text-[17px] font-semibold text-snow">Nothing matches that</p>
+            <div className="flex flex-col items-center py-16 text-center">
+              <Kivo mood="think" size={72} nap={false} />
+              <p className="mt-4 text-[17px] font-semibold text-snow">Nothing matches that</p>
               <p className="mt-1.5 text-[14.5px] text-fog">Try another name, or show all your videos.</p>
               <button
                 type="button"
@@ -181,7 +178,7 @@ export function ProjectsBrowser({ items, initialQuery = "" }: { items: ProjectCa
                   setQuery("");
                   setFilter("all");
                 }}
-                className="font-label mt-5 inline-flex h-10 items-center rounded-full border border-edge-2 bg-white px-4 text-[14px] font-semibold text-snow transition hover:bg-black/[0.05]"
+                className="mt-5 inline-flex h-10 items-center rounded-full border border-edge-2 bg-white px-4 text-[14px] font-semibold text-snow transition hover:bg-surface"
               >
                 Show all
               </button>
