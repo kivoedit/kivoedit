@@ -10,7 +10,7 @@ Put every key in `.env` (local) or `.env.production` (server), then restart the 
 | Key | Needed for | Without it | Where to get it | Cost to start |
 |---|---|---|---|---|
 | `ANTHROPIC_API_KEY` | Claude, the main AI: viewing the clips, **planning the edit**, hooks and motion graphics, plain-words chat changes, caption translation | Groq does the same work (the backup AI); with no Groq key either, the basic rule-based editor on FFmpeg's measurements and a chat that understands only simple requests | console.anthropic.com → Settings → API keys | Pay as you go; prices in section 2 |
-| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL`, `CLAUDE_EDITOR_MODEL` | Which Claude model views the clips; which plans and directs edits on Free, Agent and Creator, makes their chat changes (and translates captions); which does that on Pro; which makes the AI editor's chat changes on every plan | Defaults to `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-5` and `claude-sonnet-5-5` (`off`: the model that plans). `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model). One Anthropic key covers every Claude model | — | — |
+| `CLAUDE_VISION_MODEL`, `CLAUDE_PLANNER_MODEL`, `CLAUDE_PRO_MODEL`, `CLAUDE_EDITOR_MODEL` | Which Claude model views the clips; which plans and directs edits on Agent and Creator (and the $1 trial), makes their chat changes (and translates captions); which does that on Pro; which makes the AI editor's chat changes on every plan | Defaults to `claude-haiku-5-5`, `claude-opus-5-5`, `claude-opus-5-5` and `claude-sonnet-5-5` (`off`: the model that plans). `off` hands that job to Groq (`CLAUDE_PRO_MODEL=off`: to the planner model). One Anthropic key covers every Claude model | — | — |
 | `GROQ_API_KEY` | Word-by-word transcripts → **captions**, filler-word removal, exact jump cuts; and the backup AI (viewing, planning, chat changes, translation) whenever Claude isn't set up, is slow or busy, or declines | No captions (talking clips are still cut at pauses found in the audio) and no backup when Claude is busy; with no Claude key either, the basic rule-based editor | console.groq.com/keys | Free tier (rate-limited, testing only); production needs the paid Developer tier |
 | `GROQ_PLANNER_MODEL`, `GROQ_FALLBACK_MODEL` | Which Groq model plans when Claude can't, and the models tried after it in order (comma-separated) when it is slow, busy, out of quota or retired | Defaults to `openai/gpt-oss-120b`, then `openai/gpt-oss-20b` | — | — |
 | `VISION_MODEL`, `VISION_PARALLEL`, `VISION_MAX_FRAMES` | Which Groq vision model views the clips when Claude can't; how many clips are viewed at once (1–6) and the most frames read per clip (4–27), for Claude and Groq alike | Defaults to `qwen/qwen3.8-27b`, 2 and 24. `VISION_MODEL=off` (with no Claude) analyses with FFmpeg only. On Groq's free tier use 1 and 12 | — | — |
@@ -47,8 +47,8 @@ edits never use it.
 | Domain | kivoedit.com | ~$10–12 / year |
 
 Hand edits in the timeline editor and agents' `kivoedit_edit_timeline` calls use **no AI at all** — they only cost render
-time on your own server. They are unlimited on every plan; `FREE_HAND_EDITS_PER_DAY` can cap them on Free if renders
-start to crowd the server.
+time on your own server. They are unlimited on every plan. An account with no plan (there is no free plan) can't
+render any.
 
 ## 3. AI cost per video
 
@@ -121,31 +121,34 @@ warning.
 
 | Plan | Price | Whop fee (domestic card) | Left before AI and server |
 |---|---|---|---|
-| Free | $0 (2 videos lifetime) | — | $0 |
+| $1 trial | $1 for 3 days, 1 video | ~$0.32 | **~$0.68** |
 | Agent | $8 / mo, 30 videos | ~$0.51 | **~$7.49** |
 | Creator | $19 / mo, 30 videos | ~$0.81 | **~$18.19** |
 | Pro | $49 / mo, 100 videos | ~$1.65 | **~$47.35** |
+
+There is no free plan (since 15 December 2026): every account starts with the $1 trial or a plan, so no video is made
+without a payment. The trial's fee is estimated from the same per-payment fee as the plans' rows; at full use (an
+AI-directed video, ~$0.50, and its 5 chat changes, ~$0.35) its AI costs a little more than the $1 leaves, and the trial
+becomes Creator unless it's cancelled.
 
 The AI cost per plan is the per-edit cost (section 3) times every included video and its AI changes. Most subscribers
 use far less than their full allowance, so real margins are higher. International cards cost a few percent more in Whop
 fees.
 
 **AI director allowances (since 13 December 2026).** The director is most of a first edit's cost, so each plan includes
-a number of AI-directed videos in the same window as its videos (`directedEdits` in lib/plans.ts): Free 2 (lifetime),
-the $1 trial 1, Agent 5, Creator 15 and Pro 40 a month; a founder gets Pro's. Past it, a talking first edit is made by
+a number of AI-directed videos in the same window as its videos (`directedEdits` in lib/plans.ts): the $1 trial 1, Agent 5, Creator 15 and Pro 40 a month; a founder gets Pro's. Past it, a talking first edit is made by
 the planners alone (~$0.05) and the chat says why, when they come back and which plan has more. Each directed video is
 a row in the usage ledger with reason `director` and delta 0 (lib/usage.ts), written once the video is saved, so a
 failed director or job uses none and deleting a project gives none back. The worker asks before every take
 (worker/process.ts), so variations and Shorts each use one. At full use, first edits cost at most (the test
 `plans.director` keeps it under the yearly price): Agent $3.75 of $8, Creator $8.25 of $9 billed yearly, Pro $23 of
 $29 billed yearly. Chat changes come on top, at about $0.07 each (section 3): plans include 3 to 10 free AI changes per video, then each
-costs a video, so a month allows at most videos × free changes. Every free change used on every video: Free 6 changes
-($0.42), Agent and Creator 150 ($10.50 a month), Pro 1,000 ($70 a month). With the first edits, at full use: Agent
+costs a video, so a month allows at most videos × free changes. Every free change used on every video: Agent and Creator 150 ($10.50 a month), Pro 1,000 ($70 a month). With the first edits, at full use: Agent
 $14.25 on $8, Creator $18.75 on $19 monthly or $9 yearly, Pro $93 on $49 monthly or $29 yearly. Two changes a video
 instead: Agent $7.95, Creator $12.45, Pro $37.
 
 **AI chat change allowances (since 13 December 2026).** So each plan also includes a number of AI chat changes in the
-same window (`chatChanges` in lib/plans.ts): Free 6 (lifetime, what its two videos already allowed), the $1 trial 5 (its
+same window (`chatChanges` in lib/plans.ts): the $1 trial 5 (its
 video's free changes), Agent and Creator 60 and Pro 200 a month; a founder gets Pro's. One is used by each request in
 words (the app's chat, or an agent's `kivoedit_edit_video`) that makes a new version: a usage-ledger row with reason
 `chat-change` and delta 0 (lib/usage.ts), written once the version is saved. Answers that change nothing, quick-fix
@@ -162,7 +165,7 @@ less.
 
 On the Agent plan the user's own AI (Claude, Codex, Cursor, ChatGPT) runs the conversation through KivoEdit's MCP server and
 agent skill. KivoEdit still watches, plans and renders, but there's no in-app editor or KivoEdit chat to support, so it's priced
-lower to win users who already live in those tools. Editing inside KivoEdit (AI chat + timeline editor) comes with Free, Creator and Pro.
+lower to win users who already live in those tools. Editing inside KivoEdit (AI chat + timeline editor) comes with Creator and Pro, and the $1 trial.
 
 ## 6. Fixed monthly cost at launch
 

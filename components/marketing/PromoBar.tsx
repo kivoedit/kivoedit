@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PLANS, TRIAL } from "@/lib/plans";
+import { PLANS, TRIAL, TRIAL_HREF } from "@/lib/plans";
 
 /** Small white glyphs for the black tags. */
 const Bolt = () => (
@@ -33,7 +33,7 @@ const Spark = ({ delay }: { delay: number }) => (
 export function PromoBar() {
   const items: Array<[ReactNode, string, string]> = [
     [<Bolt key="b" />, `$${TRIAL.price} trial`, `Get full-access KivoEdit for $${TRIAL.price}`],
-    [<Gift key="g" />, `${PLANS.free.videos} free videos`, "When you sign up, no card needed"],
+    [<Gift key="g" />, `${TRIAL.days} days`, `${PLANS[TRIAL.plan].name} with every style, then $${PLANS[TRIAL.plan].usd.monthly}/month`],
     [<Check key="c" />, "Cancel anytime", "One click, no questions asked"],
   ];
   const row = (copy: number) => (
@@ -53,7 +53,7 @@ export function PromoBar() {
   );
   return (
     <Link
-      href={`/login?next=${encodeURIComponent("/app/billing?plan=trial")}`}
+      href={TRIAL_HREF}
       className="ribbon ribbon-live group relative z-[51] flex h-[var(--promo-h)] items-center overflow-hidden outline-offset-[-3px]"
       aria-label={`Try KivoEdit for $${TRIAL.price}: ${PLANS[TRIAL.plan].name} for ${TRIAL.days} days with ${TRIAL.videos} video${TRIAL.videos === 1 ? "" : "s"}`}
     >

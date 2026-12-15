@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useRef, useState, type CSSProperties } from "react";
 import { authClient } from "@/lib/auth-client";
+import { TRIAL } from "@/lib/plans";
 import { Logo, LogoMark } from "../art";
 import { IconCard, IconChevronLeft, IconFolder, IconHome, IconLogout, IconPlug, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
 import { Progress, cx } from "../ui";
@@ -32,9 +33,15 @@ export interface ShellUser {
   plan: string;
   remaining: number;
   limit: number;
-  /** trial: the $1 trial, held to its own few videos until the plan's first paid month. */
-  period: "lifetime" | "month" | "trial";
+  /**
+   * trial: the $1 trial, held to its own few videos until the plan's first paid month. none: no plan (there's no free
+   * one), so nothing to make until the trial or a plan starts.
+   */
+  period: "none" | "month" | "trial";
 }
+
+/** What's left, in words, for the small usage chips: no plan has nothing left, only the trial to start. */
+const leftLabel = (user: ShellUser) => (user.period === "none" ? `Start for $${TRIAL.price}` : user.period === "trial" ? "left in your trial" : "left this month");
 
 type SetupGap = { key: string; what: string; fix: string; href?: string };
 
@@ -151,9 +158,13 @@ function TopBar({ path, user }: { path: string; user: ShellUser }) {
       </form>
       <Link href="/app/billing" className="anim-tile inline-flex h-10 shrink-0 items-center gap-2 rounded-full border border-edge bg-white px-3.5 text-[13.5px] text-fog shadow-[0_1px_2px_rgb(12_12_12/0.04)] transition hover:border-edge-2 hover:text-snow" style={rise(240)}>
         <span aria-hidden className="size-1.5 rounded-full bg-snow" />
-        <span>
-          <b className="font-semibold tabular-nums text-snow">{user.remaining}</b> of {user.limit} {user.period === "month" ? "left this month" : user.period === "trial" ? "left in your trial" : "free left"}
-        </span>
+        {user.period === "none" ? (
+          <span className="font-semibold text-snow">{leftLabel(user)}</span>
+        ) : (
+          <span>
+            <b className="font-semibold tabular-nums text-snow">{user.remaining}</b> of {user.limit} {leftLabel(user)}
+          </span>
+        )}
         <span className="rounded-full bg-night-4 px-2 py-0.5 text-[12px] font-semibold text-snow">{user.plan}</span>
       </Link>
       <span className="anim-tile" style={rise(280)}>
@@ -180,8 +191,14 @@ export function Shell({ user, children, setup = [] }: { user: ShellUser; childre
           <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-edge bg-white/85 pl-4 pr-3 backdrop-blur-xl lg:hidden">
             <Logo href="/app" />
             <Link href="/app/billing" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-edge bg-white px-3 text-[13px] text-fog">
-              <b className="font-semibold tabular-nums text-snow">{user.remaining}</b>
-              {user.period === "month" ? "left this month" : user.period === "trial" ? "left in your trial" : "free left"}
+              {user.period === "none" ? (
+                <b className="font-semibold text-snow">{leftLabel(user)}</b>
+              ) : (
+                <>
+                  <b className="font-semibold tabular-nums text-snow">{user.remaining}</b>
+                  {leftLabel(user)}
+                </>
+              )}
             </Link>
           </div>
         )}
@@ -254,13 +271,11 @@ function AccountSheet({ user, onClose }: { user: ShellUser; onClose: () => void 
         </div>
         <Link href="/app/billing" onClick={onClose} className="mt-4 block rounded-[16px] border border-edge bg-surface p-3.5">
           <div className="flex items-center justify-between text-[13px]">
-            <span className="font-medium text-fog">{user.plan} plan</span>
-            <span className="font-semibold tabular-nums text-snow">
-              {user.remaining} / {user.limit} left
-            </span>
+            <span className="font-medium text-fog">{user.period === "none" ? user.plan : `${user.plan} plan`}</span>
+            <span className="font-semibold tabular-nums text-snow">{user.period === "none" ? leftLabel(user) : `${user.remaining} / ${user.limit} left`}</span>
           </div>
-          <Progress value={usedShare(user)} className="mt-2.5" />
-          <p className="mt-2 text-[12px] text-faint">{user.period === "month" ? "Videos this month" : user.period === "trial" ? "Trial videos" : "Free videos"} · Plan &amp; billing</p>
+          {user.period !== "none" && <Progress value={usedShare(user)} className="mt-2.5" />}
+          <p className="mt-2 text-[12px] text-faint">{user.period === "month" ? "Videos this month" : user.period === "trial" ? "Trial videos" : `The $${TRIAL.price} trial`} · Plan &amp; billing</p>
         </Link>
         <div className="mt-3 grid gap-2">
           {user.plan !== "Pro" && (
@@ -272,7 +287,7 @@ function AccountSheet({ user, onClose }: { user: ShellUser; onClose: () => void 
               }}
               className="flex h-12 items-center justify-center gap-2 rounded-[14px] border border-edge bg-white text-[15px] font-semibold"
             >
-              <IconSpark className="size-4" /> Upgrade
+              <IconSpark className="size-4" /> {user.period === "none" ? `Start for $${TRIAL.price}` : "Upgrade"}
             </button>
           )}
           <button type="button" onClick={signOut} className="flex h-12 items-center justify-center gap-2 rounded-[14px] text-[15px] font-medium text-fog transition hover:bg-surface hover:text-snow">
@@ -304,7 +319,7 @@ const tile = "anim-tile flex size-10 items-center justify-center rounded-[12px] 
 
 function Sidebar({ user, path }: { user: ShellUser; path: string }) {
   const signOut = useSignOut();
-  const usageLabel = `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : user.period === "trial" ? "trial videos left" : "free videos left"}`;
+  const usageLabel = user.period === "none" ? `No plan: start the $${TRIAL.price} trial` : `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : "trial videos left"}`;
 
   return (
     <div className="flex h-full flex-col items-center py-4">
@@ -351,13 +366,13 @@ function Sidebar({ user, path }: { user: ShellUser; path: string }) {
         {user.plan !== "Pro" && (
           <button
             type="button"
-            title="Upgrade"
+            title={user.period === "none" ? `Start for $${TRIAL.price}` : "Upgrade"}
             onClick={() => openPaywall({ reason: "upgrade" })}
             style={rise(360)}
             className={cx(tile, "border border-edge bg-white font-semibold text-snow hover:bg-surface")}
           >
             <IconSpark className="size-4 text-snow" />
-            <span className="sr-only">Upgrade</span>
+            <span className="sr-only">{user.period === "none" ? `Start for $${TRIAL.price}` : "Upgrade"}</span>
           </button>
         )}
 

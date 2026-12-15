@@ -60,10 +60,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </Link>
         <div className="flex flex-1 items-center justify-center py-12">
           <div className="anim w-full max-w-[420px]" style={{ ["--d" as string]: "80ms" }}>
-            {!inviteOnly && (
+            {!inviteOnly && !trial && (
               <p className="chip-glass inline-flex items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3.5 text-[13px] font-medium text-fog">
-                <span className="rounded-full bg-deep px-2 py-0.5 text-[11.5px] font-bold text-white">{PLANS.free.videos} free</span>
-                videos when you sign up
+                <span className="rounded-full bg-deep px-2 py-0.5 text-[11.5px] font-bold text-white">${TRIAL.price}</span>
+                for {TRIAL.days} days of {PLANS[TRIAL.plan].name}
               </p>
             )}
             <h1 className="text-depth mt-6 text-[clamp(34px,4vw,44px)] font-semibold leading-[1.06] tracking-[-0.04em]">

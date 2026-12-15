@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
 import { effectsOf, FORMATS, TEMPLATE_CATEGORIES } from "@/lib/formats";
 import { CAPTION_LANGUAGES } from "@/engine/types";
-import { maxClipsFree, maxClipsPaid, PLANS, TRIAL } from "@/lib/plans";
+import { maxClipsPaid, PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import showcase from "@/lib/showcase.json";
 import { LogoMark } from "../art";
 import { IconArrowRight, IconArrowUpRight, IconCheck, IconSpark, IconUpload } from "../icons";
@@ -176,7 +176,7 @@ function PostIllus() {
 }
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
-  { title: "Drop your raw clips", text: `Phone videos, a podcast or a Google Drive link. Up to ${maxClipsPaid()} clips at once (${maxClipsFree()} on Free).`, art: <UploadIllus /> },
+  { title: "Drop your raw clips", text: `Phone videos, a podcast or a Google Drive link. Up to ${maxClipsPaid()} clips at once.`, art: <UploadIllus /> },
   { title: "Pick a template, or just say it", text: "Car edit, podcast clip, film look and more, or describe the edit in plain words. Cuts, captions, music and effects in about 2 minutes.", art: <EditIllus /> },
   { title: "Download and post", text: `Export in 9:16, 1:1 or 16:9, with captions in ${CAPTION_LANGUAGES.length} languages. Ask for changes in plain words, any time.`, art: <PostIllus /> },
 ];
@@ -202,8 +202,8 @@ export function Steps({ signedIn }: { signedIn: boolean }) {
         </ol>
 
         <div data-reveal className="mt-12 flex justify-center">
-          <Link href={signedIn ? "/app" : login("/app")} className="btn btn-primary btn-lg">
-            Try it for free <IconArrowRight className="size-4" />
+          <Link href={signedIn ? "/app" : TRIAL_HREF} className="btn btn-primary btn-lg">
+            {signedIn ? "Open KivoEdit" : TRIAL_CTA} <IconArrowRight className="size-4" />
           </Link>
         </div>
       </div>

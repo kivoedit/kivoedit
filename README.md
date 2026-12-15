@@ -22,8 +22,9 @@ Counted from the code at the time of writing; the site shows the live numbers fr
   (`npm run sfx:kit`).
 - **MCP server** with 13 tools at `/api/mcp` (make, look at, read and exactly edit videos; see `docs/MCP.md`), and an
   agent skill (`lib/skills/SKILL.md`) for Claude, Codex and Cursor.
-- **Plans**: Free, Agent, Creator and Pro, counted in videos, with prices and limits in `lib/plans.ts`. A video starts
-  from up to 10 clips on Free and 30 on the paid plans.
+- **Plans**: the $1 trial (3 days of Creator with 1 video), then Agent, Creator and Pro, counted in videos, with prices
+  and limits in `lib/plans.ts`. There is no free plan: an account with no plan can add clips, but makes and changes
+  nothing until the trial or a plan starts. A video starts from up to 30 clips.
 
 ## Run it locally
 

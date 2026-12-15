@@ -10,6 +10,7 @@ import { isPaywallError, openPaywall, type PaywallReason } from "./Paywall";
 import { enterToSubmit } from "@/lib/keys";
 import { formatById, type Format } from "@/lib/formats";
 import { aboutLabel } from "@/lib/job-status";
+import { PLANS, TRIAL } from "@/lib/plans";
 import { buddyOfFormat } from "@/lib/styles";
 import { Kivo } from "../brand/Kivo";
 import { MicButton } from "../MicButton";
@@ -74,6 +75,8 @@ export interface ComposerPlan {
   remaining: number;
   /** Videos the AI director can still make in the plan's window (lib/usage.ts quota). */
   directedLeft: number;
+  /** No plan (there's no free one): clips can be added, and making the video starts with the $1 trial or a plan. */
+  noPlan: boolean;
 }
 
 /** What the composer makes: a new edit from raw clips, captions on the user's own cut, or Shorts from one long video. */
@@ -1055,6 +1058,13 @@ export const Composer = forwardRef<
           </p>
         ) : tooMany ? (
           <p className="text-danger">The {plan.name} plan allows {plan.maxClips} clips or links per video.</p>
+        ) : outOfVideos && plan.noPlan ? (
+          <p className="text-fog">
+            Start the ${TRIAL.price} trial to make this video: {TRIAL.days} days of {PLANS[TRIAL.plan].name}, cancel anytime.{" "}
+            <button type="button" onClick={() => openPaywall({ reason: "quota" })} className="font-semibold text-snow underline">
+              Start for ${TRIAL.price}
+            </button>
+          </p>
         ) : outOfVideos ? (
           <p className="text-fog">
             {mode === "shorts" ? `${shortsCount} Shorts use ${shortsCount} videos and you have ${plan.remaining} left.` : "You're out of videos on this plan."}{" "}

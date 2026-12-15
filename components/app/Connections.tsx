@@ -245,8 +245,8 @@ function SkillRow({ skill, plan }: { skill: NonNullable<App["skill"]>; plan: str
       {plan === null ? (
         <span className="h-9 w-32 animate-pulse rounded-xl bg-night-3" />
       ) : plan === "free" ? (
-        <button type="button" onClick={() => openPaywall({ reason: "plan", message: "Agent skills come with every paid plan." })} className={buttonClass("outline", "sm", "rounded-xl")}>
-          Unlock with a paid plan
+        <button type="button" onClick={() => openPaywall({ reason: "plan", message: "Agent skills come with every plan and the $1 trial." })} className={buttonClass("outline", "sm", "rounded-xl")}>
+          Unlock with the $1 trial
         </button>
       ) : (
         <a href={`/api/skills/${skill.id}`} download className={buttonClass("volt", "sm", "rounded-xl")}>

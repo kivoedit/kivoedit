@@ -13,7 +13,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!session) redirect("/login?next=/app");
   const q = await quota(session.user.id);
   return (
-    <Shell user={{ name: session.user.name, email: session.user.email, plan: q.trial ? `${q.plan.name} trial` : q.plan.name, remaining: q.remaining, limit: q.limit, period: q.trial ? "trial" : q.plan.period }} setup={devSetupGaps()}>
+    <Shell user={{ name: session.user.name, email: session.user.email, plan: q.trial ? `${q.plan.name} trial` : q.plan.name, remaining: q.remaining, limit: q.limit, period: q.trial ? "trial" : q.plan.id === "free" ? "none" : "month" }} setup={devSetupGaps()}>
       {children}
     </Shell>
   );

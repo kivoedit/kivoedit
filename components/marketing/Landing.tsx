@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
 import { FORMATS, TEMPLATES } from "@/lib/formats";
-import { PLANS } from "@/lib/plans";
+import { PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import { PRO_STYLES } from "@/lib/styles";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
@@ -135,7 +135,7 @@ function TrustRow() {
 }
 
 export function Hero({ signedIn }: { signedIn: boolean }) {
-  const start = signedIn ? "/app" : login("/app");
+  const start = signedIn ? "/app" : TRIAL_HREF;
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
     { value: PRO_STYLES.length, label: "Styles, each with its own AI skill" },
@@ -163,12 +163,12 @@ export function Hero({ signedIn }: { signedIn: boolean }) {
           </p>
           <div className="mt-9 flex w-full flex-col items-center justify-center gap-3 md:w-auto md:flex-row">
             <Link href={start} className="btn btn-primary btn-hero anim-pulse w-full min-w-[210px] sm:w-auto" style={delay(540)}>
-              Try it for free <IconArrowRight className="size-[18px]" />
+              {signedIn ? "Open KivoEdit" : TRIAL_CTA} <IconArrowRight className="size-[18px]" />
             </Link>
             <SeeItInAction className="anim w-full sm:w-auto" style={delay(600)} />
           </div>
           <ul className="anim mt-6 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog" style={delay(680)}>
-            {[`${PLANS.free.videos} free videos`, "No card needed", "Ready in about 2 minutes"].map((t) => (
+            {[`$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}`, "Cancel anytime", "Ready in about 2 minutes"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <IconCheck className="size-4 text-snow" />
                 {t}

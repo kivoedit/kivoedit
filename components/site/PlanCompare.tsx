@@ -1,12 +1,9 @@
-import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
-import { TEMPLATES } from "@/lib/formats";
-import { chatLine, orderedPlans, PLANS } from "@/lib/plans";
-import { IconCheck } from "../icons";
+import { orderedPlans, type Plan } from "@/lib/plans";
 
 /** Every limit of a plan, in the words the pricing pages use (old and new site). */
-export const PLAN_ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) => string }> = [
-  { label: "Videos", get: (p) => (p.period === "lifetime" ? `${p.videos} total` : `${p.videos} / month`) },
-  { label: "Made by the AI director", get: (p) => (p.period === "lifetime" ? `${p.directedEdits} total` : `${p.directedEdits} / month`) },
+export const PLAN_ROWS: Array<{ label: string; get: (p: Plan) => string }> = [
+  { label: "Videos", get: (p) => `${p.videos} / month` },
+  { label: "Made by the AI director", get: (p) => `${p.directedEdits} / month` },
   { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
   { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => "Included" },
   { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
@@ -14,7 +11,7 @@ export const PLAN_ROWS: Array<{ label: string; get: (p: (typeof PLANS)["free"]) 
   { label: "Export", get: (p) => `${p.resolution}${p.watermark ? " · watermark" : ""}` },
   { label: "Variations at once", get: (p) => `${p.maxVariations}` },
   { label: "Free changes per video", get: (p) => `${p.revisionsPerVideo}` },
-  { label: "AI chat changes", get: (p) => (p.period === "lifetime" ? `${p.chatChanges} total` : `${p.chatChanges} / month`) },
+  { label: "AI chat changes", get: (p) => `${p.chatChanges} / month` },
   { label: "Motion graphics & sound effects", get: () => "Included" },
   { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
 ];
@@ -59,41 +56,6 @@ export function PlanCompare() {
             </tbody>
           </table>
         </div>
-      </div>
-    </section>
-  );
-}
-
-/** Checkout off: what an account can do during the beta, from the free plan's own limits (lib/plans.ts). */
-export function BetaIncluded() {
-  const free = PLANS.free;
-  const items = [
-    `${free.videos} videos to start with`,
-    `The AI director makes ${free.directedEdits >= free.videos ? (free.videos === 2 ? "both" : "all of them") : `${free.directedEdits} of them`}: it edits in your style and checks the result`,
-    `Up to ${free.maxFootageMinutes} minutes of footage and ${free.maxClips} clips or links per video`,
-    `Every style and template (${TEMPLATES.length}), and all ${CAPTION_STYLE_IDS.length} caption styles`,
-    `Captions in ${CAPTION_LANGUAGES.length} languages, timed to the speech`,
-    `Change anything after: ${chatLine(free.chatChanges, free.period)} with Kivo, and the timeline by hand as often as you like`,
-    "Edit from Claude, ChatGPT, Cursor or Codex",
-    `${free.resolution} downloads${free.watermark ? " with a small watermark" : ""}`,
-  ];
-  return (
-    <section aria-labelledby="beta-h" className="px-4 pt-14 sm:px-5 sm:pt-20">
-      <div className="mx-auto max-w-[860px] rounded-[28px] bg-white p-6 shadow-[inset_0_0_0_1px_var(--color-edge)] sm:p-10">
-        <h2 id="beta-h" className="font-display text-[clamp(26px,3.2vw,34px)] font-extrabold tracking-[-0.03em] text-ink">
-          What a beta account gets
-        </h2>
-        <ul className="mt-6 grid gap-x-8 gap-y-3.5 sm:grid-cols-2">
-          {items.map((t) => (
-            <li key={t} className="flex gap-3 text-[15.5px] leading-snug text-fog">
-              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-volt text-white">
-                <IconCheck className="size-3" />
-              </span>
-              {t}
-            </li>
-          ))}
-        </ul>
-        <p className="mt-7 border-t border-edge pt-5 text-[14px] leading-relaxed text-faint">Failed edits never count as a video.</p>
       </div>
     </section>
   );

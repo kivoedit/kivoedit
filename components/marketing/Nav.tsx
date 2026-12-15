@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { getSession } from "@/lib/api";
+import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import { Logo } from "../art";
 import { IconArrowRight } from "../icons";
 import { NavLinks, ScrollState } from "./NavLinks";
 import { NavMenu } from "./NavMenu";
 
-const start = `/login?next=${encodeURIComponent("/app")}`;
-
 /**
  * The floating header bar: a white rounded bar with a hairline border, the logo on the left, the section links in the
- * middle, sign in and the glossy blue "Try it free" on the right.
+ * middle, sign in and the glossy blue "Start for $1" (the trial) on the right.
  */
 export async function Nav() {
   const signedIn = Boolean(await getSession().catch(() => null));
@@ -31,12 +30,12 @@ export async function Nav() {
               <Link href="/login" className="hidden h-11 items-center rounded-[12px] px-4 text-[15px] font-medium text-fog transition hover:bg-surface hover:text-snow md:inline-flex">
                 Sign in
               </Link>
-              <Link href={start} className="btn btn-primary btn-sm h-11 px-5 max-sm:hidden">
-                Try it free
+              <Link href={TRIAL_HREF} className="btn btn-primary btn-sm h-11 px-5 max-sm:hidden">
+                {TRIAL_CTA}
               </Link>
             </>
           )}
-          <NavMenu signedIn={signedIn} trialHref={start} />
+          <NavMenu signedIn={signedIn} trialHref={TRIAL_HREF} />
         </div>
       </div>
     </header>

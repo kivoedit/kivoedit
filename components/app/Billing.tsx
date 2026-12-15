@@ -123,7 +123,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
   };
 
   const setCancel = async (cancel: boolean) => {
-    if (cancel && !window.confirm("Cancel your plan? You keep it until the end of the period you've paid for, then move to Free.")) return;
+    if (cancel && !window.confirm("Cancel your plan? You keep it until the end of the period you've paid for. After that your videos stay here to watch and download, and making new ones needs a plan again.")) return;
     setError(null);
     setBusy(cancel ? "cancel" : "resume");
     try {
@@ -163,6 +163,8 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
   const resets = me.usage.period === "month" ? fmtDate(sub?.interval === "month" ? me.usage.renewsAt : null) ?? "the 1st of next month" : null;
   /** On the $1 trial: held to its own videos until the plan's first paid month (lib/usage.ts). */
   const trial = me.usage.trial;
+  /** No plan (there's no free one): nothing to make until the trial or a plan starts (lib/plans.ts). */
+  const noPlan = me.plan.id === "free" && !me.founder;
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-8">
@@ -192,7 +194,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
           {sub && live && (
             <p className="mt-2 text-sm text-fog">
               {sub.status === "canceling"
-                ? `Ends on ${fmtDate(sub.currentPeriodEnd) ?? "the end of this period"} — you keep ${me.plan.name} until then${sub.next ? `, then ${planName(sub.next.plan)} takes over` : ", then you move to Free"}.`
+                ? `Ends on ${fmtDate(sub.currentPeriodEnd) ?? "the end of this period"} — you keep ${me.plan.name} until then${sub.next ? `, then ${planName(sub.next.plan)} takes over` : ". Your videos stay here after that"}.`
                 : trial
                   ? `Your trial ends ${sub.currentPeriodEnd ? `on ${fmtDate(sub.currentPeriodEnd)}` : "soon"}. ${me.plan.name} starts then at $${me.plan.usd.monthly}/month with ${me.plan.videos} videos a month. Cancel before then and you pay nothing more.`
                   : sub.currentPeriodEnd
@@ -220,12 +222,20 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             </div>
           )}
         </div>
+        {noPlan ? (
+          <div className="rounded-2xl bg-surface p-5 text-sm leading-relaxed text-fog">
+            <p className="text-[15px] font-semibold text-snow">No plan yet</p>
+            <p className="mt-1">
+              Start the ${me.billing.trial.price} trial or pick a plan below to make videos. Any videos you&apos;ve already made stay here to watch and download.
+            </p>
+          </div>
+        ) : (
         <div>
           <div className="mb-2 flex justify-between text-sm">
             <span>
               {me.usage.used} of {me.usage.limit} videos used
             </span>
-            <span className="text-fog">{trial ? "in your trial" : me.usage.period === "month" ? `resets ${resets}` : "free videos in total"}</span>
+            <span className="text-fog">{trial ? "in your trial" : me.usage.period === "month" ? `resets ${resets}` : "in total"}</span>
           </div>
           <Progress value={me.usage.limit ? me.usage.used / me.usage.limit : 0} />
           <div className="mb-2 mt-5 flex justify-between text-sm">
@@ -248,6 +258,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
             Style tab and timeline edits never use one.
           </p>
         </div>
+        )}
       </div>
 
       {me.billing.trial.available && me.plan.id === "free" && (
@@ -276,7 +287,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
         </div>
       </div>
 
-      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mt-5 grid gap-4 md:grid-cols-3">
         {orderedPlans().map((p) => {
           const current = p.id === me.plan.id;
           const upgrade = (RANK[p.id] ?? 0) > (RANK[me.plan.id] ?? 0);
@@ -291,7 +302,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
                 {p.usd.monthly > 0 && <span className="font-sans text-sm text-fog"> / mo</span>}
               </p>
               <p className="mt-1 h-4 text-xs text-fog">
-                {p.usd.monthly === 0 ? "Free forever" : interval === "year" ? `Billed yearly · ${currency === "usd" ? `$${Math.round(p.usd.yearlyPerMonth * 12)}` : `₹${Math.round(p.inr.yearlyPerMonth * 12).toLocaleString("en-IN")}`}` : "Billed monthly"}
+                {interval === "year" ? `Billed yearly · ${currency === "usd" ? `$${Math.round(p.usd.yearlyPerMonth * 12)}` : `₹${Math.round(p.inr.yearlyPerMonth * 12).toLocaleString("en-IN")}`}` : "Billed monthly"}
               </p>
               <ul className="mt-5 flex-1 space-y-2 text-sm text-snow/80">
                 {p.features.map((f) => (
@@ -305,20 +316,10 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
                 <Button variant="outline-dark" className="mt-6" disabled>
                   Your plan
                 </Button>
-              ) : p.id === "free" ? (
-                live && sub?.status !== "canceling" && !sub?.next ? (
-                  <Button variant="outline-dark" className="mt-6" onClick={() => setCancel(true)} disabled={busy !== null}>
-                    Downgrade to Free
-                  </Button>
-                ) : (
-                  <Button variant="outline-dark" className="mt-6" disabled>
-                    {sub?.status === "canceling" ? "Free at period end" : "Free plan"}
-                  </Button>
-                )
               ) : me.billing.enabled ? (
                 <Button variant={p.id === "creator" || upgrade ? "volt" : "outline-dark"} className="mt-6" onClick={() => checkout(p.id as Exclude<PlanId, "free">)} disabled={busy !== null}>
                   {busy === p.id && <Spinner />}
-                  {live ? `Switch to ${p.name}` : `Upgrade to ${p.name}`}
+                  {live ? `Switch to ${p.name}` : noPlan ? `Get ${p.name}` : `Upgrade to ${p.name}`}
                 </Button>
               ) : me.devPlanSwitch && !me.founder ? (
                 <Button variant={p.id === "creator" ? "volt" : "outline-dark"} className="mt-6" onClick={() => devSwitch(p.id)} disabled={busy !== null}>
@@ -341,7 +342,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
       )}
       {me.devPlanSwitch && !me.founder && me.plan.id !== "free" && !sub && (
         <button type="button" onClick={() => devSwitch("free")} className="mt-3 text-xs text-fog underline hover:text-snow">
-          Dev: reset to Free
+          Dev: reset to no plan
         </button>
       )}
       {live && (

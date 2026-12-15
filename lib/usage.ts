@@ -25,7 +25,7 @@ function quotaWindowStart(periodStart: Date | null | undefined, now = new Date()
   return monthStart;
 }
 
-/** When the window starts again: the next billing period, else the 1st of next month (UTC). Null on Free. */
+/** When the window starts again: the next billing period, else the 1st of next month (UTC). Null with no plan. */
 function windowEnds(plan: Plan, since: Date | null, renewsAt: Date | null, now = new Date()): Date | null {
   if (plan.period === "lifetime") return null;
   const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
@@ -46,7 +46,7 @@ export const DIRECTED = "director";
 export const CHAT_CHANGE = "chat-change";
 
 /**
- * Videos used in the plan's window: lifetime for Free, the current billing period for paid plans. A founder (while
+ * Videos used in the plan's window: the current billing period (no plan has none to use: lib/plans.ts). A founder (while
  * checkout is off) gets Pro's monthly allowance. The $1 trial is held to TRIAL.videos until its first paid month,
  * which starts a new window with the plan's full allowance. `directed`: the videos the AI director made in the same
  * window, against the plan's directedEdits (the trial's held to its videos too); `chat`: the AI chat changes made in it,

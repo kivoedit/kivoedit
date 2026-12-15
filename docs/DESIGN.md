@@ -137,7 +137,7 @@ the same page without it (`next.config.ts`). Legal text lives in `components/leg
 - **Paywall**: loading plan (fetches `/api/me`) → plans → opening checkout (spinner on the chosen plan) → redirect
   to Whop. `billing_disabled` shows an inline alert; in development the buttons switch plans directly.
 - **Editor**: queued / editing (progress + stage) / ready / failed (retry keeps the same settings, including
-  enhance mode). Free exports show "Remove watermark".
+  enhance mode). Watermarked exports (made on the old Free plan) show "Remove watermark".
 - **Editor on phones and tablets** (below `lg`): one screen tall, the preview on top. The panel is a sheet at the
   bottom, folded to its tabs and the chat box, or open (about half the screen; Edit opens lower so the timeline
   stays above it). A tab opens it and the open tab, tapped again, folds it; the handle folds and opens it with a

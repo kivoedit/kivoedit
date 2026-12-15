@@ -30,6 +30,12 @@ const COPY: Record<PaywallReason, { title: string; body: string }> = {
   upgrade: { title: "Upgrade KivoEdit", body: "More videos, 1080p without a watermark, and more changes per video." },
 };
 
+/** For an account with no plan: there's no free plan, so making videos starts with the trial or a plan. */
+const START = {
+  title: `Start making videos for $${TRIAL.price}`,
+  body: "Try everything with the trial, or pick a plan. Anything you've already made stays right where it is.",
+};
+
 const HIGHLIGHTS: Record<Exclude<PlanId, "free">, string[]> = {
   agent: ["Edit from Claude, Codex, Cursor, ChatGPT", "1080p, no watermark", "No in-app editor"],
   creator: ["Full KivoEdit editor + your AI", "1080p, no watermark", "3 takes at once"],
@@ -61,10 +67,12 @@ export function PaywallHost() {
 
   if (!state) return null;
   const current = (me?.plan.id ?? "free") as PlanId;
+  // No plan (there's no free one): whatever was tried, the dialog is about getting started.
+  const noPlan = Boolean(me) && current === "free" && !me?.founder;
   const inApp = state.reason === "app_editor" || state.reason === "watermark";
   const targets = PLAN_ORDER.filter((id): id is Exclude<PlanId, "free"> => id !== "free" && PLAN_RANK[id] > PLAN_RANK[current] && !(inApp && id === "agent"));
   const yearlyAvailable = me?.billing.yearly ?? false;
-  const copy = COPY[state.reason];
+  const copy = noPlan ? START : COPY[state.reason];
 
   const checkout = async (plan: Exclude<PlanId, "free"> | "trial") => {
     setError(null);
@@ -94,12 +102,12 @@ export function PaywallHost() {
         <button type="button" onClick={close} aria-label="Close" className="absolute right-4 top-4 flex size-9 items-center justify-center rounded-xl text-fog transition hover:bg-black/[0.04] hover:text-snow">
           <IconX className="size-4" />
         </button>
-        <span className="inline-flex rounded-md bg-deep px-1.5 py-0.5 text-[10px] font-black uppercase italic tracking-wide text-white">Upgrade</span>
+        <span className="inline-flex rounded-md bg-deep px-1.5 py-0.5 text-[10px] font-black uppercase italic tracking-wide text-white">{noPlan ? "Get started" : "Upgrade"}</span>
         <h2 id="paywall-title" className="mt-3 pr-10 text-2xl font-medium tracking-[-0.03em] text-snow sm:text-[28px]">
           {copy.title}
         </h2>
         <p id="paywall-body" className="mt-2 max-w-xl text-[15px] text-fog">
-          {state.message && state.reason !== "app_editor" ? `${state.message} ` : ""}
+          {state.message && state.reason !== "app_editor" && !noPlan ? `${state.message} ` : ""}
           {copy.body}
         </p>
 

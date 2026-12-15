@@ -29,7 +29,7 @@ export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light",
  * for reduced motion; or ?lite=1 is in the address. Lite pages skip live blur, endless animation and autoplaying
  * video. Safari reports no memory, so iPhones count as full (and our full tier stays light anyway).
  * It also sets html[data-in] when the kivo_in cookie says this browser is signed in (proxy.ts keeps it), so cached pages
- * show "Open app" instead of "Try it free" with no flash. The cookie holds no user data.
+ * show "Open app" instead of "Start for $1" with no flash. The cookie holds no user data.
  */
 const DEVICE_TIER = `(function(){try{var n=navigator,c=n.connection||{},m=n.deviceMemory,lite=/[?&]lite=1(&|$)/.test(location.search)||(m!==undefined&&(m<=2||(n.hardwareConcurrency||8)<=2))||c.saveData===true||/(^|-)2g$/.test(c.effectiveType||"")||matchMedia("(prefers-reduced-motion: reduce)").matches;document.documentElement.setAttribute("data-tier",lite?"lite":"full");if(/(^|;\\s*)kivo_in=1/.test(document.cookie))document.documentElement.setAttribute("data-in","")}catch(e){}})()`;
 

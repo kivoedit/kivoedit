@@ -9,7 +9,7 @@ export function TermsDoc({ Shell }: { Shell: LegalShell }) {
   return (
     <Shell
       title="Terms of Service"
-      updated="13 December 2026"
+      updated="15 December 2026"
       intro={
         <>
           These terms are the agreement between you and {l.entity} (&quot;KivoEdit&quot;, &quot;we&quot;) for using KivoEdit — the website, the editor, the API and the MCP connection. By creating an account or using KivoEdit you agree to
@@ -21,13 +21,13 @@ export function TermsDoc({ Shell }: { Shell: LegalShell }) {
       <ul>
         <li>You must be at least 16 years old, or the age of digital consent where you live if that&apos;s higher.</li>
         <li>You sign in with an email link or with Google. Keep access to that email or Google account secure — anything done in your KivoEdit account is your responsibility.</li>
-        <li>One person per account. Don&apos;t share accounts or create several to get extra free videos or trials.</li>
+        <li>One person per account. Don&apos;t share accounts or create several to get extra trials.</li>
       </ul>
 
       <h2>2. Plans, the ${TRIAL.price} trial and payments</h2>
       <ul>
         <li>
-          <strong>Free</strong> gives you {PLANS.free.videos} videos in total, at {PLANS.free.resolution} with a watermark.
+          <strong>There is no free plan.</strong> Making or changing videos needs the ${TRIAL.price} trial or a paid plan.
         </li>
         <li>
           <strong>Paid plans</strong> (Agent, Creator, Pro) are subscriptions billed monthly or yearly in US dollars. They <strong>renew automatically</strong> at the then-current price until you cancel.
@@ -38,7 +38,7 @@ export function TermsDoc({ Shell }: { Shell: LegalShell }) {
         </li>
         <li>Payments are processed by Whop, our payment provider, under Whop&apos;s own terms. We never see or store your full card details.</li>
         <li>
-          <strong>Cancel anytime</strong> in Plan &amp; billing. Your plan stays active until the end of the period you&apos;ve paid for, then you move to Free. Cancelling during the trial stops the first ${trialPlan.usd.monthly} charge.
+          <strong>Cancel anytime</strong> in Plan &amp; billing. Your plan stays active until the end of the period you&apos;ve paid for. After that your account stays open and you can still watch and download your videos, but making or changing videos needs a plan again. Cancelling during the trial stops the first ${trialPlan.usd.monthly} charge.
         </li>
         <li>Each plan includes a number of videos per period. Edits that fail don&apos;t count. Unused videos don&apos;t roll over.</li>
         <li>We may change prices with at least 30 days&apos; notice by email; changes apply from your next renewal. Prices exclude taxes where taxes are added at checkout.</li>

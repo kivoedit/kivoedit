@@ -1,5 +1,6 @@
 import { signupRestricted } from "./access";
 import { billingEnabled } from "./billing-config";
+import { TRIAL_CTA } from "./plans";
 
 /**
  * What the public site offers right now, from the server's settings, so it never advertises what nobody can buy:
@@ -18,4 +19,4 @@ export const currentOffer = (): Offer => ({ checkout: billingEnabled(), inviteOn
 export const START_HREF = "/app";
 
 /** The main button's words for this offer. */
-export const ctaLabel = (o: Offer) => (o.inviteOnly && !o.checkout ? "Join the beta" : "Try it free");
+export const ctaLabel = (o: Offer) => (o.inviteOnly && !o.checkout ? "Join the beta" : TRIAL_CTA);

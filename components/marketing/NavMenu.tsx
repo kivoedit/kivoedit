@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { TRIAL_CTA } from "@/lib/plans";
 import { IconMenu, IconX } from "../icons";
 import { cx } from "../ui";
 import { NAV_LINKS, useCurrent } from "./NavLinks";
@@ -83,7 +84,7 @@ export function NavMenu({ signedIn, trialHref }: { signedIn: boolean; trialHref:
               ) : (
                 <>
                   <Link href={trialHref} onClick={() => close(false)} className={cx("btn btn-primary btn-md w-full", linkIn)}>
-                    Try it free
+                    {TRIAL_CTA}
                   </Link>
                   <Link href="/login" onClick={() => close(false)} className={cx("btn btn-white btn-md w-full", linkIn)}>
                     Sign in

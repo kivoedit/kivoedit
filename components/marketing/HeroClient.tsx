@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useMotionValue, useReducedMotion, useSpring, u
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useMotionPaused } from "@/lib/motion";
+import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 import { IconArrowRight, IconMute, IconPlay, IconVolume, IconX } from "../icons";
 import { cx } from "../ui";
 import { ShowcaseVideo } from "./media";
@@ -188,8 +189,8 @@ function DemoModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="mt-7 flex flex-col items-center justify-between gap-3 border-t border-edge pt-6 sm:flex-row">
           <p className="text-[14px] text-fog">Cuts, captions, music and the hook from one prompt. Real footage, real export.</p>
-          <Link href="/login?next=%2Fapp" className="btn btn-primary btn-md w-full sm:w-auto">
-            Try it for free <IconArrowRight className="size-4" />
+          <Link href={TRIAL_HREF} className="btn btn-primary btn-md w-full sm:w-auto">
+            {TRIAL_CTA} <IconArrowRight className="size-4" />
           </Link>
         </div>
       </motion.div>

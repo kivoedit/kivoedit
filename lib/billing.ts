@@ -293,7 +293,7 @@ async function syncMembership(tx: Exec, m: MembershipData, eventAt: Date, type: 
   await recomputePlan(userId, tx);
 }
 
-/** The user's plan = their best entitled subscription, else Free. */
+/** The user's plan = their best entitled subscription, else no plan ("free": lib/plans.ts). */
 export async function recomputePlan(userId: string, exec: Exec = db) {
   const [best] = (await entitledSubs(userId, exec)).sort(byRank);
   await exec

@@ -9,15 +9,16 @@ import { ReviewWall } from "@/components/marketing/Reviews";
 import { FaqTop } from "@/components/marketing/Sections";
 import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { getSession } from "@/lib/api";
+import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 
 /**
- * Landing, in the order the founder set: hero (try it free / see it in action) → reviews → videos edited by KivoEdit →
+ * Landing, in the order the founder set: hero (start for $1 / see it in action) → reviews → videos edited by KivoEdit →
  * how it works in 3 steps → plans (the $1 trial first, then the monthly plans) → FAQ → footer. Reviews and numbers only
  * ever show real data.
  */
 export default async function HomePage() {
   const signedIn = Boolean(await getSession().catch(() => null));
-  const start = signedIn ? "/app" : "/login?next=%2Fapp";
+  const start = signedIn ? "/app" : TRIAL_HREF;
   return (
     <>
       <Hero signedIn={signedIn} />
@@ -52,7 +53,7 @@ export default async function HomePage() {
                   </p>
                 </div>
                 <Link href={start} className="btn btn-primary btn-sm w-full sm:w-auto">
-                  Make my first video <IconArrowRight className="size-4" />
+                  {signedIn ? "Make my first video" : TRIAL_CTA} <IconArrowRight className="size-4" />
                 </Link>
               </div>
             }
