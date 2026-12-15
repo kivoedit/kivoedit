@@ -4,7 +4,7 @@ import { subscriptions, usage, user } from "@/db/schema";
 import { effectivePlan, isFounder } from "./access";
 import { trialPlanId } from "./billing-config";
 import { newId } from "./id";
-import { chatLimit, directedLimit, onTrialPeriod, planOf, PLANS, TRIAL, type Plan } from "./plans";
+import { chatLimit, directedLimit, onTrialPeriod, planOf, TRIAL, type Plan } from "./plans";
 
 export const currentPeriod = (d = new Date()) => d.toISOString().slice(0, 7);
 
@@ -55,7 +55,10 @@ export const CHAT_CHANGE = "chat-change";
 export async function quota(userId: string, exec: Exec = db) {
   const [row] = await exec.select({ plan: user.plan, email: user.email, periodStart: user.planPeriodStart, renewsAt: user.planRenewsAt }).from(user).where(eq(user.id, userId));
   const founder = isFounder(row?.email);
-  const plan = founder ? PLANS.pro : planOf(row?.plan);
+  const own = planOf(row?.plan);
+  // Pro for a founder, the trial's plan for an invited tester while checkout is off (lib/access.ts), else their own.
+  const plan = effectivePlan(own, row?.email);
+  const beta = !founder && plan.id !== own.id;
   const since = plan.period === "lifetime" ? null : quotaWindowStart(row?.periodStart);
   const [sum] = await exec
     .select({
@@ -74,6 +77,8 @@ export async function quota(userId: string, exec: Exec = db) {
   return {
     plan,
     founder,
+    /** Invited to the private test with no plan while checkout is off: the trial plan's limits (lib/access.ts). */
+    beta,
     trial,
     used,
     limit,

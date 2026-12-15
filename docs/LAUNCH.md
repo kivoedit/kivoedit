@@ -6,6 +6,29 @@ only you can create. Work top to bottom; each step ends with a check you can run
 `npm run check` tests every integration live (read-only, free). `npm run setup` asks for keys, tests each one and
 saves it to `.env` only when it works. In development, **KivoEdit → Setup** (`/app/setup`) shows the same checks.
 
+## Now: the founders' live test on kivoedit.com (December 2026)
+
+The site is live and invite-only, sign-in emails go through Resend, and Supabase Storage holds the media. To test
+everything end to end before launch, set these in the server's `.env.production`, then
+`docker compose -f compose.prod.yml up -d` (or let the next deploy pick them up) and run
+`docker compose -f compose.prod.yml exec web npm run check`:
+
+| Must have | Why |
+|---|---|
+| `SIGNUP_ALLOWLIST` with all three founders' addresses | Only listed addresses can create an account |
+| `FOUNDER_EMAILS` (kivoedit1@gmail.com and the co-founders) | Pro's limits at no charge while checkout is off. Every other invited address gets Creator's ("Beta access"), so nobody is locked out now that there is no free plan |
+| `ANTHROPIC_API_KEY` (a "Production" workspace key with a monthly spend limit) | Claude views the clips, plans every edit, the director styles it, chat changes. Without it Groq does a plainer job and there is no director |
+| `GROQ_API_KEY` on the paid Developer tier | Captions (Whisper) and the backup AI; the free tier only views about 2 clips a minute |
+| `PEXELS_API_KEY`, `PIXABAY_API_KEY` (both free) | B-roll cutaways in talking videos; without them there are none |
+
+| When you test that part | Why |
+|---|---|
+| `WHOP_ENVIRONMENT=sandbox`, `WHOP_API_KEY`, `WHOP_WEBHOOK_SECRET`, the seven `WHOP_PLAN_*` ids | Checkout, the $1 trial, renewals. **Setting them turns checkout on, and founder / beta access off**: everyone then needs the trial or a plan (test cards work in sandbox) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | "Continue with Google" on the sign-in page |
+| `SENTRY_DSN`, `ALERT_WEBHOOK_URL` | Error tracking, and alerts for failed edits, a stuck worker or low disk |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | The bot check on the sign-in form, before sign-up opens to everyone |
+| `LEGAL_ENTITY`, `LEGAL_ADDRESS`, `LEGAL_JURISDICTION` | Fill in the Terms, Privacy, Refund and Cookie pages |
+
 ---
 
 ## 1. AI keys — make the editor actually smart (≈15 min)

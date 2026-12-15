@@ -1,0 +1,248 @@
+/*
+ * The signed-in app (components/app, app/app): its own CSS, so it can change without touching app/globals.css. Plain
+ * CSS in @layer components with the theme tokens (var(--color-volt), var(--shadow-soft)...); the shared motifs
+ * (.stitched, .marker, .knit, mascots) live in app/globals.css.
+ *
+ * Everything here is prefixed `ke-` (KivoEdit) so it never collides with the site's classes. The palette is the
+ * locked one (docs/DESIGN.md): white, the #F7F9FC panel, navy text and fills, knit blue as the one accent (focus,
+ * selection, progress, the playhead). Tints of knit blue below are only for selected and focused states.
+ * Motion: transform and opacity only; endless motion is held still for the lite tier (html[data-tier="lite"]) and
+ * reduced motion (the global rule in globals.css cuts every duration to nothing).
+ */
+@layer components {
+  /* ---------- Root ---------- */
+  .ke-app {
+    --ke-wash: color-mix(in srgb, var(--color-volt) 7%, #fff);
+    --ke-wash-2: color-mix(in srgb, var(--color-volt) 13%, #fff);
+    --ke-line: color-mix(in srgb, var(--color-volt) 34%, #fff);
+    --ke-ring: 0 0 0 4px color-mix(in srgb, var(--color-volt) 16%, transparent);
+    --ke-shadow-card: 0 1px 2px rgb(21 26 58 / 0.04), 0 14px 34px -26px rgb(21 26 58 / 0.22);
+    --ke-shadow-pop: 0 1px 2px rgb(21 26 58 / 0.06), 0 24px 56px -22px rgb(21 26 58 / 0.32);
+    --ke-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    background: #fff;
+  }
+  .ke-app :focus-visible { outline: 2px solid var(--color-volt); outline-offset: 2px; }
+  .ke-app ::selection { background: #d6e0fa; color: var(--color-snow); }
+
+  /* ---------- Type ---------- */
+  /* Titles in Inter Display (font-display): bold with tight tracking, like the site's. */
+  .ke-title { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.03em; line-height: 1.06; color: var(--color-snow); text-wrap: balance; }
+  .ke-h2 { font-family: var(--font-display); font-weight: 700; font-size: 19px; letter-spacing: -0.025em; line-height: 1.2; color: var(--color-snow); }
+  .ke-label { font-size: 12px; font-weight: 600; letter-spacing: 0.01em; color: var(--color-faint); }
+  .ke-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+  /* ---------- Surfaces ---------- */
+  .ke-card { background: #fff; border: 1px solid var(--color-edge); border-radius: 24px; box-shadow: var(--ke-shadow-card); }
+  .ke-card-hover { transition: transform 0.35s var(--ke-ease), box-shadow 0.35s ease, border-color 0.35s ease; }
+  @media (hover: hover) {
+    .ke-card-hover:hover { transform: translateY(-2px); border-color: var(--color-edge-2); box-shadow: var(--shadow-lift); }
+  }
+  .ke-panel { background: var(--color-surface); border-radius: 28px; }
+  .ke-well { background: var(--color-surface); border: 1px solid var(--color-edge); border-radius: 16px; }
+  .ke-pop-surface { background: #fff; border: 1px solid var(--color-edge); border-radius: 20px; box-shadow: var(--ke-shadow-pop); }
+
+  /* ---------- Controls ---------- */
+  .ke-icon-btn {
+    display: inline-flex; flex: none; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 12px;
+    color: var(--color-fog); transition: background-color 0.15s ease, color 0.15s ease, transform 0.2s var(--ke-ease), opacity 0.15s ease;
+  }
+  .ke-icon-btn:hover { background: var(--color-surface); color: var(--color-snow); }
+  .ke-icon-btn:active { transform: scale(0.94); }
+  .ke-icon-btn:disabled { opacity: 0.35; pointer-events: none; }
+  .ke-icon-btn[aria-pressed="true"] { background: var(--color-snow); color: #fff; }
+
+  /* A small control keeps its look but takes a 44 px tap on touch screens (the element must be positioned). */
+  @media (pointer: coarse) {
+    .ke-hit::after { content: ""; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+  }
+
+  .ke-chip {
+    position: relative; display: inline-flex; flex: none; align-items: center; gap: 6px; height: 32px; padding-inline: 12px; border-radius: 999px;
+    border: 1px solid var(--color-edge); background: #fff; color: var(--color-fog); font-size: 13px; font-weight: 500; white-space: nowrap;
+    transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease, transform 0.2s var(--ke-ease);
+  }
+  .ke-chip:hover { border-color: var(--color-edge-2); color: var(--color-snow); }
+  .ke-chip:active { transform: scale(0.97); }
+  .ke-chip:disabled { opacity: 0.4; pointer-events: none; }
+  .ke-chip:is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"]) { background: var(--color-snow); border-color: var(--color-snow); color: #fff; }
+  .ke-chip-blue { border-color: var(--ke-line); color: var(--color-snow); }
+  .ke-chip-blue:hover { border-color: var(--color-volt); background: var(--ke-wash); }
+
+  /* A row of equal options with a white thumb that slides to the chosen one (--n options, --i the chosen one). */
+  .ke-seg { position: relative; isolation: isolate; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 4px; border-radius: 16px; background: var(--color-surface); border: 1px solid var(--color-edge); }
+  .ke-seg-thumb {
+    position: absolute; z-index: -1; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 3)); border-radius: 12px; background: #fff;
+    box-shadow: 0 1px 2px rgb(21 26 58 / 0.08), 0 0 0 1px rgb(21 26 58 / 0.05), 0 6px 14px -8px rgb(21 26 58 / 0.25);
+    transform: translateX(calc(var(--i, 0) * 100%)); transition: transform 0.38s var(--ke-ease);
+  }
+  .ke-seg > button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; border-radius: 12px; color: var(--color-faint); font-weight: 600; white-space: nowrap; transition: color 0.2s ease; }
+  .ke-seg > button:hover { color: var(--color-snow); }
+  .ke-seg > button:is([aria-selected="true"], [aria-checked="true"]) { color: var(--color-snow); }
+  .ke-seg > button:disabled { pointer-events: none; }
+
+  .ke-field {
+    width: 100%; min-width: 0; height: 44px; padding-inline: 14px; border-radius: 14px; border: 1px solid var(--color-edge-2); background: #fff; color: var(--color-snow);
+    font-size: 16px; outline: none; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  @media (min-width: 640px) { .ke-field { font-size: 14.5px; } }
+  .ke-field::placeholder { color: var(--color-faint); }
+  .ke-field:focus, .ke-field:focus-within { border-color: var(--color-volt); box-shadow: var(--ke-ring); }
+  .ke-app .ke-field:focus-visible { outline: none; }
+
+  /* ---------- Progress: a knit-blue fill (scaled, never resized) and, for an edit, a playhead riding its end ---------- */
+  .ke-progress { position: relative; height: 6px; overflow: hidden; border-radius: 999px; background: var(--color-night-4); }
+  .ke-progress > i { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; background: var(--color-volt); transform-origin: left center; transform: scaleX(var(--v, 0)); transition: transform 0.7s var(--ke-ease); }
+  html:not([data-tier="lite"]) .ke-progress[data-live] > i::after {
+    content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.5), transparent);
+    transform: translateX(-100%); animation: ke-sweep 1.8s ease-in-out infinite;
+  }
+  .ke-meter { position: relative; overflow-x: clip; padding-inline: 3px; }
+  .ke-meter-head { position: absolute; inset: 0 3px; pointer-events: none; transform: translateX(calc(var(--v, 0) * 100%)); transition: transform 0.7s var(--ke-ease); }
+  .ke-meter-head::before { content: ""; position: absolute; left: -1.5px; top: 50%; width: 3px; height: 16px; border-radius: 3px; background: var(--color-snow); box-shadow: 0 0 0 2px #fff; transform: translateY(-50%); }
+
+  /* ---------- Shell ---------- */
+  .ke-rail-item { position: relative; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 14px; color: var(--color-faint); transition: background-color 0.15s ease, color 0.15s ease, transform 0.2s var(--ke-ease); }
+  .ke-rail-item:hover { background: var(--color-surface); color: var(--color-snow); }
+  .ke-rail-item:active { transform: scale(0.95); }
+  .ke-rail-item[aria-current="page"] { background: var(--ke-wash); color: var(--color-volt); }
+  .ke-rail-item[aria-current="page"]::before { content: ""; position: absolute; left: -14px; top: 50%; width: 4px; height: 20px; margin-top: -10px; border-radius: 0 4px 4px 0; background: var(--color-volt); }
+  /* The rail's names, shown beside a tile on hover or keyboard focus. */
+  .ke-tip > .ke-tip-text {
+    position: absolute; left: calc(100% + 14px); top: 50%; z-index: 60; padding: 6px 10px; border-radius: 9px; background: var(--color-snow); color: #fff;
+    font-size: 12.5px; font-weight: 600; white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-4px, -50%);
+    transition: opacity 0.15s ease, transform 0.25s var(--ke-ease); box-shadow: 0 10px 24px -12px rgb(21 26 58 / 0.6);
+  }
+  .ke-tip:is(:hover, :focus-visible) > .ke-tip-text { opacity: 1; transform: translate(0, -50%); }
+
+  .ke-tab { position: relative; display: flex; height: 100%; border-radius: 14px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--color-faint); font-size: 11px; font-weight: 600; transition: color 0.15s ease; }
+  .ke-tab[aria-current="page"] { color: var(--color-volt); }
+  .ke-tab[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 50%; width: 22px; height: 3px; margin-left: -11px; border-radius: 0 0 3px 3px; background: var(--color-volt); }
+
+  /* ---------- Entrances (one-shot; the lite tier and reduced motion skip them) ---------- */
+  .ke-pop { animation: ke-pop 0.22s var(--ke-ease) both; transform-origin: var(--origin, 50% 100%); }
+  .ke-rise { animation: ke-rise 0.4s var(--ke-ease) both; animation-delay: var(--d, 0ms); }
+  .ke-fade { animation: ke-fade 0.2s ease-out both; }
+  html[data-tier="lite"] :is(.ke-pop, .ke-rise, .ke-fade) { animation: none; }
+
+  /* Loading shapes, with a soft light passing over them. */
+  .ke-skel { position: relative; overflow: hidden; background: var(--color-night-4); }
+  html:not([data-tier="lite"]) .ke-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.6), transparent); animation: ke-sweep 1.5s ease-in-out infinite; }
+
+  /* ---------- Composer ---------- */
+  .ke-composer { position: relative; border-radius: 28px; border: 1px solid var(--color-edge-2); background: #fff; box-shadow: 0 1px 2px rgb(21 26 58 / 0.04), 0 34px 80px -46px rgb(21 26 58 / 0.32); transition: border-color 0.2s ease, box-shadow 0.25s ease; }
+  .ke-composer:focus-within { border-color: color-mix(in srgb, var(--color-volt) 45%, var(--color-edge-2)); }
+  .ke-composer[data-drag] { border-color: var(--color-volt); box-shadow: var(--ke-ring), 0 34px 80px -46px rgb(21 26 58 / 0.32); }
+  .ke-drop {
+    position: relative; isolation: isolate; border-radius: 20px; border: 1.5px dashed var(--color-edge-2); background-color: var(--color-surface);
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+  .ke-drop:hover, .ke-drop:focus-visible { border-color: var(--ke-line); background-color: var(--ke-wash); }
+  .ke-drop-icon { transition: transform 0.4s var(--ke-ease); }
+  .ke-drop:hover .ke-drop-icon { transform: translateY(-3px) rotate(-3deg); }
+  /* Three film frames fanned out behind the upload tile; they spread a little on hover. */
+  .ke-frames > span {
+    position: absolute; inset: 0; border-radius: 12px; border: 1px solid var(--color-edge-2); box-shadow: 0 8px 16px -10px rgb(21 26 58 / 0.45); transition: transform 0.45s var(--ke-ease);
+    /* A strip of film: sprocket holes along both edges. */
+    background: radial-gradient(circle at 50% 50%, var(--color-edge-2) 1.6px, transparent 2px) 3px 0 / 6px 7px repeat-y, radial-gradient(circle at 50% 50%, var(--color-edge-2) 1.6px, transparent 2px) calc(100% - 3px) 0 / 6px 7px repeat-y, #fff;
+  }
+  .ke-frames > span:nth-child(1) { transform: rotate(-14deg) translateX(-16px); }
+  .ke-frames > span:nth-child(2) { transform: rotate(12deg) translateX(16px); }
+  .ke-drop:hover .ke-frames > span:nth-child(1) { transform: rotate(-20deg) translate(-22px, -2px); }
+  .ke-drop:hover .ke-frames > span:nth-child(2) { transform: rotate(18deg) translate(22px, -2px); }
+  .ke-drag-veil { position: absolute; inset: 8px; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 22px; border: 2px dashed var(--color-volt); background: rgb(255 255 255 / 0.94); pointer-events: none; }
+  html:not([data-tier="lite"]) .ke-drag-veil .ke-drop-icon { animation: ke-bob 1.1s ease-in-out infinite; }
+
+  .ke-thumb { position: relative; width: 60px; flex: none; }
+  .ke-thumb > .ke-thumb-frame { position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 12px; background: var(--color-night-4); box-shadow: inset 0 0 0 1px rgb(21 26 58 / 0.06); }
+  .ke-thumb-x { opacity: 0; transition: opacity 0.15s ease, transform 0.2s var(--ke-ease); }
+  .ke-thumb:hover .ke-thumb-x, .ke-thumb-x:focus-visible { opacity: 1; }
+  @media (hover: none) { .ke-thumb-x { opacity: 1; } }
+
+  /* ---------- Template tiles ---------- */
+  .ke-tile {
+    position: relative; display: block; width: 100%; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 20px; text-align: left; isolation: isolate;
+    box-shadow: inset 0 0 0 1px rgb(21 26 58 / 0.06), 0 1px 2px rgb(21 26 58 / 0.05); transition: transform 0.35s var(--ke-ease), box-shadow 0.3s ease;
+  }
+  @media (hover: hover) {
+    .ke-tile:hover { transform: translateY(-3px); box-shadow: inset 0 0 0 1px rgb(21 26 58 / 0.08), 0 22px 40px -22px rgb(21 26 58 / 0.45); }
+  }
+  .ke-tile:active { transform: scale(0.985); }
+  .ke-tile[aria-checked="true"] { box-shadow: 0 0 0 3px var(--color-volt), 0 0 0 6px var(--ke-wash-2), 0 22px 40px -24px rgb(21 26 58 / 0.5); }
+
+  /* ---------- Editor ---------- */
+  .ke-stage { position: relative; isolation: isolate; background-color: var(--color-surface); border: 1px solid var(--color-edge); border-radius: 24px; }
+  .ke-frame { position: relative; overflow: hidden; border-radius: 18px; background: var(--color-snow); box-shadow: 0 0 0 1px rgb(21 26 58 / 0.08), 0 30px 70px -34px rgb(21 26 58 / 0.55); }
+  .ke-glass { background: rgb(255 255 255 / 0.92); -webkit-backdrop-filter: blur(12px) saturate(160%); backdrop-filter: blur(12px) saturate(160%); box-shadow: 0 0 0 1px rgb(21 26 58 / 0.06), 0 10px 24px -14px rgb(21 26 58 / 0.35); }
+  html[data-tier="lite"] .ke-glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: #fff; }
+  .ke-play { transition: transform 0.25s var(--ke-ease), opacity 0.2s ease; }
+  .ke-play:hover { transform: scale(1.06); }
+  .ke-play:active { transform: scale(0.95); }
+
+  /* The seek bar in knit blue (globals.css draws the site's in navy). */
+  .ke-app .scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--color-volt) var(--p, 0%), var(--color-night-5) var(--p, 0%)); }
+  .ke-app .scrub::-moz-range-track { background: var(--color-night-5); }
+  .ke-app .scrub::-moz-range-progress { background: var(--color-volt); }
+  .ke-app .scrub::-webkit-slider-thumb { border-color: var(--color-volt); width: 14px; height: 14px; margin-top: -5px; }
+  .ke-app .scrub::-moz-range-thumb { border-color: var(--color-volt); }
+  .ke-app .scrub:focus-visible { outline-color: var(--color-volt); }
+  .ke-app input[type="range"]:not(.scrub) { accent-color: var(--color-volt); }
+
+  /* Timeline: the playhead is KivoEdit's recurring device, in knit blue with a little head. */
+  .ke-playhead { position: absolute; top: -3px; bottom: -2px; z-index: 5; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--color-volt); pointer-events: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.85); }
+  .ke-playhead::before { content: ""; position: absolute; top: -3px; left: 50%; width: 11px; height: 9px; margin-left: -5.5px; border-radius: 3px 3px 6px 6px; background: var(--color-volt); box-shadow: 0 0 0 1.5px #fff; }
+  .ke-ruler-tick { position: absolute; bottom: 0; height: 5px; border-left: 1px solid var(--color-edge-2); }
+  .ke-ruler-tick[data-major] { height: 9px; border-left-color: color-mix(in srgb, var(--color-faint) 55%, #fff); }
+  .ke-shot { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(21 26 58 / 0.08); transition: opacity 0.2s ease; }
+  .ke-shot-num { position: absolute; left: 5px; bottom: 4px; min-width: 16px; padding: 1px 4px; border-radius: 5px; background: rgb(21 26 58 / 0.55); color: #fff; font: 600 10px/1.2 var(--font-mono); text-align: center; }
+  .ke-gfx { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; gap: 4px; overflow: hidden; padding-inline: 6px; border-radius: 7px; border: 1px solid var(--ke-line); background: var(--ke-wash); color: var(--color-snow); font-size: 10.5px; font-weight: 600; }
+  .ke-wave { border-radius: 7px; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--color-snow) 38%, transparent) 0 2px, transparent 2px 5px); -webkit-mask-image: linear-gradient(transparent, #000 25%, #000 75%, transparent); mask-image: linear-gradient(transparent, #000 25%, #000 75%, transparent); }
+
+  /* Chat */
+  .ke-bubble { min-width: 0; white-space: pre-line; overflow-wrap: anywhere; border-radius: 20px; padding: 10px 14px; font-size: 14.5px; line-height: 1.55; }
+  .ke-bubble-me { background: var(--color-snow); color: #fff; border-bottom-right-radius: 6px; }
+  .ke-bubble-wait { background: color-mix(in srgb, var(--color-snow) 72%, #fff); color: #fff; border-bottom-right-radius: 6px; }
+  .ke-bubble-kivo { background: var(--color-surface); color: var(--color-snow); border: 1px solid var(--color-edge); border-bottom-left-radius: 6px; }
+
+  /* The phone sheet's grip. */
+  .ke-grip { position: relative; display: flex; width: 100%; align-items: center; justify-content: center; touch-action: none; }
+  .ke-grip > span { width: 40px; height: 5px; border-radius: 99px; background: var(--color-edge-2); transition: background-color 0.15s ease, transform 0.2s var(--ke-ease); }
+  .ke-grip:hover > span { background: var(--color-faint); transform: scaleX(1.15); }
+
+  /* ---------- Edit status: the phases as a stitched stepper ---------- */
+  .ke-steps > li { position: relative; }
+  .ke-steps > li:not(:last-child)::before { content: ""; position: absolute; left: var(--rail-x, 11px); top: var(--rail-top, 28px); bottom: var(--rail-bottom, -8px); border-left: 2px dashed var(--color-edge-2); }
+  .ke-steps > li[data-state="done"]:not(:last-child)::before { border-left-color: var(--ke-line); }
+  .ke-step-dot { position: relative; display: flex; flex: none; align-items: center; justify-content: center; border-radius: 999px; }
+  .ke-step-dot[data-state="done"] { background: var(--color-volt); color: #fff; }
+  .ke-step-dot[data-state="running"] { background: #fff; box-shadow: inset 0 0 0 2px var(--color-volt); }
+  .ke-step-dot[data-state="pending"] { background: #fff; box-shadow: inset 0 0 0 2px var(--color-edge-2); }
+  .ke-step-dot[data-state="stopped"] { background: var(--color-danger); color: #fff; }
+  .ke-step-dot[data-state="running"]::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid transparent; border-top-color: var(--color-volt); }
+  html:not([data-tier="lite"]) .ke-step-dot[data-state="running"]::after { animation: spin 0.9s linear infinite; }
+  html:not([data-tier="lite"]) .ke-step-dot[data-state="running"] > i { animation: ke-pulse 1.4s ease-in-out infinite; }
+
+  /* The floor Kivo dances on while an edit runs. */
+  .ke-floor { position: relative; isolation: isolate; }
+  .ke-floor::before { content: ""; position: absolute; z-index: -1; left: 50%; bottom: 2%; width: 150%; aspect-ratio: 3 / 1; border-radius: 50%; transform: translateX(-50%); background: radial-gradient(closest-side, var(--ke-wash-2), transparent); }
+
+  /* Status pills */
+  .ke-pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding-inline: 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .ke-pill-quiet { background: var(--color-surface); color: var(--color-fog); box-shadow: inset 0 0 0 1px var(--color-edge); }
+  .ke-pill-ink { background: var(--color-snow); color: #fff; }
+  .ke-pill-blue { background: var(--ke-wash-2); color: var(--color-volt-deep); }
+  .ke-pill-danger { background: color-mix(in srgb, var(--color-danger) 10%, #fff); color: #b91c1c; }
+  .ke-live-dot { width: 6px; height: 6px; border-radius: 99px; background: currentColor; }
+  html:not([data-tier="lite"]) .ke-live-dot { animation: blink 1.4s ease-in-out infinite; }
+
+  /* Code blocks (Connections) */
+  .ke-code { overflow: hidden; border-radius: 18px; border: 1px solid var(--color-edge); background: var(--color-surface); }
+}
+
+@keyframes ke-pop { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
+@keyframes ke-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ke-fade { from { opacity: 0; } }
+@keyframes ke-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes ke-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes ke-pulse { 0%, 100% { transform: scale(0.7); opacity: 0.55; } 50% { transform: scale(1); opacity: 1; } }
+
+html[data-motion="paused"] :is(.ke-pop, .ke-rise, .ke-fade) { animation-play-state: running !important; }

@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client-api";
 import { IconCheck, IconCopy, IconDownload, IconKey, IconTrash } from "../icons";
-import { Button, Spinner, buttonClass, cx } from "../ui";
+import { Button, PageHeader, Spinner, buttonClass, cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "../marketing/app-logos";
 import { openPaywall } from "./Paywall";
 
@@ -188,9 +188,13 @@ function Copy({ text, className }: { text: string; className?: string }) {
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}
-      className={cx("inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-edge-2 bg-white px-2.5 text-[12px] font-semibold text-snow shadow-[0_1px_2px_rgb(12_12_12/0.05)] transition hover:bg-black/[0.05]", className)}
+      className={cx(
+        "ke-hit relative inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border px-3 text-[12.5px] font-semibold transition active:scale-[0.97]",
+        done ? "border-volt bg-[var(--ke-wash)] text-volt" : "border-edge-2 bg-white text-snow hover:bg-surface",
+        className,
+      )}
     >
-      {done ? <IconCheck className="size-3.5 text-snow" /> : <IconCopy className="size-3.5" />}
+      {done ? <IconCheck className="size-3.5" strokeWidth={2.6} /> : <IconCopy className="size-3.5" />}
       {done ? "Copied" : "Copy"}
     </button>
   );
@@ -198,9 +202,16 @@ function Copy({ text, className }: { text: string; className?: string }) {
 
 function Code({ children, label }: { children: string; label: string }) {
   return (
-    <div className="mt-2.5 overflow-hidden rounded-2xl border border-edge bg-night-3">
-      <div className="flex items-center justify-between gap-3 border-b border-edge py-1.5 pl-4 pr-1.5">
-        <span className="truncate font-mono text-[11.5px] text-faint">{label}</span>
+    <div className="ke-code mt-3">
+      <div className="flex items-center justify-between gap-3 border-b border-edge bg-white py-1.5 pl-4 pr-1.5">
+        <span className="flex min-w-0 items-center gap-2 truncate font-mono text-[11.5px] text-faint">
+          <span aria-hidden className="flex gap-1">
+            <span className="size-2 rounded-full bg-edge-2" />
+            <span className="size-2 rounded-full bg-edge-2" />
+            <span className="size-2 rounded-full bg-edge-2" />
+          </span>
+          {label}
+        </span>
         <Copy text={children} />
       </div>
       <pre className="scroll-thin overflow-x-auto whitespace-pre-wrap p-4 font-mono text-[12.5px] leading-relaxed text-snow [overflow-wrap:anywhere]">{children}</pre>
@@ -211,11 +222,11 @@ function Code({ children, label }: { children: string; label: string }) {
 function Step({ n, title, hint, children }: { n: number; title: string; hint?: ReactNode; children: ReactNode }) {
   return (
     <li className="group relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-4 pb-9 last:pb-0">
-      <span aria-hidden className="absolute bottom-0 left-[15.5px] top-10 w-px bg-edge group-last:hidden" />
-      <span className="flex size-8 items-center justify-center rounded-full bg-deep text-[13px] font-bold text-white">{n}</span>
+      <span aria-hidden className="absolute bottom-1 left-[15px] top-10 border-l-2 border-dashed border-edge-2 group-last:hidden" />
+      <span className="flex size-8 items-center justify-center rounded-full bg-volt text-[13px] font-bold text-white shadow-[0_6px_14px_-6px_rgb(52_97_209/0.7)]">{n}</span>
       <div className="pt-0.5">
-        <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-snow">{title}</h2>
-        {hint && <p className="mt-0.5 text-[13.5px] text-fog">{hint}</p>}
+        <h2 className="ke-h2 text-[19px]">{title}</h2>
+        {hint && <p className="mt-1 text-[14px] leading-relaxed text-fog">{hint}</p>}
         <div className="mt-3.5">{children}</div>
       </div>
     </li>
@@ -225,17 +236,17 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: R
 function Status({ keys }: { keys: Key[] | null }) {
   if (!keys) return null;
   const live = keys.some((k) => k.lastUsedAt);
-  const [dot, text] = live ? ["bg-success", "Connected"] : keys.length ? ["bg-fog", "Waiting for your AI"] : ["bg-edge-2", "Not connected"];
+  const [cls, text] = live ? ["ke-pill-blue", "Connected"] : keys.length ? ["ke-pill-quiet text-snow", "Waiting for your AI"] : ["ke-pill-quiet", "Not connected"];
   return (
-    <span className="inline-flex items-center gap-2 rounded-full border border-edge bg-white px-3 py-1.5 text-[13px] font-medium text-snow shadow-[0_1px_2px_rgb(12_12_12/0.04)]">
-      <span className={cx("size-2 rounded-full", dot)} /> {text}
+    <span role="status" className={cx("ke-pill h-9 px-3.5 text-[13px]", cls)}>
+      <span aria-hidden className={cx("size-2 rounded-full", live ? "bg-volt" : keys.length ? "ke-live-dot bg-fog text-fog" : "bg-edge-2")} /> {text}
     </span>
   );
 }
 
 function SkillRow({ skill, plan }: { skill: NonNullable<App["skill"]>; plan: string | null }) {
   return (
-    <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-edge bg-night-2 p-4 sm:flex-row sm:items-center">
+    <div className="mt-4 flex flex-col gap-3 rounded-[18px] border border-edge bg-white p-4 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
         <p className="text-[13.5px] font-semibold text-snow">
           Optional: the KivoEdit skill <span className="font-mono text-[12px] font-normal text-faint">{skill.file}</span>
@@ -243,13 +254,13 @@ function SkillRow({ skill, plan }: { skill: NonNullable<App["skill"]>; plan: str
         <p className="mt-0.5 text-[12.5px] text-fog">Teaches your AI KivoEdit&apos;s styles, caption fonts and exact edits. {skill.how}.</p>
       </div>
       {plan === null ? (
-        <span className="h-9 w-32 animate-pulse rounded-xl bg-night-3" />
+        <span className="ke-skel h-10 w-32 rounded-[12px]" />
       ) : plan === "free" ? (
-        <button type="button" onClick={() => openPaywall({ reason: "plan", message: "Agent skills come with every plan and the $1 trial." })} className={buttonClass("outline", "sm", "rounded-xl")}>
+        <button type="button" onClick={() => openPaywall({ reason: "plan", message: "Agent skills come with every plan and the $1 trial." })} className={buttonClass("outline", "sm")}>
           Unlock with the $1 trial
         </button>
       ) : (
-        <a href={`/api/skills/${skill.id}`} download className={buttonClass("volt", "sm", "rounded-xl")}>
+        <a href={`/api/skills/${skill.id}`} download className={buttonClass("volt", "sm")}>
           <IconDownload className="size-4" /> Download
         </a>
       )}
@@ -303,12 +314,12 @@ export function Connections({ endpoint }: { endpoint: string }) {
   /** The key setup for the selected app: the whole step for key-only apps, the fallback for apps that sign in. */
   const keySetup = (cloudNote: boolean) => (
     <>
-      <p className="text-[14px] text-snow/85">{app.how}</p>
+      <p className="text-[14px] leading-relaxed text-snow/85">{app.how}</p>
       <Code label={app.file}>{app.code(endpoint, fresh ?? "kv_sk_YOUR_KEY")}</Code>
       <div className="mt-2 space-y-1 text-[12.5px] text-fog">
         {!fresh && (
           <p>
-            <a href="#keys" className="underline decoration-edge-2 underline-offset-2 hover:text-snow">
+            <a href="#keys" className="font-semibold text-volt underline decoration-[var(--ke-line)] underline-offset-2 hover:decoration-volt">
               Create a key below
             </a>{" "}
             and it fills in here.
@@ -321,18 +332,14 @@ export function Connections({ endpoint }: { endpoint: string }) {
   );
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-10 sm:px-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[32px] font-medium leading-[1.05] tracking-[-0.035em] text-snow sm:text-[40px]">
-            Connect your <span className="accent">AI</span>
-          </h1>
-          <p className="mt-2 max-w-xl text-[15px] text-fog">Let Claude, ChatGPT, Cursor or any MCP app make and change your videos. Same editor, same plan: each video counts as usual.</p>
-        </div>
-        <Status keys={keys} />
-      </header>
+    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-8 sm:py-10">
+      <PageHeader
+        title="Connect your AI"
+        sub="Let Claude, ChatGPT, Cursor or any MCP app make and change your videos. Same editor, same plan: each video counts as usual."
+        actions={<Status keys={keys} />}
+      />
 
-      <ol className="mt-10">
+      <ol className="ke-card mt-8 p-5 sm:p-7">
         <Step n={1} title="Add KivoEdit to your app" hint="Claude, ChatGPT, Perplexity and Claude Code sign in to KivoEdit: no key needed. The others use a key.">
           <div role="tablist" aria-label="Your AI app" className="flex flex-wrap gap-1.5">
             {APPS.map((a) => (
@@ -342,7 +349,7 @@ export function Connections({ endpoint }: { endpoint: string }) {
                 role="tab"
                 aria-selected={a.id === app.id}
                 onClick={() => setAppId(a.id)}
-                className={cx("inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition", a.id === app.id ? "border-snow bg-snow text-white" : "border-edge-2 bg-white text-snow/80 hover:border-snow/40 hover:text-snow")}
+                className="ke-chip h-9 px-3.5 text-[13px]"
               >
                 <svg viewBox="0 0 24 24" aria-hidden className="size-3.5 shrink-0" fill="currentColor">
                   <path d={APP_LOGOS[a.logo]} />
@@ -351,15 +358,20 @@ export function Connections({ endpoint }: { endpoint: string }) {
               </button>
             ))}
           </div>
-          <div role="tabpanel" className="mt-4">
+          <div role="tabpanel" aria-label={app.label} className="mt-5">
             {app.signIn ? (
               <>
-                <p className="text-[14px] text-snow/85">{app.signIn.how}</p>
+                <p className="text-[14px] leading-relaxed text-snow/85">{app.signIn.how}</p>
                 <Code label={app.signIn.file}>{app.signIn.code(endpoint)}</Code>
                 {app.cloud && localhost && <p className="mt-2 text-[12.5px] text-fog">{app.label} connects from the cloud, so this works once KivoEdit is live on https (not on localhost).</p>}
-                <details open={fresh ? true : undefined} className="mt-4 rounded-2xl border border-edge bg-night-2 px-4 py-3">
-                  <summary className="cursor-pointer text-[13.5px] font-semibold text-snow">Or use an API key</summary>
-                  <div className="mt-3">{keySetup(false)}</div>
+                <details open={fresh ? true : undefined} className="group mt-4 rounded-[18px] border border-edge bg-white px-4 py-1">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between text-[13.5px] font-semibold text-snow [&::-webkit-details-marker]:hidden">
+                    Or use an API key
+                    <svg viewBox="0 0 16 16" className="size-3.5 text-faint transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+                      <path d="m4 6 4 4 4-4" />
+                    </svg>
+                  </summary>
+                  <div className="pb-3 pt-1">{keySetup(false)}</div>
                 </details>
               </>
             ) : (
@@ -372,7 +384,7 @@ export function Connections({ endpoint }: { endpoint: string }) {
         <Step n={2} title="Ask for a video" hint="Your AI edits it in KivoEdit and sends you the link. It shows up in Projects too.">
           <ul className="flex flex-wrap gap-2">
             {PROMPTS.map((p) => (
-              <li key={p} className="rounded-2xl border border-edge bg-night-2 px-3.5 py-2 text-[13.5px] text-snow/85">
+              <li key={p} className="ke-bubble ke-bubble-kivo py-2 text-[13.5px]">
                 “{p}”
               </li>
             ))}
@@ -380,47 +392,49 @@ export function Connections({ endpoint }: { endpoint: string }) {
         </Step>
       </ol>
 
-      <section id="keys" aria-labelledby="keys-h" className="mt-12 scroll-mt-24 rounded-[24px] border border-edge bg-night-2 p-5 sm:p-6">
-        <h2 id="keys-h" className="text-[15px] font-semibold text-snow">
+      <section id="keys" aria-labelledby="keys-h" className="ke-card mt-6 scroll-mt-24 p-5 sm:p-7">
+        <h2 id="keys-h" className="ke-h2">
           API keys and connected apps
         </h2>
-        <p className="mt-1 text-[13px] text-fog">An app that signs in gets its own key, named after it. Create one yourself for apps that don&apos;t sign in. Revoke any key to disconnect its app.</p>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-fog">An app that signs in gets its own key, named after it. Create one yourself for apps that don&apos;t sign in. Revoke any key to disconnect its app.</p>
         <form onSubmit={create} className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <label className="flex h-11 min-w-0 items-center gap-2 rounded-xl sm:flex-1 border border-edge-2 bg-white px-3 focus-within:border-snow/50 focus-within:ring-4 focus-within:ring-black/[0.06]">
+          <label className="ke-field flex min-w-0 items-center gap-2 px-3 sm:flex-1">
             <IconKey className="size-4 shrink-0 text-faint" />
             <span className="sr-only">Key name</span>
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} className="min-w-0 flex-1 bg-transparent text-sm text-snow outline-none" />
           </label>
-          <Button type="submit" disabled={creating || !name.trim()} className="h-11 rounded-xl">
+          <Button type="submit" disabled={creating || !name.trim()}>
             {creating && <Spinner />} Create key
           </Button>
         </form>
         {fresh && (
-          <div className="mt-3 rounded-2xl border border-edge bg-surface p-3.5">
-            <p className="text-[13px] font-semibold text-snow">Copy it now. You won&apos;t see it again, and it&apos;s already filled in above.</p>
+          <div role="status" className="ke-rise mt-3 rounded-[18px] border border-[var(--ke-line)] bg-[var(--ke-wash)] p-3.5">
+            <p className="text-[13.5px] font-semibold text-snow">Copy it now. You won&apos;t see it again, and it&apos;s already filled in above.</p>
             <div className="mt-2 flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-lg border border-edge bg-surface px-3 py-2 font-mono text-[12px] text-snow">{fresh}</code>
+              <code className="min-w-0 flex-1 truncate rounded-[10px] border border-edge bg-white px-3 py-2 font-mono text-[12px] text-snow">{fresh}</code>
               <Copy text={fresh} />
             </div>
           </div>
         )}
         {error && (
-          <p role="alert" className="mt-3 text-sm text-danger">
+          <p role="alert" className="mt-3 text-[14px] text-[#b91c1c]">
             {error}
           </p>
         )}
         {keys && keys.length > 0 && (
-          <ul className="mt-3 divide-y divide-edge rounded-2xl border border-edge bg-white">
+          <ul className="mt-4 divide-y divide-edge overflow-hidden rounded-[18px] border border-edge bg-white">
             {keys.map((k) => (
-              <li key={k.id} className="flex items-center gap-3 px-3.5 py-2.5">
-                <span className={cx("size-2 shrink-0 rounded-full", k.lastUsedAt ? "bg-success" : "bg-edge-2")} />
+              <li key={k.id} className="flex items-center gap-3 px-4 py-3">
+                <span className={cx("flex size-8 shrink-0 items-center justify-center rounded-[10px]", k.lastUsedAt ? "bg-[var(--ke-wash-2)] text-volt" : "bg-surface text-faint")}>
+                  <IconKey className="size-4" />
+                </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-snow">{k.name}</p>
                   <p className="font-mono text-[11px] text-faint">
                     {k.prefix}… · {k.lastUsedAt ? `used ${ago(k.lastUsedAt)}` : "not used yet"}
                   </p>
                 </div>
-                <button type="button" onClick={() => revoke(k)} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-fog transition hover:bg-black/[0.04] hover:text-danger">
+                <button type="button" onClick={() => revoke(k)} className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-[12.5px] font-medium text-fog transition hover:bg-danger/[0.06] hover:text-[#b91c1c]">
                   <IconTrash className="size-3.5" /> Revoke
                 </button>
               </li>
@@ -429,13 +443,15 @@ export function Connections({ endpoint }: { endpoint: string }) {
         )}
       </section>
 
-      <section className="mt-12 rounded-[24px] border border-edge bg-night-2 p-5 sm:p-6">
-        <h2 className="text-[15px] font-semibold text-snow">What your AI can do</h2>
-        <p className="mt-1 text-[13px] text-fog">A plain edit takes a few minutes; a designed look often 5 to 15 for a 30-second video. Your AI checks back on its own and looks at the result before handing it to you.</p>
-        <dl className="mt-3 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+      <section aria-labelledby="tools-h" className="ke-card mt-6 p-5 sm:p-7">
+        <h2 id="tools-h" className="ke-h2">
+          What your AI can do
+        </h2>
+        <p className="mt-1.5 text-[13.5px] leading-relaxed text-fog">A plain edit takes a few minutes; a designed look often 5 to 15 for a 30-second video. Your AI checks back on its own and looks at the result before handing it to you.</p>
+        <dl className="mt-4 grid gap-x-8 gap-y-3.5 sm:grid-cols-2">
           {TOOLS.map(([t, d]) => (
-            <div key={t}>
-              <dt className="font-mono text-[12px] text-snow">{t}</dt>
+            <div key={t} className="border-l-2 border-[var(--ke-line)] pl-3">
+              <dt className="font-mono text-[12px] font-medium text-snow">{t}</dt>
               <dd className="text-[13px] text-fog">{d}</dd>
             </div>
           ))}

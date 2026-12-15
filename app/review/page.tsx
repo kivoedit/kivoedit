@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Logo } from "@/components/art";
+import { Kivo } from "@/components/brand/Kivo";
+import { Stitched } from "@/components/brand/Stitch";
 import { ReviewForm } from "@/components/app/ReviewForm";
 import { requireSession } from "@/lib/page-auth";
 import { hasFinishedVideo, myReview } from "@/lib/reviews";
@@ -13,13 +15,18 @@ export default async function ReviewPage() {
   const [can, mine] = await Promise.all([hasFinishedVideo(session.user.id), myReview(session.user.id)]);
   const first = (session.user.name || "").trim().split(/\s+/)[0] ?? "";
   return (
-    <div className="relative isolate flex min-h-dvh flex-col overflow-hidden text-snow">
+    <div className="relative isolate flex min-h-dvh flex-col overflow-hidden bg-surface text-snow knit">
       <div className="px-6 py-6">
         <Logo dark />
       </div>
-      <div className="flex flex-1 items-center justify-center px-5 pb-16">
-        <div className="w-full max-w-[520px] rounded-[28px] border border-edge bg-white p-7 shadow-lift sm:p-9">
-          <h1 className="text-center text-[34px] font-medium leading-tight tracking-[-0.035em]">How did KivoEdit <span className="accent">do?</span></h1>
+      <main className="flex flex-1 items-center justify-center px-5 pb-16 pt-16">
+        <div className="relative w-full max-w-[520px] rounded-[28px] border border-edge bg-white p-7 pt-16 shadow-lift sm:p-9 sm:pt-16">
+          <span aria-hidden className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-[62%]">
+            <Kivo size={104} mood="cheer" eager nap={false} />
+          </span>
+          <h1 className="text-center font-display text-[clamp(30px,4vw,38px)] font-extrabold leading-tight tracking-[-0.04em]">
+            How did KivoEdit <Stitched delay={500}>do?</Stitched>
+          </h1>
           <p className="mt-2 text-center text-[15px] text-fog">{mine ? "You can update your review any time." : "Two minutes of your time helps other creators decide."}</p>
           <div className="mt-7">
             {can ? (
@@ -38,7 +45,7 @@ export default async function ReviewPage() {
             )}
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

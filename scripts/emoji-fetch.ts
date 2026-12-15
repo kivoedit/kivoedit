@@ -7,6 +7,7 @@
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadEnv } from "../engine/config";
 import { EMOJIS } from "../engine/emoji";
 import { emojiDir } from "../engine/emoji-files";
 import { ffmpeg } from "../engine/ffmpeg";
@@ -15,6 +16,8 @@ const REPO = "microsoft/fluentui-emoji";
 const COMMIT = "1ffb34c752ecf5d402f04cfb4b392c77f57c54bc";
 
 async function main() {
+  // FFMPEG_PATH and EMOJI_DIR may be set in .env: the images must land where the engine looks for them.
+  loadEnv();
   const dir = emojiDir();
   await mkdir(dir, { recursive: true });
   const tree = (await (await fetch(`https://api.github.com/repos/${REPO}/git/trees/${COMMIT}?recursive=1`, { headers: { Accept: "application/vnd.github+json" } })).json()) as { tree: Array<{ path: string }> };

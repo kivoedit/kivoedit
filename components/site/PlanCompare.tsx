@@ -1,60 +1,145 @@
-import { orderedPlans, type Plan } from "@/lib/plans";
+import Link from "next/link";
+import { IconCheck } from "@/components/icons";
+import { cx } from "@/components/ui";
+import { orderedPlans, type Plan, type PlanId } from "@/lib/plans";
 
-/** Every limit of a plan, in the words the pricing pages use (old and new site). */
-export const PLAN_ROWS: Array<{ label: string; get: (p: Plan) => string }> = [
-  { label: "Videos", get: (p) => `${p.videos} / month` },
-  { label: "Made by the AI director", get: (p) => `${p.directedEdits} / month` },
-  { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? "Included" : "—") },
-  { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => "Included" },
-  { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
-  { label: "Clips or links per video", get: (p) => `${p.maxClips}` },
-  { label: "Export", get: (p) => `${p.resolution}${p.watermark ? " · watermark" : ""}` },
-  { label: "Variations at once", get: (p) => `${p.maxVariations}` },
-  { label: "Free changes per video", get: (p) => `${p.revisionsPerVideo}` },
-  { label: "AI chat changes", get: (p) => `${p.chatChanges} / month` },
-  { label: "Motion graphics & sound effects", get: () => "Included" },
-  { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
+type Row = { label: string; get: (p: Plan) => string };
+
+const INCLUDED = "Included";
+const NONE = "—";
+
+/** Every limit of a plan, grouped, in the words the pricing pages use. Values come from lib/plans.ts only. */
+export const PLAN_GROUPS: Array<{ title: string; rows: Row[] }> = [
+  {
+    title: "Videos",
+    rows: [
+      { label: "Videos", get: (p) => `${p.videos} / month` },
+      { label: "Made by the AI director", get: (p) => `${p.directedEdits} / month` },
+      { label: "Variations at once", get: (p) => `${p.maxVariations}` },
+      { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
+      { label: "Clips or links per video", get: (p) => `${p.maxClips}` },
+    ],
+  },
+  {
+    title: "Editing",
+    rows: [
+      { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? INCLUDED : NONE) },
+      { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => INCLUDED },
+      { label: "Free changes per video", get: (p) => `${p.revisionsPerVideo}` },
+      { label: "AI chat changes", get: (p) => `${p.chatChanges} / month` },
+      { label: "Motion graphics & sound effects", get: () => INCLUDED },
+    ],
+  },
+  {
+    title: "Export & speed",
+    rows: [
+      { label: "Export", get: (p) => `${p.resolution}${p.watermark ? " · watermark" : ""}` },
+      { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
+    ],
+  },
 ];
+
+/** Every row, ungrouped (old call sites). */
+export const PLAN_ROWS: Row[] = PLAN_GROUPS.flatMap((g) => g.rows);
+
+/** A cell's value: a tick for "Included", a quiet dash for "not on this plan", otherwise the number in words. */
+function Value({ v }: { v: string }) {
+  if (v === INCLUDED)
+    return (
+      <span className="cmp-yes">
+        <IconCheck className="size-3.5" />
+        <span className="sr-only">Included</span>
+      </span>
+    );
+  if (v === NONE)
+    return (
+      <span className="text-faint">
+        <span aria-hidden>—</span>
+        <span className="sr-only">Not included</span>
+      </span>
+    );
+  return <>{v}</>;
+}
+
+const checkout = (p: Plan) => `/login?next=${encodeURIComponent(`/app/billing?plan=${p.id}&interval=month&currency=usd`)}`;
+
+/**
+ * The full comparison: the paid plans side by side, every limit spelled out, grouped. The recommended plan's column is
+ * outlined in knit blue. On desktop the plan row sticks under the header while you read down; on phones the table
+ * scrolls sideways with the labels pinned on the left.
+ */
+export function CompareTable({ pick = "creator" }: { pick?: PlanId }) {
+  const plans = orderedPlans().filter((p) => p.usd.monthly > 0);
+  return (
+    <div className="cmp-wrap">
+      <table className="cmp">
+        <caption className="sr-only">Every plan&apos;s limits side by side</caption>
+        <thead>
+          <tr>
+            <th scope="col" className="cmp-corner">
+              <span className="text-[13px] font-semibold text-faint">Monthly prices</span>
+            </th>
+            {plans.map((p) => (
+              <th key={p.id} scope="col" className={cx("cmp-head", p.id === pick && "cmp-pick cmp-pick-top")}>
+                {p.id === pick && <span className="cmp-flag">Recommended</span>}
+                <span className="block font-display text-[20px] font-bold leading-tight tracking-[-0.03em] text-snow">{p.name}</span>
+                <span className="mt-0.5 block text-[13px] font-medium text-faint">
+                  ${p.usd.monthly}/mo{p.usd.yearlyPerMonth < p.usd.monthly ? ` · $${p.usd.yearlyPerMonth}/mo yearly` : ""}
+                </span>
+                <Link href={checkout(p)} className={cx("btn btn-sm mt-3 w-full max-lg:hidden", p.id === pick ? "btn-primary" : "btn-white")}>
+                  Get {p.name}
+                </Link>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        {PLAN_GROUPS.map((g) => (
+          <tbody key={g.title}>
+            <tr className="cmp-group">
+              <th scope="rowgroup">{g.title}</th>
+              {plans.map((p) => (
+                <td key={p.id} className={cx(p.id === pick && "cmp-pick")} />
+              ))}
+            </tr>
+            {g.rows.map((r) => (
+              <tr key={r.label} className="cmp-row">
+                <th scope="row">{r.label}</th>
+                {plans.map((p) => (
+                  <td key={p.id} className={cx(p.id === pick && "cmp-pick")}>
+                    <Value v={r.get(p)} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        ))}
+        <tbody>
+          <tr className="cmp-foot">
+            <td />
+            {plans.map((p) => (
+              <td key={p.id} className={cx(p.id === pick && "cmp-pick cmp-pick-bottom")}>
+                <Link href={checkout(p)} className={cx("btn btn-sm w-full", p.id === pick ? "btn-primary" : "btn-white")}>
+                  Get {p.name}
+                </Link>
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 /** Checkout on: the paid plans side by side, every limit spelled out. Scrolls sideways on phones. */
 export function PlanCompare() {
-  const plans = orderedPlans().filter((p) => p.usd.monthly > 0);
   return (
     <section aria-labelledby="compare-h" className="px-4 pt-16 sm:px-5 sm:pt-24">
       <div className="mx-auto max-w-[1080px]">
-        <h2 id="compare-h" className="text-center font-display text-[clamp(28px,3.6vw,40px)] font-extrabold tracking-[-0.035em] text-ink">
+        <h2 id="compare-h" className="text-center font-display text-[clamp(28px,3.6vw,40px)] font-bold tracking-[-0.03em] text-ink">
           Compare the plans
         </h2>
-        <div className="mt-8 overflow-x-auto rounded-[28px] bg-white shadow-[inset_0_0_0_1px_var(--color-edge)]">
-          <table className="w-full min-w-[620px] text-left text-[14.5px]">
-            <thead>
-              <tr>
-                <th scope="col" className="p-5 text-[13px] font-semibold text-faint">
-                  What you get
-                </th>
-                {plans.map((p) => (
-                  <th key={p.id} scope="col" className="p-5 font-display text-[20px] font-extrabold tracking-[-0.02em] text-ink">
-                    {p.name}
-                    <span className="block font-sans text-[13px] font-medium tracking-normal text-faint">${p.usd.monthly} / month</span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {PLAN_ROWS.map((r) => (
-                <tr key={r.label} className="border-t border-edge">
-                  <th scope="row" className="p-5 font-normal text-fog">
-                    {r.label}
-                  </th>
-                  {plans.map((p) => (
-                    <td key={p.id} className="p-5 font-medium text-ink">
-                      {r.get(p)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="mt-8">
+          <CompareTable />
         </div>
       </div>
     </section>

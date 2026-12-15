@@ -6,6 +6,7 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadEnv } from "../engine/config";
 import { expr, ffmpeg } from "../engine/ffmpeg";
 
 const root = path.resolve("samples");
@@ -30,6 +31,8 @@ const samples: Sample[] = [
 ];
 
 async function main() {
+  // FFMPEG_PATH may be set in .env (FFmpeg isn't always on PATH, e.g. a fresh winget install on Windows).
+  loadEnv();
   await mkdir(clips, { recursive: true });
   await mkdir(music, { recursive: true });
 

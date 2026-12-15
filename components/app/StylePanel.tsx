@@ -87,14 +87,14 @@ function useMotionOk() {
 
 function Label({ children, hint }: { children: React.ReactNode; hint?: React.ReactNode }) {
   return (
-    <p className="mb-2 flex items-baseline justify-between gap-3 font-mono text-[10px] uppercase tracking-[0.14em] text-fog">
+    <p className="mb-2.5 flex items-baseline justify-between gap-3 text-[13px] font-semibold text-snow">
       <span>{children}</span>
-      {hint && <span className="truncate normal-case tracking-normal text-faint">{hint}</span>}
+      {hint && <span className="truncate text-[12px] font-normal text-faint">{hint}</span>}
     </p>
   );
 }
 
-const NowTag = () => <span className="rounded-full bg-black/55 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] text-white backdrop-blur-[2px]">Now</span>;
+const NowTag = () => <span className="rounded-full bg-white/92 px-1.5 py-0.5 text-[10px] font-bold text-snow shadow-sm">Now</span>;
 
 export function StylePanel({
   options,
@@ -134,7 +134,7 @@ export function StylePanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="scroll-thin @container min-h-0 flex-1 space-y-6 overflow-y-auto p-4">
-        <p className="text-[13px] leading-relaxed text-fog">Pick a look and a style. Kivo re-edits your video with them, and your earlier versions stay.</p>
+        <p className="rounded-[14px] bg-surface px-3.5 py-3 text-[13px] leading-relaxed text-fog">Pick a look and a style. Kivo re-edits your video with them, and your earlier versions stay.</p>
 
         <section aria-labelledby="style-look">
           <Label hint={pick.design === "none" ? undefined : DESIGN_INFO[pick.design].matte === "none" ? "Made from a voiceover, with no one on screen" : "Made for someone talking to camera"}>
@@ -153,8 +153,8 @@ export function StylePanel({
                   aria-label={d === "none" ? "No look" : `${lookLabel(d)}: ${DESIGN_INFO[d].blurb}`}
                   onClick={() => set({ design: d })}
                   className={cx(
-                    "group relative aspect-[9/16] overflow-hidden rounded-xl bg-night-3 text-left outline-none transition focus-visible:ring-2 focus-visible:ring-volt",
-                    on ? "ring-2 ring-volt ring-offset-2 ring-offset-night-2" : "ring-1 ring-edge hover:ring-edge-2",
+                    "group relative aspect-[9/16] overflow-hidden rounded-[14px] bg-night-4 text-left outline-none transition active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-volt",
+                    on ? "ring-[2.5px] ring-volt ring-offset-2 ring-offset-white" : "ring-1 ring-edge hover:ring-edge-2",
                   )}
                 >
                   {ex ? (
@@ -165,11 +165,11 @@ export function StylePanel({
                       <img src={ex.poster} alt="" loading="lazy" decoding="async" className="absolute inset-0 size-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" />
                     )
                   ) : (
-                    <span aria-hidden className="absolute inset-0 grid place-items-center bg-night-4">
-                      <span className="size-9 rounded-full border-2 border-dashed border-faint/70" />
+                    <span aria-hidden className="knit absolute inset-0 grid place-items-center bg-surface">
+                      <span className="size-9 rounded-full border-2 border-dashed border-edge-2" />
                     </span>
                   )}
-                  {ex && <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 to-transparent" />}
+                  {ex && <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[rgb(21_26_58/0.85)] to-transparent" />}
                   {now.design === d && (
                     <span className="absolute left-1.5 top-1.5">
                       <NowTag />
@@ -206,12 +206,11 @@ export function StylePanel({
                   role="radio"
                   aria-checked={on}
                   onClick={() => set({ vibe: v })}
-                  className={cx("relative rounded-xl border px-3 py-2 text-left transition", on ? "border-snow bg-surface" : "border-edge bg-night hover:border-edge-2")}
+                  className={cx("relative rounded-[14px] border px-3 py-2.5 text-left transition active:scale-[0.98]", on ? "border-volt bg-[var(--ke-wash)] shadow-[0_0_0_2px_rgb(52_97_209/0.12)]" : "border-edge bg-white hover:border-edge-2")}
                 >
-                  <span className="flex items-center gap-1.5 text-[13px] font-semibold text-snow">
-                    <span aria-hidden className="size-2 rounded-full" style={{ background: p.accent }} />
+                  <span className={cx("flex items-center gap-1.5 text-[13px] font-semibold", on ? "text-volt" : "text-snow")}>
                     {p.label}
-                    {now.vibe === v && <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.12em] text-faint">Now</span>}
+                    {now.vibe === v && <span className="ml-auto rounded-full bg-surface px-1.5 py-0.5 text-[10px] font-bold text-faint ring-1 ring-edge">Now</span>}
                   </span>
                   <span className="mt-0.5 line-clamp-2 block text-[11.5px] leading-snug text-fog">{p.description}</span>
                 </button>
@@ -237,7 +236,7 @@ export function StylePanel({
                 <button key={g} type="button" role="radio" aria-checked={on} aria-label={gradeLabel(g)} onClick={() => set({ grade: g })} className="flex flex-col items-center gap-1.5 rounded-lg py-1 outline-none focus-visible:ring-2 focus-visible:ring-volt">
                   <span
                     aria-hidden
-                    className={cx("relative size-9 rounded-full transition", on ? "ring-2 ring-volt ring-offset-2 ring-offset-night-2" : "ring-1 ring-edge", g === "none" && "bg-night")}
+                    className={cx("relative size-9 rounded-full transition", on ? "ring-[2.5px] ring-volt ring-offset-2 ring-offset-white" : "ring-1 ring-edge", g === "none" && "bg-white")}
                     style={bg ? { background: bg } : undefined}
                   >
                     {g === "none" && <span className="absolute left-1/2 top-1/2 h-px w-7 -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-fog" />}
@@ -257,11 +256,11 @@ export function StylePanel({
             {FX_KEYS.map((k) => {
               const info = FX_INFO[k];
               return (
-                <div key={k} className="flex items-center gap-3 rounded-xl border border-edge bg-night-3 px-3 py-2.5">
+                <div key={k} className="flex items-center gap-3 rounded-[14px] border border-edge bg-surface px-3.5 py-3">
                   <div className="min-w-0 flex-1">
                     <p className="text-[13px] font-medium text-snow">
                       {info.label}
-                      {now.fx[k] && <span className="ml-1.5 font-mono text-[9px] uppercase tracking-[0.12em] text-faint">Now</span>}
+                      {now.fx[k] && <span className="ml-1.5 rounded-full bg-white px-1.5 py-0.5 text-[10px] font-bold text-faint ring-1 ring-edge">Now</span>}
                     </p>
                     <p className="text-[11.5px] leading-snug text-fog">
                       {info.blurb}
@@ -283,8 +282,8 @@ export function StylePanel({
         </section>
       </div>
 
-      <div className="border-t border-edge p-3">
-        <p aria-live="polite" className="mb-2 line-clamp-2 min-h-[2.4em] text-[12px] leading-snug text-fog">
+      <div className="border-t border-edge bg-white p-3">
+        <p aria-live="polite" className="mb-2 line-clamp-2 min-h-[2.4em] text-[12.5px] leading-snug text-fog">
           {changed ? summary : "Nothing picked yet: your video keeps its current style."}
         </p>
         <div className="flex items-center gap-2">
@@ -293,18 +292,21 @@ export function StylePanel({
             onClick={apply}
             disabled={!changed || busy || sending}
             data-primary="true"
-            className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-volt text-sm font-bold text-white btn-glow transition hover:bg-volt-bright active:translate-y-0.5 active:shadow-none disabled:cursor-not-allowed disabled:bg-night-4 disabled:text-faint disabled:shadow-none"
+            className={cx(
+              "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-[12px] text-[14px] font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed",
+              changed && !busy ? "btn-glow bg-volt text-white" : sending ? "btn-glow bg-volt text-white" : "bg-night-4 text-faint",
+            )}
           >
             {sending && <Spinner className="size-4" />}
             {sending ? "Starting…" : busy ? "Kivo is working on a change" : "Re-edit with this style"}
           </button>
           {changed && !sending && (
-            <button type="button" onClick={() => setPick(now)} className="h-10 rounded-xl px-3 text-xs font-medium text-fog hover:bg-black/[0.04] hover:text-snow">
+            <button type="button" onClick={() => setPick(now)} className="h-10 rounded-[12px] px-3 text-[13px] font-medium text-fog transition hover:bg-surface hover:text-snow">
               Reset
             </button>
           )}
         </div>
-        <p className="mt-2 text-center text-[11px] text-faint">
+        <p className="mt-2 text-center text-[11.5px] text-faint">
           {freeLeft === null ? "An AI change: the edit is planned again." : freeLeft > 0 ? `Uses 1 of your ${freeLeft} free AI change${freeLeft === 1 ? "" : "s"} for this video.` : "Uses 1 video from your plan."}
         </p>
       </div>

@@ -206,8 +206,11 @@ export async function ReviewWall() {
         </div>
       )}
       <div data-reveal className="mt-12 flex justify-center px-5">
-        <Link href={TRIAL_HREF} className={`${glossy} btn-lg`}>
+        <Link href={TRIAL_HREF} className={`if-out ${glossy} btn-lg`}>
           {TRIAL_CTA} <IconArrowRight className="size-4" />
+        </Link>
+        <Link href="/app" className={`if-in ${glossy} btn-lg`}>
+          Open KivoEdit <IconArrowRight className="size-4" />
         </Link>
       </div>
     </section>

@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadEnv } from "../engine/config";
 import { kitDir, kitIds } from "../engine/sfx-library";
 
 const REPO = "wyzowl/sfx-kit";
@@ -37,6 +38,8 @@ async function fetchFile(rel: string): Promise<Buffer> {
 }
 
 async function main() {
+  // SFX_KIT_DIR may be set in .env: the kit must land where the engine looks for it.
+  loadEnv();
   const dir = kitDir();
   await mkdir(dir, { recursive: true });
   const manifest = await fetchFile("sounds.json");

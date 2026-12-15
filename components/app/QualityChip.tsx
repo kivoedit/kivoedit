@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { cx } from "../ui";
 
 export interface Quality {
@@ -8,7 +8,7 @@ export interface Quality {
   checks: Array<{ id: string; label: string; status: "pass" | "warn" | "fail"; detail: string }>;
 }
 
-const DOT = { pass: "bg-edge-2", warn: "bg-snow", fail: "bg-danger" } as const;
+const DOT = { pass: "bg-volt/45", warn: "bg-volt", fail: "bg-danger" } as const;
 
 /**
  * What the quality check found in this render: one chip in the editor's top bar that opens the full list.
@@ -38,15 +38,15 @@ export function QualityChip({ quality }: { quality: Quality }) {
     <details ref={box} className="relative" suppressHydrationWarning>
       <summary
         className={cx(
-          "inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition [&::-webkit-details-marker]:hidden",
-          issues.length ? "border-edge-2 bg-surface text-snow hover:bg-night-4" : "border-edge text-snow/80 hover:bg-black/[0.04]",
+          "ke-hit relative inline-flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-semibold transition [&::-webkit-details-marker]:hidden",
+          issues.length ? "border-[var(--ke-line)] bg-[var(--ke-wash)] text-snow hover:border-volt" : "border-edge bg-white text-fog hover:border-edge-2 hover:text-snow",
         )}
       >
         <span aria-hidden className={cx("size-1.5 rounded-full", DOT[quality.status])} />
         {issues.length ? `${issues.length} to check` : "Quality checked"}
       </summary>
-      <div role="group" aria-label="Quality check" className="absolute right-0 top-10 z-40 w-[min(320px,calc(100vw-2rem))] rounded-2xl border border-edge-2 bg-night-3 p-4 text-left shadow-lift">
-        <p className="text-[13px] font-semibold text-snow">{issues.length ? "Worth a look before you post" : "This video passed every check"}</p>
+      <div role="group" aria-label="Quality check" style={{ "--origin": "100% 0" } as CSSProperties} className="ke-pop ke-pop-surface absolute right-0 top-10 z-40 w-[min(340px,calc(100vw-2rem))] p-4 text-left">
+        <p className="text-[14px] font-semibold text-snow">{issues.length ? "Worth a look before you post" : "This video passed every check"}</p>
         <ul className="mt-3 space-y-2">
           {[...issues, ...quality.checks.filter((c) => c.status === "pass")].map((c) => (
             <li key={c.id} className="flex items-start gap-2.5 text-[12.5px] leading-snug">
@@ -58,7 +58,7 @@ export function QualityChip({ quality }: { quality: Quality }) {
             </li>
           ))}
         </ul>
-        {quality.fits.length > 0 && <p className="mt-3 border-t border-edge pt-3 text-[12.5px] leading-snug text-fog">Ready for {quality.fits.join(", ")}.</p>}
+        {quality.fits.length > 0 && <p className="mt-3 border-t border-edge pt-3 text-[12.5px] leading-snug text-fog">Ready for <span className="font-semibold text-snow">{quality.fits.join(", ")}</span>.</p>}
       </div>
     </details>
   );

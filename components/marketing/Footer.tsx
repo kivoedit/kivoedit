@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Logo } from "../art";
+import { Kivo } from "../brand/Kivo";
 import { legal } from "./Legal";
 
 const COLS: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["/#reviews", "Reviews"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/pricing", "Pricing"], ["/templates", "Templates"]]],
+  ["Product", [["/#crew", "Meet the crew"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/styles", "Styles"], ["/templates", "Templates"], ["/pricing", "Pricing"]]],
   ["Company", [["/faq", "FAQ"], ["mailto:SUPPORT", "Contact"], ["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/refunds", "Refund policy"], ["/cookies", "Cookies"], ["/licenses", "Open-source notices"]]],
   ["Works with", [["/app/connections", "ChatGPT"], ["/app/connections", "Claude"], ["/app/connections", "Cursor"], ["/app/connections", "Any MCP app"]]],
 ];
@@ -13,7 +14,7 @@ const real = (v: string) => (v && !v.startsWith("[") && !v.endsWith("example.com
 
 /**
  * The site footer: the logo and a line about KivoEdit, three link columns, the copyright row, and the brand name set
- * huge and faint underneath.
+ * huge and faint underneath with the crew standing on it. Leave them alone for 30 seconds and they nod off.
  */
 export function Footer() {
   const l = legal();
@@ -49,9 +50,16 @@ export function Footer() {
         </div>
         <p className="mt-3 text-[12px] leading-relaxed text-faint/80">Videos on this site are KivoEdit edits of free Pexels footage; captions come from sample voiceovers.</p>
       </div>
-      <p aria-hidden className="pointer-events-none mx-auto -mb-[0.2em] mt-6 select-none whitespace-nowrap text-center text-[clamp(84px,19vw,270px)] font-semibold leading-none tracking-[-0.06em] text-night-4">
-        KivoEdit
-      </p>
+      <div aria-hidden className="relative mt-12 select-none">
+        <div className="footer-crew">
+          {(["snip", "cap", "kivo", "beat", "hue"] as const).map((c) => (
+            <Kivo key={c} character={c} size={c === "kivo" ? "clamp(48px, 7.5vw, 104px)" : "clamp(36px, 5.6vw, 78px)"} />
+          ))}
+        </div>
+        <p className="pointer-events-none mx-auto -mb-[0.16em] whitespace-nowrap text-center font-display text-[clamp(84px,20vw,290px)] font-bold leading-[0.86] tracking-[-0.06em] text-night-4">
+          KivoEdit
+        </p>
+      </div>
     </footer>
   );
 }

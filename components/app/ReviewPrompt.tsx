@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "@/lib/client-api";
 import { IconX } from "../icons";
 import { Button, Spinner, cx } from "../ui";
@@ -69,21 +69,21 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
   };
 
   return (
-    <div role="dialog" aria-label="Rate KivoEdit" className="absolute bottom-4 right-4 z-30 w-[min(360px,calc(100%-2rem))] rounded-[22px] border border-edge bg-white/95 p-5 text-left shadow-lift backdrop-blur-xl">
-      <button type="button" onClick={dismiss} aria-label="Close" className="absolute right-3 top-3 flex size-8 items-center justify-center rounded-full text-faint transition hover:bg-night-3 hover:text-snow">
+    <div role="dialog" aria-label="Rate KivoEdit" style={{ "--origin": "100% 100%" } as CSSProperties} className="ke-pop ke-pop-surface absolute bottom-4 right-4 z-30 w-[min(360px,calc(100%-2rem))] rounded-[24px] p-5 text-left">
+      <button type="button" onClick={dismiss} aria-label="Close" className="ke-icon-btn ke-hit absolute right-3 top-3 size-9 rounded-full">
         <IconX className="size-4" />
       </button>
       {state === "done" ? (
         <div className="pr-6">
-          <p className="text-[17px] font-extrabold tracking-[-0.02em] text-snow">Thank you!</p>
+          <p className="font-display text-[17px] font-bold tracking-[-0.03em] text-snow">Thank you!</p>
           <p className="mt-1.5 text-[14px] leading-relaxed text-fog">{consent ? "We read every review. Yours will show on the site once it's approved." : "We read every review. It stays private, as you asked."}</p>
-          <Button size="sm" variant="outline" className="mt-4 rounded-full" onClick={onClose}>
+          <Button size="sm" variant="outline" className="mt-4" onClick={onClose}>
             Close
           </Button>
         </div>
       ) : (
         <form onSubmit={submit}>
-          <p className="pr-8 text-[17px] font-extrabold tracking-[-0.02em] text-snow">How did KivoEdit do?</p>
+          <p className="pr-8 font-display text-[17px] font-bold tracking-[-0.03em] text-snow">How did KivoEdit do?</p>
           <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Your rating" onMouseLeave={() => setHover(0)}>
             {[1, 2, 3, 4, 5].map((n) => (
               <button
@@ -94,7 +94,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
                 aria-label={`${n} star${n > 1 ? "s" : ""}`}
                 onMouseEnter={() => setHover(n)}
                 onClick={() => setRating(n)}
-                className={cx("text-[30px] leading-none transition", (hover || rating) >= n ? "text-star" : "text-edge-2 hover:text-star/50")}
+                className={cx("ke-hit relative text-[30px] leading-none transition hover:scale-110", (hover || rating) >= n ? "text-star" : "text-edge-2 hover:text-star/50")}
               >
                 ★
               </button>
@@ -112,7 +112,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
                   value={body}
                   onChange={(e) => setBody(e.target.value)}
                   placeholder={rating >= 4 ? "What did you like about the edit?" : "What should we do better?"}
-                  className="block w-full resize-none rounded-2xl border border-edge-2 bg-white px-3.5 py-2.5 text-[16px] text-snow outline-none placeholder:text-faint focus:border-snow/50 focus:ring-4 focus:ring-black/[0.06]"
+                  className="ke-field block h-auto resize-none py-2.5"
                 />
               </label>
               <div className="flex gap-2">
@@ -124,7 +124,7 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
                   onChange={(e) => setName(e.target.value)}
                   aria-label="Name to show"
                   placeholder="Name, e.g. Priya S."
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-edge-2 px-3 text-[16px] outline-none placeholder:text-faint focus:border-snow/50"
+                  className="ke-field h-10 flex-1 px-3"
                 />
                 <input
                   maxLength={40}
@@ -132,20 +132,20 @@ export function ReviewPrompt({ open, projectId, onClose }: { open: boolean; proj
                   onChange={(e) => setRole(e.target.value)}
                   aria-label="What you make (optional)"
                   placeholder="What you make"
-                  className="h-10 min-w-0 flex-1 rounded-xl border border-edge-2 px-3 text-[16px] outline-none placeholder:text-faint focus:border-snow/50"
+                  className="ke-field h-10 flex-1 px-3"
                 />
               </div>
               <label className="flex items-start gap-2.5 text-[12.5px] leading-snug text-fog">
-                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[#0c0c0c]" />
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[var(--color-volt)]" />
                 KivoEdit can show this review on its website with the name above.
               </label>
               {photo && consent && <PhotoChoice photo={photo} checked={showPhoto} onChange={setShowPhoto} compact />}
               {error && (
-                <p role="alert" className="text-[13px] text-danger">
+                <p role="alert" className="text-[13px] text-[#b91c1c]">
                   {error}
                 </p>
               )}
-              <Button type="submit" size="sm" className="w-full rounded-full" disabled={state === "sending"}>
+              <Button type="submit" size="sm" className="w-full" disabled={state === "sending"}>
                 {state === "sending" && <Spinner />} Send review
               </Button>
             </div>

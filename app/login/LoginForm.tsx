@@ -1,7 +1,8 @@
 "use client";
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
-import { IconArrowRight, IconCheck, IconMail } from "@/components/icons";
+import { IconArrowRight, IconCheck } from "@/components/icons";
+import { Kivo } from "@/components/brand/Kivo";
 import { Button, Spinner } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
 
@@ -99,14 +100,19 @@ export function LoginForm({
 
   if (state === "sent") {
     return (
-      <div className="mt-8 rounded-[20px] border border-edge bg-surface p-6 text-center">
-        <div className="mx-auto mb-3 flex size-12 items-center justify-center rounded-full bg-deep text-white">
-          <IconMail className="size-5" />
-        </div>
-        <p className="text-[17px] font-semibold">Check your inbox</p>
-        <p className="mt-1 text-sm text-fog">
-          We sent a sign-in link to <span className="text-snow">{email}</span>. It expires in 10 minutes.
+      <div role="status" className="login-sent mt-8">
+        <Kivo size={88} mood="cheer" nap={false} />
+        <p className="mt-3 font-display text-[22px] font-bold tracking-[-0.03em] text-snow">Check your inbox</p>
+        <p className="mt-1 text-[14.5px] leading-snug text-fog">
+          We sent a sign-in link to <span className="font-semibold text-snow [overflow-wrap:anywhere]">{email}</span>. It expires in 10 minutes.
         </p>
+        <ul className="mt-4 w-full space-y-2 text-left text-[13.5px] text-fog">
+          {["Open the email from KivoEdit and tap the link", "It brings you straight back here, signed in", "Not there in a minute? Look in spam or promotions"].map((t) => (
+            <li key={t} className="flex items-start gap-2">
+              <IconCheck className="mt-0.5 size-4 shrink-0 text-volt" /> {t}
+            </li>
+          ))}
+        </ul>
         {devLink && (
           <a href={devLink} className="btn btn-primary mt-5 inline-flex h-12 w-full items-center justify-center text-[15px] font-semibold">
             Open the sign-in link (development) <IconArrowRight className="size-4" />
@@ -114,7 +120,7 @@ export function LoginForm({
         )}
         <button
           type="button"
-          className="mt-4 min-h-11 text-sm font-medium text-snow underline underline-offset-4"
+          className="mt-4 min-h-11 text-sm font-semibold text-snow underline decoration-edge-2 underline-offset-4 hover:decoration-snow"
           onClick={() => {
             setDevLink(null);
             setState("idle");
@@ -156,7 +162,7 @@ export function LoginForm({
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
-          className="h-14 w-full rounded-[14px] border border-edge-2 bg-white px-4 text-[16px] text-snow outline-none transition placeholder:text-faint focus:border-snow/50 focus:ring-4 focus:ring-black/[0.06]"
+          className="h-14 w-full rounded-[14px] border border-edge-2 bg-white px-4 text-[16px] text-snow outline-none transition placeholder:text-faint focus:border-volt focus:ring-4 focus:ring-[#e6edfc]"
         />
         {turnstileSiteKey && <Turnstile siteKey={turnstileSiteKey} round={captchaRound} onToken={setCaptcha} />}
         <Button type="submit" size="lg" className="h-14 w-full text-[16px] font-semibold" disabled={state !== "idle" || waitingForCheck}>
@@ -173,7 +179,7 @@ export function LoginForm({
       <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 pt-1 text-[12.5px] text-fog">
         {["No editing skills needed", "Ready in about 2 minutes", "Cancel anytime"].map((t) => (
           <li key={t} className="inline-flex items-center gap-1">
-            <IconCheck className="size-3.5 text-snow" /> {t}
+            <IconCheck className="size-3.5 text-volt" /> {t}
           </li>
         ))}
       </ul>

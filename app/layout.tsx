@@ -4,10 +4,11 @@ import { CookieNotice } from "@/components/CookieNotice";
 import "./globals.css";
 
 // Open-license fonts, self-hosted by next/font at build time: no request to Google from visitors.
-// Inter for the UI, Space Grotesk for eyebrows, Geist Mono for numbers and code. Geist Pixel only draws the error
-// page's big "Error", so it isn't preloaded: browsers fetch it the one time that page shows. The headline font lives
-// in app/fonts.ts: only the layouts that use it load it.
-const sans = Inter({ subsets: ["latin"], variable: "--ff-sans", display: "swap" });
+// Inter for everything, titles included: with its optical-size axis, big titles get Inter Display's tighter letterforms
+// automatically (font-optical-sizing), so headings and body are one family. Space Grotesk for eyebrows, Geist Mono for
+// numbers and code. Geist Pixel only draws the error page's big "Error", so it isn't preloaded: browsers fetch it the
+// one time that page shows.
+const sans = Inter({ subsets: ["latin"], axes: ["opsz"], variable: "--ff-sans", display: "swap" });
 const eyebrow = Space_Grotesk({ subsets: ["latin"], weight: ["500", "600"], variable: "--ff-eyebrow", display: "swap" });
 const pixel = Geist_Pixel({ subsets: ["latin"], axes: ["ELSH"], variable: "--ff-pixel", display: "swap", adjustFontFallback: false, preload: false });
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--ff-mono", display: "swap" });

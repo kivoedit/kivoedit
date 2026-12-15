@@ -2,7 +2,7 @@ import Link from "next/link";
 import { IconArrowRight } from "@/components/icons";
 import { Footer } from "@/components/marketing/Footer";
 import { Head, Hero } from "@/components/marketing/Landing";
-import { Showcase, Steps, TrialCard } from "@/components/marketing/LandingSections";
+import { Crew, FinalCta, Showcase, Steps, TrialCard } from "@/components/marketing/LandingSections";
 import { legal } from "@/components/marketing/Legal";
 import { PricingTable } from "@/components/marketing/PricingTable";
 import { ReviewWall } from "@/components/marketing/Reviews";
@@ -11,7 +11,7 @@ import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 
 /**
- * Landing, in the order the founder set: hero (start for $1 / see it in action) → reviews → videos edited by KivoEdit →
+ * Landing: hero (the prompt box, the crew on its timeline) → reviews → meet the crew → videos edited by KivoEdit →
  * how it works in 3 steps → plans (the $1 trial first, then the monthly plans) → FAQ → footer. Reviews and numbers only
  * ever show real data. One cached page for everyone (app/(marketing)/layout.tsx): no per-visitor work on the server.
  */
@@ -20,6 +20,7 @@ export default function HomePage() {
     <>
       <Hero />
       <ReviewWall />
+      <Crew />
       <Showcase />
       <Steps />
       <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
@@ -60,6 +61,7 @@ export default function HomePage() {
           />
         </div>
       </section>
+      <FinalCta />
       <Footer />
     </>
   );

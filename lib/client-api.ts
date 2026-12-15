@@ -95,6 +95,8 @@ export interface Me {
   plan: import("./plans").Plan;
   /** Founder access (FOUNDER_EMAILS, while checkout is off): `plan` is Pro, with no subscription. */
   founder: boolean;
+  /** Invited to the private test while checkout is off: the trial plan's limits (lib/access.ts). */
+  beta: boolean;
   usage: {
     used: number;
     limit: number;

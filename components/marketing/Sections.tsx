@@ -1,27 +1,39 @@
 import type { ReactNode } from "react";
-import { IconChevronDown } from "../icons";
+import { cx } from "../ui";
 import { FAQ } from "./faq";
 
-/** One question: a white row with a chevron that turns when it opens. */
-function Row({ q, a, name }: { q: string; a: string; name?: string }) {
+export type FaqItem = (typeof FAQ)[number];
+
+/**
+ * One question (native <details>, so it opens with a click, Enter or Space and works without JavaScript): a white
+ * row with a round plus that turns into a minus, and the answer rising in once it opens.
+ */
+export function FaqRow({ q, a, name, id, open, qNode }: { q: string; a: ReactNode; name?: string; id?: string; open?: boolean; qNode?: ReactNode }) {
   return (
-    <details name={name} className="group rounded-[16px] border border-edge bg-white transition duration-300 open:shadow-soft">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-6 rounded-[16px] px-5 py-[18px] text-[16px] font-semibold tracking-[-0.01em] text-snow sm:px-6 [&::-webkit-details-marker]:hidden">
-        {q}
-        <IconChevronDown className="size-5 shrink-0 text-faint transition duration-300 group-open:rotate-180 group-open:text-snow" />
+    <details name={name} id={id} open={open} className="faq-item group">
+      <summary className="faq-q">
+        <span className="min-w-0">{qNode ?? q}</span>
+        <span aria-hidden className="faq-icon">
+          <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+            <path d="M3 8h10" />
+            <path d="M8 3v10" className="faq-icon-v" />
+          </svg>
+        </span>
       </summary>
-      <p className="-mt-1 max-w-2xl px-5 pb-5 pr-12 text-[15.5px] leading-[1.65] text-fog sm:px-6">{a}</p>
+      <div className="faq-a">
+        <p>{a}</p>
+      </div>
     </details>
   );
 }
 
-/** FAQ accordion (native <details>): the questions given, or the FAQ filtered by group. */
-export function FaqList({ groups, limit, items: given, name }: { groups?: string[]; limit?: number; items?: (typeof FAQ)[number][]; name?: string }) {
+/** FAQ accordion: the questions given, or the FAQ filtered by group. */
+export function FaqList({ groups, limit, items: given, name, className }: { groups?: string[]; limit?: number; items?: FaqItem[]; name?: string; className?: string }) {
   const items = (given ?? FAQ.filter((f) => !groups || groups.includes(f.group))).slice(0, limit);
   return (
-    <div data-reveal className="space-y-2 rounded-[24px] bg-surface p-2.5 sm:p-3">
+    <div data-reveal className={cx("faq-list", className)}>
       {items.map((f) => (
-        <Row key={f.q} q={f.q} a={f.a} name={name} />
+        <FaqRow key={f.q} q={f.q} a={f.a} name={name} />
       ))}
     </div>
   );
@@ -43,12 +55,12 @@ const TOP = [
 /** `checkout`: payments are on (lib/offer.ts); until then the questions about paying are left out. */
 export function FaqTop({ footer, checkout = true }: { footer?: ReactNode; checkout?: boolean }) {
   const items = TOP.map((q) => FAQ.find((f) => f.q === q))
-    .filter((f): f is (typeof FAQ)[number] => Boolean(f))
+    .filter((f): f is FaqItem => Boolean(f))
     .filter((f) => checkout || !(f.group === "Plans & billing" || /\b(plan|price|cost|trial|cancel)\b/i.test(f.q)));
   return (
-    <div data-reveal className="space-y-2 rounded-[24px] bg-surface p-2.5 sm:p-3">
+    <div data-reveal className="faq-list">
       {items.map((f) => (
-        <Row key={f.q} q={f.q} a={f.a} name="faq" />
+        <FaqRow key={f.q} q={f.q} a={f.a} name="faq" />
       ))}
       {footer}
     </div>

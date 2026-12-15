@@ -134,7 +134,7 @@ export function ReviewForm({
   if (state === "done") {
     return (
       <div className="text-center">
-        <p className="text-[28px] font-extrabold tracking-[-0.035em] text-snow">Thank you!</p>
+        <p className="font-display text-[28px] font-bold tracking-[-0.03em] text-snow">Thank you!</p>
         <p className="mx-auto mt-2 max-w-sm text-[15px] leading-relaxed text-fog">{consent ? "We read every review. Yours will appear on kivoedit.com once it's checked." : "We read every review. Yours stays private, as you asked."}</p>
       </div>
     );

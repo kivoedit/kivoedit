@@ -1,9 +1,37 @@
 # KivoEdit design system
 
-A bright, conversion-first light theme: white surfaces and a light grey panel, near-black text, glossy electric-blue
-buttons, hot pink only on the promo bar, semibold Inter headlines with one bold, underlined phrase. Product shots are
-real KivoEdit edits of free stock clips (`npm run showcase`), never AI-generated footage. Every section has to earn its
-scroll.
+A bright, conversion-first light theme: white surfaces and a light grey panel, navy text, glossy electric-blue
+buttons, hot pink only on the promo bar. Product shots are real KivoEdit edits of free stock clips
+(`npm run showcase`), never AI-generated footage. Every section has to earn its scroll.
+
+## Knit & cut: what makes it KivoEdit (December 2026)
+
+The founder's knitted character, Kivo, and his crew are the one thing no other editor has, so they lead. Not a clone
+of any other site: the references (invideo, cardboard.ai, orionedits.com, lakai.pro, balun.com) set the bar for craft
+and delight, the crew sets the identity.
+
+- **The crew, each with a job.** Kivo directs and checks the render, Snip cuts, Cap writes captions, Beat does the
+  music and sound, Hue does the look (`components/brand/crew.ts`, `kivo-art.ts`). Wherever a feature is explained, the
+  crew member who does it is there, alive (`<Kivo>`: moods, `dance` while editing). Their yarn colours appear only on
+  the characters themselves, never in UI chrome.
+- **Palette is locked.** White, the #F7F9FC panel, navy #151A3A text, knit blue #3461D1 as the one accent, pink only on
+  the promo bar, gold only for stars. No new UI colours.
+- **Type.** One family: Inter, with its optical-size axis, so big titles get the tighter Inter Display letterforms and
+  match the body exactly (a rounded display face was tried and dropped: it fought the body text). `font-display` is
+  the title hook: 800 with about -0.045em tracking for page heroes, 700 with about -0.035em for section titles. Body
+  16–18 px, line-height ~1.55, `text-wrap: balance` on headings.
+- **Sewn accents.** `<Stitched>` (components/brand/Stitch.tsx): a hand-stitched underline in Kivo blue that sews itself
+  in, on the one or two words that matter most per view. `<Marker>`: a pale-blue highlighter swipe. `.knit`: the faint
+  stitch texture of Kivo's jumper, on big panels only. The timeline playhead is the other recurring device.
+- **Shape and depth.** Buttons 14 px radius, cards 24, panels 28–32, chips full pills. Soft shadows (`shadow-soft`,
+  `shadow-lift` on hover); cards lift 2–4 px on hover; every press scales to 0.98.
+- **Motion with meaning.** Transform and opacity only; one or two moving focal points per view; scroll reveals with
+  `data-reveal`; continuous motion only for "something is happening" (Kivo dancing while editing, a playhead). The lite
+  tier (`html[data-tier="lite"]`) and reduced motion hold everything still.
+- **Genuine first.** Real edits, real reviews only, real numbers counted from the code; no invented logos, users,
+  ratings or "#1" claims. Every button does what it says.
+- **Quality bar for every page and state:** a clear title, generous whitespace, 44 px touch targets, visible focus,
+  4.5:1 text contrast, no horizontal scroll at 375 px, loading / empty / error states designed, not default.
 
 ## Tokens (`app/globals.css` → `@theme`)
 
@@ -44,6 +72,10 @@ Shape: buttons 14px (12px small), cards 20px, the grey panels 28px, full pills f
 it made old GPUs filter every playing video behind a chip on every frame.)
 
 ## Components
+
+Styles live with their surface: the shared tokens and motifs in `app/globals.css`, the site pages in
+`app/styles/pages.css`, and the signed-in app's `ke-` classes (cards, pills, fields, tab rows with a sliding thumb,
+the timeline ruler) in `app/styles/app.css`.
 
 | Component | File | Notes |
 |---|---|---|
@@ -173,8 +205,8 @@ the same page without it (`next.config.ts`). Legal text lives in `components/leg
 Targets: WCAG 2.2 AA.
 
 - 1.4.3 Contrast, computed from the tokens: snow on white 19.6:1, fog on white 9.9:1, faint on white 5.1:1 and on the
-  grey panel 4.8:1. Below AA for normal-size text: white on `volt` 4.2:1 (the 15–17px button labels) and white on
-  `hot` 3.8:1 (the promo bar's 12.5px text).
+  grey panel 4.8:1, white on `volt` (#3461D1, the blue buttons) 5.6:1. Below AA for normal-size text: white on `hot`
+  3.8:1 (the promo bar's 12.5px text).
 - 2.1.1 Keyboard / 2.4.7 Focus visible: global `:focus-visible` ring; tabs, radiogroups, slider and dialog are
   operable by keyboard.
 - 2.2.2 Pause, Stop, Hide: **open.** Looping motion pauses only for reduced-motion and Save-Data visitors; other

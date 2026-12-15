@@ -1,5 +1,5 @@
 import { billingEnabled } from "./billing-config";
-import { PLANS, type Plan } from "./plans";
+import { PLANS, TRIAL, type Plan } from "./plans";
 
 /**
  * Access for the private test, from two comma-separated lists of email addresses (any case):
@@ -42,5 +42,18 @@ export function isFounder(email: string | null | undefined): boolean {
   return list("FOUNDER_EMAILS").includes(norm(email));
 }
 
-/** The plan a user's limits come from: Pro for a founder, otherwise their own plan. */
-export const effectivePlan = (own: Plan, email: string | null | undefined): Plan => (isFounder(email) ? PLANS.pro : own);
+/**
+ * Invited to the private test while checkout is off: on SIGNUP_ALLOWLIST (the address, or its whole domain). There is
+ * no free plan and nothing to buy yet, so without this an invited tester who isn't a founder could make nothing.
+ */
+export function isBetaTester(email: string | null | undefined): boolean {
+  if (!email || billingEnabled() || !list("SIGNUP_ALLOWLIST").length) return false;
+  return canSignUp(email);
+}
+
+/**
+ * The plan a user's limits come from: Pro for a founder; the trial's plan (Creator) for an invited tester with no plan
+ * while checkout is off; otherwise their own plan. Once checkout is on, everyone gets the plan they pay for.
+ */
+export const effectivePlan = (own: Plan, email: string | null | undefined): Plan =>
+  isFounder(email) ? PLANS.pro : own.id === "free" && isBetaTester(email) ? PLANS[TRIAL.plan] : own;

@@ -93,6 +93,82 @@ export function HeroFan() {
   );
 }
 
+/* ---------------- The hero's prompt box: describe the edit, and the app opens with it ---------------- */
+
+/** Real briefs KivoEdit handles, shown one after another as the box's hint until the visitor types. */
+const BRIEFS = [
+  "Cut my podcast into a 30-second reel with captions",
+  "Car clips to the beat: fast cuts, speed ramps, a big hook",
+  "Talking head: cut the ums and pauses, captions on every word",
+  "Gym montage with bold captions and hype music",
+  "A calm travel vlog with warm colour and soft music",
+];
+
+/**
+ * Describe the edit right on the home page. Submitting signs the visitor in (or skips that when they already are) and
+ * opens the app's composer with the brief filled in (app/app/page.tsx reads ?prompt=), where they add their clips.
+ * An empty box sends the hint on screen. The hint rotates until they type, and holds still for reduced motion.
+ */
+export function HeroPrompt({ className, style }: { className?: string; style?: CSSProperties }) {
+  const [text, setText] = useState("");
+  const [hint, setHint] = useState(0);
+  const reduce = useReducedMotion();
+  const paused = useMotionPaused();
+  useEffect(() => {
+    if (reduce || paused || text) return;
+    const t = window.setInterval(() => setHint((k) => (k + 1) % BRIEFS.length), 3400);
+    return () => window.clearInterval(t);
+  }, [reduce, paused, text]);
+  const go = () => {
+    const brief = (text.trim() || BRIEFS[hint]!).slice(0, 1000);
+    window.location.assign(`/login?next=${encodeURIComponent(`/app?prompt=${encodeURIComponent(brief)}`)}`);
+  };
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        go();
+      }}
+      className={cx("hero-prompt group", className)}
+      style={style}
+    >
+      <label htmlFor="hero-brief" className="sr-only">
+        Describe your edit
+      </label>
+      <textarea
+        id="hero-brief"
+        rows={2}
+        value={text}
+        maxLength={1000}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            go();
+          }
+        }}
+        placeholder={BRIEFS[hint]}
+        className="hero-prompt-input"
+      />
+      <div className="flex items-center justify-between gap-3">
+        <span className="inline-flex items-center gap-2 text-[13px] text-faint">
+          <span className="flex size-7 items-center justify-center rounded-full bg-surface text-snow ring-1 ring-edge" aria-hidden>
+            <svg viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21.4 11.1 12.2 20.3a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5" />
+            </svg>
+          </span>
+          <span>
+            Your clips come next<span className="max-sm:hidden"> · up to 30 per video</span>
+          </span>
+        </span>
+        <button type="submit" className="btn btn-primary h-11 gap-2 rounded-full px-5 text-[15px]">
+          Make my edit <IconArrowRight className="size-4" />
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /* ---------------- "See it in action": one raw clip, and what KivoEdit made of it ---------------- */
 
 export function SeeItInAction({ className, style }: { className?: string; style?: CSSProperties }) {
