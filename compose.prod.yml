@@ -59,7 +59,9 @@ services:
     image: volt-app:${APP_TAG:-latest}
     restart: unless-stopped
     env_file: .env.production
-    command: ["npx", "tsx", "worker/index.ts"]
+    # Node itself, not npx: npx never passes the stop signal on, so the worker was killed at once on every deploy,
+    # mid-edit, and its job sat until the stale-lock recovery (about 9 minutes) before it started again.
+    command: ["node", "--import", "tsx", "worker/index.ts"]
     environment:
       VOLT_SERVICE: worker
       SENTRY_RELEASE: ${SENTRY_RELEASE:-}
