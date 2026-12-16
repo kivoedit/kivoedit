@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { PLANS, TRIAL, TRIAL_CTA } from "@/lib/plans";
 
-export const alt = "KivoEdit: turn your raw footage into fully edited videos in about 2 minutes";
+export const alt = "KivoEdit: turn your raw footage into fully edited videos in a few minutes";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -18,7 +18,7 @@ const file = (...p: string[]) => {
 /** Social share card (links on X, WhatsApp, LinkedIn, iMessage…), in the landing page's look: the hero line and three real KivoEdit edits. */
 export default function OpengraphImage() {
   const head = file("brand", "kivo-head.png");
-  const posters = ["party", "gym", "travel"].map((n) => {
+  const posters = ["look-gilded", "look-headline", "look-velvet"].map((n) => {
     const b = file("showcase", `${n}.jpg`);
     return b ? `data:image/jpeg;base64,${b.toString("base64")}` : null;
   });

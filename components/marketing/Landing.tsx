@@ -10,7 +10,7 @@ import { Stitched } from "../brand/Stitch";
 import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
-import { HeroFan, HeroPhones, HeroPrompt, SeeItInAction } from "./HeroClient";
+import { HeroFan, HeroPhones, HeroPrompt } from "./HeroClient";
 import { TrustedBy } from "./TrustedBy";
 import { CountUp } from "./LandingClient";
 
@@ -228,7 +228,7 @@ export function Hero() {
             </span>
           </h1>
           <p className="anim mx-auto mt-7 max-w-[36rem] text-[clamp(16px,1.45vw,19px)] leading-[1.6] text-fog" style={delay(380)}>
-            KivoEdit is the AI video editor with a crew: it cuts the pauses, captions every word, scores it to the beat and styles it, in about 2 minutes. Then change anything just by asking.
+            KivoEdit is the AI video editor with a crew: it cuts the pauses, captions every word, scores it to the beat and styles it, in a few minutes. Then change anything just by asking.
           </p>
           <HeroPrompt className="anim mt-8 w-full max-w-[640px]" style={delay(480)} />
           <StyleChips />
@@ -240,10 +240,9 @@ export function Hero() {
             <Link href="/app" className="if-in btn btn-primary btn-lg anim-pulse w-full min-w-[200px] sm:w-auto" style={delay(620)}>
               Open KivoEdit <IconArrowRight className="size-[18px]" />
             </Link>
-            <SeeItInAction className="anim btn-lg w-full sm:w-auto" style={delay(680)} />
           </div>
           <ul className="anim mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog" style={delay(740)}>
-            {[`$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}`, "Cancel anytime", "Ready in about 2 minutes"].map((t) => (
+            {[`$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}`, "Cancel anytime", "Ready in a few minutes"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <IconCheck className="size-4 text-snow" />
                 {t}

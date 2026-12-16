@@ -63,7 +63,7 @@ function Illus({ children, className }: { children: ReactNode; className?: strin
 
 /** Step 1: three real clips drop into the upload box one after another, each filling its upload bar. */
 function UploadIllus() {
-  const thumbs = ["raw-gym", "travel", "podcast"];
+  const thumbs = ["look-gilded", "look-chrome", "look-notebook"];
   return (
     <Illus>
       <div className="absolute inset-x-5 bottom-5 top-5 flex flex-col items-center justify-end rounded-[14px] border-2 border-dashed border-edge-2 bg-surface/60 pb-5">
@@ -91,7 +91,7 @@ function UploadIllus() {
   );
 }
 
-const GYM = (showcase as Array<{ id: string; poster: string }>).find((c) => c.id === "gym")?.poster ?? "";
+const GYM = (showcase as Array<{ id: string; poster: string }>).find((c) => c.id === "look-headline")?.poster ?? "";
 
 /** Step 2: the timeline builds itself: real shots cut in, captions pop, the playhead sweeps, music underneath. */
 function EditIllus() {
@@ -150,7 +150,7 @@ function EditIllus() {
 
 /** Step 3: the finished edit, an export ring that fills and ticks, and where it's going. */
 function PostIllus() {
-  const clip = clipById("golden");
+  const clip = clipById("look-gilded");
   const r = 22;
   const c = 2 * Math.PI * r;
   return (
@@ -184,7 +184,7 @@ function PostIllus() {
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
   { title: "Drop your raw clips", text: `Phone videos, a podcast or a Google Drive link. Up to ${maxClipsPaid()} clips at once.`, art: <UploadIllus /> },
-  { title: "Pick a template, or just say it", text: "Car edit, podcast clip, film look and more, or describe the edit in plain words. Cuts, captions, music and effects in about 2 minutes.", art: <EditIllus /> },
+  { title: "Pick a template, or just say it", text: "Nine designed looks, from a giant word behind you to a paper collage, or describe the edit in plain words. Cuts, captions, music and effects in a few minutes.", art: <EditIllus /> },
   { title: "Download and post", text: `Export in 9:16, 1:1 or 16:9, with captions in ${CAPTION_LANGUAGES.length} languages. Ask for changes in plain words, any time.`, art: <PostIllus /> },
 ];
 
@@ -266,7 +266,7 @@ function CutDemo() {
 
 /** Cap: captions land word by word on a real edit, the word being said lit in knit blue. */
 function CaptionDemo() {
-  const clip = clipById("podcast");
+  const clip = clipById("look-pulse");
   const words = ["THIS", "CHANGED", "EVERYTHING"];
   return (
     <div className="caption-demo">
@@ -307,7 +307,7 @@ function BeatDemo() {
 
 /** Hue: the same frame, raw on the left and graded on the right, the line between them sweeping across. */
 function LookDemo() {
-  const clip = clipById("golden");
+  const clip = clipById("look-gilded");
   return (
     <div className="look-demo">
       {clip && (
@@ -394,7 +394,7 @@ export function FinalCta() {
           Your crew is ready when you are.
         </h2>
         <p className="mx-auto mt-5 max-w-[40ch] text-[17px] leading-[1.55] text-white/75">
-          Drop your clips and get a finished video in about 2 minutes. ${TRIAL.price} for {TRIAL.days} days of {plan.name}, then ${plan.usd.monthly}/month. Cancel anytime.
+          Drop your clips and get a finished video in a few minutes. ${TRIAL.price} for {TRIAL.days} days of {plan.name}, then ${plan.usd.monthly}/month. Cancel anytime.
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Link href={TRIAL_HREF} className="if-out btn btn-primary btn-lg w-full sm:w-auto">

@@ -17,7 +17,7 @@ import { effectsOf, FORMATS, TEMPLATE_CATEGORIES, TEMPLATES, type Format } from 
 
 export const metadata: Metadata = {
   title: "Templates",
-  description: "Car edits, velocity edits, podcast clips, film looks and more. Pick a template, drop your footage, get a finished edit. Face or faceless.",
+  description: "Nine designed looks for talking videos and voiceovers. Pick one, drop your raw footage, and KivoEdit edits it in that look.",
 };
 
 const TILE_SCENE: SceneId[] = ["podcast", "studio", "beach", "kitchen", "city", "sunset", "street", "gym", "city", "studio", "beach", "podcast"];

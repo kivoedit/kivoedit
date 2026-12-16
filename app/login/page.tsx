@@ -34,9 +34,9 @@ function signInError(code: string | undefined): string | null {
 
 /** Real KivoEdit edits (stock footage) fanned behind Kivo on the welcome side. */
 const FAN: Array<[string, number, number]> = [
-  ["travel", -10, 24],
-  ["gym", 0, 0],
-  ["cooking", 10, 24],
+  ["look-gilded", -10, 24],
+  ["look-headline", 0, 0],
+  ["look-velvet", 10, 24],
 ];
 
 /** How the email link works, so nobody waits for a password box that never comes. */

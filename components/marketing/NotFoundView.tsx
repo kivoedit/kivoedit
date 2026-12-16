@@ -19,7 +19,7 @@ const LINKS: Array<[string, string, string]> = [
 ];
 
 /** The timeline's shots: real KivoEdit edits, with one slot missing in the middle (the page that got cut). */
-const SHOTS = ["travel", "gym", null, "cooking", "golden"];
+const SHOTS = ["look-chrome", "look-headline", null, "look-poster", "look-gilded"];
 
 /**
  * The 404: a timeline with one shot cut out of it. The playhead runs along the clips and stops at the gap, where Kivo
