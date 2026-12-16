@@ -3,14 +3,14 @@
     "id": "look-headline",
     "label": "Headline",
     "scene": null,
-    "src": "/showcase/look-headline.mp4",
-    "poster": "/showcase/look-headline.jpg",
-    "shots": 1,
+    "src": "/showcase/look-headline.mp4?v=11e7e9",
+    "poster": "/showcase/look-headline.jpg?v=11e7e9",
+    "shots": 2,
     "narrated": true,
     "credits": [
       {
-        "author": "Katrin Bolovtsova",
-        "page": "https://www.pexels.com/video/5978956/"
+        "author": "Max Medyk",
+        "page": "https://www.pexels.com/video/26956672/"
       }
     ]
   },
@@ -18,14 +18,14 @@
     "id": "look-chrome",
     "label": "Chrome",
     "scene": null,
-    "src": "/showcase/look-chrome.mp4",
-    "poster": "/showcase/look-chrome.jpg",
-    "shots": 2,
+    "src": "/showcase/look-chrome.mp4?v=116257",
+    "poster": "/showcase/look-chrome.jpg?v=116257",
+    "shots": 5,
     "narrated": true,
     "credits": [
       {
-        "author": "Tima Miroshnichenko",
-        "page": "https://www.pexels.com/video/5319426/"
+        "author": "Mizuno K",
+        "page": "https://www.pexels.com/video/13801227/"
       }
     ]
   },
@@ -33,14 +33,14 @@
     "id": "look-gilded",
     "label": "Gilded",
     "scene": null,
-    "src": "/showcase/look-gilded.mp4",
-    "poster": "/showcase/look-gilded.jpg",
-    "shots": 3,
+    "src": "/showcase/look-gilded.mp4?v=11e8d6",
+    "poster": "/showcase/look-gilded.jpg?v=11e8d6",
+    "shots": 5,
     "narrated": true,
     "credits": [
       {
-        "author": "cottonbro studio",
-        "page": "https://www.pexels.com/video/3403281/"
+        "author": "Pavel Danilyuk",
+        "page": "https://www.pexels.com/video/7812577/"
       }
     ]
   },
@@ -48,14 +48,14 @@
     "id": "look-pulse",
     "label": "Pulse",
     "scene": null,
-    "src": "/showcase/look-pulse.mp4",
-    "poster": "/showcase/look-pulse.jpg",
-    "shots": 3,
+    "src": "/showcase/look-pulse.mp4?v=11d6c0",
+    "poster": "/showcase/look-pulse.jpg?v=11d6c0",
+    "shots": 5,
     "narrated": true,
     "credits": [
       {
-        "author": "Kaboompics.com",
-        "page": "https://www.pexels.com/video/7314350/"
+        "author": "Yan Krukau",
+        "page": "https://www.pexels.com/video/9071003/"
       }
     ]
   },
@@ -63,14 +63,14 @@
     "id": "look-glass",
     "label": "Glass",
     "scene": null,
-    "src": "/showcase/look-glass.mp4",
-    "poster": "/showcase/look-glass.jpg",
-    "shots": 3,
+    "src": "/showcase/look-glass.mp4?v=11c36c",
+    "poster": "/showcase/look-glass.jpg?v=11c36c",
+    "shots": 4,
     "narrated": true,
     "credits": [
       {
-        "author": "Greta Hoffman",
-        "page": "https://www.pexels.com/video/9474154/"
+        "author": "Ivan S",
+        "page": "https://www.pexels.com/video/7252525/"
       }
     ]
   },
@@ -78,14 +78,14 @@
     "id": "look-velvet",
     "label": "Velvet",
     "scene": null,
-    "src": "/showcase/look-velvet.mp4",
-    "poster": "/showcase/look-velvet.jpg",
-    "shots": 1,
+    "src": "/showcase/look-velvet.mp4?v=11dfb0",
+    "poster": "/showcase/look-velvet.jpg?v=11dfb0",
+    "shots": 4,
     "narrated": true,
     "credits": [
       {
-        "author": "Bubble Media",
-        "page": "https://www.pexels.com/video/28719638/"
+        "author": "khezez",
+        "page": "https://www.pexels.com/video/35088550/"
       }
     ]
   },
@@ -93,22 +93,14 @@
     "id": "look-notebook",
     "label": "Notebook",
     "scene": null,
-    "src": "/showcase/look-notebook.mp4",
-    "poster": "/showcase/look-notebook.jpg",
+    "src": "/showcase/look-notebook.mp4?v=11e551",
+    "poster": "/showcase/look-notebook.jpg?v=11e551",
     "shots": 1,
     "narrated": true,
     "credits": [
       {
-        "author": "Kuiyibo Campos",
-        "page": "https://www.pexels.com/video/18105251/"
-      },
-      {
-        "author": "RDNE Stock project",
-        "page": "https://www.pexels.com/video/10432090/"
-      },
-      {
-        "author": "Klaus Nielsen",
-        "page": "https://www.pexels.com/video/6288854/"
+        "author": "Monstera Production",
+        "page": "https://www.pexels.com/video/6219724/"
       }
     ]
   },
@@ -116,14 +108,14 @@
     "id": "look-poster",
     "label": "Poster",
     "scene": null,
-    "src": "/showcase/look-poster.mp4",
-    "poster": "/showcase/look-poster.jpg",
-    "shots": 2,
+    "src": "/showcase/look-poster.mp4?v=11e78c",
+    "poster": "/showcase/look-poster.jpg?v=11e78c",
+    "shots": 3,
     "narrated": true,
     "credits": [
       {
-        "author": "Roman Odintsov",
-        "page": "https://www.pexels.com/video/11760025/"
+        "author": "Tima Miroshnichenko",
+        "page": "https://www.pexels.com/video/8724248/"
       }
     ]
   },
@@ -131,8 +123,8 @@
     "id": "look-archive",
     "label": "Archive",
     "scene": null,
-    "src": "/showcase/look-archive.mp4",
-    "poster": "/showcase/look-archive.jpg",
+    "src": "/showcase/look-archive.mp4?v=11a1b7",
+    "poster": "/showcase/look-archive.jpg?v=11a1b7",
     "shots": 2,
     "narrated": true,
     "credits": []

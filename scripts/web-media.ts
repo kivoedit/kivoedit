@@ -75,10 +75,12 @@ interface Problem {
 export function checkBudget(): Problem[] {
   const problems: Problem[] = [];
   for (const clip of showcase as Array<{ src: string; poster: string }>) {
-    for (const [rel, max] of [
+    for (const [url, max] of [
       [clip.src, LOOP_MAX_BYTES],
       [clip.poster, POSTER_MAX_BYTES],
     ] as const) {
+      // The list carries a version on each URL (?v=…), so a new render isn't served from a visitor's cache.
+      const rel = url.split("?")[0]!;
       const file = path.join(PUBLIC, rel);
       let size: number;
       try {

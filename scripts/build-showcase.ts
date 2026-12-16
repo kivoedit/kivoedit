@@ -8,7 +8,7 @@
  * Each clip demonstrates one format card (lib/formats.ts) and is edited with that card's own settings (style,
  * captions, pacing, graphics), so what the card says is what the clip shows.
  *
- * B-roll clips get a short sample voiceover (Windows' built-in offline voice) so the engine can caption it word by
+ * B-roll clips get a short sample voiceover (an offline voice: Windows' own, or espeak-ng on the server) so the engine can caption it word by
  * word, exactly as it would a creator's narration. The voice is never published: the web copy carries the edit's own
  * music track (KivoEdit's royalty-free library) from the same point the edit was cut to, so the beat cuts line up.
  * Clips of people talking to camera have no real speech, so they get a title only: nobody is made to "say" words they
@@ -47,44 +47,16 @@ interface Source {
 }
 const px = (page: string, file: string, author: string): Source => ({ file, page: `https://www.pexels.com/video/${page}/`, author });
 
+// Raw clips are saved as <pexels id>.mp4 (downloaded by hand from the page; this script never downloads).
 const SRC = {
-  // Gym
-  punch: px("7314350", "7314350-hd_1080_2048_25fps.mp4", "Kaboompics.com"),
-  curl: px("5319426", "5319426-hd_1080_1920_25fps.mp4", "Tima Miroshnichenko"),
-  ropes: px("8477593", "8477593-hd_1080_1920_25fps.mp4", "Yaroslav Shuraev"),
-  // Party
-  glitter: px("3403281", "3403281-hd_1080_1920_25fps.mp4", "cottonbro studio"),
-  dance: px("5978956", "5978956-hd_1080_2048_30fps.mp4", "Katrin Bolovtsova"),
-  confetti: px("34636825", "14680501_1080_1920_30fps.mp4", "Belén Montero"),
-  // Travel
-  island: px("39431520", "16791934_1080_1920_30fps.mp4", "Mikail Arabacı"),
-  suitcase: px("11760025", "11760025-hd_1080_2048_30fps.mp4", "Roman Odintsov"),
-  plane: px("39856655", "17001712_1080_1920_30fps.mp4", "Laura Rudi"),
-  // Cinematic
-  field: px("17613386", "17613386-hd_1080_1920_25fps.mp4", "Dasha"),
-  cyclist: px("33491955", "14246295_1080_1920_60fps.mp4", "Evgenij Mikhailov"),
-  couple: px("11212682", "11212682-hd_1080_1922_60fps.mp4", "Natali Yakubovych"),
-  // Aesthetic / GRWM
-  towel: px("5937414", "5937414-hd_1080_1920_24fps.mp4", "Sora Shimazaki"),
-  mirror: px("9474154", "9474154-hd_1080_1920_24fps.mp4", "Greta Hoffman"),
-  liner: px("28719638", "12460114_1080_1920_60fps.mp4", "Bubble Media"),
-  // Food
-  flame: px("18105251", "18105251-hd_1080_1920_30fps.mp4", "Kuiyibo Campos"),
-  sear: px("10432090", "10432090-hd_1080_1920_30fps.mp4", "RDNE Stock project"),
-  yolk: px("6288854", "6288854-hd_1080_1920_25fps.mp4", "Klaus Nielsen"),
-  // Skate
-  kickflip: px("33670184", "14305222_1080_1920_24fps.mp4", "Themba Mtegha"),
-  sunsetSkate: px("33659788", "14301581_1080_1920_24fps.mp4", "Themba Mtegha"),
-  parkSkate: px("32361183", "13806495_1080_1920_30fps.mp4", "Andres Idda Bianchi"),
-  // Talking head and podcast (no speech in the footage: title only)
-  vlogger: px("36931662", "15645415_1080_1920_60fps.mp4", "Pexels User"),
-  // Car edit
-  carHighway: px("39371400", "16760502_1080_1920_60fps.mp4", "Erik Mclean"),
-  carBuilding: px("39733707", "16944295_1080_1920_60fps.mp4", "Erik Mclean"),
-  carWaterfront: px("39285143", "16715925_1080_1920_24fps.mp4", "Erik Mclean"),
-  carRace: px("39896584", "17018989_1080_1920_30fps.mp4", "Angela Victoria"),
-  host: px("7599935", "7599935-hd_1080_2048_25fps.mp4", "cottonbro studio"),
-  guest: px("7600048", "7600048-hd_1080_2048_25fps.mp4", "cottonbro studio"),
+  glow: px("7812577", "7812577.mp4", "Pavel Danilyuk"),
+  skyline: px("26956672", "26956672.mp4", "Max Medyk"),
+  gaming: px("9071003", "9071003.mp4", "Yan Krukau"),
+  writing: px("6219724", "6219724.mp4", "Monstera Production"),
+  suit: px("13801227", "13801227.mp4", "Mizuno K"),
+  cheer: px("8724248", "8724248.mp4", "Tima Miroshnichenko"),
+  phone: px("7252525", "7252525.mp4", "Ivan S"),
+  studio: px("35088550", "35088550.mp4", "khezez"),
 } satisfies Record<string, Source>;
 
 interface Spec {
@@ -110,54 +82,45 @@ interface Spec {
   poster?: number;
 }
 
-/** Gilded's card words (a sample voiceover, never published: the cards play music). */
-const GLOW = "Your glow up starts today. Three simple rules. Be early. Stay curious. Keep shining.";
-const GLOW_HOOK = "Your glow up starts today";
-
+// The 9 looks, each on its own footage and its own words, so the cards are easy to tell apart and each shows its look
+// on a kind of video it suits. Nobody on screen is talking (posing, gaming, writing, cheering, scrolling), and the
+// words speak to the viewer, never as "I", so they read as a voiceover and never as the person's own.
 const SPECS: Spec[] = [
-  { id: "gym", format: "gym", label: "Gym montage", scene: "gym", hook: "NO DAYS OFF", before: true, segments: [[SRC.punch, 0.3], [SRC.curl, 0.8], [SRC.ropes, 3.5]], voice: "No days off. Gloves on, head down, one more round. The work you do alone is what everyone sees later." },
-  { id: "party", format: "viral", label: "Viral reel", scene: "city", hook: "WAIT FOR IT", poster: 1.2, segments: [[SRC.glitter, 1.3], [SRC.dance, 4.5], [SRC.confetti, 3]], voice: "Wait for it. Friday night, your favorite people and the song everyone knows. Turn it up and wait for the drop." },
-  { id: "travel", format: "travel", label: "Travel vlog", scene: "beach", hook: "SAVE THIS SPOT", segments: [[SRC.island, 0.4], [SRC.suitcase, 15.2], [SRC.plane, 0.2]], voice: "Save this spot for your next trip. Warm sand, clear water and no crowds. Book the flight, pack light and just go." },
-  { id: "golden", format: "cinematic", label: "Cinematic", scene: "sunset", hook: "GOLDEN HOUR", segments: [[SRC.field, 0.4], [SRC.cyclist, 0.3], [SRC.couple, 3.8]], voice: "Golden hour, nowhere to be. The light goes soft, the noise fades out, and for a minute everything slows down." },
-  { id: "grwm", format: "aesthetic", label: "Aesthetic / GRWM", hook: "SLOW MORNINGS", segments: [[SRC.towel, 0.5], [SRC.mirror, 1], [SRC.liner, 2.5]], voice: "Slow mornings start like this. Warm water, a little skincare, soft music on. Ten quiet minutes and you are ready." },
-  { id: "cooking", format: "food", label: "Recipe / food", scene: "kitchen", hook: "15-MINUTE DINNER", segments: [[SRC.flame, 0.8], [SRC.sear, 2], [SRC.yolk, 0.4]], voice: "A fifteen minute dinner. Hot pan, a splash of oil, sear it golden, then plate it like a restaurant. Weeknights, sorted." },
-  { id: "skate", format: "polish", label: "Hype edit", scene: "street", hook: "LAND IT CLEAN", segments: [[SRC.kickflip, 3.2], [SRC.sunsetSkate, 11.2], [SRC.parkSkate, 3]], voice: "How to land it clean. Commit early, eyes up, knees bent, and roll away like it was easy." },
-  { id: "podcast", format: "podcast", label: "Podcast clip", scene: "podcast", hook: "THE BEST ADVICE I GOT", sources: [SRC.host, SRC.guest], length: 8 },
-  { id: "storytime", format: "talking", label: "Talking head", scene: "studio", hook: "STORYTIME", sources: [SRC.vlogger], length: 8 },
-  // Viral edits on footage with no one talking: cut to the music with the template's ramps, flashes and shakes.
-  { id: "car-edit", format: "car", label: "Car edit", hook: "PURE SPEED", sources: [SRC.carHighway, SRC.carBuilding, SRC.carWaterfront, SRC.carRace], length: 12 },
-  { id: "velocity", format: "velocity", label: "Velocity edit", hook: "SEND IT", sources: [SRC.kickflip, SRC.parkSkate, SRC.cyclist, SRC.sunsetSkate], length: 12 },
-  // The 9 styles, each on its own footage and its own words, so the cards are easy to tell apart and each shows its
-  // style on a kind of video it suits. Nobody on screen is talking (dancing, lifting, blowing glitter, boxing, skincare,
-  // lip liner, cooking, walking), and the words speak to the viewer, never as "I", so they read as a voiceover and never
-  // as the person's own. The person is cut out so the style sits behind them; Notebook puts the footage in its cards.
-  { id: "look-headline", format: "headline", label: "Headline", hook: "Friday night is calling", segments: [[SRC.dance, 4.5]], voice: "Friday night is calling. Grab your friends. Wear the glitter. Dance until the lights come on." },
-  { id: "look-chrome", format: "chrome", label: "Chrome", hook: "Build muscle at home", segments: [[SRC.curl, 0.8]], voice: "Build muscle at home. Three sets. Twelve reps. Ninety seconds of rest. Thirty days to real results." },
-  { id: "look-gilded", format: "gilded", label: "Gilded", hook: GLOW_HOOK, segments: [[SRC.glitter, 0]], voice: GLOW },
-  { id: "look-pulse", format: "pulse", label: "Pulse", hook: "No days off", segments: [[SRC.punch, 0.3]], voice: "No days off. Gloves on. Head down. One more round. Champions train when nobody is watching." },
-  { id: "look-glass", format: "glass", label: "Glass", hook: "Your night routine in five minutes", segments: [[SRC.mirror, 0.5]], voice: "Your night routine in five minutes. Cleanse. Serum. Moisturize. Then sleep, and wake up glowing." },
-  { id: "look-velvet", format: "velvet", label: "Velvet", hook: "Ten thousand followers in thirty days", segments: [[SRC.liner, 2.5]], voice: "Ten thousand followers in thirty days. Post every single day. Reply to every comment. Watch your views climb." },
-  { id: "look-notebook", format: "notebook", label: "Notebook", hook: "A fifteen minute dinner", segments: [[SRC.flame, 0.8], [SRC.sear, 2], [SRC.yolk, 0.4]], voice: "A fifteen minute dinner. Get the pan hot. Sear the salmon. Pour the sauce. Dinner is served." },
-  { id: "look-poster", format: "poster", label: "Poster", hook: "Travel more, spend less", segments: [[SRC.suitcase, 14]], voice: "Travel more, spend less. Book your flights on a Tuesday. Pack one bag. Say yes to the trip." },
-  // A story film from a voiceover, with no one on screen: well-known facts only (the style never invents any).
-  { id: "look-archive", format: "archive", label: "Archive", hook: "In 1969, three people flew to the Moon", voiceOnly: true, voice: "In 1969, three people flew to the Moon. The trip took four days. Six hundred million people watched it live." },
+  { id: "look-gilded", format: "gilded", label: "Gilded", hook: "Your best year starts now", segments: [[SRC.glow, 2.5]], voice: "Your best year starts now. Three small habits. Wake up early. Move every day. Save before you spend." },
+  { id: "look-headline", format: "headline", label: "Headline", hook: "This city never sleeps", segments: [[SRC.skyline, 0.5]], voice: "This city never sleeps. Big plans. Late nights. Early wins. Make it count." },
+  { id: "look-pulse", format: "pulse", label: "Pulse", hook: "Level up your setup", segments: [[SRC.gaming, 2]], voice: "Level up your setup. One big screen. Good light. A chair that fits. Then play all night." },
+  { id: "look-notebook", format: "notebook", label: "Notebook", hook: "How to remember what you read", segments: [[SRC.writing, 1]], voice: "How to remember what you read. Write one line per chapter. Say it out loud. Read your notes on Sunday." },
+  { id: "look-chrome", format: "chrome", label: "Chrome", hook: "Ask for the raise", segments: [[SRC.suit, 0.5]], voice: "Ask for the raise. Know your numbers. Pick the right moment. Name the figure. Then stop talking." },
+  { id: "look-poster", format: "poster", label: "Poster", hook: "Weekend plans, sorted", segments: [[SRC.cheer, 1.2]], voice: "Weekend plans, sorted. Sleep in. Call a friend. Try one new place. Say yes." },
+  { id: "look-glass", format: "glass", label: "Glass", hook: "Your phone, but calmer", segments: [[SRC.phone, 0.5]], voice: "Your phone, but calmer. Turn off alerts. Clear your home screen. Check messages twice a day." },
+  { id: "look-velvet", format: "velvet", label: "Velvet", hook: "Start posting with confidence", segments: [[SRC.studio, 2]], voice: "Start posting with confidence. Film in daylight. Hook them in one second. Post at the same time every day." },
+  // A story film from a voiceover, with no one on screen: well-known facts only (the look never invents any).
+  { id: "look-archive", format: "archive", label: "Archive", hook: "In 1903, two brothers flew for twelve seconds", voiceOnly: true, voice: "In 1903, two brothers flew for twelve seconds. Their plane was wood and cloth. Sixty six years later, people walked on the Moon." },
 ];
 
-/** Sample narration with Windows' offline voice (no API, no quota). Text goes through a file, never the command line. */
+/**
+ * Sample narration with an offline voice (no API, no quota): Windows' built-in voice, or espeak-ng on the server.
+ * The voice is never published (see the header), it only gives the engine words to caption. Text goes through a
+ * file, never the command line.
+ */
 function speak(text: string, wav: string) {
   const txt = wav.replace(/\.wav$/, ".txt");
   const raw = wav.replace(/\.wav$/, "-raw.wav");
   writeFileSync(txt, text, "utf8");
-  const ps = [
-    "Add-Type -AssemblyName System.Speech",
-    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer",
-    "$s.SelectVoice('Microsoft Zira Desktop')",
-    "$s.Rate = 1",
-    `$s.SetOutputToWaveFile('${raw.replace(/'/g, "''")}')`,
-    `$s.Speak([IO.File]::ReadAllText('${txt.replace(/'/g, "''")}'))`,
-    "$s.Dispose()",
-  ].join("; ");
-  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { stdio: ["ignore", "ignore", "inherit"] });
+  if (process.platform === "win32") {
+    const ps = [
+      "Add-Type -AssemblyName System.Speech",
+      "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer",
+      "$s.SelectVoice('Microsoft Zira Desktop')",
+      "$s.Rate = 1",
+      `$s.SetOutputToWaveFile('${raw.replace(/'/g, "''")}')`,
+      `$s.Speak([IO.File]::ReadAllText('${txt.replace(/'/g, "''")}'))`,
+      "$s.Dispose()",
+    ].join("; ");
+    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", ps], { stdio: ["ignore", "ignore", "inherit"] });
+  } else {
+    execFileSync("espeak-ng", ["-v", "en-us", "-s", "150", "-f", txt, "-w", raw], { stdio: ["ignore", "ignore", "inherit"] });
+  }
   ff(["-i", raw, "-af", "silenceremove=start_periods=1:start_threshold=-45dB,apad=pad_dur=0.6", "-ar", "48000", "-ac", "2", wav]);
 }
 
@@ -241,7 +204,9 @@ async function webCopy(input: string, id: string, seconds: number, music: Music 
     await rm(mixed, { force: true });
   }
   encodePoster(mp4, jpg, Math.min(posterAt, len - 0.1));
-  return { src: `/showcase/${id}.mp4`, poster: `/showcase/${id}.jpg`, bytes: (await stat(mp4)).size };
+  // A version in the URL, so visitors who cached an older render get the new one (the files are cached for a day).
+  const v = (await stat(mp4)).size.toString(16);
+  return { src: `/showcase/${id}.mp4?v=${v}`, poster: `/showcase/${id}.jpg?v=${v}`, bytes: (await stat(mp4)).size };
 }
 
 function optionsFor(spec: Spec, narrated: boolean): EditOptionsInput {
