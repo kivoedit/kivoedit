@@ -25,6 +25,11 @@ export interface RunOptions {
   onStdout?: (chunk: string) => void;
   /** Run at the lowest priority, so it takes only CPU time nothing else wants (spare-time work, engine/spare-time.ts). */
   lowPriority?: boolean;
+  /**
+   * For a watchdog: called once the command runs, with what ends it as failed ("<cmd> stalled: <why>"). Unlike a
+   * stopped command (the job's signal, the timeout) that is the command's own fault, so the caller may try another way.
+   */
+  onStart?: (fail: (why: string) => void) => void;
 }
 
 /** Run a command without a shell (no quoting/escaping problems on Windows or Linux). */
@@ -50,6 +55,11 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
       child.kill("SIGKILL");
     };
     signal?.addEventListener("abort", onAbort, { once: true });
+    let stalled: string | null = null;
+    opts.onStart?.((why) => {
+      stalled ??= why;
+      child.kill("SIGKILL");
+    });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8");
@@ -80,6 +90,7 @@ export function runCommand(cmd: string, args: string[], opts: RunOptions = {}): 
       done();
       if (code === 0 && !stopped) resolve({ stdout, stderr });
       else if (stopped) reject(new CommandError(`${cmd} stopped: ${stopped}`, stderr, code));
+      else if (stalled) reject(new CommandError(`${cmd} stalled: ${stalled}`, stderr, code));
       else reject(new CommandError(`${cmd} exited with code ${code}:\n${stderr.slice(-2000)}`, stderr, code));
     });
   });
@@ -99,6 +110,12 @@ export interface FfmpegProgress {
 export interface FfmpegOptions extends RunOptions {
   /** FFmpeg's -progress report (on stdout): about twice a second, and once more at the end. */
   onProgress?: (p: FfmpegProgress) => void;
+  /**
+   * With onProgress: end the command as stalled when it has written frames and then no new one for this long. FFmpeg
+   * can stop dead partway through a pass with several outputs (seen once on the server: frame 237 of 254, asleep for
+   * ten minutes until killed); without this only the 20-minute timeout ends it.
+   */
+  stallMs?: number;
 }
 
 /**
@@ -132,13 +149,26 @@ export async function ffmpeg(args: string[], opts: FfmpegOptions = {}): Promise<
 }
 
 function runFfmpeg(args: string[], opts: FfmpegOptions) {
-  const { onProgress, ...run } = opts;
+  const { onProgress, stallMs, ...run } = opts;
   if (!onProgress) return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", ...args], { timeoutMs: 20 * 60_000, ...run });
   let rest = "";
   let report: FfmpegProgress = { frame: null, time: null };
+  // The stall watchdog: armed by the first frame written, fed by every new one.
+  let frames = 0;
+  let fedAt = Date.now();
+  let fail: ((why: string) => void) | null = null;
+  const watch = stallMs
+    ? setInterval(() => {
+        if (frames > 0 && Date.now() - fedAt > stallMs) fail?.(`no new frame for ${Math.round(stallMs / 1000)} s (at frame ${frames})`);
+      }, Math.min(5000, stallMs))
+    : null;
   return runCommand(config.ffmpeg, ["-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", ...args], {
     timeoutMs: 20 * 60_000,
     ...run,
+    onStart: (f) => {
+      fail = f;
+      run.onStart?.(f);
+    },
     onStdout: (d) => {
       run.onStdout?.(d);
       const lines = (rest + d).split("\n");
@@ -152,11 +182,17 @@ function runFfmpeg(args: string[], opts: FfmpegOptions) {
         // out_time_us, or out_time_ms in older builds (microseconds too, despite the name); N/A before the first frame.
         else if ((key === "out_time_us" || key === "out_time_ms") && /^\d+$/.test(value)) report.time = Number(value) / 1e6;
         else if (key === "progress") {
+          if (report.frame !== null && report.frame > frames) {
+            frames = report.frame;
+            fedAt = Date.now();
+          }
           onProgress(report);
           report = { frame: null, time: null };
         }
       }
     },
+  }).finally(() => {
+    if (watch) clearInterval(watch);
   });
 }
 

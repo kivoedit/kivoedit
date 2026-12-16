@@ -641,7 +641,8 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
       const run = async (tapped: boolean) => {
         const a = argsOf(p, tapped);
         await writeFile(path.join(dir, "final-args.json"), JSON.stringify(a));
-        return ffmpeg(a, { cwd: dir, onProgress: counter() });
+        // A pass that stops dead partway (seen with the tap's extra outputs) fails in two minutes, not twenty.
+        return ffmpeg(a, { cwd: dir, onProgress: counter(), stallMs: 120_000 });
       };
       if (!tap) {
         await run(false);
