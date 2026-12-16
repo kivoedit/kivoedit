@@ -119,7 +119,7 @@ export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots:
       const odd = shots.length % 2 === 1;
       // Alternate framings; on "max", long shots slowly push in instead of sitting still.
       const effect = level === "minimal" ? (odd && k > 0 ? "punch_in" : "none") : odd ? "punch_in" : level === "max" && b - a > 3.5 ? "zoom_in" : "none";
-      shots.push({ assetId: asset.id, in: a, out: b, speed: 1, cx, cy, effect, strength: level === "max" ? 0.5 : 0.3, transitionIn: "cut", keepAudio: true });
+      shots.push({ assetId: asset.id, in: a, out: b, speed: 1, cx, cy, effect, strength: { minimal: 0.3, medium: 0.6, max: 0.9 }[level], transitionIn: "cut", keepAudio: true });
       added += b - a;
     });
     run = [];
@@ -177,7 +177,7 @@ function planKeep(ctx: PlanContext): DraftPlan | null {
         cx,
         cy,
         effect: level === "minimal" ? "none" : odd ? "punch_in" : level === "max" ? "zoom_in" : "none",
-        strength: level === "max" ? 0.45 : 0.25,
+        strength: { minimal: 0.25, medium: 0.5, max: 0.8 }[level],
         transitionIn: "cut",
         keepAudio: true,
       });

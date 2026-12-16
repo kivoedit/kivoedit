@@ -166,8 +166,9 @@ export function planFinish(edl: EDL, options: EditOptions, broll: Broll[], o: { 
   edl.finish = { broll: options.broll, emojis: options.emojis, zooms: options.zooms };
   if (words.length < 6) return;
   const labels = (edl.graphics ?? []).filter((g) => g.type === "callout" || g.type === "emphasis" || g.type === "number").map((g) => `${g.text} ${g.value ?? ""}`);
-  const keywords = options.captions.enabled ? planKeywords(words, labels, edl.duration, edl.picks?.keywords) : [];
-  if (keywords.length) edl.keywords = keywords;
+  // Key words drive the zooms even when our captions are off (footage with captions burned in); only captions colour them.
+  const keywords = planKeywords(words, labels, edl.duration, edl.picks?.keywords);
+  if (keywords.length && options.captions.enabled) edl.keywords = keywords;
   const keySet = new Set(keywords);
   if (broll.length) edl.broll = broll;
   if (options.zooms && edl.talking && options.animation !== "minimal" && !edl.design) {

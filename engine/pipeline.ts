@@ -366,6 +366,12 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     }
   }
 
+  // "Don't play it safe", "make it engaging", "crazy edit": the creator wants energy, so the motion and graphics go up.
+  if (!input.revision && wantsEnergy(options.note)) {
+    options = { ...options, animation: "max", ...(options.graphics === "subtle" ? { graphics: "rich" as const } : {}) };
+    preset = presetFor(options);
+  }
+
   // Enhance mode keeps the whole cut: the target length is the footage itself (engine max 180 s).
   if (options.keepCut && !input.revision) {
     const total = assets.reduce((s, a) => s + a.duration, 0);
@@ -1019,3 +1025,7 @@ export async function runManualEdit(input: ManualEditInput): Promise<EditJobResu
     stills,
   };
 }
+
+/** The creator asked for a high-energy edit in their own words. */
+export const wantsEnergy = (note?: string) =>
+  Boolean(note && /\b(?:do ?n[’']?t|never) play(?:ing)? (?:it )?safe|\bengag(?:e|ing)\b|\b(?:crazy|insane|viral|hype|wild|aggressive|energetic|high[- ]energy|fast[- ]paced|heavy|intense|explosive|mr ?beast|go all out|max(?:imum)?)\b/i.test(note));

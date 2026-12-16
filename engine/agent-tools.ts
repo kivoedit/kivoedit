@@ -186,6 +186,7 @@ const EDIT_TOOLS: Tool[] = [
         fit: oneOf(["crop", "blur"], "crop fills the frame; blur shows the whole picture over a blurred copy (footage filmed in another shape)."),
         stabilize: bool("Steady a shaky shot."),
         framing: num("Where the crop sits: 0 = left edge, 0.5 = centre, 1 = right edge."),
+        strength: num("How hard the motion hits: 0.2 (barely there) to 1 (a big punch / fast push). 0.6 is normal; 0.8-1 for hype and peak moments."),
       },
       ["shot"],
     ),
@@ -359,6 +360,13 @@ Working
 - Text stays readable and off the face; a refused graphic's message says where it can go.
 - Look at a few frames before you place text: footage can already have captions or graphics burned in, and yours must not double or cover them.
 - Work in few steps: send many edits in one turn. Most first edits take 4 to 8 steps.
+
+Energy
+- The creator must see the edit at a glance: a video that looks like the upload with a few faint zooms is a failed edit. Every shot moves or changes framing (punch_in, zoom_in, zoom_out, pan, shake), never two quiet shots in a row, and the framing changes on most cuts.
+- Set strength on set_shot: 0.6 for normal moves, 0.8 to 1 on the hook, each payoff, number, reveal and laugh. Put shake or a flash transition on the two or three biggest hits, with a sound effect on them.
+- When the creator asks for energy ("don't play it safe", "engaging", "crazy", "viral", "hype"), go to the top of the style: fast cuts on the words, a punch on every key line, a graphic or key word every 2 to 3 seconds, sound on every hit. Bold beats safe.
+- Footage that already has captions burned in: turn KivoEdit's captions off so they don't double, but keep the zooms (set_finish zooms on) and add your own hero words and graphics in the free space, away from the burned-in text.
+- Footage that is already edited (one finished clip): keep its order and story, and still re-cut it tighter, re-frame it and add motion, text and sound so it is clearly a new, stronger edit.
 
 Finishing
 - When the edit is done, call finish with a note for the creator: one or two plain sentences on what you did, e.g. "Cut the pauses and the second take, and put the key word of each line behind you." No tool names or technical terms.`;

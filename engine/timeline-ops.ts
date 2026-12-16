@@ -64,7 +64,7 @@ export const TimelineOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("delete_shot"), shot: n }),
   z.object({ op: z.literal("move_shot"), shot: n, to: n }),
   z.object({ op: z.literal("trim_shot"), shot: n, start: sec.optional(), end: sec.optional() }),
-  z.object({ op: z.literal("set_shot"), shot: n, fit: z.enum(["crop", "blur"]).optional(), stabilize: z.boolean().optional(), effect: z.enum(EFFECTS).optional(), transition: z.enum(TRANSITIONS).optional(), speed: z.number().min(0.5).max(2).optional(), ramp: z.boolean().optional(), sound: z.boolean().optional(), framing: z.number().min(0).max(1).optional() }),
+  z.object({ op: z.literal("set_shot"), shot: n, fit: z.enum(["crop", "blur"]).optional(), stabilize: z.boolean().optional(), effect: z.enum(EFFECTS).optional(), transition: z.enum(TRANSITIONS).optional(), speed: z.number().min(0.5).max(2).optional(), ramp: z.boolean().optional(), sound: z.boolean().optional(), framing: z.number().min(0).max(1).optional(), strength: z.number().min(0.2).max(1).optional() }),
   z.object({ op: z.literal("split_shot"), shot: n, at: z.number().min(0.2) }),
   z.object({ op: z.literal("add_shot"), clip: z.string().regex(/^a\d{1,3}$/), start: sec, end: sec, after: z.number().int().min(0).optional() }),
   z.object({ op: z.literal("cut_range"), start: sec, end: sec }),
@@ -233,6 +233,7 @@ export function applyOps(tl: Timeline, ops: TimelineOp[], notes: string[] = []):
         if (op.stabilize !== undefined) s.stabilize = op.stabilize || undefined;
         if (op.sound !== undefined) s.keepAudio = op.sound;
         if (op.framing !== undefined) s.cx = op.framing;
+        if (op.strength !== undefined) s.strength = op.strength;
         touched.shots = true;
         break;
       }
