@@ -11,8 +11,8 @@ import { withJob } from "@/engine/abort";
 /**
  * File storage with two drivers:
  * - local: files on disk under .volt/storage, served through signed URLs by /api/storage/* (development)
- * - s3:    an S3-compatible bucket: Supabase Storage through its S3 API in production. Browser uploads go straight to
- *          the bucket.
+ * - s3:    an S3-compatible bucket: Cloudflare R2 in production. Browser uploads go straight to the bucket (the
+ *          bucket's CORS policy must allow PUT and GET from the site: docs/DEPLOY.md, step 4).
  * Both expose the same signed-URL flow, so the browser and worker code is identical.
  */
 export interface Storage {
@@ -103,12 +103,12 @@ const localDriver: Storage = {
   },
 };
 
-/* ---------------- S3 driver (Supabase Storage) ---------------- */
+/* ---------------- S3 driver (Cloudflare R2, or any S3-compatible store) ---------------- */
 
 /**
- * An S3 client for the bucket in S3_* (lib/setup-checks.ts tests the settings with one too). Supabase Storage's S3 API
- * (https://<project-ref>.storage.supabase.co/storage/v1/s3) needs path-style addresses (the bucket in the path, not in
- * the host name) and the project's region in S3_REGION.
+ * An S3 client for the bucket in S3_* (lib/setup-checks.ts tests the settings with one too). Production uses Cloudflare
+ * R2 (https://<account-id>.r2.cloudflarestorage.com, S3_REGION=auto): no egress fees, no pausing, files up to 5 GB.
+ * Path-style addresses (the bucket in the path, not in the host name) work with R2 and every other S3-compatible store.
  */
 export function makeS3Client(): S3Client {
   return new S3Client({

@@ -38,23 +38,33 @@ In Cloudflare → your domain → **DNS**:
 
 (Keep it grey so Caddy can get the HTTPS certificate. You can turn the orange proxy on later with SSL mode **Full (strict)**.)
 
-## Step 4 — Storage (Supabase)
-Not yet tested against a live Supabase project: run the upload check in the launch checklist before real users arrive.
+## Step 4 — Storage (Cloudflare R2)
+KivoEdit moved from Supabase Storage to Cloudflare R2 on 16 December 2026: Supabase paused the free project and its
+storage stopped answering. R2 has no egress fees (people download and stream videos for free), never pauses, takes
+files up to 5 GB in one upload, and its free tier holds 10 GB.
 
-1. supabase.com → **New project**, in the region nearest the server (e.g. Singapore for a Singapore server). KivoEdit
-   uses only its Storage; the database stays in Postgres on your server.
-2. **Storage → New bucket**: `kivoedit-media`, **private** (not public). Downloads use signed links.
-3. **Storage → Settings → S3 Connection**: turn the connection on, copy the **Endpoint**
-   (`https://<project-ref>.storage.supabase.co/storage/v1/s3`) and the **Region**, then **New access key** and copy
-   the **Access key ID** and **Secret access key**. These keys open every bucket in the project and skip row-level
-   security, so they stay on the server.
-4. **Storage → Settings → Upload file size limit**: raise it. KivoEdit accepts clips up to 4 GB; the Free plan stops at
-   50 MB, Pro goes up to 500 GB. A size limit on the bucket itself must not be lower.
-5. These go into `.env.production` in step 10: `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET=kivoedit-media`,
-   `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.
-
-Browsers upload straight to the bucket with signed links. Supabase has no per-bucket CORS setting to fill in (R2 and
-AWS have one), so the launch checklist's browser upload is what proves it works.
+1. dash.cloudflare.com → **R2 Object Storage** (add a payment method once to turn R2 on; the free tier still applies).
+2. **Create bucket**: `kivoedit-media`, location **Automatic**. Keep it private: downloads use signed links.
+3. The bucket → **Settings → CORS policy → Add CORS policy**, paste:
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://kivoedit.com", "https://www.kivoedit.com"],
+       "AllowedMethods": ["GET", "PUT", "HEAD"],
+       "AllowedHeaders": ["*"],
+       "ExposeHeaders": ["ETag", "Content-Length", "Content-Range", "Accept-Ranges"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+   Browsers upload straight to the bucket with signed links (PUT), and the editor's preview reads frames of the video
+   (GET with CORS), so both must be allowed from the site.
+4. **R2 → Manage API tokens → Create API token**: permission **Object Read & Write**, limited to `kivoedit-media`.
+   Copy the **Access Key ID**, the **Secret Access Key** and the **S3 endpoint**
+   (`https://<account-id>.r2.cloudflarestorage.com`). The secret is shown once; it stays on the server.
+5. These go into `.env.production`: `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`,
+   `S3_REGION=auto`, `S3_BUCKET=kivoedit-media`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check` opens the
+   bucket and must show ✔.
 
 ## Step 5 — Email (Resend)
 1. Sign up at resend.com → **Domains → Add domain** → add the DNS records it shows in Cloudflare → wait until **Verified**.

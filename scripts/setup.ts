@@ -176,13 +176,13 @@ if (values.resend || (!picked && (await yes("Set up sign-in emails (Resend) now?
   }
 }
 
-if (values.storage || (!picked && (await yes("Set up video storage (Supabase Storage) now? Needed on your server, not on this PC.")))) {
-  console.log("\n■ Video storage — Supabase Storage (docs/DEPLOY.md, step 4)");
-  console.log("  Supabase → your project → Storage → New bucket (private, e.g. kivoedit-media); then Storage → Settings → S3 Connection: the endpoint, the region and a new access key.");
-  const endpoint = (await ask("  Paste the endpoint (https://<project-ref>.storage.supabase.co/storage/v1/s3), Enter to skip: ")).trim().replace(/\/+$/, "");
+if (values.storage || (!picked && (await yes("Set up video storage (Cloudflare R2) now? Needed on your server, not on this PC.")))) {
+  console.log("\n■ Video storage — Cloudflare R2 (docs/DEPLOY.md, step 4)");
+  console.log("  Cloudflare → R2 → Create bucket (e.g. kivoedit-media); then R2 → Manage API tokens → Create token (Object Read & Write, that bucket): the access key, the secret and the endpoint.");
+  const endpoint = (await ask("  Paste the S3 endpoint (https://<account-id>.r2.cloudflarestorage.com), Enter to skip: ")).trim().replace(/\/+$/, "");
   if (endpoint && !endpoint.startsWith("https://")) console.log("   ✘ The endpoint should start with https:// — nothing saved.");
   else if (endpoint) {
-    const region = (await ask("  Region (shown with the endpoint, e.g. us-east-1): ")).trim();
+    const region = (await ask("  Region (R2: auto): ")).trim() || "auto";
     const bucket = await ask("  Bucket name: ");
     const keyId = await ask("  Access key ID: ");
     const secret = await ask("  Secret access key: ", true);

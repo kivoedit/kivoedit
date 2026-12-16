@@ -8,7 +8,7 @@ saves it to `.env` only when it works. In development, **KivoEdit → Setup** (`
 
 ## Now: the founders' live test on kivoedit.com (December 2026)
 
-The site is live and invite-only, sign-in emails go through Resend, and Supabase Storage holds the media. To test
+The site is live and invite-only, sign-in emails go through Resend, and Cloudflare R2 holds the media (it replaced Supabase Storage on 16 December 2026). To test
 everything end to end before launch, set these in the server's `.env.production`, then
 `docker compose -f compose.prod.yml up -d` (or let the next deploy pick them up) and run
 `docker compose -f compose.prod.yml exec web npm run check`:
@@ -104,20 +104,11 @@ console.cloud.google.com → APIs & Services → Credentials → OAuth client (W
 `http://localhost:3100/api/auth/callback/google` (this PC) and `https://kivoedit.com/api/auth/callback/google` (server).
 Then `npm run setup -- --google` — it tests the client ID and secret live before saving them.
 
-## 6. Video storage — Supabase Storage (≈15 min)
+## 6. Video storage — Cloudflare R2 (≈10 min)
 
-KivoEdit talks to Supabase Storage through its S3 API (not yet tested against a live Supabase project; the launch
-checklist in DEPLOY.md has the upload test).
-
-1. supabase.com → new project near your server → **Storage** → create a **private** bucket, e.g. `kivoedit-media`.
-2. Storage → Settings → **S3 Connection**: turn it on, copy the endpoint and region, and create an access key.
-3. Storage → Settings: raise the **upload file size limit** (KivoEdit accepts clips up to 4 GB; the Free plan stops at
-   50 MB, so real footage needs Pro).
-4. Set `STORAGE_DRIVER=s3`, `S3_ENDPOINT=https://<project-ref>.storage.supabase.co/storage/v1/s3`, `S3_REGION` (the
-   project's region, e.g. `ap-southeast-1`), `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. `npm run check`
-   opens the bucket and must show ✔.
-
-Step by step, with what each setting means: [DEPLOY.md](DEPLOY.md#step-4--storage-supabase).
+Create the `kivoedit-media` bucket, its CORS policy and an Object Read & Write token, then set `STORAGE_DRIVER=s3`,
+`S3_ENDPOINT`, `S3_REGION=auto`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Step by step, with the CORS
+policy to paste: [DEPLOY.md](DEPLOY.md#step-4--storage-cloudflare-r2). `npm run check` must show ✔.
 
 ## 7. Deploy (≈45 min)
 
@@ -146,6 +137,6 @@ Full details: [DEPLOY.md](DEPLOY.md). In short:
 
 ## What only you can do
 
-Creating the accounts (Anthropic, Groq, Whop, Resend, Supabase, Cloudflare for DNS and Turnstile, Google Cloud), pasting secret keys, payout and
+Creating the accounts (Anthropic, Groq, Whop, Resend, Cloudflare for R2, DNS and Turnstile, Google Cloud), pasting secret keys, payout and
 KYC details in Whop, buying the domain and server, DNS changes, licensing music, and the legal pages. Everything else
 is in the code.

@@ -59,10 +59,10 @@ export function checkEnv(service: "web" | "worker"): void {
   need("BETTER_AUTH_URL", "same as APP_URL");
   if (e.BETTER_AUTH_SECRET && e.BETTER_AUTH_SECRET.length < 32) errors.push("BETTER_AUTH_SECRET — must be at least 32 characters");
   if (e.APP_URL && !e.APP_URL.startsWith("https://")) errors.push("APP_URL — must start with https:// in production");
-  if (e.STORAGE_DRIVER !== "s3") errors.push("STORAGE_DRIVER — must be s3 (Supabase Storage) in production");
-  for (const k of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Supabase Storage (Storage → Settings → S3 Connection)");
-  if (e.S3_REGION === "auto" && e.S3_ENDPOINT?.includes(".supabase.co"))
-    warnings.push("S3_REGION=auto — use the region shown on Supabase's S3 Connection page (e.g. us-east-1)");
+  if (e.STORAGE_DRIVER !== "s3") errors.push("STORAGE_DRIVER — must be s3 (Cloudflare R2) in production");
+  for (const k of ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]) need(k, "Cloudflare R2 (R2 → Manage API tokens)");
+  if (e.S3_ENDPOINT?.includes(".r2.cloudflarestorage.com") && e.S3_REGION !== "auto")
+    warnings.push("S3_REGION — Cloudflare R2 expects auto");
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
   if (!e.ANTHROPIC_API_KEY?.trim())
