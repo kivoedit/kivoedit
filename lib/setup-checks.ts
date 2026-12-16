@@ -43,7 +43,7 @@ async function get(url: string, headers: Record<string, string>): Promise<{ stat
  * Without it Groq does the AI work (the fallback), so a missing key only blocks launch when Groq is missing too.
  */
 export async function checkClaude(): Promise<CheckResult> {
-  const base = { id: "claude", name: "Claude — AI editing and clip viewing", need: "launch" as const, envs: ["ANTHROPIC_API_KEY", "CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL"], href: "https://console.anthropic.com/settings/keys" };
+  const base = { id: "claude", name: "Claude — AI editing and clip viewing", need: "launch" as const, envs: ["ANTHROPIC_API_KEY", "ANTHROPIC_WORKSPACE_ID", "CLAUDE_PLANNER_MODEL", "CLAUDE_VISION_MODEL", "CLAUDE_PRO_MODEL"], href: "https://console.anthropic.com/settings/keys" };
   const key = config.anthropicKey;
   if (!key)
     return {
@@ -55,7 +55,8 @@ export async function checkClaude(): Promise<CheckResult> {
   const models = [...new Set([config.claudePlannerModel, config.claudeVisionModel, config.claudeProModel, config.claudeEditorModel].filter((m) => m && m !== "off"))];
   if (!models.length) return { ...base, status: "warn", detail: "Key set, but CLAUDE_PLANNER_MODEL, CLAUDE_VISION_MODEL and CLAUDE_PRO_MODEL are all off, so Groq does the AI work." };
   const sdk = await import("@anthropic-ai/sdk");
-  const client = new sdk.default({ apiKey: key, authToken: null, maxRetries: 0, timeout: T });
+  const workspace = config.anthropicWorkspace;
+  const client = new sdk.default({ apiKey: key, authToken: null, maxRetries: 0, timeout: T, ...(workspace ? { defaultHeaders: { "anthropic-workspace-id": workspace } } : {}) });
   const missing: string[] = [];
   for (const id of models) {
     try {
@@ -67,6 +68,15 @@ export async function checkClaude(): Promise<CheckResult> {
         missing.push(id);
         continue;
       }
+      if (e instanceof sdk.BadRequestError && /workspace/i.test(e.message))
+        return {
+          ...base,
+          status: "error",
+          detail: workspace ? "Anthropic doesn't accept ANTHROPIC_WORKSPACE_ID for this key." : "This key isn't scoped to a workspace (an sk-ant-usr… key).",
+          fix: workspace
+            ? "Copy the workspace ID (wrkspc_…) again from console.anthropic.com → Settings → Workspaces."
+            : "Set ANTHROPIC_WORKSPACE_ID to a workspace ID (console.anthropic.com → Settings → Workspaces), or use a key created inside a workspace (sk-ant-api03…).",
+        };
       return { ...base, status: "error", detail: e instanceof sdk.APIError && e.status ? `Anthropic answered ${e.status}.` : `Couldn't reach Anthropic (${(e instanceof Error ? e.message : String(e)).slice(0, 80)}).` };
     }
   }

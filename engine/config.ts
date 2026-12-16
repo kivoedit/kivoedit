@@ -29,6 +29,13 @@ export const config = {
     return (process.env.ANTHROPIC_API_KEY ?? "").trim();
   },
   /**
+   * The Claude Console workspace (wrkspc_…) every call runs in. Needed only for a key that isn't scoped to a workspace
+   * (sk-ant-usr…): Anthropic answers 400 without it. A workspace key (sk-ant-api03…) leaves this unset.
+   */
+  get anthropicWorkspace() {
+    return (process.env.ANTHROPIC_WORKSPACE_ID ?? "").trim();
+  },
+  /**
    * Plans and directs edits on Agent, Creator and the $1 trial, makes their chat changes step by step (AI_EDITOR), and does the
    * quick jobs (caption translation). Opus 5.5 by default: the director edits each style with its skill. off = Groq
    * plans.

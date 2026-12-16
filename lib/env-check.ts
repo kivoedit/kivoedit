@@ -65,6 +65,8 @@ export function checkEnv(service: "web" | "worker"): void {
     warnings.push("S3_REGION — Cloudflare R2 expects auto");
   if (service === "web") need("RESEND_API_KEY", "sending sign-in emails");
 
+  if (e.ANTHROPIC_API_KEY?.trim().startsWith("sk-ant-usr") && !e.ANTHROPIC_WORKSPACE_ID?.trim())
+    warnings.push("ANTHROPIC_WORKSPACE_ID missing — this Claude key isn't scoped to a workspace, so every Claude call fails until it names one (Groq takes over)");
   if (!e.ANTHROPIC_API_KEY?.trim())
     warnings.push(e.GROQ_API_KEY ? "ANTHROPIC_API_KEY missing — Groq views the clips and plans the edits (the backup AI)" : "ANTHROPIC_API_KEY missing — and no GROQ_API_KEY either, so edits use the basic rule-based editor");
   if (!e.GROQ_API_KEY)

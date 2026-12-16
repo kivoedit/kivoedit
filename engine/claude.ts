@@ -26,12 +26,24 @@ export interface ClaudeAsk {
 
 export const claudeReady = () => Boolean(config.anthropicKey);
 
-let shared: { key: string; client: Anthropic } | null = null;
+let shared: { id: string; client: Anthropic } | null = null;
 function client(): Anthropic {
   const key = config.anthropicKey;
+  const workspace = config.anthropicWorkspace;
+  const id = `${key}|${workspace}`;
   // Our own deadline aborts a slow call (the timeout only spares the SDK's streaming heuristic); one quick retry for a
-  // dropped connection or an overloaded moment, after which Groq takes over.
-  if (shared?.key !== key) shared = { key, client: new Anthropic({ apiKey: key, authToken: null, maxRetries: 1, timeout: 10 * 60_000 }) };
+  // dropped connection or an overloaded moment, after which Groq takes over. A key without a workspace names one.
+  if (shared?.id !== id)
+    shared = {
+      id,
+      client: new Anthropic({
+        apiKey: key,
+        authToken: null,
+        maxRetries: 1,
+        timeout: 10 * 60_000,
+        ...(workspace ? { defaultHeaders: { "anthropic-workspace-id": workspace } } : {}),
+      }),
+    };
   return shared.client;
 }
 
