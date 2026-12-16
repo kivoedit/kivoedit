@@ -345,8 +345,9 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     } else if (failed.size) notices.add("asr_failed");
   }
 
-  // The creator picked Auto with no look, template or reference: the art director picks the treatment (below).
-  const artDirected = !input.revision && options.autoVibe && options.design === "none" && !options.keepCut && !options.reference && !options.shorts;
+  // A first edit with no look, template or reference (Auto, or just an editing style): the art director picks the
+  // treatment (below), so no edit of someone on camera goes out as plain captions.
+  const artDirected = !input.revision && options.design === "none" && !options.keepCut && !options.reference && !options.shorts;
 
   // Auto style / length (first edit only): decide from how much talking and usable footage there is.
   if (!input.revision && (options.autoVibe || options.autoLength)) {
@@ -534,6 +535,8 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     if (restyled) {
       // The AI editor chose the settings; caption size and place and the finishing switches still come from the words.
       patch = mergePatch(quickTweaks(r.instruction!, options).patch, patch);
+      // "Make it heavier", "more engaging": the motion goes to the top with the new settings, as on a first edit.
+      if (wantsEnergy(r.instruction)) patch = mergePatch(patch, { animation: "max" });
       reply = restyled.reply;
     } else if (r.instruction) {
       // Caption language, size and place and the finishing switches are set straight from the words ("captions in

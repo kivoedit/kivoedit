@@ -326,9 +326,15 @@ const LOOK_RULES = `The look
 - When what the creator asked for can't show in this look, finish without editing: tell them plainly that this look doesn't do that, and what it does instead. If the reason names styles that do it, say so: they can ask to switch. Nothing is rendered or charged then.
 - Never tell them you made a change that won't show.`;
 
+/** For a video with no designed look: a request for a bigger edit is answered with a look, not with small edits. */
+const NO_LOOK_RULES = `No look yet
+- This video has no designed look: it shows plain captions, zooms and a few text graphics, which reads as barely edited.
+- When the creator asks for a better, bigger, heavier, more professional or more engaging edit, more motion graphics, more effects or more energy, or says the edit is boring, basic, generic or that nothing was edited, small timeline edits won't get them there. If someone is on camera, use restyle: pick the designed look that best fits the footage and what's said, with motion_graphics rich, and tell them which look you chose and that they can ask for another.
+- When they ask for one specific change (cut this, fix that caption, change the music), make just that change as usual.`;
+
 /** The chat editor's instructions: for a video in a designed look, what the look shows, and its style notes. */
 function chatSystem(look: string): string {
-  if (!isDesign(look)) return SYSTEM;
+  if (!isDesign(look)) return [SYSTEM, NO_LOOK_RULES].join("\n\n");
   const name = DESIGN_INFO[look].label;
   const notes = styleNotes(look);
   return [SYSTEM, LOOK_RULES.replace("{look}", name), ...(notes ? [`# Style notes: ${name}\n\n${notes}`] : [])].join("\n\n");
