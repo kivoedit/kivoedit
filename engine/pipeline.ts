@@ -8,6 +8,7 @@ import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
 import { throwIfJobAborted } from "./abort";
 import { AiEditor } from "./agent-tools";
+import { applyArt, artDirect } from "./art-director";
 import { aiReady, AiUnavailable, claudeModelFor } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
 import { chooseTrack, loadTracks, pickForEdit, type ChosenMusic } from "./music";
@@ -29,7 +30,9 @@ import { followSpeakers, tracked } from "./track";
 import { transcribe } from "./transcribe";
 import {
   addUsages,
+  BRIEF_MAX,
   EditOptionsSchema,
+  FX_KEYS,
   handEditMaxSeconds,
   newUsage,
   type Asset,
@@ -342,6 +345,9 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
     } else if (failed.size) notices.add("asr_failed");
   }
 
+  // The creator picked Auto with no look, template or reference: the art director picks the treatment (below).
+  const artDirected = !input.revision && options.autoVibe && options.design === "none" && !options.keepCut && !options.reference && !options.shorts;
+
   // Auto style / length (first edit only): decide from how much talking and usable footage there is.
   if (!input.revision && (options.autoVibe || options.autoLength)) {
     const total = assets.reduce((s, a) => s + a.duration, 0);
@@ -363,6 +369,23 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       );
       const length = preset.jumpCuts && talkTime > 0 ? Math.min(180, Math.max(10, Math.round(talkTime))) : Math.min(45, Math.max(10, Math.round((usable * 0.5) / 5) * 5));
       options = { ...options, length, autoLength: false };
+    }
+  }
+
+  // Auto: Claude watches the footage and reads the note, then picks the look, effects, motion, graphics, captions and
+  // grade. Without it Auto meant no look and no effects, and the edit looked like the upload.
+  if (artDirected) {
+    report("analyze", "Choosing the look and effects", 0.46);
+    try {
+      const art = await artDirect({ options, analyses, talking: options.vibe === "talking", usage });
+      if (art) {
+        options = applyArt(options, art);
+        if (art.why) options = { ...options, brief: `${options.brief ? `${options.brief} ` : ""}Treatment: ${art.why}`.slice(0, BRIEF_MAX) };
+        preset = presetFor(options);
+        console.log(`[art] look=${art.look} motion=${art.motion} graphics=${art.motionGraphics} fx=${FX_KEYS.filter((k) => art.effects[k]).join(",") || "none"} grade=${art.grade} captions=${art.captions}`);
+      }
+    } catch (e) {
+      console.warn(`[art] skipped: ${errorMessage(e)}`);
     }
   }
 
