@@ -175,7 +175,18 @@ export interface LocalZoom {
 export interface BeatFx {
   shake?: boolean;
   flashes?: number[];
+  /**
+   * The next shot comes in on a whip or a zoom: this shot leaves on the other half of it (its last OUT_S seconds speed
+   * away with motion blur), so the move runs through the cut the way an editor keyframes it, not only after it.
+   */
+  out?: "whip" | "zoom";
 }
+
+/** How long a shot takes to leave on a whip or zoom into the next. */
+export const OUT_S = 0.14;
+
+/** Smoothstep of an expression already clipped to 0..1: eases in and out, as a keyframed move does. */
+const smooth = (u: string) => `(${u}*${u}*(3-2*${u}))`;
 
 /** Zoom factor over time for the shot's speech-driven zooms (1 outside them): eased in, held, eased out over 0.3 s. */
 function zoomExpr(zooms: LocalZoom[]): string | null {
@@ -269,11 +280,12 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
   const look: MotionLook = { blurs: [] };
 
   switch (shot.effect) {
+    // Eased (smoothstep), not linear: the move starts and lands softly, like keyframes with easy ease.
     case "zoom_in":
-      zoom = `1+${n3(0.06 + 0.12 * s)}*min(1,t/${n3(D)})`;
+      zoom = `1+${n3(0.06 + 0.12 * s)}*${smooth(`min(1,t/${n3(D)})`)}`;
       break;
     case "zoom_out":
-      zoom = `1+${n3(0.06 + 0.12 * s)}*max(0,1-t/${n3(D)})`;
+      zoom = `1+${n3(0.06 + 0.12 * s)}*${smooth(`max(0,1-t/${n3(D)})`)}`;
       break;
     case "punch_in":
       staticZoom = 1.1 + 0.1 * s;
@@ -285,11 +297,11 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
       break;
     case "pan_left":
       staticZoom = 1.12 + 0.06 * s;
-      x = `(in_w-out_w)*max(0,1-t/${n3(D)})`;
+      x = `(in_w-out_w)*${smooth(`max(0,1-t/${n3(D)})`)}`;
       break;
     case "pan_right":
       staticZoom = 1.12 + 0.06 * s;
-      x = `(in_w-out_w)*min(1,t/${n3(D)})`;
+      x = `(in_w-out_w)*${smooth(`min(1,t/${n3(D)})`)}`;
       break;
     case "none":
       break;
@@ -299,14 +311,18 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
   let trans: string | null = null;
   const post: string[] = [];
   switch (shot.transitionIn) {
+    // Zoom-through: the shot rushes in from big and settles (cubic ease-out), blurred while it moves fastest.
     case "zoom":
-      trans = "(1+0.35*max(0,1-t/0.3))";
+      trans = "(1+0.45*pow(max(0,1-t/0.32),3))";
+      post.push(`gblur=sigma=12:enable=${expr("lt(t,0.06)")}`, `gblur=sigma=5:enable=${expr("between(t,0.06,0.12)")}`);
+      look.blurs.push({ sigma: 12, a: 0, b: 0.06 }, { sigma: 5, a: 0.06, b: 0.12 });
       break;
+    // Whip: the picture slides in sideways and lands (cubic ease-out), streaked while it moves fastest.
     case "whip":
-      trans = "(1+0.2*max(0,1-t/0.2))";
-      x = `${x}+(in_w-out_w)/2*max(0,1-t/0.2)`;
-      post.push(`gblur=sigma=28:sigmaV=0.01:enable=${expr("lt(t,0.14)")}`);
-      look.blurs.push({ sigma: 28, sigmaV: 0.01, a: 0, b: 0.14 });
+      trans = "(1+0.2*pow(max(0,1-t/0.22),2))";
+      x = `${x}+(in_w-out_w)/2*pow(max(0,1-t/0.22),3)`;
+      post.push(`gblur=sigma=28:sigmaV=0.01:enable=${expr("lt(t,0.08)")}`, `gblur=sigma=10:sigmaV=0.01:enable=${expr("between(t,0.08,0.14)")}`);
+      look.blurs.push({ sigma: 28, sigmaV: 0.01, a: 0, b: 0.08 }, { sigma: 10, sigmaV: 0.01, a: 0.08, b: 0.14 });
       break;
     case "flash":
       post.push("fade=t=in:st=0:d=0.18:color=white");
@@ -338,6 +354,26 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
       break;
   }
 
+  // The other half of the next shot's whip or zoom: this shot speeds away over its last OUT_S seconds (cubic ease-in),
+  // blurred as it goes, so the move carries through the cut.
+  let leave: string | null = null;
+  if (fx.out && D > OUT_S * 3) {
+    const a = D - OUT_S;
+    const v = `clip((t-${n3(a)})/${n3(OUT_S)},0,1)`;
+    const blurAt = n3(D - OUT_S / 2);
+    if (fx.out === "zoom") {
+      leave = `(1+0.35*pow(${v},3))`;
+      post.push(`gblur=sigma=12:enable=${expr(`gte(t,${blurAt})`)}`);
+      look.blurs.push({ sigma: 12, a: D - OUT_S / 2, b: D + 1 });
+    } else {
+      leave = `(1+0.15*pow(${v},2))`;
+      // Leaves the way the next shot arrives from: the picture keeps travelling in one direction through the cut.
+      x = `${x}-(in_w-out_w)/2*pow(${v},3)`;
+      post.push(`gblur=sigma=28:sigmaV=0.01:enable=${expr(`gte(t,${blurAt})`)}`);
+      look.blurs.push({ sigma: 28, sigmaV: 0.01, a: D - OUT_S / 2, b: D + 1 });
+    }
+  }
+
   // Beat hits: a quick zoom bump that decays in ~0.2 s on every beat inside this shot (music edits only).
   const hits = amp > 0 && pulses.length ? `(1+${n3(amp)}*(${pulses.slice(0, 8).map((b) => `gte(t,${n3(b)})*exp(-16*(t-${n3(b)}))`).join("+")}))` : null;
   if (hits && staticZoom < 1.04) staticZoom = 1.04; // headroom so the bump never shows the frame edge
@@ -365,8 +401,8 @@ export function shotMotion(shot: Shot, D: number, pulses: number[] = [], amp = 0
   const speech = zoomExpr(zooms);
   if (speech && shot.effect !== "shake" && shot.effect !== "pan_left" && shot.effect !== "pan_right") y = `(in_h-out_h)*${n3(Math.min(0.55, Math.max(0.3, shot.cy)))}`;
 
-  const dynamic = zoom !== null || trans !== null || hits !== null || speech !== null || Boolean(fx.shake && pulses.length);
-  return { zoom: dynamic ? `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${hits ?? "1"}*${speech ?? "1"}` : null, staticZoom, x, y, post, look };
+  const dynamic = zoom !== null || trans !== null || leave !== null || hits !== null || speech !== null || Boolean(fx.shake && pulses.length);
+  return { zoom: dynamic ? `${n3(staticZoom)}*(${zoom ?? "1"})*${trans ?? "1"}*${leave ?? "1"}*${hits ?? "1"}*${speech ?? "1"}` : null, staticZoom, x, y, post, look };
 }
 
 /** The move as FFmpeg filters on a frame already framed to W x H (scale per frame + crop: smooth, no zoompan jitter). */

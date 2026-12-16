@@ -90,6 +90,9 @@ export function zoomsIn(edl: Pick<EDL, "shots" | "zooms">, starts: number[], i: 
   return (edl.zooms ?? []).filter((z) => z.start < b - 0.1 && z.end > a + 0.1).map((z) => ({ s: z.start - a, e: Math.min(z.end, b) - a, k: z.scale - 1, push: z.style === "push" }));
 }
 
+/** The next shot's transition, when this shot leaves on the other half of it (engine/motion.ts BeatFx.out). */
+const leavesOn = (t: string | undefined): BeatFx["out"] => (t === "whip" || t === "zoom" ? t : undefined);
+
 /**
  * What shapes shot `i`'s motion besides its own fields: beat bumps and shakes (only when the edit has them on, so a
  * trim further up, which moves every later beat, leaves those shots alone), bar flashes and speech zooms.
@@ -99,7 +102,7 @@ export function shotBeats(edl: Pick<EDL, "shots" | "beats" | "zooms" | "beatPuls
   return {
     pulses: beatShaped ? beatsIn(edl, starts, i) : [],
     zooms: zoomsIn(edl, starts, i),
-    beatFx: { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(edl, starts, i) : undefined },
+    beatFx: { shake: edl.fx?.shake, flashes: edl.fx?.flash ? barsIn(edl, starts, i) : undefined, out: leavesOn(edl.shots[i + 1]?.transitionIn) },
   };
 }
 

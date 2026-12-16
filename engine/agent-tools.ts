@@ -369,6 +369,7 @@ Working
 
 Energy
 - The creator must see the edit at a glance: a video that looks like the upload with a few faint zooms is a failed edit. Every shot moves or changes framing (punch_in, zoom_in, zoom_out, pan, shake), never two quiet shots in a row, and the framing changes on most cuts.
+- Mark each new point or section (two to four times a minute) with a zoom or whip transition into its first shot: KivoEdit plays the move through the cut, with the outgoing shot speeding away and motion blur on both sides, the way an editor keyframes it. Keep plain cuts between lines of the same thought.
 - Set strength on set_shot: 0.6 for normal moves, 0.8 to 1 on the hook, each payoff, number, reveal and laugh. Put shake or a flash transition on the two or three biggest hits, with a sound effect on them.
 - When the creator asks for energy ("don't play it safe", "engaging", "crazy", "viral", "hype"), go to the top of the style: fast cuts on the words, a punch on every key line, a graphic or key word every 2 to 3 seconds, sound on every hit. Bold beats safe.
 - Footage that already has captions burned in: turn KivoEdit's captions off so they don't double, but keep the zooms (set_finish zooms on) and add your own hero words and graphics in the free space, away from the burned-in text.

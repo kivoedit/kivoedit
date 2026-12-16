@@ -132,7 +132,7 @@ export interface RenderResult {
 }
 
 /** Bump when renderShot or applyIntro would draw the same shot differently: cached work made before is then remade. */
-const RENDER_VERSION = 5;
+const RENDER_VERSION = 6;
 
 /**
  * The picture below the graphics and captions, as the render cache keeps it (see renderEdl's final pass): fast to write
@@ -272,7 +272,7 @@ export async function renderEdl(edl: EDL, assets: Asset[], words: Word[], jobDir
   const inputs = shots.map((shot, i) => {
     const asset = byId.get(shot.assetId)!;
     const beats = shotBeats(edl, starts, i);
-    const { pulses, zooms, beatFx } = lockCam ? { pulses: [], zooms: [], beatFx: { flashes: beats.beatFx.flashes } } : beats;
+    const { pulses, zooms, beatFx } = lockCam ? { pulses: [], zooms: [], beatFx: { flashes: beats.beatFx.flashes, out: beats.beatFx.out } } : beats;
     const key = keyOf({ v: RENDER_VERSION, clip: asset.sha256, hdr: asset.hdr, audio: asset.hasAudio, size: [asset.width, asset.height], shot, out: [edl.width, edl.height, edl.fps], pulse: edl.beatPulse ?? 0, pulses, zooms, beatFx });
     return { asset, pulses, zooms, beatFx, key };
   });

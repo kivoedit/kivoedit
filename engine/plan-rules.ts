@@ -101,6 +101,7 @@ export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots:
   const lo = Math.max(0, bounds?.[0] ?? 0);
   const hi = Math.min(asset.duration, bounds?.[1] ?? asset.duration);
   let added = 0;
+  let runs = 0;
   let run: Word[] = [];
   const flush = () => {
     if (!run.length || added >= budget) {
@@ -117,11 +118,19 @@ export function jumpCut(ctx: PlanContext, assetId: string, words: Word[], shots:
       if (b - a < 0.35 || excluded) return;
       const { cx, cy } = subjectAt(ctx, asset.id, (a + b) / 2);
       const odd = shots.length % 2 === 1;
-      // Alternate framings; on "max", long shots slowly push in instead of sitting still.
-      const effect = level === "minimal" ? (odd && k > 0 ? "punch_in" : "none") : odd ? "punch_in" : level === "max" && b - a > 3.5 ? "zoom_in" : "none";
-      shots.push({ assetId: asset.id, in: a, out: b, speed: 1, cx, cy, effect, strength: { minimal: 0.3, medium: 0.6, max: 0.9 }[level], transitionIn: "cut", keepAudio: true });
+      // Framing changes on the cuts, and not in a fixed two-step: a punch every other shot, and the shots between them
+      // push in or pull out when they're long enough to show it (on max always moving, on medium one in two).
+      const n = shots.length;
+      const between = b - a > 1.2 ? (n % 4 === 0 ? "zoom_in" : "zoom_out") : "none";
+      const effect = level === "minimal" ? (odd && k > 0 ? "punch_in" : "none") : odd ? "punch_in" : level === "max" || n % 4 === 2 ? between : "none";
+      // A new thought after a pause opens on a zoom-through every third time (max) or fifth (medium): the move plays
+      // through the cut with motion blur (engine/motion.ts), as an editor marks a new section.
+      const every = level === "max" ? 3 : level === "medium" ? 5 : 0;
+      const section = k === 0 && n > 0 && every > 0 && runs % every === every - 1;
+      shots.push({ assetId: asset.id, in: a, out: b, speed: 1, cx, cy, effect, strength: { minimal: 0.3, medium: 0.6, max: 0.9 }[level], transitionIn: section ? "zoom" : "cut", keepAudio: true });
       added += b - a;
     });
+    runs++;
     run = [];
   };
   for (const w of words) {
