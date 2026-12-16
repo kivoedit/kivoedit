@@ -10,11 +10,11 @@ import { ANIMATION_LEVELS, CAPTION_STYLE_IDS, DESIGNS, FX_INFO, FX_KEYS, GRADE_I
  * looked like the upload.
  */
 
-/** Looks the art director may pick: each is built around a person on camera (Archive needs a voiceover and no one on screen). */
-const LOOKS = DESIGNS.filter((d) => d !== "archive");
+/** The nine templates (designed looks). Archive is the one built for a voiceover with no one on screen. */
+const LOOKS = DESIGNS;
 
 const ChoiceSchema = z.object({
-  look: z.enum(["none", ...DESIGNS]).catch("none").transform((d) => (d === "archive" ? "none" : d)),
+  look: z.enum(["none", ...DESIGNS]).catch("none"),
   effects: z.object(Object.fromEntries(FX_KEYS.map((k) => [k, z.boolean().catch(false)]))).partial().catch({}),
   motion: z.enum(ANIMATION_LEVELS).catch("max"),
   motionGraphics: z.enum(GRAPHICS_LEVELS).catch("rich"),
@@ -63,7 +63,7 @@ export async function artDirect(a: { options: EditOptions; analyses: ClipAnalysi
     "",
     "Choose boldly. An edit that looks like the upload with a few faint zooms is a failure: the creator must see at a glance that it was edited. Calm only when the footage and the note clearly ask for calm (a meditation, a wedding, a slow aesthetic).",
     "",
-    "Designed looks (each puts motion design around a person on camera — giant words behind them, cut-outs, cards, scenes). Pick one when a person talks to the camera and stays in frame for most of the video; pick none for montages, action with no one presenting, screen recordings, or footage that already carries its own heavy graphics:",
+    "KivoEdit's nine templates are its designed looks: each puts motion design around the person on camera (giant words behind them, cut-outs, cards, full-screen scenes) and is what makes an edit look premium. Always pick one of them. Match the look to the subject and the tone: tech, apps and business talk suit chrome, glass, pulse or velvet; stories, money, success and big claims suit gilded or headline; ideas, lessons and interviews suit notebook; fun, nostalgia and bold personalities suit poster; a voiceover over footage with nobody presenting suits archive. Pick none only when nobody is on camera at all (a pure montage, a screen recording) — never for someone talking:",
     looks,
     "",
     "Template effects (switch on the ones that fit; several is fine for energetic footage):",
