@@ -7,10 +7,12 @@ MCP.
 
 ## What it does
 
+New developer? Start with [`docs/DEVELOPER.md`](docs/DEVELOPER.md): how the whole system works today.
+
 Counted from the code at the time of writing; the site shows the live numbers from the same lists.
 
-- **18 template cards** (`lib/formats.ts`), face or faceless, on **7 styles**: hype, aesthetic, cinematic, funny,
-  vlog, fitness and talking head.
+- **9 pro styles** (`lib/formats.ts`): headline, chrome, notebook, gilded, velvet, poster, pulse, glass and archive,
+  each with its own editing playbook in `engine/editor-skills/`, plus "AI decides" and "Add captions" (keep your cut).
 - **Captions** word by word in **12 styles** on bundled open-license fonts, in **8 languages** (English, Spanish,
   Portuguese, French, German, Italian, Indonesian, Hindi).
 - **Motion graphics**: hook titles in **5 looks**, count-ups, callouts, lists, impact words, end cards and a progress
@@ -65,8 +67,8 @@ Storage (dev: .volt/storage · prod: Supabase) ◄──── Worker (npm run w
 ```
 
 - **Engine** (`engine/`): ingest → view each clip (Claude reads contact sheets of its frames, Groq's vision model when
-  it can't; FFmpeg adds motion and sound) → transcribe (Groq Whisper) → plan (Claude: Haiku, Sonnet on Pro and for chat
-  changes; then Groq's gpt-oss models; then a rule-based editor)
+  it can't; FFmpeg adds motion and sound) → transcribe (Groq Whisper) → plan (Claude: Opus plans, Sonnet makes chat
+  changes, Haiku views clips; then Groq's gpt-oss models; then a rule-based editor)
   → finalize (plain code checks and fixes the plan) → render (FFmpeg, ASS captions, Chromium for the designed looks,
   the MODNet model for the person cut-out). The AI decides what to show; code decides how to render it, so a bad AI
   answer can't produce a broken video. Claude (Anthropic) is the main AI and Groq the backup and captions.
