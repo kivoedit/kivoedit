@@ -127,7 +127,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 60,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
+    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`, "Caption AI included — 300 generations/month"],
   },
   pro: {
     id: "pro",
@@ -147,7 +147,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 200,
     priority: 3,
     appEditor: true,
-    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
+    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering", "Caption AI included — 1,000 generations/month"],
   },
 };
 

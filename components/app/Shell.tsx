@@ -5,7 +5,7 @@ import { useCallback, useRef, useState, type CSSProperties } from "react";
 import { authClient } from "@/lib/auth-client";
 import { TRIAL } from "@/lib/plans";
 import { Logo, LogoMark } from "../art";
-import { IconArrowRight, IconCard, IconChevronLeft, IconFolder, IconHome, IconLogout, IconPlug, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
+import { IconArrowRight, IconCard, IconCaptions, IconChevronLeft, IconFolder, IconHome, IconLogout, IconPlug, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
 import { Progress, cx } from "../ui";
 import { openPaywall, PaywallHost } from "./Paywall";
 import { useDialog } from "./useDialog";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/app/projects", label: "Projects", icon: IconFolder },
   { href: "/app/connections", label: "Connections", icon: IconPlug },
   { href: "/app/billing", label: "Plan & billing", icon: IconCard },
+  { href: "/caption-ai", label: "Caption AI", icon: IconCaptions },
 ];
 
 /** Breadcrumb names for the top bar. */
