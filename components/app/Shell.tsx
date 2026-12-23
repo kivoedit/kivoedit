@@ -5,30 +5,31 @@ import { useCallback, useRef, useState, type CSSProperties } from "react";
 import { authClient } from "@/lib/auth-client";
 import { TRIAL } from "@/lib/plans";
 import { Logo, LogoMark } from "../art";
-import { IconArrowRight, IconCard, IconCaptions, IconChat, IconWave, IconChevronLeft, IconFolder, IconHome, IconLogout, IconPlug, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
+import { IconArrowRight, IconCard, IconCaptions, IconChat, IconWave, IconChevronLeft, IconHome, IconLogout, IconPlus, IconSearch, IconSpark, IconX } from "../icons";
 import { Progress, cx } from "../ui";
 import { openPaywall, PaywallHost } from "./Paywall";
 import { useDialog } from "./useDialog";
 
+/** Studio nav: tools only, everything inside the Studio shell. Video editing is hidden from
+ * studio UI (routes/code stay alive); marketing tool pages remain for SEO/paywall. */
 const NAV = [
-  { href: "/app", label: "Home", icon: IconHome, exact: true },
-  { href: "/app/projects", label: "Projects", icon: IconFolder },
-  { href: "/app/connections", label: "Connections", icon: IconPlug },
+  { href: "/app", label: "Tools home", icon: IconHome, exact: true },
+  { href: "/app/caption-ai", label: "Caption AI", icon: IconCaptions },
+  { href: "/app/scriptwriter", label: "AI Scriptwriter", icon: IconSpark },
+  { href: "/app/title-generator", label: "Title Generator", icon: IconChat },
+  { href: "/app/viral-check", label: "Viral Check", icon: IconWave },
   { href: "/app/billing", label: "Plan & billing", icon: IconCard },
-  { href: "/caption-ai", label: "Caption AI", icon: IconCaptions },
-  { href: "/scriptwriter", label: "AI Scriptwriter", icon: IconSpark },
-  { href: "/title-generator", label: "Title Generator", icon: IconChat },
-  { href: "/viral-check", label: "Viral Check", icon: IconWave },
 ];
 
 /** Breadcrumb names for the top bar. */
 const PAGES: Array<[string, string]> = [
-  ["/app/projects", "Projects"],
-  ["/app/connections", "Connections"],
+  ["/app/caption-ai", "Caption AI"],
+  ["/app/scriptwriter", "AI Scriptwriter"],
+  ["/app/title-generator", "Title Generator"],
+  ["/app/viral-check", "Viral Check"],
   ["/app/billing", "Plan & billing"],
   ["/app/setup", "Setup"],
   ["/app/admin/reviews", "Reviews"],
-  ["/app/new", "New video"],
 ];
 
 export interface ShellUser {
@@ -123,7 +124,7 @@ function UsageChip({ user, compact = false }: { user: ShellUser; compact?: boole
   return (
     <Link
       href="/app/billing"
-      aria-label={`${user.remaining} of ${user.limit} videos ${leftLabel(user)}, ${planLabel(user)} plan. Plan and billing`}
+      aria-label={`${user.remaining} of ${user.limit} generations ${leftLabel(user)}, ${planLabel(user)} plan. Plan and billing`}
       className={cx(
         "inline-flex shrink-0 items-center gap-2.5 rounded-full border border-edge bg-white text-[13px] text-fog shadow-[0_1px_2px_rgb(21_26_58/0.04)] transition hover:border-edge-2 hover:text-snow",
         compact ? "h-9 pl-3 pr-1.5" : "h-10 pl-3.5 pr-1.5",
@@ -144,7 +145,7 @@ function UsageChip({ user, compact = false }: { user: ShellUser; compact?: boole
 }
 
 /**
- * The desktop top bar: back and forward, where you are, a search over your videos and how much of the plan is left.
+ * The desktop top bar: back and forward, where you are, a search over the tools and how much of the plan is left.
  * Not on the editor, which has its own toolbar.
  */
 function TopBar({ path, user }: { path: string; user: ShellUser }) {
@@ -186,7 +187,7 @@ function TopBar({ path, user }: { path: string; user: ShellUser }) {
         style={rise(200)}
         onSubmit={(e) => {
           e.preventDefault();
-          router.push(`/app/projects${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`);
+          router.push(`/app${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`);
         }}
       >
         <IconSearch className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-faint" />
@@ -194,8 +195,8 @@ function TopBar({ path, user }: { path: string; user: ShellUser }) {
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search your videos…"
-          aria-label="Search your videos"
+          placeholder="Search tools…"
+          aria-label="Search tools"
           className="ke-field h-10 rounded-full border-edge bg-surface pl-10 pr-4 focus:bg-white [&::-webkit-search-cancel-button]:hidden"
         />
       </form>
@@ -239,11 +240,11 @@ export function Shell({ user, children, setup = [] }: { user: ShellUser; childre
   );
 }
 
-const isActive = (href: string, path: string, exact?: boolean) => (exact ? path === href : path.startsWith(href) || (href === "/app/projects" && path.startsWith("/app/p/")));
+const isActive = (href: string, path: string, exact?: boolean) => (exact ? path === href : path.startsWith(href));
 
 /**
- * Phones and tablets: the app's places along the bottom, where a thumb reaches (Home, Projects, a round New,
- * Connections, You). Not in the editor (the editor keeps the bottom of a phone for its chat box).
+ * Phones and tablets: the app's places along the bottom, where a thumb reaches (Tools home, Caption AI, a round New,
+ * Scriptwriter, You). Not in the editor (the editor keeps the bottom of a phone for its chat box).
  */
 function TabBar({ user, path, onAccount, open }: { user: ShellUser; path: string; onAccount: () => void; open: boolean }) {
   const youActive = path.startsWith("/app/billing");
@@ -256,12 +257,12 @@ function TabBar({ user, path, onAccount, open }: { user: ShellUser; path: string
             {n.label}
           </Link>
         ))}
-        <Link href="/app" aria-label="New video" className="btn-glow mx-auto flex size-12 items-center justify-center rounded-full bg-volt text-white shadow-[0_12px_24px_-10px_rgb(52_97_209/0.75)]">
+        <Link href="/app/caption-ai" aria-label="New caption" className="btn-glow mx-auto flex size-12 items-center justify-center rounded-full bg-volt text-white shadow-[0_12px_24px_-10px_rgb(52_97_209/0.75)]">
           <IconPlus className="size-[22px]" />
         </Link>
         <Link href={NAV[2]!.href} aria-current={isActive(NAV[2]!.href, path) ? "page" : undefined} className="ke-tab">
-          <IconPlug className="size-[22px]" />
-          Connect
+          <IconSpark className="size-[22px]" />
+          Script
         </Link>
         <button type="button" onClick={onAccount} aria-haspopup="dialog" aria-expanded={open} aria-current={youActive ? "page" : undefined} className="ke-tab">
           <Avatar user={user} className={cx("size-[26px] text-[11px] ring-1", youActive && "ring-2 ring-volt")} />
@@ -306,9 +307,9 @@ function AccountSheet({ user, onClose }: { user: ShellUser; onClose: () => void 
             <span className="font-semibold text-snow">{user.period === "none" ? "No plan yet" : `${planLabel(user)} plan`}</span>
             <span className="font-semibold tabular-nums text-snow">{user.period === "none" ? leftLabel(user) : `${user.remaining} / ${user.limit} left`}</span>
           </div>
-          {user.period !== "none" && <Progress value={1 - usedShare(user)} className="mt-3" label="Videos left" />}
+          {user.period !== "none" && <Progress value={1 - usedShare(user)} className="mt-3" label="Generations left" />}
           <p className="mt-2.5 flex items-center justify-between text-[12.5px] text-faint">
-            <span>{user.period === "month" ? "Videos this month" : user.period === "trial" ? "Trial videos" : `The $${TRIAL.price} trial: ${TRIAL.days} days`}</span>
+            <span>{user.period === "month" ? "Generations this month" : user.period === "trial" ? "Trial generations" : `The $${TRIAL.price} trial: ${TRIAL.days} days`}</span>
             <span className="inline-flex items-center gap-1 font-medium text-fog transition group-hover:text-snow">
               Plan &amp; billing <IconArrowRight className="size-3" />
             </span>
@@ -354,7 +355,7 @@ function UsageRing({ left, remaining }: { left: number; remaining: number }) {
 
 /** The desktop rail: logo, New, the places, then what's left of the plan, Upgrade and your account. */
 function Sidebar({ user, path, onAccount }: { user: ShellUser; path: string; onAccount: () => void }) {
-  const usageLabel = user.period === "none" ? `No plan: start the $${TRIAL.price} trial` : `${user.remaining} of ${user.limit} ${user.period === "month" ? "videos left this month" : "trial videos left"}`;
+  const usageLabel = user.period === "none" ? `No plan: start the $${TRIAL.price} trial` : `${user.remaining} of ${user.limit} ${user.period === "month" ? "generations left this month" : "trial generations left"}`;
   const pro = user.plan === "Pro";
   const upgradeLabel = user.period === "none" ? `Start for $${TRIAL.price}` : "Upgrade";
 
@@ -364,10 +365,10 @@ function Sidebar({ user, path, onAccount }: { user: ShellUser; path: string; onA
         <LogoMark className="size-[74%]" />
       </Link>
 
-      <Link href="/app" className="ke-tip btn-glow anim-tile mt-6 flex size-11 items-center justify-center rounded-[14px] bg-volt text-white" style={rise(80)}>
+      <Link href="/app/caption-ai" className="ke-tip btn-glow anim-tile mt-6 flex size-11 items-center justify-center rounded-[14px] bg-volt text-white" style={rise(80)}>
         <IconPlus className="size-5" />
-        <span className="sr-only">New video</span>
-        <span aria-hidden className="ke-tip-text">New video</span>
+        <span className="sr-only">New caption</span>
+        <span aria-hidden className="ke-tip-text">New caption</span>
       </Link>
 
       <nav aria-label="App" className="mt-5 flex flex-col items-center gap-1.5">
