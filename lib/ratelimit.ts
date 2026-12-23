@@ -20,6 +20,8 @@ const RULES = {
   estimate: { max: 90, windowSec: 60 },
   /** voice-to-text for the prompt box (each one is a short Whisper call) */
   voice: { max: 20, windowSec: 60 },
+  /** Caption AI generations: each one is an AI call */
+  caption: { max: 20, windowSec: 60 },
 } as const;
 export type RateRule = keyof typeof RULES;
 

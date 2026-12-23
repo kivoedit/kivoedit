@@ -8,6 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const pages: Array<[string, number]> = [
     ["", 1],
     ["/templates", 0.8],
+    ["/caption-ai", 0.8],
     ["/pricing", 0.9],
     ["/faq", 0.6],
     ["/terms", 0.2],

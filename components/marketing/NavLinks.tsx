@@ -7,6 +7,7 @@ import { cx } from "../ui";
 export const NAV_LINKS = [
   { href: "/#crew", id: "crew", label: "The crew" },
   { href: "/#videos", id: "videos", label: "Templates" },
+  { href: "/caption-ai", id: "caption-ai", label: "Caption AI" },
   { href: "/#how", id: "how", label: "How it works" },
   { href: "/#pricing", id: "pricing", label: "Pricing" },
   { href: "/#faq", id: "faq", label: "FAQ" },

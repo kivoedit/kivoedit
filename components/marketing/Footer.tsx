@@ -4,7 +4,7 @@ import { Kivo } from "../brand/Kivo";
 import { legal } from "./Legal";
 
 const COLS: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["/#crew", "Meet the crew"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/styles", "Styles"], ["/templates", "Templates"], ["/pricing", "Pricing"]]],
+  ["Product", [["/#crew", "Meet the crew"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/styles", "Styles"], ["/templates", "Templates"], ["/caption-ai", "Caption AI"], ["/pricing", "Pricing"]]],
   ["Company", [["/faq", "FAQ"], ["mailto:SUPPORT", "Contact"], ["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/refunds", "Refund policy"], ["/cookies", "Cookies"], ["/licenses", "Open-source notices"]]],
   ["Works with", [["/app/connections", "ChatGPT"], ["/app/connections", "Claude"], ["/app/connections", "Cursor"], ["/app/connections", "Any MCP app"]]],
 ];
