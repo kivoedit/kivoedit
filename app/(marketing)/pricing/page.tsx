@@ -12,7 +12,7 @@ import { CrewCta, SectionHead, SiteHero } from "@/components/site/PageKit";
 import { CompareTable } from "@/components/site/PlanCompare";
 import { PLANS, TRIAL } from "@/lib/plans";
 
-export const metadata: Metadata = { title: "Pricing", description: "Simple plans counted in finished videos. No credits, no surprise charges, cancel anytime." };
+export const metadata: Metadata = { title: "Pricing", description: "Simple plans, every AI tool included. No separate tool prices, cancel anytime." };
 
 /**
  * Pricing: the hero, the $1 trial as the offer (it overlaps the hero panel), the monthly plans with the Monthly /
@@ -30,10 +30,10 @@ export default function PricingPage() {
         inner="pb-36 sm:pb-44"
         title={
           <>
-            Count videos, <Stitched delay={650}>not credits.</Stitched>
+            Every tool, <Stitched delay={650}>one plan.</Stitched>
           </>
         }
-        sub="Every plan is a number of finished videos. Failed edits never count, and you can cancel in one click."
+        sub="Creator and Pro include Caption AI, AI Scriptwriter, Title Generator and Viral Check. Cancel in one click."
         art={
           <>
             <span aria-hidden className="price-hero-kivo price-hero-kivo-l max-md:hidden">
@@ -46,7 +46,7 @@ export default function PricingPage() {
         }
       >
         <ul className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14.5px] text-fog">
-          {[`$${TRIAL.price} to try ${trialPlan.name} for ${TRIAL.days} days`, "No free plan, no credits", "Cancel in one click"].map((t) => (
+          {[`$${TRIAL.price} to try ${trialPlan.name} for ${TRIAL.days} days`, "No separate tool prices", "Cancel in one click"].map((t) => (
             <li key={t} className="inline-flex items-center gap-1.5">
               <IconCheck className="size-4 text-volt" />
               {t}
@@ -98,10 +98,10 @@ export default function PricingPage() {
       </section>
 
       <CrewCta
-        title={`Your first edit is $${TRIAL.price} away`}
-        sub={`${TRIAL.days} days of ${trialPlan.name} with ${TRIAL.videos === 1 ? "a video" : `${TRIAL.videos} videos`} to make. Cancel in one click before it renews.`}
+        title={`Your first post is $${TRIAL.price} away`}
+        sub={`${TRIAL.days} days of ${trialPlan.name} with every tool included. Cancel in one click before it renews.`}
         mood="cheer"
-        say="Bring your clips. I'll bring the crew."
+        say="Bring your idea. I'll bring the crew."
         secondary={null}
       />
       <div className="h-16 sm:h-20" />

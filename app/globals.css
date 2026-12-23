@@ -3,6 +3,10 @@
 @import "./styles/pages.css";
 @import "./styles/app.css";
 
+/* Subtle hero glow inside the original hero panel (CSS fallback; vgpu shader prototype is NOT shipped — see report).
+   Same layout/look structure, pointer-events none, reduced-motion safe (static gradient). */
+.hero-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(720px 360px at 50% -80px, rgb(52 97 209 / 0.14), transparent 70%); }
+
 /* ---------- Fonts: open-license Google Fonts, self-hosted in public/fonts (the renderer uses the same files) ---------- */
 @font-face { font-family: "Poppins"; src: url("/fonts/Poppins-SemiBold.ttf") format("truetype"); font-weight: 600; font-display: swap; }
 @font-face { font-family: "Poppins"; src: url("/fonts/Poppins-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }

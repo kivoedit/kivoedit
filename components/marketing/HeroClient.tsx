@@ -9,7 +9,7 @@ import { cx } from "../ui";
 import { ShowcaseVideo } from "./media";
 import { clipById } from "./showcase-data";
 
-/* ---------------- Real edits floating at the hero's sides, fanned out ---------------- */
+/* ---------------- Real posts floating at the hero's sides, fanned out ---------------- */
 
 type Float = { id: string; className: string; rotate: number; depth: number; bob: number };
 
@@ -39,7 +39,7 @@ function FloatingCard({ f, px, py }: { f: Float; px: MotionValue<number>; py: Mo
 }
 
 /**
- * Four real KivoEdit edits at the hero's four sides (tablet and up), each at its own depth: they lean toward the
+ * Four KivoEdit posts at the hero's four sides (tablet and up), each at its own depth: they lean toward the
  * pointer (spring-smoothed) and bob slowly. Phones get <HeroFan /> at the top of the hero instead.
  */
 export function HeroPhones() {
@@ -70,7 +70,7 @@ export function HeroPhones() {
   );
 }
 
-/** Phones: the same four edits as a small fanned deck at the top of the hero (the sides are too narrow there). */
+/** Phones: the same four posts as a small fanned deck at the top of the hero (the sides are too narrow there). */
 export function HeroFan() {
   const ids = ["look-headline", "look-pulse", "look-velvet", "look-poster"] as const;
   return (
@@ -96,16 +96,16 @@ export function HeroFan() {
 
 /** Real briefs KivoEdit handles, shown one after another as the box's hint until the visitor types. */
 const BRIEFS = [
-  "Cut my podcast into a 30-second reel with captions",
-  "Car clips to the beat: fast cuts, speed ramps, a big hook",
-  "Talking head: cut the ums and pauses, captions on every word",
-  "Gym montage with bold captions and hype music",
-  "A calm travel vlog with warm colour and soft music",
+  "A funny gym fail caption for my reel",
+  "Script a 30-second story about my first startup day",
+  "Titles for a video about quitting my job",
+  "Check my hook: I stopped posting for 30 days",
+  "Captions for a calm travel vlog in the mountains",
 ];
 
 /**
- * Describe the edit right on the home page. Submitting signs the visitor in (or skips that when they already are) and
- * opens the app's composer with the brief filled in (app/app/page.tsx reads ?prompt=), where they add their clips.
+ * Describe the idea right on the home page. Submitting signs the visitor in (or skips that when they already are) and
+ * opens the tools, where the crew turns the idea into captions, a script, titles and a viral check.
  * An empty box sends the hint on screen. The hint rotates until they type, and holds still for reduced motion.
  */
 export function HeroPrompt({ className, style }: { className?: string; style?: CSSProperties }) {
@@ -120,7 +120,7 @@ export function HeroPrompt({ className, style }: { className?: string; style?: C
   }, [reduce, paused, text]);
   const go = () => {
     const brief = (text.trim() || BRIEFS[hint]!).slice(0, 1000);
-    window.location.assign(`/login?next=${encodeURIComponent(`/app?prompt=${encodeURIComponent(brief)}`)}`);
+    window.location.assign(`/login?next=${encodeURIComponent(`/tools?prompt=${encodeURIComponent(brief)}`)}`);
   };
   return (
     <form
@@ -132,7 +132,7 @@ export function HeroPrompt({ className, style }: { className?: string; style?: C
       style={style}
     >
       <label htmlFor="hero-brief" className="sr-only">
-        Describe your edit
+        Describe your idea
       </label>
       <textarea
         id="hero-brief"
@@ -157,11 +157,11 @@ export function HeroPrompt({ className, style }: { className?: string; style?: C
             </svg>
           </span>
           <span>
-            Your clips come next<span className="max-sm:hidden"> · up to 30 per video</span>
+            Every tool included<span className="max-sm:hidden"> · captions, scripts, titles, viral check</span>
           </span>
         </span>
         <button type="submit" className="btn btn-primary h-11 gap-2 rounded-full px-5 text-[15px]">
-          Make my edit <IconArrowRight className="size-4" />
+          Make my post <IconArrowRight className="size-4" />
         </button>
       </div>
     </form>
