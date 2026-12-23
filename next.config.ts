@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { wgslTurbopackRule } from "@vgpu/wgsl/next";
 
 const dev = process.env.NODE_ENV !== "production";
 
@@ -53,12 +52,6 @@ const nextConfig: NextConfig = {
       // draws captions onto its own canvas and never hands jassub a video, so the polyfill stays out of the bundle.
       "rvfc-polyfill": "./scripts/turbopack/empty.js",
     },
-  },
-  webpack(config) {
-    config.module ??= {};
-    config.module.rules ??= [];
-    config.module.rules.push({ test: /\.wgsl$/, loader: "@vgpu/wgsl/loader-webpack", options: { minify: true } });
-    return config;
   },
   experimental: {
     // Source maps for the server bundle (files in .next/server, never served). lib/sentry.ts maps web stack frames

@@ -11,8 +11,8 @@ import { TrustedBy } from "@/components/marketing/TrustedBy";
 import { TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
 
 /**
- * Landing: hero (the prompt box, the crew on its timeline) → reviews → meet the crew → posts made with the tools →
- * how it works in 3 steps → plans (the $1 trial first, then the monthly plans) → FAQ → footer. Same original layout; only the plan changed: all AI tools, not the video editor. Reviews and numbers only
+ * Landing: hero (the prompt box, the crew on its timeline) → reviews → meet the crew → videos edited by KivoEdit →
+ * how it works in 3 steps → plans (the $1 trial first, then the monthly plans) → FAQ → footer. Reviews and numbers only
  * ever show real data. One cached page for everyone (app/(marketing)/layout.tsx): no per-visitor work on the server.
  */
 export default function HomePage() {
@@ -25,7 +25,7 @@ export default function HomePage() {
       <Steps />
       <section id="pricing" aria-labelledby="pricing-h" className="scroll-mt-28 border-t border-edge bg-surface px-5 py-24 sm:py-28">
         <div className="mx-auto max-w-[1180px]">
-          <Head id="pricing-h" title="Simple plans, every tool included" sub="Creator and Pro include every tool. Generations are shared across the tools, and you can cancel in one click." />
+          <Head id="pricing-h" title="Simple plans that count videos" sub="Every plan counts finished videos. Failed edits never count, and you can cancel in one click." />
           <TrialCard />
           <TrustedBy className="mt-10 justify-center" />
           <p className="mt-20 text-center text-[clamp(22px,2.2vw,28px)] font-semibold tracking-[-0.03em] text-snow">Or pick a monthly plan</p>
@@ -41,9 +41,9 @@ export default function HomePage() {
             footer={
               <div className="flex flex-col items-start justify-between gap-4 rounded-[16px] border border-edge bg-white px-5 py-5 sm:flex-row sm:items-center sm:px-6">
                 <div>
-                  <p className="text-[16px] font-semibold text-snow">Ready to make your first post?</p>
+                  <p className="text-[16px] font-semibold text-snow">Ready to make your first video?</p>
                   <p className="mt-0.5 text-[14px] text-faint">
-                    Start with an idea. Something else?{" "}
+                    Stop editing by hand. Something else?{" "}
                     <a href={`mailto:${legal().email}`} className="underline decoration-edge-2 underline-offset-4 hover:text-snow">
                       Write to us
                     </a>
@@ -54,7 +54,7 @@ export default function HomePage() {
                   {TRIAL_CTA} <IconArrowRight className="size-4" />
                 </Link>
                 <Link href="/app" className="if-in btn btn-primary btn-sm w-full sm:w-auto">
-                  Open the tools <IconArrowRight className="size-4" />
+                  Make my first video <IconArrowRight className="size-4" />
                 </Link>
               </div>
             }

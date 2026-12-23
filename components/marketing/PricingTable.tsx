@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { orderedPlans, yearlySavingsPct, type Plan, type PlanId } from "@/lib/plans";
+import { CAPTION_LANGUAGE_COUNT, CAPTION_STYLE_COUNT, chatLine, directorLine, orderedPlans, yearlySavingsPct, type Plan, type PlanId } from "@/lib/plans";
 import { Kivo } from "../brand/Kivo";
 import type { KivoMood } from "../brand/kivo-art";
 import { IconArrowRight, IconCheck } from "../icons";
@@ -11,48 +11,30 @@ const money = (v: number) => `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
 
 /** Everything a plan includes, as plain lines (limits included, so nothing hides in small print). */
 function perks(p: Plan): string[] {
-  if (p.id === "agent")
-    return [
-      "Starter plan",
-      "Creator tools unlock on Creator and Pro",
-      "Caption AI, AI Scriptwriter, Title Generator & Viral Check on Creator+",
-      "No separate tool prices when you upgrade",
-      "Cancel any time",
-    ];
-  if (p.id === "pro")
-    return [
-      "Caption AI included",
-      "AI Scriptwriter included",
-      "Title Generator included",
-      "Viral Check included",
-      "1,000 generations/month, shared across tools",
-      "Tone matched to your topic",
-      "Copy anything in one click",
-      "Priority support",
-      "Cancel any time",
-    ];
   return [
-    "Caption AI included",
-    "AI Scriptwriter included",
-    "Title Generator included",
-    "Viral Check included",
-    "300 generations/month, shared across tools",
-    "Tone matched to your topic",
-    "Copy anything in one click",
-    "New tools added step by step",
-    "Cancel any time",
+    p.appEditor ? "Edit in KivoEdit: AI chat + timeline" : "Edit through your own AI (no in-app editor)",
+    "Works with ChatGPT, Claude, Cursor & more",
+    directorLine(p.directedEdits, p.period),
+    `Up to ${p.maxFootageMinutes} min of footage per video`,
+    `${p.revisionsPerVideo} free changes per video`,
+    chatLine(p.chatChanges, p.period),
+    p.watermark ? `${p.resolution} export with watermark` : `${p.resolution} export, no watermark`,
+    `Every template, all ${CAPTION_STYLE_COUNT} caption styles, music & effects`,
+    `Shorts from long videos, captions in ${CAPTION_LANGUAGE_COUNT} languages`,
+    ...(p.maxVariations > 1 ? [`${p.maxVariations} versions of a video at once`] : []),
+    ...(p.priority >= 3 ? ["Priority rendering"] : []),
   ];
 }
 
 /**
  * Who stands on each card: Kivo, doing what the plan is about. Agent: listening, because your own AI gives the
- * directions. Creator (recommended): Kivo at ease with his star, every tool included. Pro: the biggest generation pool.
+ * directions. Creator (recommended): Kivo at ease with his star, the full editor. Pro: rendering, for priority renders.
  * Only Creator's Kivo breathes; the other two hold still, so the row has one focal point.
  */
 const HOST: Partial<Record<PlanId, { mood: KivoMood; prop?: boolean; still?: boolean; tag: string }>> = {
   agent: { mood: "listen", still: true, tag: "For your AI" },
   creator: { mood: "idle", prop: true, tag: "Recommended" },
-  pro: { mood: "render", still: true, tag: "Most generations" },
+  pro: { mood: "render", still: true, tag: "Most videos" },
 };
 
 function Card({
@@ -107,9 +89,9 @@ function Card({
       <div className="plan-allowance mt-5">
         <p className="flex items-center gap-2 text-[15.5px] font-semibold tracking-[-0.01em] text-snow">
           <FilmIcon />
-          {plan.id === "agent" ? "Tools unlock on Creator" : plan.id === "pro" ? "1,000 generations every month" : "300 generations every month"}
+          {plan.videos} videos every month
         </p>
-        <p className="mt-1 text-[12.5px] leading-snug text-fog">{plan.id === "agent" ? "Starter plan — upgrade for every creator tool" : "Shared across Caption AI, Scriptwriter, Title Generator and Viral Check"}</p>
+        <p className="mt-1 text-[12.5px] leading-snug text-fog">{plan.appEditor ? "Edit in the app, or through your own AI" : "Your AI does the editing, over MCP"}</p>
       </div>
       <p className="mt-6 text-[12px] font-semibold uppercase tracking-[0.06em] text-faint">What&apos;s included</p>
       <ul className="mt-3 flex-1 space-y-2.5">
@@ -208,7 +190,7 @@ export const TRUST: Array<[ReactNode, string]> = [
   [<LockIcon key="l" />, "Secure checkout by Whop"],
   [<CardIcon key="c" />, "Cards, Apple Pay & Google Pay"],
   [<UndoIcon key="u" />, "Cancel in one click"],
-  [<ShieldIcon key="s" />, "No separate tool prices"],
+  [<ShieldIcon key="s" />, "Failed edits never count"],
 ];
 
 export function TrustRow({ className }: { className?: string }) {

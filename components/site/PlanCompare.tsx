@@ -11,30 +11,30 @@ const NONE = "—";
 /** Every limit of a plan, grouped, in the words the pricing pages use. Values come from lib/plans.ts only. */
 export const PLAN_GROUPS: Array<{ title: string; rows: Row[] }> = [
   {
-    title: "Creator tools",
+    title: "Videos",
     rows: [
-      { label: "Caption AI", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "AI Scriptwriter", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "Title Generator", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "Viral Check", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "Generations", get: (p) => (p.id === "pro" ? "1,000 / month" : p.id === "creator" ? "300 / month" : NONE) },
+      { label: "Videos", get: (p) => `${p.videos} / month` },
+      { label: "Made by the AI director", get: (p) => `${p.directedEdits} / month` },
+      { label: "Variations at once", get: (p) => `${p.maxVariations}` },
+      { label: "Footage per video", get: (p) => `${p.maxFootageMinutes} min` },
+      { label: "Clips or links per video", get: (p) => `${p.maxClips}` },
     ],
   },
   {
-    title: "Included",
+    title: "Editing",
     rows: [
-      { label: "Tone matched to your topic", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "Copy anything in one click", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "New tools added step by step", get: (p) => (p.id === "agent" ? NONE : INCLUDED) },
-      { label: "Priority support", get: (p) => (p.id === "pro" ? INCLUDED : NONE) },
+      { label: "Edit inside KivoEdit (chat, timeline, fixes)", get: (p) => (p.appEditor ? INCLUDED : NONE) },
+      { label: "Edit from Claude, Codex, Cursor, ChatGPT", get: () => INCLUDED },
+      { label: "Free changes per video", get: (p) => `${p.revisionsPerVideo}` },
+      { label: "AI chat changes", get: (p) => `${p.chatChanges} / month` },
+      { label: "Motion graphics & sound effects", get: () => INCLUDED },
     ],
   },
   {
-    title: "Billing",
+    title: "Export & speed",
     rows: [
-      { label: "No separate tool prices", get: () => INCLUDED },
-      { label: "Cancel in one click", get: () => INCLUDED },
-      { label: "Secure checkout by Whop", get: () => INCLUDED },
+      { label: "Export", get: (p) => `${p.resolution}${p.watermark ? " · watermark" : ""}` },
+      { label: "Rendering", get: (p) => (p.priority >= 2 ? "Priority" : "Standard") },
     ],
   },
 ];
