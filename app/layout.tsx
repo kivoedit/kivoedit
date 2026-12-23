@@ -15,11 +15,11 @@ const mono = Geist_Mono({ subsets: ["latin"], variable: "--ff-mono", display: "s
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.APP_URL || "http://localhost:3100"),
-  title: { default: "KivoEdit: the AI video editor for your raw clips", template: "%s · KivoEdit" },
+  title: { default: "KivoEdit: every creator tool in one studio", template: "%s · KivoEdit" },
   description:
-    "Drop your raw clips and KivoEdit cuts, captions, adds motion graphics and syncs everything to the beat. Change anything by chatting, or let Claude, ChatGPT and Cursor edit for you.",
+    "Caption AI, AI Scriptwriter, Title Generator and Viral Check in one studio. One idea in, a scroll-stopping post out — included with Creator and Pro, no separate tool prices.",
   applicationName: "KivoEdit",
-  openGraph: { title: "KivoEdit: raw clips in, scroll-stopping videos out", siteName: "KivoEdit", type: "website" },
+  openGraph: { title: "KivoEdit: one idea in, scroll-stopping post out", siteName: "KivoEdit", type: "website" },
 };
 
 export const viewport: Viewport = { themeColor: "#ffffff", colorScheme: "light", width: "device-width", initialScale: 1 };
