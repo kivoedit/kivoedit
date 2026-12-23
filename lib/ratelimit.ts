@@ -22,6 +22,8 @@ const RULES = {
   voice: { max: 20, windowSec: 60 },
   /** Caption AI generations: each one is an AI call */
   caption: { max: 20, windowSec: 60 },
+  /** Creator Tools generations (Scriptwriter / Title Generator / Viral Check): each one is an AI call */
+  "creator-tools": { max: 20, windowSec: 60 },
 } as const;
 export type RateRule = keyof typeof RULES;
 
