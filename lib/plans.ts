@@ -163,8 +163,6 @@ export const TRIAL = { price: 1, days: 3, videos: 1, plan: "creator" as const };
 export const TRIAL_CTA = `Start for $${TRIAL.price}`;
 export const TRIAL_HREF = `/login?next=${encodeURIComponent("/app/billing?plan=trial")}`;
 
-const videosWord = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
-
 /** The AI director's allowance as the quota counts it (lib/usage.ts): the $1 trial is held to its own videos. */
 export const directedLimit = (plan: Plan, trial: boolean) => (trial ? Math.min(plan.directedEdits, TRIAL.videos) : plan.directedEdits);
 
@@ -216,7 +214,7 @@ export const yearlySavingsPct = () =>
       ),
   );
 export const trialTerms = () =>
-  `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} with ${videosWord(TRIAL.videos)} to make, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel any time in those ${TRIAL.days} days and you won't be charged again.`;
+  `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} with every creator tool included, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel any time in those ${TRIAL.days} days and you won't be charged again.`;
 
 /** A subscription as the trial rule sees it (db/schema.ts subscriptions). */
 export interface TrialFacts {
@@ -244,7 +242,7 @@ export const trialSteps = (): Array<{ when: string; what: string; detail: string
   const p = PLANS[TRIAL.plan];
   return [
     { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: every creator tool` },
-    { when: `Days 1–${TRIAL.days}`, what: videosWord(TRIAL.videos), detail: "Use Caption AI, Scriptwriter, Title Generator and Viral Check" },
+    { when: `Days 1–${TRIAL.days}`, what: "Every tool", detail: "Use Caption AI, Scriptwriter, Title Generator and Viral Check" },
     { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with every tool included. Cancel before then and you pay nothing more` },
   ];
 };
@@ -253,7 +251,7 @@ export const trialSteps = (): Array<{ when: string; what: string; detail: string
 export const maxClipsPaid = () => Math.max(...Object.values(PLANS).filter((p) => p.usd.monthly > 0).map((p) => p.maxClips));
 
 /** What an account with no plan is told when it tries to make or change a video (lib/actions.ts → the paywall). */
-export const NO_PLAN_MESSAGE = `Start your $${TRIAL.price} trial or pick a plan to make videos: ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} for $${TRIAL.price}.`;
+export const NO_PLAN_MESSAGE = `Start your $${TRIAL.price} trial or pick a plan to use every creator tool: ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} for $${TRIAL.price}.`;
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];
 export const orderedPlans = () => PLAN_ORDER.map((id) => PLANS[id]);
