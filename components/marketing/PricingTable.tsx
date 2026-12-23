@@ -21,6 +21,7 @@ function perks(p: Plan): string[] {
     p.watermark ? `${p.resolution} export with watermark` : `${p.resolution} export, no watermark`,
     `Every template, all ${CAPTION_STYLE_COUNT} caption styles, music & effects`,
     `Shorts from long videos, captions in ${CAPTION_LANGUAGE_COUNT} languages`,
+    ...(p.id === "creator" ? ["Caption AI included — 300 generations/month"] : p.id === "pro" ? ["Caption AI included — 1,000 generations/month"] : []),
     ...(p.maxVariations > 1 ? [`${p.maxVariations} versions of a video at once`] : []),
     ...(p.priority >= 3 ? ["Priority rendering"] : []),
   ];
