@@ -92,7 +92,7 @@ export const PLANS: Record<PlanId, Plan> = {
   agent: {
     id: "agent",
     name: "Agent",
-    tagline: "Starter plan — tools unlock on Creator",
+    tagline: "Edit from Claude, Codex, Cursor or ChatGPT",
     usd: { monthly: 8, yearlyPerMonth: 8 },
     inr: { monthly: 249, yearlyPerMonth: 208 },
     videos: 30,
@@ -107,12 +107,12 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 60,
     priority: 1,
     appEditor: false,
-    features: ["Starter access", "Creator tools unlock on Creator and Pro", "Cancel any time"],
+    features: ["30 videos every month", directorLine(5, "month"), chatLine(60, "month"), "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
   },
   creator: {
     id: "creator",
     name: "Creator",
-    tagline: "Every AI tool, for creators who post",
+    tagline: "The full KivoEdit editor, plus your AI agents",
     usd: { monthly: 19, yearlyPerMonth: 9 },
     inr: { monthly: 499, yearlyPerMonth: 416 },
     videos: 30,
@@ -127,7 +127,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 60,
     priority: 2,
     appEditor: true,
-    features: ["Caption AI included", "AI Scriptwriter included", "Title Generator included", "Viral Check included", "300 generations/month, shared across tools", "Tone matched to your topic", "Cancel any time"],
+    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`],
   },
   pro: {
     id: "pro",
@@ -147,7 +147,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 200,
     priority: 3,
     appEditor: true,
-    features: ["Everything in Creator", "1,000 generations/month, shared across tools", "Every tool included", "Priority support", "Cancel any time"],
+    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering"],
   },
 };
 
@@ -162,6 +162,8 @@ export const TRIAL = { price: 1, days: 3, videos: 1, plan: "creator" as const };
 /** The site's main button and where it goes: sign in, then straight to the trial's checkout (Plan & billing). */
 export const TRIAL_CTA = `Start for $${TRIAL.price}`;
 export const TRIAL_HREF = `/login?next=${encodeURIComponent("/app/billing?plan=trial")}`;
+
+const videosWord = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
 
 /** The AI director's allowance as the quota counts it (lib/usage.ts): the $1 trial is held to its own videos. */
 export const directedLimit = (plan: Plan, trial: boolean) => (trial ? Math.min(plan.directedEdits, TRIAL.videos) : plan.directedEdits);
@@ -214,7 +216,7 @@ export const yearlySavingsPct = () =>
       ),
   );
 export const trialTerms = () =>
-  `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} with every creator tool included, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel any time in those ${TRIAL.days} days and you won't be charged again.`;
+  `$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} with ${videosWord(TRIAL.videos)} to make, then $${PLANS[TRIAL.plan].usd.monthly}/month. Cancel any time in those ${TRIAL.days} days and you won't be charged again.`;
 
 /** A subscription as the trial rule sees it (db/schema.ts subscriptions). */
 export interface TrialFacts {
@@ -241,9 +243,9 @@ export function onTrialPeriod(subs: TrialFacts[], trialVariant: string | undefin
 export const trialSteps = (): Array<{ when: string; what: string; detail: string }> => {
   const p = PLANS[TRIAL.plan];
   return [
-    { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: every creator tool` },
-    { when: `Days 1–${TRIAL.days}`, what: "Every tool", detail: "Use Caption AI, Scriptwriter, Title Generator and Viral Check" },
-    { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with every tool included. Cancel before then and you pay nothing more` },
+    { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: the full editor and every style` },
+    { when: `Days 1–${TRIAL.days}`, what: videosWord(TRIAL.videos), detail: `Make ${TRIAL.videos === 1 ? "a video" : videosWord(TRIAL.videos)} in any style and change it by chatting` },
+    { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with ${p.videos} videos a month. Cancel before then and you pay nothing more` },
   ];
 };
 
@@ -251,7 +253,7 @@ export const trialSteps = (): Array<{ when: string; what: string; detail: string
 export const maxClipsPaid = () => Math.max(...Object.values(PLANS).filter((p) => p.usd.monthly > 0).map((p) => p.maxClips));
 
 /** What an account with no plan is told when it tries to make or change a video (lib/actions.ts → the paywall). */
-export const NO_PLAN_MESSAGE = `Start your $${TRIAL.price} trial or pick a plan to use every creator tool: ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} for $${TRIAL.price}.`;
+export const NO_PLAN_MESSAGE = `Start your $${TRIAL.price} trial or pick a plan to make videos: ${TRIAL.days} days of ${PLANS[TRIAL.plan].name} for $${TRIAL.price}.`;
 
 export const planOf = (id: string | null | undefined): Plan => PLANS[(id as PlanId) in PLANS ? (id as PlanId) : "free"];
 export const orderedPlans = () => PLAN_ORDER.map((id) => PLANS[id]);

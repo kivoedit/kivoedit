@@ -1,6 +1,9 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
+import { CAPTION_LANGUAGES, CAPTION_STYLE_IDS } from "@/engine/types";
+import { FORMATS, TEMPLATES } from "@/lib/formats";
 import { PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
+import { PRO_STYLES } from "@/lib/styles";
 import { Kivo } from "../brand/Kivo";
 import type { KivoCharacter } from "../brand/kivo-art";
 import { Stitched } from "../brand/Stitch";
@@ -8,7 +11,6 @@ import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
 import { HeroFan, HeroPhones, HeroPrompt } from "./HeroClient";
-import { HeroGlow } from "./HeroGlow";
 import { TrustedBy } from "./TrustedBy";
 import { CountUp } from "./LandingClient";
 
@@ -19,6 +21,8 @@ export const glossy = "btn btn-primary";
 export const pill = "btn btn-white";
 export const delay = (ms: number) => ({ "--d": `${ms}ms` }) as CSSProperties;
 
+const formatFor = (clip: string) => FORMATS.find((f) => f.clip === clip);
+export const shortLabel = (clip: string) => (formatFor(clip)?.label ?? clip).split(" / ")[0]!;
 
 /* ---------------- type ---------------- */
 
@@ -141,23 +145,23 @@ function WordTile({ character, mood }: { character: KivoCharacter; mood: "cheer"
   );
 }
 
-/** The crew on the hero's timeline, left to right, each with the tool they run (components/brand/kivo-art.ts). */
+/** The crew on the hero's timeline, left to right, each with the part of the edit they do (components/brand/kivo-art.ts). */
 const LINEUP: Array<{ id: KivoCharacter; job: string; lead?: boolean }> = [
-  { id: "snip", job: "ideas" },
+  { id: "snip", job: "cuts" },
   { id: "cap", job: "captions" },
-  { id: "kivo", job: "scripts", lead: true },
-  { id: "beat", job: "viral check" },
-  { id: "hue", job: "titles" },
+  { id: "kivo", job: "directs", lead: true },
+  { id: "beat", job: "music" },
+  { id: "hue", job: "looks" },
 ];
 
 /**
  * KivoEdit's crew standing on a sewn timeline at the foot of the hero: a playhead sweeps across and each one hops as it
- * passes, like a beat landing on a clip. Each character runs one of the tools. Holds still for the lite tier
+ * passes, like a beat landing on a clip. Each character is the part of an edit they do. Holds still for the lite tier
  * and reduced motion (the crew is still there, just not hopping).
  */
 function CrewLine() {
   return (
-    <div className="crew-line anim" style={delay(820)} aria-label="Kivo and the crew: Snip finds ideas, Cap writes captions, Kivo writes scripts, Beat checks virality, Hue writes titles" role="img">
+    <div className="crew-line anim" style={delay(820)} aria-label="Kivo and the crew: Snip cuts, Cap writes captions, Kivo directs, Beat does the music, Hue does the look" role="img">
       {/* The stage: the crew stands on the sewn timeline, the playhead sweeps over it. */}
       <div aria-hidden className="crew-stage">
         <span className="crew-playhead">
@@ -183,22 +187,16 @@ function CrewLine() {
   );
 }
 
-/** Start from a tool: each with its knitted friend, straight into that tool. Same chips as the original style chips. */
+/** Start from a style: a few of the 9, each with its knitted friend, straight into the app's composer. */
 function StyleChips() {
-  const picks: Array<{ href: string; label: string; buddy: KivoCharacter }> = [
-    { href: "/caption-ai", label: "Caption AI", buddy: "cap" },
-    { href: "/scriptwriter", label: "AI Scriptwriter", buddy: "kivo" },
-    { href: "/title-generator", label: "Title Generator", buddy: "hue" },
-    { href: "/viral-check", label: "Viral Check", buddy: "beat" },
-    { href: "/tools", label: "All tools", buddy: "snip" },
-  ];
+  const picks = PRO_STYLES.filter((s) => ["headline", "chrome", "notebook", "poster", "glass", "archive"].includes(s.f.id));
   return (
-    <ul className="anim mt-4 flex flex-wrap items-center justify-center gap-2" style={delay(560)} aria-label="Start from a tool">
+    <ul className="anim mt-4 flex flex-wrap items-center justify-center gap-2" style={delay(560)} aria-label="Start from a style">
       {picks.map((s) => (
-        <li key={s.href}>
-          <Link href={s.href} className="style-chip">
+        <li key={s.f.id}>
+          <Link href={login(`/app?format=${s.f.id}`)} className="style-chip">
             <Kivo character={s.buddy} size={22} nap={false} tap={false} still />
-            {s.label}
+            {s.f.label}
           </Link>
         </li>
       ))}
@@ -209,29 +207,28 @@ function StyleChips() {
 export function Hero() {
   // Facts counted from the code itself, so they can never drift from what the product does.
   const facts: Stat[] = [
-    { value: 4, label: "AI tools, one plan" },
-    { value: 300, label: "Creator generations a month" },
-    { value: 1000, label: "Pro generations a month" },
-    { value: 8, label: "Captions per topic" },
+    { value: PRO_STYLES.length, label: "Styles, each with its own AI skill" },
+    { value: TEMPLATES.length, label: "Templates, face or faceless" },
+    { value: CAPTION_STYLE_IDS.length, label: "Caption styles" },
+    { value: CAPTION_LANGUAGES.length, label: "Caption languages" },
   ];
   return (
     <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
       <div className="hero-panel relative overflow-hidden rounded-[32px] bg-surface">
-        <HeroGlow />
         <HeroPhones />
         <div className="relative z-10 mx-auto flex max-w-[900px] flex-col items-center px-5 pb-10 pt-10 text-center sm:max-w-[380px] sm:px-0 sm:pb-12 sm:pt-16 md:max-w-[500px] lg:max-w-[900px] lg:px-5 lg:pb-14 lg:pt-20">
           <HeroFan />
           <TrustRow />
           <h1 id="hero-h" className="mt-7 font-display font-extrabold text-snow">
             <span className="anim-line text-[clamp(42px,6.8vw,88px)] leading-[1] tracking-[-0.045em]" style={delay(120)}>
-              One idea <WordTile character="snip" mood="snip" /> in.
+              Raw clips <WordTile character="snip" mood="snip" /> in.
             </span>
             <span className="anim-line text-[clamp(42px,6.8vw,88px)] leading-[1] tracking-[-0.045em]" style={delay(220)}>
-              <Stitched delay={900}>Scroll-stopping</Stitched> post <WordTile character="kivo" mood="cheer" /> out.
+              <Stitched delay={900}>Scroll-stopping</Stitched> edits <WordTile character="kivo" mood="cheer" /> out.
             </span>
           </h1>
           <p className="anim mx-auto mt-7 max-w-[36rem] text-[clamp(16px,1.45vw,19px)] leading-[1.6] text-fog" style={delay(380)}>
-            KivoEdit is the all-in-one AI studio with a crew: captions, scripts, titles and a viral check before you post, in a few minutes. Every tool included with Creator and Pro.
+            KivoEdit is the AI video editor with a crew: it cuts the pauses, captions every word, scores it to the beat and styles it, in a few minutes. Then change anything just by asking.
           </p>
           <HeroPrompt className="anim mt-8 w-full max-w-[640px]" style={delay(480)} />
           <StyleChips />
@@ -245,7 +242,7 @@ export function Hero() {
             </Link>
           </div>
           <ul className="anim mt-5 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[14px] text-fog" style={delay(740)}>
-            {[`$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}`, "Cancel anytime", "Every tool included"].map((t) => (
+            {[`$${TRIAL.price} for ${TRIAL.days} days of ${PLANS[TRIAL.plan].name}`, "Cancel anytime", "Ready in a few minutes"].map((t) => (
               <li key={t} className="inline-flex items-center gap-1.5">
                 <IconCheck className="size-4 text-snow" />
                 {t}

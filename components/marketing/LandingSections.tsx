@@ -1,20 +1,22 @@
 import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { CAPTION_STYLES } from "@/engine/captionStyles";
-import { FORMATS } from "@/lib/formats";
-import { PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
+import { effectsOf, FORMATS, TEMPLATE_CATEGORIES } from "@/lib/formats";
+import { CAPTION_LANGUAGES } from "@/engine/types";
+import { maxClipsPaid, PLANS, TRIAL, TRIAL_CTA, TRIAL_HREF } from "@/lib/plans";
+import { PRO_STYLES } from "@/lib/styles";
 import showcase from "@/lib/showcase.json";
 import { LogoMark } from "../art";
 import { Kivo } from "../brand/Kivo";
 import { Stitched } from "../brand/Stitch";
 import { IconArrowRight, IconArrowUpRight, IconCheck, IconUpload } from "../icons";
 import { cx } from "../ui";
-import { delay, H2, Head } from "./Landing";
+import { delay, H2, Head, login } from "./Landing";
 import { ShowcaseVideo } from "./media";
 import { ShowcaseClient, type ShowcaseItem } from "./ShowcaseClient";
 import { clipById } from "./showcase-data";
 
-/* ======================= 3. Posts made with KivoEdit ======================= */
+/* ======================= 3. Videos edited by KivoEdit ======================= */
 
 export function Showcase() {
   const items: ShowcaseItem[] = FORMATS.filter((f) => f.clip && clipById(f.clip)).map((f) => {
@@ -26,24 +28,24 @@ export function Showcase() {
       src: clip.src,
       poster: clip.poster,
       facts: [
-        ["Tool", "Caption AI · Scriptwriter · Titles · Viral Check"],
-        ["Output", "Captions, script, titles, score"],
+        ["Template", TEMPLATE_CATEGORIES.find((c) => c.id === f.category)?.label ?? (f.mode === "enhance" ? "Your own cut" : "AI picks")],
+        ["Effects", effectsOf(f)],
         ["Captions", f.captionNote ?? (f.captions === "auto" ? "AI picks" : CAPTION_STYLES[f.captions].label)],
-        ["Time", "Ready in a few minutes"],
+        ["Length", f.length === "auto" ? "Fits your footage" : `${f.length} seconds`],
       ],
-      href: "/tools",
+      href: login(`/app?format=${f.id}`),
     };
   });
   return (
-    <section id="tools" aria-labelledby="tools-h" className="scroll-mt-28 border-t border-edge bg-surface py-24 sm:py-28">
+    <section id="videos" aria-labelledby="videos-h" className="scroll-mt-28 border-t border-edge bg-surface py-24 sm:py-28">
       <Head
-        id="tools-h"
+        id="videos-h"
         title={
           <>
-            Posts made with <span className="accent">KivoEdit</span>
+            Videos edited by <span className="accent">KivoEdit</span>
           </>
         }
-        sub="Pick a tool, type your idea, get this. Captions, scripts, titles and a viral check — every tool included with Creator and Pro."
+        sub="Pick a template, drop your footage, get this. Every clip is a real KivoEdit export of free stock footage: turn the sound on to hear the music and the cuts."
         className="mb-8 px-5 sm:mb-10"
       />
       <div data-reveal>
@@ -68,8 +70,8 @@ function UploadIllus() {
         <span className="btn-primary flex size-10 items-center justify-center rounded-full">
           <IconUpload className="size-[18px]" />
         </span>
-        <p className="mt-2.5 text-[13.5px] font-semibold text-snow">Type your idea</p>
-        <p className="mt-0.5 text-[11.5px] text-faint">A topic, a story, a half-formed thought</p>
+        <p className="mt-2.5 text-[13.5px] font-semibold text-snow">Drop clips or paste a link</p>
+        <p className="mt-0.5 text-[11.5px] text-faint">Phone videos · Google Drive · Dropbox</p>
       </div>
       {thumbs.map((id, i) => {
         const clip = clipById(id);
@@ -110,7 +112,7 @@ function EditIllus() {
           {/* Kivo dances while he edits, like he does in the app while your video is being made. */}
           <Kivo size={38} dance nap={false} tap={false} />
           <span className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-edge bg-white px-2.5 py-1 text-[11.5px] font-semibold text-snow">
-            <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-volt" /> The crew is writing
+            <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-volt" /> KivoEdit is editing
           </span>
         </span>
         <span className="mb-1.5 font-mono text-[12px] text-faint">00:08</span>
@@ -141,7 +143,7 @@ function EditIllus() {
           <span className="absolute -left-[4px] -top-1 size-[10px] rotate-45 rounded-[2px] bg-snow" />
         </span>
       </div>
-      <p className="mt-3 text-[11.5px] text-faint">Hook up front · captions that fit · titles that get clicked</p>
+      <p className="mt-3 text-[11.5px] text-faint">Cut on the beat · captions on every word · hook up front</p>
     </Illus>
   );
 }
@@ -166,8 +168,8 @@ function PostIllus() {
             </span>
           </span>
           <span className="text-[11.5px] leading-tight text-fog">
-            <b className="block text-[12.5px] text-snow">Ready to post</b>
-            Caption · script · title
+            <b className="block text-[12.5px] text-snow">Exported</b>
+            1080p · MP4
           </span>
         </div>
         {["TikTok", "Reels", "Shorts"].map((p, i) => (
@@ -181,16 +183,16 @@ function PostIllus() {
 }
 
 const STEPS: Array<{ title: string; text: string; art: ReactNode }> = [
-  { title: "Start with the idea", text: "One line is enough — a topic, a story, a half-formed thought.", art: <UploadIllus /> },
-  { title: "Pick a tool, or use them all", text: "Caption AI, AI Scriptwriter, Title Generator and Viral Check, in a few minutes. Tone matched to your topic automatically.", art: <EditIllus /> },
-  { title: "Copy and post", text: "Captions, script, titles and hashtags ready to copy for TikTok, Reels and Shorts.", art: <PostIllus /> },
+  { title: "Drop your raw clips", text: `Phone videos, a podcast or a Google Drive link. Up to ${maxClipsPaid()} clips at once.`, art: <UploadIllus /> },
+  { title: "Pick a template, or just say it", text: "Nine designed looks, from a giant word behind you to a paper collage, or describe the edit in plain words. Cuts, captions, music and effects in a few minutes.", art: <EditIllus /> },
+  { title: "Download and post", text: `Export in 9:16, 1:1 or 16:9, with captions in ${CAPTION_LANGUAGES.length} languages. Ask for changes in plain words, any time.`, art: <PostIllus /> },
 ];
 
 export function Steps() {
   return (
     <section id="how" aria-labelledby="how-h" className="scroll-mt-28 px-5 py-24 sm:py-28">
       <div className="mx-auto max-w-[1180px]">
-        <Head id="how-h" title="How it works in 3 steps" sub="No blank page, no guessing. You bring the idea; the crew does the writing and checking." />
+        <Head id="how-h" title="How it works in 3 steps" sub="No timeline skills, no presets to learn. You bring the footage; KivoEdit does the editing." />
         <ol className="grid gap-4 md:grid-cols-3">
           {STEPS.map((s, i) => (
             <li key={s.title} data-reveal style={delay(i * 100)} className="flex flex-col rounded-[24px] border border-edge bg-surface p-3 transition duration-300 hover:border-edge-2 hover:shadow-soft">
@@ -348,25 +350,25 @@ export function Crew() {
           id="crew-h"
           title={
             <>
-              Meet the <Stitched>crew</Stitched> behind the tools
+              Meet the <Stitched>crew</Stitched> that edits for you
             </>
           }
-          sub="Every KivoEdit post is made by five specialists working together on your idea. Tap one to say hi."
+          sub="Every KivoEdit video is made by five specialists working together on your footage. Tap one to say hi."
         />
         <div className="grid gap-4 lg:grid-cols-6">
-          <CrewTile who="snip" name="Snip" job="ideas" title="Every weak line, gone" text="Snip reads your idea word by word and cuts the dead parts, so the post moves." className="lg:col-span-4">
+          <CrewTile who="snip" name="Snip" job="cuts" title="Every um, pause and retake, gone" text="Snip reads the transcript word by word and cuts the dead air, false starts and fillers, so the video moves." className="lg:col-span-4">
             <CutDemo />
           </CrewTile>
-          <CrewTile who="cap" name="Cap" job="captions" title="Captions that fit your topic" text="Caption AI writes 8 captions, title ideas and hashtags in the tone your topic needs." className="lg:col-span-2">
+          <CrewTile who="cap" name="Cap" job="captions" title="Captions on every word" text={`${Object.keys(CAPTION_STYLES).length} caption styles in ${CAPTION_LANGUAGES.length} languages, timed to the speech.`} className="lg:col-span-2">
             <CaptionDemo />
           </CrewTile>
-          <CrewTile who="beat" name="Beat" job="viral check" title="Check before you post" text="Viral Check scores hook, title, retention and CTA, and names the weak points." className="lg:col-span-2">
+          <CrewTile who="beat" name="Beat" job="music & sound" title="Cut to the beat" text="Music picked for the mood, cuts landed on the beat, and sound effects where they hit." className="lg:col-span-2">
             <BeatDemo />
           </CrewTile>
-          <CrewTile who="hue" name="Hue" job="titles" title="Titles that get clicked" text="Title Generator scores 10 titles for click potential, with thumbnail text." className="lg:col-span-2">
+          <CrewTile who="hue" name="Hue" job="looks" title="A look that fits" text={`Colour, zooms and one of ${PRO_STYLES.length} designed styles, from a chrome word behind you to a story on aged paper.`} className="lg:col-span-2">
             <LookDemo />
           </CrewTile>
-          <CrewTile who="kivo" name="Kivo" job="scripts" title="Scripts, hook to CTA" text="AI Scriptwriter turns your idea into a full script, line by line." className="lg:col-span-2">
+          <CrewTile who="kivo" name="Kivo" job="directs" title="Checked before you see it" text="Kivo directs the edit in your style, then watches the render and fixes what he sees." className="lg:col-span-2">
             <CheckDemo />
           </CrewTile>
         </div>
@@ -392,7 +394,7 @@ export function FinalCta() {
           Your crew is ready when you are.
         </h2>
         <p className="mx-auto mt-5 max-w-[40ch] text-[17px] leading-[1.55] text-white/75">
-          Type your idea and get captions, a script, titles and a viral check in a few minutes. ${TRIAL.price} for {TRIAL.days} days of {plan.name}, then ${plan.usd.monthly}/month. Cancel anytime.
+          Drop your clips and get a finished video in a few minutes. ${TRIAL.price} for {TRIAL.days} days of {plan.name}, then ${plan.usd.monthly}/month. Cancel anytime.
         </p>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <Link href={TRIAL_HREF} className="if-out btn btn-primary btn-lg w-full sm:w-auto">
@@ -419,8 +421,8 @@ export function TrialCard() {
   const plan = PLANS[TRIAL.plan];
   const facts: Array<[string, string]> = [
     [String(TRIAL.days), "days of full access"],
-    ["4", "AI tools included"],
-    ["300", "generations a month"],
+    [String(TRIAL.videos), TRIAL.videos === 1 ? "video to make" : "videos to make"],
+    [plan.resolution, plan.watermark ? "export" : "no watermark"],
   ];
   return (
     <div id="trial" aria-labelledby="trial-h" data-reveal className="mx-auto grid max-w-[1100px] scroll-mt-28 items-stretch gap-6 rounded-[28px] border border-edge bg-white p-6 shadow-lift md:grid-cols-[1.05fr_1fr] md:p-10">
@@ -435,7 +437,7 @@ export function TrialCard() {
             </h2>
           </div>
           <p className="mt-4 max-w-md text-[15.5px] leading-[1.6] text-fog">
-            Every {plan.name} tool for {TRIAL.days} days to test the whole KivoEdit studio. Then ${plan.usd.monthly}/month with every tool included, unless you cancel before the trial ends.
+            Every {plan.name} feature for {TRIAL.days} days to test the whole KivoEdit workflow on {TRIAL.videos === 1 ? "a video" : `${TRIAL.videos} videos`}. Then ${plan.usd.monthly}/month with {plan.videos} videos a month, unless you cancel before the trial ends.
           </p>
           <p className="mt-6 font-display text-[clamp(50px,5.4vw,72px)] font-extrabold leading-none tracking-[-0.05em] text-snow">
             Just <Stitched delay={300}>${TRIAL.price}</Stitched>
@@ -455,7 +457,7 @@ export function TrialCard() {
             ))}
           </div>
           <ul className="mt-6 grid gap-x-4 gap-y-2.5 text-[14px] text-fog sm:grid-cols-2">
-            {["Caption AI", "AI Scriptwriter", "Title Generator", "Viral Check"].map((t) => (
+            {["Every template and caption style", "Full editor and AI chat", "Shorts from long videos", "Changes in plain words"].map((t) => (
               <li key={t} className="flex items-center gap-2">
                 <IconCheck className="size-4 shrink-0 text-snow" />
                 {t}

@@ -4,7 +4,7 @@ import { Kivo } from "../brand/Kivo";
 import { legal } from "./Legal";
 
 const COLS: Array<[string, Array<[string, string]>]> = [
-  ["Product", [["/#crew", "Meet the crew"], ["/tools", "All tools"], ["/caption-ai", "Caption AI"], ["/scriptwriter", "AI Scriptwriter"], ["/title-generator", "Title Generator"], ["/viral-check", "Viral Check"], ["/pricing", "Pricing"]]],
+  ["Product", [["/#crew", "Meet the crew"], ["/#videos", "Examples"], ["/#how", "How it works"], ["/styles", "Styles"], ["/templates", "Templates"], ["/pricing", "Pricing"]]],
   ["Company", [["/faq", "FAQ"], ["mailto:SUPPORT", "Contact"], ["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/refunds", "Refund policy"], ["/cookies", "Cookies"], ["/licenses", "Open-source notices"]]],
   ["Works with", [["/app/connections", "ChatGPT"], ["/app/connections", "Claude"], ["/app/connections", "Cursor"], ["/app/connections", "Any MCP app"]]],
 ];
@@ -25,7 +25,7 @@ export function Footer() {
         <div className="grid gap-12 md:grid-cols-[1.2fr_2fr]">
           <div className="max-w-xs">
             <Logo />
-            <p className="mt-4 text-[14.5px] leading-relaxed text-fog">The all-in-one AI studio for creators: captions, scripts, titles and a viral check, every tool in one plan.</p>
+            <p className="mt-4 text-[14.5px] leading-relaxed text-fog">The AI video editor for your raw clips: cuts, captions, music and motion graphics, then any change you ask for.</p>
           </div>
           <div className="grid grid-cols-2 gap-x-10 gap-y-10 sm:grid-cols-3">
             {COLS.map(([h, links]) => (
@@ -48,7 +48,7 @@ export function Footer() {
           <p>© {new Date().getFullYear()} KivoEdit. All rights reserved.</p>
           <p>{line || "Made for people who post every day"}</p>
         </div>
-        <p className="mt-3 text-[12px] leading-relaxed text-faint/80">Examples on this site are sample outputs, labelled as such.</p>
+        <p className="mt-3 text-[12px] leading-relaxed text-faint/80">Videos on this site are KivoEdit edits of free Pexels footage; captions come from sample voiceovers.</p>
       </div>
       <div aria-hidden className="relative mt-12 select-none">
         <div className="footer-crew">
