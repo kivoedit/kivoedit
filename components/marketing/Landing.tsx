@@ -8,6 +8,7 @@ import { IconArrowRight, IconCheck } from "../icons";
 import { cx } from "../ui";
 import { APP_LOGOS, type AppLogo } from "./app-logos";
 import { HeroFan, HeroPhones, HeroPrompt } from "./HeroClient";
+import { HeroGlow } from "./HeroGlow";
 import { TrustedBy } from "./TrustedBy";
 import { CountUp } from "./LandingClient";
 
@@ -216,7 +217,7 @@ export function Hero() {
   return (
     <section id="hero" aria-labelledby="hero-h" className="px-3 sm:px-4">
       <div className="hero-panel relative overflow-hidden rounded-[32px] bg-surface">
-        <div aria-hidden className="hero-glow" />
+        <HeroGlow />
         <HeroPhones />
         <div className="relative z-10 mx-auto flex max-w-[900px] flex-col items-center px-5 pb-10 pt-10 text-center sm:max-w-[380px] sm:px-0 sm:pb-12 sm:pt-16 md:max-w-[500px] lg:max-w-[900px] lg:px-5 lg:pb-14 lg:pt-20">
           <HeroFan />
