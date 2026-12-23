@@ -92,7 +92,7 @@ export const PLANS: Record<PlanId, Plan> = {
   agent: {
     id: "agent",
     name: "Agent",
-    tagline: "Edit from Claude, Codex, Cursor or ChatGPT",
+    tagline: "Starter plan — tools unlock on Creator",
     usd: { monthly: 8, yearlyPerMonth: 8 },
     inr: { monthly: 249, yearlyPerMonth: 208 },
     videos: 30,
@@ -107,12 +107,12 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 60,
     priority: 1,
     appEditor: false,
-    features: ["30 videos every month", directorLine(5, "month"), chatLine(60, "month"), "Your AI drives KivoEdit via MCP + agent skill", "1080p, no watermark", "Up to 10 min of footage per video", "5 AI changes per video + unlimited exact edits", "View & download in KivoEdit (no in-app editor)"],
+    features: ["Starter access", "Creator tools unlock on Creator and Pro", "Cancel any time"],
   },
   creator: {
     id: "creator",
     name: "Creator",
-    tagline: "The full KivoEdit editor, plus your AI agents",
+    tagline: "Every AI tool, for creators who post",
     usd: { monthly: 19, yearlyPerMonth: 9 },
     inr: { monthly: 499, yearlyPerMonth: 416 },
     videos: 30,
@@ -127,7 +127,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 60,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`, "Caption AI + Creator Tools included — 300 generations/month"],
+    features: ["Caption AI included", "AI Scriptwriter included", "Title Generator included", "Viral Check included", "300 generations/month, shared across tools", "Tone matched to your topic", "Cancel any time"],
   },
   pro: {
     id: "pro",
@@ -147,7 +147,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 200,
     priority: 3,
     appEditor: true,
-    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering", "Caption AI + Creator Tools included — 1,000 generations/month"],
+    features: ["Everything in Creator", "1,000 generations/month, shared across tools", "Every tool included", "Priority support", "Cancel any time"],
   },
 };
 
@@ -245,7 +245,7 @@ export const trialSteps = (): Array<{ when: string; what: string; detail: string
   return [
     { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: every creator tool` },
     { when: `Days 1–${TRIAL.days}`, what: videosWord(TRIAL.videos), detail: "Use Caption AI, Scriptwriter, Title Generator and Viral Check" },
-    { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with ${p.videos} videos a month. Cancel before then and you pay nothing more` },
+    { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with every tool included. Cancel before then and you pay nothing more` },
   ];
 };
 
