@@ -105,7 +105,7 @@ export function Billing({ initial }: { initial: { checkout?: string; plan?: stri
       else setBanner({ kind: "info", text: "The $1 trial isn't available right now — you can pick any plan below." });
       return;
     }
-    if ((initial.plan === "creator" || initial.plan === "pro") && me.billing.enabled && me.plan.id !== initial.plan) {
+    if ((initial.plan === "agent" || initial.plan === "creator" || initial.plan === "pro") && me.billing.enabled && me.plan.id !== initial.plan) {
       autoStarted.current = true;
       void checkout(initial.plan);
     }
