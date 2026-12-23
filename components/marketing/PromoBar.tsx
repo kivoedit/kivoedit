@@ -33,7 +33,7 @@ const Spark = ({ delay }: { delay: number }) => (
 export function PromoBar() {
   const items: Array<[ReactNode, string, string]> = [
     [<Bolt key="b" />, `$${TRIAL.price} trial`, `Get full-access KivoEdit for $${TRIAL.price}`],
-    [<Gift key="g" />, `${TRIAL.days} days`, `${PLANS[TRIAL.plan].name} with every style, then $${PLANS[TRIAL.plan].usd.monthly}/month`],
+    [<Gift key="g" />, `${TRIAL.days} days`, `${PLANS[TRIAL.plan].name} with every tool, then $${PLANS[TRIAL.plan].usd.monthly}/month`],
     [<Check key="c" />, "Cancel anytime", "One click, no questions asked"],
   ];
   const row = (copy: number) => (
@@ -55,7 +55,7 @@ export function PromoBar() {
     <Link
       href={TRIAL_HREF}
       className="ribbon ribbon-live group relative z-[51] flex h-[var(--promo-h)] items-center overflow-hidden outline-offset-[-3px]"
-      aria-label={`Try KivoEdit for $${TRIAL.price}: ${PLANS[TRIAL.plan].name} for ${TRIAL.days} days with ${TRIAL.videos} video${TRIAL.videos === 1 ? "" : "s"}`}
+      aria-label={`Try KivoEdit for $${TRIAL.price}: ${PLANS[TRIAL.plan].name} for ${TRIAL.days} days with every creator tool`}
     >
       <span aria-hidden className="ribbon-shine pointer-events-none absolute inset-0" />
       <div className="promo-fade flex w-full overflow-hidden">

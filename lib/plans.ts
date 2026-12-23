@@ -127,7 +127,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 60,
     priority: 2,
     appEditor: true,
-    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`, "Caption AI included — 300 generations/month"],
+    features: ["30 videos every month", directorLine(15, "month"), chatLine(60, "month"), "Edit in KivoEdit: AI chat + timeline editor", "Everything in Agent", "Up to 15 min of footage per video", "3 variations at once", `Captions in ${CAPTION_LANGUAGE_COUNT} languages`, "Caption AI + Creator Tools included — 300 generations/month"],
   },
   pro: {
     id: "pro",
@@ -147,7 +147,7 @@ export const PLANS: Record<PlanId, Plan> = {
     chatChanges: 200,
     priority: 3,
     appEditor: true,
-    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering", "Caption AI included — 1,000 generations/month"],
+    features: ["100 videos every month", directorLine(40, "month"), chatLine(200, "month"), "Everything in Creator", "Up to 30 min of footage per video", "5 variations at once", "10 AI changes per video", "Priority rendering", "Caption AI + Creator Tools included — 1,000 generations/month"],
   },
 };
 
@@ -243,8 +243,8 @@ export function onTrialPeriod(subs: TrialFacts[], trialVariant: string | undefin
 export const trialSteps = (): Array<{ when: string; what: string; detail: string }> => {
   const p = PLANS[TRIAL.plan];
   return [
-    { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: the full editor and every style` },
-    { when: `Days 1–${TRIAL.days}`, what: videosWord(TRIAL.videos), detail: `Make ${TRIAL.videos === 1 ? "a video" : videosWord(TRIAL.videos)} in any style and change it by chatting` },
+    { when: "Today", what: `$${TRIAL.price}`, detail: `${p.name} unlocked: every creator tool` },
+    { when: `Days 1–${TRIAL.days}`, what: videosWord(TRIAL.videos), detail: "Use Caption AI, Scriptwriter, Title Generator and Viral Check" },
     { when: `Day ${TRIAL.days + 1}`, what: `$${p.usd.monthly}/month`, detail: `${p.name} continues with ${p.videos} videos a month. Cancel before then and you pay nothing more` },
   ];
 };

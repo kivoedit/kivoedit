@@ -5,10 +5,10 @@ import { useEffect, useState } from "react";
 import { cx } from "../ui";
 
 export const NAV_LINKS = [
-  { href: "/#crew", id: "crew", label: "The crew" },
-  { href: "/#videos", id: "videos", label: "Templates" },
+  { href: "/tools", id: "tools", label: "Tools" },
   { href: "/caption-ai", id: "caption-ai", label: "Caption AI" },
-  { href: "/#how", id: "how", label: "How it works" },
+  { href: "/scriptwriter", id: "scriptwriter", label: "Scriptwriter" },
+  { href: "/viral-check", id: "viral-check", label: "Viral Check" },
   { href: "/#pricing", id: "pricing", label: "Pricing" },
   { href: "/#faq", id: "faq", label: "FAQ" },
 ];
