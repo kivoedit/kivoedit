@@ -52,3 +52,14 @@ Every style is built on these seven rules. A style skill says how its look carri
 ## The bar
 
 The viewer should never see dead air, a stumble, unreadable text or a graphic that has nothing to do with the words. The edit should feel made by a top short-form editor who knows the topic. When in doubt, cut tighter and show less, but make what is shown count.
+
+## Premium bar (non-negotiable)
+
+- **Five layers per thought:** tight cuts; display typography; a supporting motion graphic; SFX with music ducked under voice; a camera punch-in or hold. If a layer adds nothing, it stays silent — never decoration.
+- **One keyword, one accent** per phrase. Hero/display type stays inside 86% of frame width (7% safe margins), headline in the top 10–20%, captions above the bottom 18% platform zone, eyes and mouth always clear.
+- **Timing grammar:** graphics enter exactly on the spoken keyword, hold through the phrase, exit on the cut. Annotations land 150–300 ms after their keyword. Never crossfade hero words; exit on cut or whip.
+- **No duplication:** the hero word must not repeat as a caption/callout at the same moment. Captions are 1–3 words, karaoke-highlighted.
+- **Supporting proof:** at least one supporting graphic (metric, list build, annotation, B-roll evidence takeover) every 2–3 thoughts; alternate subject state and evidence state, never three talking-head-only thoughts in a row when the words offer proof.
+- **Numbers are countable:** stats get pictograms, steps or a scale comparison, never a numeral alone and never an invented claim.
+- **Dead air:** no internal silence over 0.25 s in a talking edit; breaths 0.08–0.18 s so it never sounds robotic. Master about -14 LUFS, peaks under -2 dBTP.
+- **Hindi/Hinglish:** keep the speaker's language in captions and hero words exactly as spoken; do not translate or anglicise unless asked. Keyword choice follows meaning, not English word lists.

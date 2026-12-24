@@ -119,7 +119,7 @@ export function qcGraph(video: string | null, audio: string | null, stills?: QcS
       outputs.push("-map", "[qc_thumb]", "-frames:v", "1", "-q:v", "4", "-update", "1", stills.thumb.out);
     }
   }
-  if (audio) graph.push(`${audio}ebur128=peak=true:framelog=verbose,silencedetect=noise=-50dB:d=1${sink ? ",anullsink" : "[qc_a]"}`);
+  if (audio) graph.push(`${audio}ebur128=peak=true:framelog=verbose,silencedetect=noise=-45dB:d=0.3${sink ? ",anullsink" : "[qc_a]"}`);
   return { graph, outputs };
 }
 
@@ -263,9 +263,12 @@ export async function inspectRender(file: string, expect: QcExpect, opts: { stil
     add("audible", "Sound", quiet ? "warn" : "pass", quiet ? "Nothing audible in the whole video" : "Audible throughout");
     if (!quiet && lufs !== null) {
       const off = Math.abs(lufs - target);
-      add("loudness", "Loudness", off <= 2 ? "pass" : "warn", off <= 2 ? `${lufs.toFixed(1)} LUFS` : `${lufs.toFixed(1)} LUFS, apps play at about ${target}`);
+      add("loudness", "Loudness", off <= 1.5 ? "pass" : "warn", off <= 1.5 ? `${lufs.toFixed(1)} LUFS` : `${lufs.toFixed(1)} LUFS, apps play at about ${target}`);
     }
     if (!quiet && truePeak !== null) add("true_peak", "Peaks", truePeak <= -0.5 ? "pass" : "warn", truePeak <= -0.5 ? `${truePeak.toFixed(1)} dBFS, no clipping` : `${truePeak.toFixed(1)} dBFS, may clip after upload`);
+    const internal = silent.filter((s) => s.start > 0.1 && s.end < duration - 0.1);
+    const gap = longest(internal);
+    if (!quiet) add("dead_air", "Dead air", gap > 0.8 ? "warn" : "pass", gap > 0.8 ? `${secs(gap)} of silence in the middle` : "No dead air");
     const tail = silent.find((s) => s.end >= duration - 0.1);
     const tailLen = tail ? tail.end - tail.start : 0;
     if (!quiet) add("dead_tail", "Ending", tailLen > 2 ? "warn" : "pass", tailLen > 2 ? `The last ${secs(tailLen)} are silent` : "Sound runs to the end");

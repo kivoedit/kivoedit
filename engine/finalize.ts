@@ -5,6 +5,7 @@ import { fillBeats, sequenceBeats } from "./beats";
 import { INTRO_ROOM, introWindow, placeIntro } from "./intro";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
+import { dedupeGraphics } from "./quality";
 import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot } from "./types";
 import { outputSize } from "./derive";
 import { clamp, overlap, round3 } from "./num";
@@ -238,7 +239,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
   let pool = [...planned, ...hooks, ...rulesGraphics(duration, planner === "ai" ? [] : spoken, options.graphics)];
   if (dense) pool = sequenceBeats(fillBeats(sequenceBeats(pool), spoken, duration, options.graphics === "rich" ? 2.6 : 3.4));
   // Times are stored to the millisecond: timeline readers (the editor, agents over MCP) see 6.507, not 6.5070000000000014.
-  let graphics = sanitizeGraphics(pool, duration, options.graphics, Boolean(draft.jumpCut), dense).map((g) => ({
+  let graphics = sanitizeGraphics(dedupeGraphics(pool), duration, options.graphics, Boolean(draft.jumpCut), dense).map((g) => ({
     ...g,
     start: round3(g.start),
     end: round3(g.end),
