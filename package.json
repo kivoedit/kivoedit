@@ -30,7 +30,8 @@
     "skills:check": "tsx scripts/skills-check.ts",
     "setup": "tsx scripts/setup.ts",
     "sfx:kit": "tsx scripts/sfx-kit.ts",
-    "emoji:fetch": "tsx scripts/emoji-fetch.ts"
+    "emoji:fetch": "tsx scripts/emoji-fetch.ts",
+    "quality:check": "tsx scripts/quality-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

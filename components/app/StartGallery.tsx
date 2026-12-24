@@ -17,7 +17,7 @@ const TILE_SCENES: SceneId[] = ["podcast", "studio", "beach", "kitchen", "city",
 const SAMPLE = ["this", "is", "your", "clip"];
 
 /** A template card: 9:16, lifts on hover, ringed in knit blue when picked (app.css .ke-tile). */
-const tile = (_on: boolean) => "ke-tile group";
+const tile = (_on: boolean) => "ke-tile group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt focus-visible:ring-offset-2";
 
 function Check() {
   return (

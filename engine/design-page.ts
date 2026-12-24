@@ -292,7 +292,7 @@ function headline(b) {
     if (thin < D.W * .035) {
       line.style.letterSpacing = inner.style.paddingLeft = "";
       line.classList.add("two");
-      thin = fitLines(line, inner, 2, D.W * .88, D.W * .04, D.W * .032);
+      thin = fitLines(line, inner, 2, D.W * .86, D.W * .04, D.W * .032);
       rows = Math.max(1, Math.round(inner.getBoundingClientRect().height / (thin * 1.2)));
     }
   }
@@ -302,7 +302,7 @@ function headline(b) {
   // The head covers the giant word's lower third: its capitals start two thirds of their height above the head's top,
   // as big as the room above the head allows (the thin line over them), never too small to read.
   var room = g.top - floor - above;
-  var size = fit(box, D.W * .94, Math.min(D.W * .46, Math.max(D.W * .14, room / (A.cap * 2 / 3))), D.W * .11, span);
+  var size = fit(box, D.W * .86, Math.min(D.W * .46, Math.max(D.W * .14, room / (A.cap * 2 / 3))), D.W * .11, span);
   var capH = size * A.cap;
   var letters = Math.max(floor + above, g.top - capH * 2 / 3);
   box.style.top = r3(letters - size * capTop(A, .9)) + "px";

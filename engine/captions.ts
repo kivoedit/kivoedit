@@ -53,7 +53,7 @@ function chunkWords(words: Word[], perChunk: number, duration: number, maxChars 
   const width = (ws: Word[]) => ws.reduce((n, x) => n + x.text.length, 0) + Math.max(0, ws.length - 1);
   words.forEach((w, i) => {
     const prev = words[i - 1];
-    if (cur.length && (cur.length >= perChunk || (prev && w.start - prev.end > 0.6) || width([...cur, w]) > maxChars)) flush();
+    if (cur.length && (cur.length >= perChunk || (prev && w.start - prev.end > 0.35) || width([...cur, w]) > maxChars)) flush();
     cur.push(w);
     if (/[.!?]$/.test(w.text)) flush();
   });
@@ -124,7 +124,7 @@ export function buildAss(edl: EDL, words: Word[], extras: { introBox?: SubjectBo
     const em = cap.size * cv.text * scale;
     const perChar = /Anton|Bebas/.test(cap.family ?? "") ? 0.46 : cap.uppercase ? 0.68 : 0.58;
     const maxChars = Math.max(8, Math.floor((cv.w - 140) / (em * perChar)));
-    for (const chunk of chunkWords(words, cap.wordsPerChunk, edl.duration, maxChars)) {
+    for (const chunk of chunkWords(words, Math.min(cap.wordsPerChunk, 3), edl.duration, maxChars)) {
       const texts = chunk.words.map((w) => escapeText(cap.uppercase ? w.text.toUpperCase() : w.text));
       const pop = cap.pop ? "\\fscx82\\fscy82\\t(0,90,\\fscx100\\fscy100)" : "\\fad(60,0)";
       if (!highlight) {
