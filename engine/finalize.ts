@@ -5,7 +5,7 @@ import { fillBeats, sequenceBeats } from "./beats";
 import { INTRO_ROOM, introWindow, placeIntro } from "./intro";
 import { timelineWords } from "./captions";
 import { rulesGraphics, sanitizeGraphics } from "./graphics";
-import { dedupeGraphics } from "./quality";
+import { dedupeGraphics, FX } from "./quality";
 import { shotDuration, VELOCITY_GAIN, type EDL, type EditOptions, type Graphic, type MusicChoice, type Shot } from "./types";
 import { outputSize } from "./derive";
 import { clamp, overlap, round3 } from "./num";
@@ -242,7 +242,7 @@ export function finalizeEdl(draft: DraftPlan, ctx: PlanContext, planner: "ai" | 
   let graphics = sanitizeGraphics(dedupeGraphics(pool), duration, options.graphics, Boolean(draft.jumpCut), dense).map((g) => ({
     ...g,
     start: round3(g.start),
-    end: round3(g.end),
+    end: round3(g.type === "emphasis" ? g.end : Math.min(duration, Math.max(g.end, g.start + FX.minGraphicHoldS))),
   }));
   // The opening hook becomes the Character intro's title: it slams in as the picture freezes and leaves as it plays on.
   // Nothing else shares the screen with it.

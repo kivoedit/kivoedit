@@ -57,3 +57,25 @@ export function longestInternalSilence(spans: Array<{ start: number; end: number
     .filter((s) => s.start > 0.1 && s.end < duration - 0.1)
     .reduce((m, s) => Math.max(m, s.end - s.start), 0);
 }
+
+/** Generic FX timing grammar (original constants, lessons from motion/QA experiments). */
+export const FX = {
+  whipMs: 150, // hero exit/enter whip, never a crossfade
+  annotationDelayMs: 220, // annotation lands after its keyword
+  chipStaggerMs: 160, // cards/chips cascade after the headline
+  maxChips: 4,
+  minGraphicHoldS: 1.2,
+  captionPopMs: 90,
+} as const;
+
+export const easeOutCubic = (t: number) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
+
+/** Start times for a staggered chip/card cascade after a headline lands. */
+export function staggerStarts(headlineAt: number, count: number): number[] {
+  return Array.from({ length: Math.min(count, FX.maxChips) }, (_, i) => headlineAt + ((i + 1) * FX.chipStaggerMs) / 1000);
+}
+
+/** Graphics that flash too briefly to read (empty-frame / blink defect). */
+export function tooBriefGraphics(graphics: Graphic[]): Graphic[] {
+  return graphics.filter((g) => g.type !== "emphasis" && g.end - g.start < FX.minGraphicHoldS);
+}
