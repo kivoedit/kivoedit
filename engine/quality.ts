@@ -1,3 +1,11 @@
+/** Chat/hand edit: targeted change, preserve good parts. Recut only when asked. */
+export const RECUT_WORDS = /\b(shorter|longer|recut|re-cut|regenerate|redo|different take|start over|remove|delete|add|replace|swap|trim|cut)\b/i;
+export function shotSimilarity(a: Array<{assetId:string;in:number;out:number}>, b: Array<{assetId:string;in:number;out:number}>): number {
+  if (!a.length || !b.length) return 0;
+  const key=(s:{assetId:string;in:number;out:number})=>`${s.assetId}@${Math.round(s.in*2)}-${Math.round(s.out*2)}`;
+  const bs=new Set(b.map(key)); return a.filter(s=>bs.has(key(s))).length/Math.max(a.length,b.length);
+}
+export const revisionPreservationOk=(instruction:string,sim:number)=>RECUT_WORDS.test(instruction)||sim>=0.6;
 /**
  * Premium editing guardrails (deterministic, planner-independent).
  * The AI planner proposes; these rules dispose. Every look shares them:

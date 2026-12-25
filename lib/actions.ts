@@ -596,7 +596,7 @@ export { settingsPatch, SettingsInput };
 
 export const ReviseInput = z
   .object({
-    instruction: z.string().trim().min(2).max(500).optional(),
+    instruction: z.string().trim().min(2).max(2000).optional(), // detailed chat edits, bounded for cost
     fix: z.enum(FIXES).optional(),
     aspect: z.enum(ASPECTS).optional(),
     /** Settings to change, then plan the edit again (an agent's kivoedit_restyle). */
