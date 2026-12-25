@@ -528,7 +528,7 @@ export const Composer = forwardRef<
         body: {
           // What the user said, and the style's brief as separate guidance (never shown as their words or on screen).
           prompt: prompt.trim().slice(0, 1000) || undefined,
-          brief: fmt?.brief || undefined,
+          brief: fmt?.brief?.slice(0, 1000) || undefined,
           format: fmt && fmt.id !== "auto" ? fmt.label : mode === "shorts" ? "Shorts" : undefined,
           design: fmt?.design ?? "none",
           fx: fmt?.fx,
@@ -556,7 +556,8 @@ export const Composer = forwardRef<
       router.refresh();
     } catch (e) {
       setPhase("idle");
-      const message = e instanceof Error ? e.message : "Something went wrong.";
+      const rawMessage = e instanceof Error ? e.message : "Something went wrong.";
+      const message = /too big|expected string|<= ?1000|validation/i.test(rawMessage) ? "That edit request was too long. Shorten your prompt and press Try again." : rawMessage;
       // The project is gone (deleted in another tab): the next Create starts afresh.
       if (e instanceof ApiError && e.status === 404) attempt.current = null;
       // Storage doesn't have files this page thought it sent: they all go again (to the same links).
