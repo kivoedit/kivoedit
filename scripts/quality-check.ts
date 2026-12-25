@@ -43,3 +43,12 @@ console.log("power v3 diversity: pass");
 import { FORMATS } from "../lib/formats";
 for (const f of FORMATS) assert.ok(f.brief.length <= 10000, `${f.id} brief ${f.brief.length} > 10000`);
 console.log("brief length guard: pass");
+
+import { heroLettersTop, heroHeadOverlap, bannerWidthOk, takeoverOk, captionBaselineOk, dedupeCaptionWords, CAPTION_BASELINE } from "../engine/quality";
+assert.ok(heroHeadOverlap(heroLettersTop(400, 200), 200, 400) <= 0.12 + 1e-9);
+assert.ok(heroHeadOverlap(400 - 200 * 0.55, 200, 400) > 0.12); // old Chrome placement fails
+assert.ok(bannerWidthOk(0.86) && !bannerWidthOk(1));
+assert.ok(takeoverOk(0.9) && !takeoverOk(1.5) && takeoverOk(1.5, true));
+assert.ok(captionBaselineOk(CAPTION_BASELINE.top, CAPTION_BASELINE.bottom) && !captionBaselineOk(0.635, 0.745));
+assert.deepEqual(dedupeCaptionWords([{text:"TONY"},{text:"glasses"}], ["TONY STARK"]).map((x) => x.text), ["glasses"]);
+console.log("legibility enforcement: pass");

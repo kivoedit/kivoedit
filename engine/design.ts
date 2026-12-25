@@ -128,8 +128,8 @@ export const DESIGN_INFO: Record<Design, DesignInfo> = {
   notebook: { label: "Notebook", blurb: "You in tilted cards on a paper page, big type built word by word, marks drawn by hand", caption: "boxed", matte: "moments", handles: ALL, variants: 2, says: true, set: true, cards: true },
   gilded: { label: "Gilded", blurb: "A cream word behind you on every thought under a dark gold dusk, small captions with one word in gold italic, 3D page fly-overs and full-screen gold scenes", caption: "cinema", matte: "moments", handles: ALL, variants: 2, says: true, shade: true },
   velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, says: true, set: true, person: { shadow: true } },
-  pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.655, bottom: 0.755 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
-  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.645, bottom: 0.765 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
+  pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.78, bottom: 0.9 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
+  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.78, bottom: 0.9 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
   // No one on screen: its sets are its stages (paper, sky, city, dusk, sea chart, street plan: ARCHIVE_STAGES), and it
   // shows the words itself (one huge word a phrase), so captions only come back for a translation.
   archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, says: true, set: true },
@@ -516,7 +516,7 @@ function headlineBeats(edl: EDL): Beat[] {
 /* ---------- Chrome ---------- */
 
 /** Chrome's captions: the rows they sit in (fractions of the height), so its other graphics keep clear of them. */
-export const CHROME_SAYS = { top: 0.635, bottom: 0.745 };
+export const CHROME_SAYS = { top: 0.78, bottom: 0.9 }; // bottom karaoke baseline, clear of chest graphics
 /** No full-screen scene before this (seconds): the face sells the first moment. A scene asked for earlier starts here. */
 export const SCENE_FROM = 1.5;
 /** A caption: a pause or a clause's end closes it, and it holds at most 4 words or 1.7 s. */
@@ -672,7 +672,7 @@ function chromeBeats(edl: EDL): Beat[] {
       }
       case "scene": {
         const s = Math.max(SCENE_FROM, start);
-        const e = Math.min(D, Math.max(g.end, s + 1.4), s + 3.2);
+        const e = Math.min(D, Math.max(g.end, s + 0.9), s + (g.type === "number" ? 0.9 : 1.8)); // counter takeover <=0.9s
         if (e - s < 0.8) break;
         const value = g.type === "number" ? chartValue(g) : undefined;
         if (value) front.push({ kind: "scene", z: "front", slot: "chest", text: "", value, kicker: numberLabel(g, value), start: s, end: e });
@@ -759,10 +759,13 @@ function chromeBeats(edl: EDL): Beat[] {
       const shown = behind.some((b) => b.start < lastWord.end && b.end > lastWord.start && clean(b.text) === lc);
       const key = strong && !shown && (lc.length >= 7 || hinted || !accented);
       accented = key;
+      const heroWords = new Set(behind.filter((b) => b.start < e && b.end > a).flatMap((b) => clean(b.text).split(/\s+/)));
       const items = c.flatMap((w, j) => {
         const t = bare(w.text);
-        return t ? [{ text: t, at: w.start, ...(key && j === c.length - 1 ? { key: true } : {}) }] : [];
+        if (!t || heroWords.has(clean(t))) return []; // caption never repeats hero/banner word
+        return [{ text: t, at: w.start, ...(key && j === c.length - 1 ? { key: true } : {}) }];
       });
+      if (!items.length) return;
       says.push({ kind: "say", z: "front", slot: "chest", text: items.map((x) => x.text).join(" "), items, start: a, end: e, id: 0, scene: 0, variant: 0, tone: says.length });
     });
   }

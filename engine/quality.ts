@@ -125,5 +125,27 @@ export function captionHeroDuplication(graphics: Graphic[]): Graphic[] {
 export const heroWidthOk = (widthRatio: number) => widthRatio <= HERO_MAX_WIDTH;
 /** Bottom karaoke captions required for muted readability in talking edits. */
 export const bottomCaptionOk = (hasBottomKaraoke: boolean, talking: boolean) => !talking || hasBottomKaraoke;
+/** Legibility enforcement (7.8/10 AI-Decides review): renderer, not planner. */
+/** Hero capitals may hide behind the head at most 12% of cap height. */
+export const HERO_HEAD_OVERLAP_MAX = 0.12;
+/** Top of hero capitals so overlap vs head top stays <=12%: letters + capH - headTop <= .12*capH. */
+export const heroLettersTop = (headTop: number, capH: number) => headTop - capH * (1 - HERO_HEAD_OVERLAP_MAX);
+export const heroHeadOverlap = (lettersTop: number, capH: number, headTop: number) =>
+  capH <= 0 ? 0 : Math.max(0, lettersTop + capH - headTop) / capH;
+/** Banner/highlight components share the hero 86% cap with 7% margins. */
+export const BANNER_MAX_WIDTH = HERO_MAX_WIDTH;
+export const bannerWidthOk = (widthRatio: number) => widthRatio <= BANNER_MAX_WIDTH;
+/** Full-screen counter/takeover: <=0.9s unless subject stays as PiP. */
+export const TAKEOVER_MAX_S = 0.9;
+export const takeoverOk = (seconds: number, subjectPip = false) => subjectPip || seconds <= TAKEOVER_MAX_S;
+/** Captions: one bottom karaoke baseline (fraction of height), high contrast. */
+export const CAPTION_BASELINE = { top: 0.78, bottom: 0.9 } as const;
+export const captionBaselineOk = (top: number, bottom: number) => top >= 0.72 && bottom <= 0.92 && bottom > top;
+/** Drop caption words already shown by an overlapping hero/banner (TONY over TONY STARK defect). */
+export function dedupeCaptionWords<T extends { text: string }>(items: T[], heroTexts: string[]): T[] {
+  const hero = new Set(heroTexts.flatMap((t) => norm(t).split(" ").filter(Boolean)));
+  const kept = items.filter((it) => !hero.has(norm(it.text)));
+  return kept.length ? kept : items.slice(0, 1);
+}
 /** Transition ghost ban: hero exit is cut/whip, never crossfade ghost. */
 export const transitionOk = (kind: string) => kind !== "crossfade" && kind !== "dissolve";

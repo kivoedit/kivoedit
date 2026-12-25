@@ -44,7 +44,7 @@ svg{display:block;overflow:visible}
 .hl-big .o{position:absolute;left:0;top:0;width:100%;color:transparent}
 .hl-echo{left:0;width:100%;text-align:center;font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:1;white-space:nowrap;letter-spacing:.16em}
 .hl-echo span{display:inline-block;padding-left:.16em;color:transparent;filter:drop-shadow(0 2px 6px rgba(0,0,0,.4))}
-.hl-thin{left:6%;width:88%;text-align:center;font-family:'Inter','Noto Sans Devanagari';font-weight:300;letter-spacing:.26em;text-transform:uppercase;color:#fff;line-height:1.2;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.4),0 3px 22px rgba(0,0,0,.45)}
+.hl-thin{left:7%;width:86%;text-align:center;font-family:'Inter','Noto Sans Devanagari';font-weight:300;letter-spacing:.26em;text-transform:uppercase;color:#fff;line-height:1.2;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.55),0 2px 10px rgba(0,0,0,.4),0 3px 22px rgba(0,0,0,.45)}
 .hl-thin>span{display:inline-block;padding-left:.26em}
 .hl-thin.two{white-space:normal;text-wrap:balance}
 .hl-thin .k{font-weight:600;color:#FF7347}
@@ -302,9 +302,10 @@ function headline(b) {
   // The head covers the giant word's lower third: its capitals start two thirds of their height above the head's top,
   // as big as the room above the head allows (the thin line over them), never too small to read.
   var room = g.top - floor - above;
-  var size = fit(box, D.W * .86, Math.min(D.W * .46, Math.max(D.W * .14, room / (A.cap * 2 / 3))), D.W * .11, span);
+  var size = fit(box, D.W * .86, Math.min(D.W * .46, Math.max(D.W * .1, room / (A.cap * .88))), D.W * .08, span);
   var capH = size * A.cap;
-  var letters = Math.max(floor + above, g.top - capH * 2 / 3);
+  // Legibility: at most 12% of cap height behind the head (was 33%: OPTIMISTIC hidden). Shrink handled by room/.88 above.
+  var letters = Math.max(floor + above, g.top - capH * .88);
   box.style.top = r3(letters - size * capTop(A, .9)) + "px";
   if (line) line.style.top = r3(letters - gap - lead2 - thinCap - thin * capTop(I, 1.2)) + "px";
   if (ol) ol.style.webkitTextStroke = r3(Math.max(2, size * .02)) + "px #FF5222";
