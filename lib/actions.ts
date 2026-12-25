@@ -11,6 +11,7 @@ import {
   ANIMATION_LEVELS,
   ASPECTS,
   BRIEF_MAX,
+  PROMPT_MAX,
   CAPTION_STYLE_IDS,
   CAPTION_LANGUAGES,
   DESIGNS,
@@ -323,7 +324,7 @@ export async function completeUploads(
 
 export const GenerateInput = z.object({
   /** What the user typed (or said). */
-  prompt: z.string().trim().max(1000).optional(),
+  prompt: z.string().trim().max(PROMPT_MAX).optional(),
   /** The picked format's style brief: guides the AI, never shown as the user's words or put on screen. */
   brief: z.string().trim().max(BRIEF_MAX).optional(),
   /** The picked format's name, used as the project title when the user typed nothing. */

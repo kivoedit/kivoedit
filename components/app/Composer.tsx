@@ -527,8 +527,8 @@ export const Composer = forwardRef<
       await api(`/api/projects/${id}/generate`, {
         body: {
           // What the user said, and the style's brief as separate guidance (never shown as their words or on screen).
-          prompt: prompt.trim().slice(0, 1000) || undefined,
-          brief: fmt?.brief?.slice(0, 1000) || undefined,
+          prompt: prompt.trim().slice(0, 5000) || undefined,
+          brief: fmt?.brief?.slice(0, 10000) || undefined,
           format: fmt && fmt.id !== "auto" ? fmt.label : mode === "shorts" ? "Shorts" : undefined,
           design: fmt?.design ?? "none",
           fx: fmt?.fx,
@@ -557,7 +557,7 @@ export const Composer = forwardRef<
     } catch (e) {
       setPhase("idle");
       const rawMessage = e instanceof Error ? e.message : "Something went wrong.";
-      const message = /too big|expected string|<= ?1000|validation/i.test(rawMessage) ? "That edit request was too long. Shorten your prompt and press Try again." : rawMessage;
+      const message = /too big|expected string|<= ?\d+|validation/i.test(rawMessage) ? "That edit request was too long. Shorten your prompt and press Try again." : rawMessage;
       // The project is gone (deleted in another tab): the next Create starts afresh.
       if (e instanceof ApiError && e.status === 404) attempt.current = null;
       // Storage doesn't have files this page thought it sent: they all go again (to the same links).
@@ -820,7 +820,7 @@ export const Composer = forwardRef<
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={enterToSubmit(() => void submit(), { modifier: true })}
           rows={2}
-          maxLength={1000}
+          maxLength={5000}
           placeholder={PLACEHOLDER[mode]}
           aria-label="What you want (optional)"
           className="block min-h-[84px] w-full resize-none bg-transparent px-3.5 pb-1 pt-3 text-[16px] leading-relaxed text-snow outline-none placeholder:text-faint sm:min-h-[72px] sm:text-[15.5px]"
