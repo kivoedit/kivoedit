@@ -5,22 +5,21 @@ Claude reads before it edits a video in that style. Nothing else is called a ski
 
 ## The 9 styles
 
-| Style | Friend | Made for | Skill | Worked edits |
-|---|---|---|---|---|
-| Headline | Bold | Someone talking: one giant word behind them on every phrase, a head-locked camera | `headline.md` | `headline-examples.md` |
-| Chrome | Gloss | Someone talking: a chrome word behind them on key phrases, glass chips, small low captions | `chrome.md` | `chrome-examples.md` |
-| Gilded | Goldie | Someone talking: black and gold, cut like a film's title sequence | `gilded.md` | `gilded-examples.md` |
-| Pulse | Zap | Someone talking: a fast reel with a glowing electric-blue word behind every phrase | `pulse.md` | `pulse-examples.md` |
-| Glass | Prism | Someone talking: calm and premium, a mint glass ribbon behind them | `glass.md` | `glass-examples.md` |
-| Velvet | Ruby | Someone talking: a wine-red velvet studio, the hook on a glass phone card | `velvet.md` | `velvet-examples.md` |
-| Notebook | Doodle | Interviews and talking clips: the speaker in a small card on a cream paper page | `notebook.md` | `notebook-examples.md` |
-| Poster | Rad | Someone talking: a new 1980s poster behind them on every phrase | `poster.md` | `poster-examples.md` |
-| Archive | Atlas | A voiceover: a story film on aged paper, with no one on screen | `archive.md` | `archive-examples.md` |
+| Style | Friend | Made for | Skill |
+|---|---|---|---|
+| Headline | Bold | Speaker with large keyword type | `headline.md` |
+| Chrome | Gloss | Metallic type and glass evidence graphics | `chrome.md` |
+| Gilded | Goldie | Warm gold type and cinematic speaker scenes | `gilded.md` |
+| Pulse | Zap | Electric-blue keyword beats | `pulse.md` |
+| Glass | Prism | Luminous paths, cards and diagrams | `glass.md` |
+| Velvet | Ruby | Wine studio, phone card and gold accents | `velvet.md` |
+| Notebook | Doodle | Paper page, speaker cards and built-up type | `notebook.md` |
+| Poster | Rad | Changing retro poster scenes | `poster.md` |
+| Archive | Atlas | Voiceover paper collage and maps | `archive.md` |
 
-The files are in `engine/editor-skills/`. A style's skill holds its design kit, its graphics, its rhythm, how to pick
-moments, one example edit second by second, and its check. Its worked-edits file has five more edits, decision by
-decision. The styles are KivoEdit's own designs, made from the 9 reference videos broken down in the spec. No one
-else's files or code are in them.
+The files are in `engine/editor-skills/`. Each template has one server-only skill file containing its design kit,
+reference contract, rhythm, worked edits, and review checks. The nine licensed reference edits guide these contracts;
+new exports use each customer's own footage and words.
 
 ## What every style shares
 
@@ -40,7 +39,7 @@ better.
 ## How Claude uses them
 
 - **The first edit (the AI director).** On a video of someone talking, Claude Opus 5.5 gets `grammar.md`,
-  `review.md`, the style's skill and its worked edits in its instructions, plus the names of the five other files,
+  `review.md`, and the style's skill with its worked edits in its instructions, plus the names of the five other files,
   which it reads with its `read_skill` tool when it needs them. It edits the draft, looks at 8 frames of its render
   and makes one round of fixes. How many directed edits each plan gets is in `lib/plans.ts`.
 - **Chat changes.** The chat editor gets the same style notes. A change the style won't show is refused with the
@@ -55,11 +54,11 @@ director and the chat editor, and `lib/styles.ts` holds each style's card and fr
 ## Adding or changing a skill
 
 1. Each file starts with front matter between `---` lines: `name`, `kind` (`core`, `style`, `examples` or `general`),
-   `description`, and `looks` for a style or worked-edits file.
+   `description`, and `looks` for a style file.
 2. A new style also needs its look (`engine/looks/` and `engine/design.ts`), a card in `lib/formats.ts` and
    `lib/styles.ts`, and a friend in `components/brand/buddy-art.ts`.
 3. Run `npm run skills:check`. The `skills.<style>-examples` tests fail if a worked edit's giant words or drawn
-   graphics differ from what the look really draws, and `skills.files` checks every file's front matter.
+   graphics differ from what the look really draws, and `skills.files` checks the one-file-per-template contract.
 
 ## Rules for anything from outside
 

@@ -124,7 +124,7 @@ async function test(id: string, fn: () => Promise<string | void> | string | void
     const skipped = detail.startsWith("skip:");
     results.push({ id, outcome: skipped ? "skip" : "pass", detail: skipped ? detail.slice(5).trim() : `${detail}${detail ? " · " : ""}${Math.round(performance.now() - t0)} ms` });
   } catch (e) {
-    results.push({ id, outcome: "fail", detail: e instanceof Error ? e.message.split("\n")[0]!.slice(0, 220) : String(e) });
+    results.push({ id, outcome: "fail", detail: e instanceof Error ? e.message.split("\n")[0]!.slice(0, 900) : String(e) });
   }
 }
 
@@ -2061,14 +2061,26 @@ await test("formats.briefs", () => {
 await test("skills.files", () => {
   const skills = allSkills();
   const looks = new Set<string>(DESIGNS);
+  assert(skills.filter((s) => s.kind === "style").length === looks.size, "one style skill per template");
   for (const s of skills) {
     assert(s.description.length > 20 && s.body.length > 200, `${s.name}: a description and a body`);
-    if (s.kind === "style" || s.kind === "examples") assert(s.looks.length > 0 && s.looks.every((l) => looks.has(l)), `${s.name}: looks ${s.looks.join(", ") || "none"}`);
-    if (s.kind === "examples") assert(s.looks.every((l) => skills.some((x) => x.kind === "style" && x.looks.includes(l))), `${s.name}: no style skill for its look`);
+    if (s.kind === "style") {
+      assert(s.looks.length === 1 && looks.has(s.looks[0]!), `${s.name}: one valid look`);
+      assert(s.body.includes("## Reference contract") && s.body.includes("## Worked examples"), `${s.name}: reference and worked edits`);
+    }
   }
+  for (const look of looks) assert(skills.filter((s) => s.kind === "style" && s.looks.includes(look)).length === 1, `${look}: exactly one skill`);
   const kinds = (k: string) => skills.filter((s) => s.kind === k).map((s) => s.name).join(" ");
-  return `core: ${kinds("core")}; style: ${kinds("style")}; examples: ${kinds("examples")}; general: ${kinds("general")}`;
+  return `core: ${kinds("core")}; style: ${kinds("style")}; general: ${kinds("general")}`;
 });
+
+/** Worked edits now live in their template's one skill file. Keep the renderer examples' old section names. */
+function skillBodyForCheck(name: string): string {
+  const worked = name.endsWith("-examples");
+  const body = findSkill(worked ? name.slice(0, -"-examples".length) : name)?.body ?? "";
+  const [main, examples] = body.split("\n## Worked examples\n", 2);
+  return worked ? (examples ?? "") : (main ?? "");
+}
 
 // Headline's example edits (in its style skill and its examples skill) say which giant word the look draws on each
 // phrase of the edited take. The look must draw exactly those, with the marks the example adds, so Claude never learns
@@ -2110,7 +2122,7 @@ await test("skills.headline-examples", () => {
   ];
   // The giant-word column of an example's table: rows that start with a time span.
   const tableOf = (skill: string, heading: string) => {
-    const body = findSkill(skill)?.body ?? "";
+    const body = skillBodyForCheck(skill);
     const part = body.split(/\n(?=## )/).find((p) => p.startsWith(heading)) ?? "";
     return part.split("\n").flatMap((l) => /^\s*\|\s*\d+(?:\.\d+)?–\d+(?:\.\d+)?\s*\|[^|]*\|\s*([^|]+?)\s*\|/.exec(l)?.[1] ?? []);
   };
@@ -2230,7 +2242,7 @@ await test("skills.chrome-examples", () => {
   let drawings = 0;
   for (const [skill, head, x] of examples) {
     const drawn = designBeats(talk(x), "chrome").filter((b) => b.kind !== "say").map((b) => (b.kind === "big" ? `chrome word ${b.text}` : b.kind));
-    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const part = skillBodyForCheck(skill).split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
     const said = part.split("\n").flatMap((l) => {
       const cells = l.split("|").map((c) => c.trim());
       if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
@@ -2506,7 +2518,7 @@ await test("skills.poster-examples", () => {
   let drawings = 0;
   for (const [skill, head, x] of examples) {
     const drawn = designBeats(talk(x), "poster").filter((b) => b.kind !== "say").map((b) => (b.kind === "big" ? `headline ${b.text}` : (NAMES[b.kind] ?? b.kind)));
-    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const part = skillBodyForCheck(skill).split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
     const said = part.split("\n").flatMap((l) => {
       const cells = l.split("|").map((c) => c.trim());
       if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
@@ -2759,7 +2771,7 @@ await test("skills.notebook-examples", () => {
     const beats = designBeats(talked, "notebook");
     const shown = beats.filter((b) => b.kind !== "say");
     const drawn = shown.map((b) => NAMES[b.kind] ?? `? ${b.kind}`);
-    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const part = skillBodyForCheck(skill).split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
     const said: string[] = [];
     const added: string[] = [];
     for (const l of part.split("\n")) {
@@ -2970,7 +2982,7 @@ function lookExamples(look: "gilded" | "velvet", examples: Array<[string, string
   let drawings = 0;
   for (const [skill, head, x] of examples) {
     const drawn = designBeats(talk(x), look).filter((b) => b.kind !== "say").map(name);
-    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const part = skillBodyForCheck(skill).split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
     const says = part.split("\n").flatMap((l) => {
       const cells = l.split("|").map((c) => c.trim());
       if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
@@ -3166,7 +3178,7 @@ function checkExamples(look: "pulse" | "glass", examples: Array<[string, string,
   let drawings = 0;
   for (const [skill, head, x] of examples) {
     const drawn = designBeats(exampleTalk(x), look).filter((b) => b.kind !== "say").map(label);
-    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const part = skillBodyForCheck(skill).split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
     const said = part.split("\n").flatMap((l) => {
       const cells = l.split("|").map((c) => c.trim());
       if (cells.length < 6 || !/^\d+(?:\.\d+)?–\d+(?:\.\d+)?$/.test(cells[1]!) || cells[4]!.startsWith("nothing")) return [];
@@ -3668,7 +3680,7 @@ await test("skills.archive-examples", () => {
     const items = d.beats.filter((b) => b.kind === "world").flatMap((b) => b.items ?? []);
     const drawnWords = d.beats.filter((b) => b.z === "front").map((b) => (b.kind === "number" ? `number ${b.value}` : `word ${b.text}`));
     const drawnPictures = d.beats.filter((b) => b.z === "behind").map((b) => b.kind);
-    const part = (findSkill(skill)?.body ?? "").split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
+    const part = skillBodyForCheck(skill).split(/\n(?=## )/).find((p) => p.startsWith(head)) ?? "";
     const saidWords: string[] = [];
     const saidPictures: string[] = [];
     for (const l of part.split("\n")) {

@@ -164,9 +164,9 @@ function gdWord(b) {
   var hold = el("div", "gd-hold"), box = el("div", "gd-word", hold), span = el("span", "gd-cream", box);
   span.textContent = b.text;
   var floor = D.H * .035, room = Math.max(D.H * .05, g.top - floor);
-  // Big, the head over the lower part of its letters (38%): the person in front of it is the look.
-  var size = fit(box, W * .9, clamp(room / (A.cap * .62), W * .2, W * .36), W * .11, span);
-  var capH = size * A.cap, letters = Math.max(floor, g.top - capH * .62);
+  // Keep the full keyword readable above the face; only its lowest 12% may sit behind hair.
+  var size = fit(box, W * .86, clamp(room / (A.cap * .88), W * .11, W * .36), W * .08, span);
+  var capH = size * A.cap, letters = Math.max(floor, g.top - capH * .88);
   // A head so high (a lean in, a close-up) that it would hide most of the letters: the word moves to the wider side of
   // it, clear of it (hair or a scarf runs a little past the head as measured), staying in the frame.
   var ww = span.getBoundingClientRect().width, shift = 0;

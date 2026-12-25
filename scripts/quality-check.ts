@@ -35,6 +35,8 @@ assert.ok(transitionOk("whip-blur") && !transitionOk("crossfade"));
 assert.equal(chooseAutoSkill("best coffee product review buy now").skill,"poster");
 assert.equal(chooseAutoSkill("car drift phonk exhaust").skill,"pulse");
 assert.equal(chooseAutoSkill("how science works explain steps").skill,"notebook");
+assert.equal(chooseAutoSkill("documentary investigation evidence").kind,"documentary");
+assert.notEqual(chooseAutoSkill("road ride in the city").kind,"ad");
 assert.notEqual(chooseAutoSkill("hello everyone today","job-2","headline").skill,"headline");
 const v1=variationFor(planSeed("a"),"poster"), v2=variationFor(planSeed("b"),"glass");
 assert.ok(diversityOk(v1,v2)); assert.ok(supportingDensityOk(3,9) && !supportingDensityOk(1,9));
@@ -53,10 +55,12 @@ assert.ok(captionBaselineOk(CAPTION_BASELINE.top, CAPTION_BASELINE.bottom) && !c
 assert.deepEqual(dedupeCaptionWords([{text:"TONY"},{text:"glasses"}], ["TONY STARK"]).map((x) => x.text), ["glasses"]);
 console.log("legibility enforcement: pass");
 
-import { revisionPreservationOk, shotSimilarity } from "../engine/quality";
+import { revisionMayRecut, revisionPreservationOk, shotSimilarity } from "../engine/quality";
 const prev=[{assetId:"a",in:0,out:2},{assetId:"a",in:2,out:4}];
 assert.equal(shotSimilarity(prev,prev),1);
 assert.ok(!revisionPreservationOk("make captions bigger",0.2));
 assert.ok(revisionPreservationOk("make it shorter",0.2));
-assert.ok(revisionPreservationOk("change music only",0.9));
+assert.ok(revisionPreservationOk("change music only",0.99));
+assert.ok(!revisionMayRecut("remove captions") && !revisionMayRecut("add a callout") && !revisionMayRecut("make text bigger"));
+assert.ok(revisionMayRecut("remove the second shot") && revisionMayRecut("make it shorter"));
 console.log("chat edit preservation: pass");

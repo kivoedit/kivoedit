@@ -5,7 +5,15 @@ export function shotSimilarity(a: Array<{assetId:string;in:number;out:number}>, 
   const key=(s:{assetId:string;in:number;out:number})=>`${s.assetId}@${Math.round(s.in*2)}-${Math.round(s.out*2)}`;
   const bs=new Set(b.map(key)); return a.filter(s=>bs.has(key(s))).length/Math.max(a.length,b.length);
 }
-export const revisionPreservationOk=(instruction:string,sim:number)=>RECUT_WORDS.test(instruction)||sim>=0.6;
+/** Only an instruction about the cut may change the source shots. Caption, music and graphic edits keep them exact. */
+export function revisionMayRecut(instruction: string): boolean {
+  const t = instruction.toLowerCase();
+  if (/\b(regenerate|redo|recut|re-cut|start over|try again|different (take|edit|version))\b/.test(t)) return true;
+  if (/\b(make (it|the (video|edit|reel))|video|edit|reel)\b.{0,25}\b(shorter|longer)\b|\b(shorter|longer)\b.{0,25}\b(video|edit|reel)\b/.test(t)) return true;
+  if (/\b(start|end) (with|on)\b/.test(t)) return true;
+  return /\b(cut|trim|remove|delete|add|replace|swap|reorder|move)\b.{0,55}\b(shot|clip|scene|footage|take|section|segment|intro|ending|pause|silence)\b/.test(t);
+}
+export const revisionPreservationOk = (instruction: string, sim: number) => revisionMayRecut(instruction) || sim >= 0.98;
 /**
  * Premium editing guardrails (deterministic, planner-independent).
  * The AI planner proposes; these rules dispose. Every look shares them:

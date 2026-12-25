@@ -37,7 +37,7 @@ const SIGNALS: Array<[VideoKind, SkillId, string[]]> = [
   ["product","poster",["product","coffee","buy","offer","price","discount","shop","brand","unbox","review"]],
   ["explainer","notebook",["how","why","explain","tutorial","learn","steps","science","history","facts"]],
   ["luxury","velvet",["luxury","premium","perfume","watch","hotel","fashion","gold","royal"]],
-  ["story","archive",["story","once","journey","documentary","voiceover","narration","empire","war"]],
+  ["story","archive",["story","once","journey","voiceover","narration","empire","war"]],
   ["travel","glass",["travel","trip","city","mountain","beach","flight","vlog","explore"]],
   ["podcast","chrome",["podcast","interview","founder","business","money","startup","invest"]],
   ["documentary","archive",["documentary","investigation","truth","evidence","case"]],
@@ -51,16 +51,18 @@ const SIGNALS: Array<[VideoKind, SkillId, string[]]> = [
  * signal, and even then seed rotation breaks back-to-back repeats.
  */
 export function chooseAutoSkill(text: string, seedInput = text, previous?: SkillId): { skill: SkillId; kind: VideoKind; variation: ReturnType<typeof variationFor> } {
-  const t = ` ${text.toLowerCase()} `;
+  const t = text.toLowerCase();
   let best: [VideoKind, SkillId] = ["talking", "headline"]; let score = 0;
   for (const [kind, skill, words] of SIGNALS) {
-    const s = words.reduce((n, w) => n + (t.includes(w) ? 1 : 0), 0);
+    const s = words.reduce((n, w) => n + (new RegExp(`(^|[^\\p{L}\\p{N}])${w}($|[^\\p{L}\\p{N}])`, "iu").test(t) ? 1 : 0), 0);
     if (s > score) { score = s; best = [kind, skill]; }
   }
   const seed = planSeed(seedInput);
   let skill = best[1];
   if (score === 0) skill = pickVariant(seed, "auto-skill", ["poster","chrome","glass","gilded","headline","notebook"] as const);
-  if (previous && skill === previous) {
+  // A clear subject match is more important than avoiding the previous template.
+  // Variation inside that template supplies a fresh treatment for a new job.
+  if (score === 0 && previous && skill === previous) {
     const alt = SKILLS.filter((s) => s !== previous && s !== "archive");
     skill = pickVariant(seed, "anti-repeat", alt);
   }

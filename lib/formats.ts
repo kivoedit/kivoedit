@@ -208,7 +208,7 @@ export const FORMATS: Format[] = [
     sfx: true,
     brief: "Story film made from a voiceover, with no one on screen: cut the voiceover tight (no pauses, filler or retakes); every phrase gets one huge navy serif word or a number counting up, the words said before it on a paper label and the words after it in italic, and no captions. Behind the words a paper world acts out what is said: a city that builds itself layer by layer with the things each line is about appearing in it, an old map with a pin for every place named and a route between places, a timeline for a year, a pie chart for a share, a height chart for a rise or a comparison, and dusk over the city on a dark line.",
   },
-  { id: "polish", label: "Add captions", blurb: "Keep your cut, add captions and zooms", clip: null, vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "enhance", brief: "" },
+  { id: "polish", label: "Polish", blurb: "Keep your cut, add captions and zooms", clip: null, vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "enhance", brief: "" },
 ];
 
 export const formatById = (id: string | null | undefined) => FORMATS.find((f) => f.id === id) ?? FORMATS[0]!;
