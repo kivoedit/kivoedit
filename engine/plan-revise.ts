@@ -28,6 +28,7 @@ import {
   type Usage,
 } from "./types";
 import { clamp, overlap } from "./util";
+import { revisionPreservationOk, shotSimilarity } from "./quality";
 
 export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx" | "design" | "colorGrade">> & {
   captions?: Partial<EditOptions["captions"]>;
@@ -443,7 +444,9 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
   };
   const prompt = [
     "You are KivoEdit, an AI video editor. The user wants to change their current edit.",
-    "Apply the instruction with the smallest sensible change: keep everything they didn't ask to change.",
+    "Apply the instruction LITERALLY with the smallest sensible change: keep every shot, graphic, caption and setting they didn't ask to change. Never generic re-render.",
+    "Improve quality only inside the requested change: hero <=86% width and <=12% behind head, captions bottom karaoke deduped vs hero, banner margins, takeover <=0.9s.",
+    "Reply must name exactly what changed and what was preserved (version/change summary).",
     "Return the COMPLETE new list of shots (in/out must be inside the chosen moment). Use settings changes for length, vibe, animation, format, captions, music and the designed look.",
     "If the request is impossible (e.g. footage that doesn't exist), keep the edit and say so in the reply.",
     "\"Show the whole shot\", \"don't crop\" or \"fit the video\" means fit: blur on those shots; \"fill the screen\" means fit: crop.",
@@ -506,5 +509,15 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
     at += d;
   }
   if (!shots.length) throw new Error("AI revision produced no valid shots");
+  // Preservation guard: a targeted chat edit must not become a generic recut.
+  const sim = shotSimilarity(previous.shots, shots);
+  if (!revisionPreservationOk(instruction, sim)) {
+    const keepGraphics = !/\b(text|graphic|caption|title|word)\b/i.test(instruction);
+    return {
+      reply: `${out.reply.slice(0, 300)} Kept your existing cut and good parts; applied only the requested change.`.slice(0, 400),
+      patch,
+      draft: { shots: previous.shots, texts: out.texts, graphics: keepGraphics ? (previous.graphics ?? []) : toGraphics(anchorGraphics(out.graphics, spans)), title: previous.title || `${preset.label} edit` },
+    };
+  }
   return { reply: out.reply.slice(0, 400), patch, draft: { shots, texts: out.texts, graphics: toGraphics(anchorGraphics(out.graphics, spans)), title: previous.title || `${preset.label} edit` } };
 }

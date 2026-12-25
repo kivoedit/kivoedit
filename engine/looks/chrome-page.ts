@@ -26,7 +26,7 @@ export const CHROME_CSS = String.raw`
 .cr-word{left:0;width:100%;text-align:center;font-family:'Anton','Noto Sans Devanagari';font-weight:400;line-height:.9;white-space:nowrap}
 .cr-word .cr-chrome{filter:drop-shadow(0 .006em 0 rgba(255,255,255,.55)) drop-shadow(0 .014em .004em rgba(12,14,18,.8)) drop-shadow(0 .07em .12em rgba(0,0,0,.4))}
 .cr-deco{left:0;pointer-events:none}
-.cr-say{text-align:center;color:#fff;line-height:1}
+.cr-say{text-align:center;color:#fff;line-height:1;background:rgba(0,0,0,.55);border-radius:.6em;padding:.35em .5em;backdrop-filter:blur(6px)}
 .cr-caps{font-family:'Inter','Noto Sans Devanagari';font-weight:600;letter-spacing:.17em;text-transform:uppercase;white-space:nowrap;line-height:1.3;text-shadow:0 1px 2px rgba(0,0,0,.62),0 2px 16px rgba(0,0,0,.5)}
 .cr-caps>span{display:inline-block;padding-left:.17em}
 .cr-acc{font-family:'Instrument Serif','Noto Serif',Georgia,'Times New Roman',serif;font-style:italic;font-weight:400;white-space:nowrap;line-height:1.08;letter-spacing:-.012em;text-shadow:0 2px 4px rgba(0,0,0,.38),0 6px 28px rgba(0,0,0,.5)}
@@ -117,8 +117,8 @@ function crWord(b) {
   var floor = D.H * .03, room = Math.max(D.H * .05, g.top - floor);
   // Big, the head over the lower part of its letters (45%, up to half when the head is high in the frame): the person
   // in front of it is the look.
-  var size = fit(box, D.W * .92, clamp(room / (A.cap * .5), D.W * .17, D.W * .34), D.W * .12, span);
-  var capH = size * A.cap, letters = Math.max(floor, g.top - capH * .55);
+  var size = fit(box, D.W * .86, clamp(room / (A.cap * .88), D.W * .1, D.W * .34), D.W * .08, span);
+  var capH = size * A.cap, letters = Math.max(floor, g.top - capH * .88); // <=12% behind head, 86% width cap
   box.style.top = r3(letters - size * capTop(A, .9)) + "px";
   var word = { top: letters, h: capH, w: span.getBoundingClientRect().width };
   deco.style.filter = "drop-shadow(0 0 " + r3(5 * U) + "px rgba(" + crRgb(b) + ",.9)) drop-shadow(0 0 " + r3(16 * U) + "px rgba(" + crRgb(b) + ",.45))";
@@ -218,11 +218,11 @@ function crGlobe(deco, b, word) {
 
 /* Captions: a few words in small capitals, the strong word big in italic serif under them, each word in as it's said. */
 function crSay(b) {
-  var items = b.items || [], c = D.captions || { top: .635, bottom: .745 };
+  var items = b.items || [], c = D.captions || { top: .78, bottom: .9 }; // single bottom karaoke baseline
   var keyIt = null, caps = [];
   items.forEach(function (it) { if (it.key) keyIt = it; else caps.push(it); });
   var box = el("div", "cr-say");
-  box.style.left = r3(D.W * .05) + "px"; box.style.width = r3(D.W * .9) + "px";
+  box.style.left = r3(D.W * .07) + "px"; box.style.width = r3(D.W * .86) + "px";
   var ws = [], l1 = null, i1 = null, l2 = null, i2 = null;
   if (caps.length) {
     l1 = el("div", "cr-caps", box); i1 = el("span", "", l1);
@@ -258,7 +258,7 @@ function crScene(b) {
   // The blinds: the backdrop's glass unlit (flat colours and hard-edged ribs, cheap to capture); the lit backdrop is a
   // still under this drawing (lookDrawings), which this fades off once it's in.
   var flat = crBackdrop(sc, cool, false);
-  var stack = el("div", "cr-stack", sc); stack.style.left = r3(W * .06) + "px"; stack.style.width = r3(W * .88) + "px";
+  var stack = el("div", "cr-stack", sc); stack.style.left = r3(W * .07) + "px"; stack.style.width = r3(W * .86) + "px";
   var parts = [], chromes = [], num = null, count = null;
   function kicker(text) {
     var k = el("div", "cr-kick", stack); el("i", "", k); var s = el("span", "", k); s.textContent = text; el("i", "", k);
@@ -291,8 +291,11 @@ function crScene(b) {
       parts.push({ e: go, at: .55, dy: 24, go: true });
     }
   }
+  var ticks = el("div", "", stack); ticks.style.cssText = "display:flex;gap:" + r3(W * .012) + "px;justify-content:center;margin-top:" + r3(W * .06) + "px";
+  for (var ti = 0; ti < 10; ti++) { var tk = el("i", "", ticks); tk.style.cssText = "display:block;width:" + r3(W * .045) + "px;height:" + r3(W * .008) + "px;border-radius:99px;background:rgba(255,255,255," + (ti < 7 ? ".85" : ".25") + ")"; }
+  parts.push({ e: ticks, at: .55, dy: 14 });
   var hh = stack.getBoundingClientRect().height;
-  stack.style.top = r3(H * .46 - hh / 2) + "px";
+  stack.style.top = r3(H * .5 - hh / 2) + "px"; // centred + ticks fill lower frame
   function blinds(k) {
     var w = W / n, d = "";
     for (var i = 0; i < n; i++) {

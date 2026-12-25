@@ -261,7 +261,7 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[], extras: { introBox
           ev.push(...introTitle(edl, g, cv, extras.introBox ?? null));
           break;
         }
-        const lines = wrap(g.text.toUpperCase(), cv.portrait ? 16 : 26);
+        const lines = wrap(g.text.toUpperCase(), cv.portrait ? 12 : 22); // banner <=86% width with margins
         // Captions moved to the top take the hook's usual place, so the hook sits below them.
         const captionsOnTop = edl.captions.enabled && edl.captions.position === "top";
         const y = Math.round(h * (cv.portrait ? (captionsOnTop ? 0.27 : 0.15) : captionsOnTop ? 0.26 : 0.1));
@@ -313,7 +313,9 @@ export function graphicsEvents(edl: EDL, graphics: Graphic[], extras: { introBox
         } else if (style === "comic") {
           ev.push(dialogue(5, g.start, g.end, "GHookComic", `{\\an8\\pos(${w / 2},${y})\\frz-3\\fscx40\\fscy40\\t(0,140,\\fscx115\\fscy115)\\t(140,240,\\fscx100\\fscy100)\\fad(0,160)}${body}`));
         } else {
-          ev.push(dialogue(5, g.start, g.end, "GHook", `{\\an8\\pos(${w / 2},${y})\\frz-2\\fscx72\\fscy72\\t(0,170,\\fscx104\\fscy104)\\t(170,260,\\fscx100\\fscy100)\\fad(0,180)}${body}`));
+          const longest = Math.max(...lines.map((l) => l.length), 1);
+          const capScale = Math.min(100, Math.floor((0.86 * w * 100) / (longest * 0.58 * 98 * t + 44 * t)));
+          ev.push(dialogue(5, g.start, g.end, "GHook", `{\\an8\\pos(${w / 2},${y})\\frz-2\\fscx${Math.round(capScale * 0.72)}\\fscy${Math.round(capScale * 0.72)}\\t(0,170,\\fscx${capScale}\\fscy${capScale})\\fad(0,180)}${body}`));
         }
         break;
       }
