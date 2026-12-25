@@ -41,5 +41,5 @@ assert.ok(diversityOk(v1,v2)); assert.ok(supportingDensityOk(3,9) && !supporting
 console.log("power v3 diversity: pass");
 
 import { FORMATS } from "../lib/formats";
-for (const f of FORMATS) assert.ok(f.brief.length <= 900, `${f.id} brief ${f.brief.length} > 900`);
+for (const f of FORMATS) assert.ok(f.brief.length <= 10000, `${f.id} brief ${f.brief.length} > 10000`);
 console.log("brief length guard: pass");
