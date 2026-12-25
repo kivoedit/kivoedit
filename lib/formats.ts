@@ -43,7 +43,7 @@ export interface Format {
 }
 
 export const FORMATS: Format[] = [
-  { id: "auto", label: "AI decides", blurb: "KivoEdit watches and picks", clip: null, vibe: "auto", length: "auto", animation: "medium", graphics: "subtle", captions: "auto", mode: "edit", brief: "" },
+  { id: "auto", label: "AI decides", blurb: "KivoEdit watches and picks", clip: null, vibe: "auto", length: "auto", animation: "max", graphics: "rich", captions: "karaoke", mode: "edit", sfx: true, brief: "AI DECIDES POWER V3: watch first, detect video type (talking, product, explainer, luxury, story, car/bike phonk, gaming, travel/vlog, podcast, documentary, ad, fitness, food), then choose the best skill for that type - never default to orange Headline. Every new video gets a NEW plan: topic-specific concept, varied layout/palette/motion/caption/music inside the chosen skill identity, anti-repeat against the previous edit. Five layers per thought, supporting graphic (diagram/chart/icon/evidence/annotation/product beat) every 2-3 thoughts, subtle animations throughout, bottom karaoke captions, no duplicate outline echo hero, hero max 86% width in every state, no caption repeating the hero word, exit on cut/whip never crossfade ghost. All-rounder: car/bike/phonk = beat-sync cuts, speed ramps, shake/flash on drops; gaming = kill moments, zooms, SFX; product/ad = hook in 2s, proof, CTA; travel = story flow, maps, titles; podcast = tight cuts, data plates; documentary = evidence, maps, timeline." },
   {
     id: "headline",
     label: "Headline",

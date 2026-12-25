@@ -109,3 +109,21 @@ export function validateFramePlan(beats: FramePlanBeat[], fps = 30): string[] {
   }
   return errors;
 }
+
+/** Power v3 defect bans (coffee AI-Decides test, 7.2/10). */
+/** Duplicate outline/echo hero over torso is banned: same text, overlapping, any type. */
+export function echoHeroDuplicates(graphics: Graphic[]): Graphic[] {
+  const text = graphics.filter((g) => norm(g.text ?? g.value ?? "").length > 0);
+  return text.filter((g, i) => text.some((k, j) => j < i && norm(k.text ?? k.value ?? "") === norm(g.text ?? g.value ?? "") && g.start < k.end && k.start < g.end));
+}
+/** Caption must never repeat the hero word at the same moment. */
+export function captionHeroDuplication(graphics: Graphic[]): Graphic[] {
+  const heroes = graphics.filter((g) => g.type === "emphasis");
+  return graphics.filter((g) => g.type !== "emphasis" && heroes.some((h) => norm(h.text ?? "") === norm(g.text ?? g.value ?? "") && g.start < h.end && h.start < g.end));
+}
+/** Every hero state (solid, outline, echo) capped at 86% frame width. */
+export const heroWidthOk = (widthRatio: number) => widthRatio <= HERO_MAX_WIDTH;
+/** Bottom karaoke captions required for muted readability in talking edits. */
+export const bottomCaptionOk = (hasBottomKaraoke: boolean, talking: boolean) => !talking || hasBottomKaraoke;
+/** Transition ghost ban: hero exit is cut/whip, never crossfade ghost. */
+export const transitionOk = (kind: string) => kind !== "crossfade" && kind !== "dissolve";
