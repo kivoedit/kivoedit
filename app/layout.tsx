@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Geist_Pixel, Inter, Space_Grotesk } from "next/font/google";
 import { CookieNotice } from "@/components/CookieNotice";
+import { PwaInstall } from "@/components/PwaInstall";
 import "./globals.css";
 
 // Open-license fonts, self-hosted by next/font at build time: no request to Google from visitors.
@@ -19,6 +20,17 @@ export const metadata: Metadata = {
   description:
     "Drop your raw clips and KivoEdit cuts, captions, adds motion graphics and syncs everything to the beat. Change anything by chatting, or let Claude, ChatGPT and Cursor edit for you.",
   applicationName: "KivoEdit",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "KivoEdit", statusBarStyle: "default" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "32x32", type: "image/x-icon" },
+      { url: "/pwa-icon/192", sizes: "192x192", type: "image/png" },
+      { url: "/pwa-icon/512", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
+  other: { "mobile-web-app-capable": "yes" },
   openGraph: { title: "KivoEdit: raw clips in, scroll-stopping videos out", siteName: "KivoEdit", type: "website" },
 };
 
@@ -44,6 +56,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="canvas min-h-dvh">
         {children}
         <CookieNotice />
+        <PwaInstall />
       </body>
     </html>
   );
