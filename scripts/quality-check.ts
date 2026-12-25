@@ -39,3 +39,7 @@ assert.notEqual(chooseAutoSkill("hello everyone today","job-2","headline").skill
 const v1=variationFor(planSeed("a"),"poster"), v2=variationFor(planSeed("b"),"glass");
 assert.ok(diversityOk(v1,v2)); assert.ok(supportingDensityOk(3,9) && !supportingDensityOk(1,9));
 console.log("power v3 diversity: pass");
+
+import { FORMATS } from "../lib/formats";
+for (const f of FORMATS) assert.ok(f.brief.length <= 900, `${f.id} brief ${f.brief.length} > 900`);
+console.log("brief length guard: pass");
