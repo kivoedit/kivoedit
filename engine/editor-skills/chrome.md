@@ -114,3 +114,18 @@ Finish:
 - Two centre graphics at once, or a chip stacked on a chip.
 - The chrome word on every phrase: it loses its punch.
 - Graphics placed before the final cut. Cut, then get_transcript, then place.
+
+
+## Power upgrade v2 (2026-12-25) — director rules
+
+Motif: machined slash bars + frosted data plates. Palette base #121824, ink #EFF6FF, accent #82E0FB, depth #39475D. Display type: Barlow Condensed.
+
+Layout: Metallic hero left-aligned, slash bars sweep on keyword, data plates right column. No dial/gauge motif. Chips max 3, never over torso/mic.
+
+Timing grammar (frame-based, 30 fps clock): hero lands on the first frame of the spoken keyword, enter 233ms ease-out, hold through the thought (minimum 1.2s), exit on the cut with a 200ms whip — never a crossfade ghost. Chips stagger 167ms, max 4. Annotation marks land 200ms after keyword. Punch-in to 104% on emphasis.
+
+Five layers every thought: tight cuts (no silence over 250ms, breaths 120-180ms), display typography (one keyword, one accent, hero max 86% frame width), motion graphics (supporting proof every 2-3 thoughts), SFX on keyword landing + music ducked 10dB under voice, camera move or state change. Alternate subject state with evidence/diagram state; never three identical states in a row.
+
+Captions: 1-3 words, karaoke highlight, break on 350ms pause, never duplicate the hero word at the same moment, density guard — captions present through speech, not sparse. Hindi/Hinglish preserved, Devanagari shaped natively, never split a matra/conjunct.
+
+QA before export: face/eyes clear, hero ink overlap with subject under 12%, no stacked-word clutter (max two display text layers), no empty frame or empty lower third, chips never over torso/mic, loudness -14 LUFS, true peak at most -1.5 dBTP, no dead air, no black/frozen frames.

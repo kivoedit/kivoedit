@@ -104,3 +104,18 @@ The raw take (24 s): "Um, so, okay. Most people... most people waste the first h
 - Two marks in one phrase. The look keeps only one.
 - Leaving pauses in, so the giant word sits still too long. That kills the energy.
 - Cutting into breaths inside a sentence so hard that it sounds robotic. Keep 0.08–0.12 s around each word.
+
+
+## Power upgrade v2 (2026-12-25) — director rules
+
+Motif: bracket score + diagonal rule. Palette base #111F27, ink #FFF8EA, accent #FF895C, depth #184650. Display type: Oswald.
+
+Layout: Hero top-band, subject lower; one giant word per phrase, supporting diagram beat every 2-3 thoughts. Never stack three display words at once: max two text layers visible, third waits for cut.
+
+Timing grammar (frame-based, 30 fps clock): hero lands on the first frame of the spoken keyword, enter 167ms ease-out, hold through the thought (minimum 1.2s), exit on the cut with a 200ms whip — never a crossfade ghost. Chips stagger 167ms, max 4. Annotation marks land 200ms after keyword. Punch-in to 106% on emphasis.
+
+Five layers every thought: tight cuts (no silence over 250ms, breaths 120-180ms), display typography (one keyword, one accent, hero max 86% frame width), motion graphics (supporting proof every 2-3 thoughts), SFX on keyword landing + music ducked 10dB under voice, camera move or state change. Alternate subject state with evidence/diagram state; never three identical states in a row.
+
+Captions: 1-3 words, karaoke highlight, break on 350ms pause, never duplicate the hero word at the same moment, density guard — captions present through speech, not sparse. Hindi/Hinglish preserved, Devanagari shaped natively, never split a matra/conjunct.
+
+QA before export: face/eyes clear, hero ink overlap with subject under 12%, no stacked-word clutter (max two display text layers), no empty frame or empty lower third, chips never over torso/mic, loudness -14 LUFS, true peak at most -1.5 dBTP, no dead air, no black/frozen frames.
