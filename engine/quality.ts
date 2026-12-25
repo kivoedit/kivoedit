@@ -79,3 +79,33 @@ export function staggerStarts(headlineAt: number, count: number): number[] {
 export function tooBriefGraphics(graphics: Graphic[]): Graphic[] {
   return graphics.filter((g) => g.type !== "emphasis" && g.end - g.start < FX.minGraphicHoldS);
 }
+
+/** Power v2 QA (2026-12-25): stacked-word clutter ban. */
+export const MAX_DISPLAY_TEXT_LAYERS = 2;
+export function stackedTextClutter(graphics: Graphic[]): Array<{ start: number; end: number; count: number }> {
+  const text = graphics.filter((g) => (g.text ?? g.value ?? "").trim().length > 0);
+  const points = [...new Set(text.flatMap((g) => [g.start, g.end]))].sort((a, b) => a - b);
+  const out: Array<{ start: number; end: number; count: number }> = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const mid = (points[i]! + points[i + 1]!) / 2;
+    const count = text.filter((g) => g.start <= mid && mid < g.end).length;
+    if (count > MAX_DISPLAY_TEXT_LAYERS) out.push({ start: points[i]!, end: points[i + 1]!, count });
+  }
+  return out;
+}
+/** Hero ink overlapping subject must stay under 12% (legibility guard). */
+export const HERO_INK_OVERLAP_MAX = 0.12;
+export const heroInkOverlapOk = (ratio: number) => ratio <= HERO_INK_OVERLAP_MAX;
+/** Caption density: captions should cover at least 55% of speech time. */
+export const captionDensityOk = (captionSeconds: number, speechSeconds: number) =>
+  speechSeconds <= 0 || captionSeconds / speechSeconds >= 0.55;
+/** Frame-based planner contract (30 fps clock) adopted from reviewed schema. */
+export interface FramePlanBeat { keywordIndex: number; enterFrame: number; exitFrame: number; skill: string }
+export function validateFramePlan(beats: FramePlanBeat[], fps = 30): string[] {
+  const errors: string[] = [];
+  for (const b of beats) {
+    if (b.keywordIndex < 0) errors.push("keywordIndex must be >= 0");
+    if (b.exitFrame - b.enterFrame < Math.round(FX.minGraphicHoldS * fps)) errors.push("beat hold under 1.2s");
+  }
+  return errors;
+}

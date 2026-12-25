@@ -63,3 +63,7 @@ The viewer should never see dead air, a stumble, unreadable text or a graphic th
 - **Numbers are countable:** stats get pictograms, steps or a scale comparison, never a numeral alone and never an invented claim.
 - **Dead air:** no internal silence over 0.25 s in a talking edit; breaths 0.08–0.18 s so it never sounds robotic. Master about -14 LUFS, peaks under -2 dBTP.
 - **Hindi/Hinglish:** keep the speaker's language in captions and hero words exactly as spoken; do not translate or anglicise unless asked. Keyword choice follows meaning, not English word lists.
+
+
+## Power grammar v2 (2026-12-25)
+Frame-based planning on a 30 fps clock: every graphic has keyword index, enter frame, hold, exit-on-cut. Hero max 86% width, max two display text layers at once (stacked-word clutter ban), hero ink overlap with subject under 12%, eyes always clear. Supporting proof every 2-3 thoughts, state alternation subject/evidence, caption density through speech, chips never over torso/mic, empty-lower-third ban for board/archive layouts. Per-skill layout variation is mandatory: nine skills must not share one skeleton — see each skill file's Power upgrade v2 layout rule and engine/skill-themes.ts.
