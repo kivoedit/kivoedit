@@ -3,6 +3,7 @@ import { ICONS, guessIcon, type IconName } from "./icons";
 import { GILDED_SAYS, gildedBeats, gildedSfx } from "./looks/gilded";
 import { VELVET_SAYS, velvetBeats, velvetSfx } from "./looks/velvet";
 import { archiveBeats, archiveScenes, archiveSfx } from "./looks/archive";
+import { PREMIUM_FADE_MAX_S, PREMIUM_FINISH, premiumBeats, premiumSfx } from "./premium";
 import type { HeadBox } from "./segment";
 import type { SfxEvent } from "./sfx";
 import { DESIGNS } from "./types";
@@ -122,17 +123,17 @@ const ALL: Graphic["type"][] = ["hook", "callout", "number", "list", "emphasis",
 const POSTER_FINISH = "format=yuv420p,noise=alls=7:allf=t+u,vignette=angle=PI/5,drawbox=x=0:y=0:w=iw:h=ih*0.05:color=0x16110D:t=fill,drawbox=x=0:y=ih*0.95:w=iw:h=ih*0.051:color=0x16110D:t=fill";
 
 export const DESIGN_INFO: Record<Design, DesignInfo> = {
-  headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true },
-  chrome: { label: "Chrome", blurb: "A chrome word behind you on the key lines, small captions with one word in italic, glass chips and full-screen scenes", caption: "classic", matte: "moments", handles: ALL, variants: 2, says: true, shade: true },
+  headline: { label: "Headline", blurb: "A giant word behind you on every phrase, thin words sliding in, the camera locked on your head", caption: "impact", matte: "moments", handles: ALL, variants: 4, word: "headline", lock: { zoom: 1.12 }, says: true, shade: true, finish: PREMIUM_FINISH },
+  chrome: { label: "Chrome", blurb: "A chrome word behind you on the key lines, small captions with one word in italic, glass chips and full-screen scenes", caption: "classic", matte: "moments", handles: ALL, variants: 2, says: true, shade: true , finish: PREMIUM_FINISH },
   poster: { label: "Poster", blurb: "A new retro poster behind you on every phrase, a chunky headline, script strips and film grain", caption: "cinema", matte: "always", handles: ALL, variants: 14, says: true, set: true, person: { shadow: true }, alone: true, fade: 0.12, finish: POSTER_FINISH, room: 0.125 },
-  notebook: { label: "Notebook", blurb: "You in tilted cards on a paper page, big type built word by word, marks drawn by hand", caption: "boxed", matte: "moments", handles: ALL, variants: 2, says: true, set: true, cards: true },
-  gilded: { label: "Gilded", blurb: "A cream word behind you on every thought under a dark gold dusk, small captions with one word in gold italic, 3D page fly-overs and full-screen gold scenes", caption: "cinema", matte: "moments", handles: ALL, variants: 2, says: true, shade: true },
-  velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, says: true, set: true, person: { shadow: true } },
-  pulse: { label: "Pulse", blurb: "A glowing blue word scrolls behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.78, bottom: 0.9 }, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
-  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.78, bottom: 0.9 }, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
+  notebook: { label: "Notebook", blurb: "You in tilted cards on a paper page, big type built word by word, marks drawn by hand", caption: "boxed", matte: "moments", handles: ALL, variants: 2, says: true, set: true, cards: true , finish: PREMIUM_FINISH },
+  gilded: { label: "Gilded", blurb: "A cream word behind you on every thought under a dark gold dusk, small captions with one word in gold italic, 3D page fly-overs and full-screen gold scenes", caption: "cinema", matte: "moments", handles: ALL, variants: 2, says: true, shade: true , finish: PREMIUM_FINISH },
+  velvet: { label: "Velvet", blurb: "A wine-red studio behind you, a glass phone card, bold captions with one word in gold script, a trend line, a gold orb and a heavy word to close", caption: "bold", matte: "always", handles: ALL, variants: 2, says: true, set: true, person: { shadow: true }, finish: PREMIUM_FINISH },
+  pulse: { label: "Pulse", blurb: "A glowing blue keyword lands behind you on every phrase, captions on every word with the key word boxed in blue", caption: "neon", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.78, bottom: 0.9 }, finish: PREMIUM_FINISH, bgGrade: "eq=brightness=-0.12:saturation=0.5:contrast=1.07,colorbalance=rs=-0.05:bs=0.08:rm=-0.03:bm=0.05,vignette=angle=PI/3.6" },
+  glass: { label: "Glass", blurb: "A neon ribbon and a big italic word behind you, small glass captions, frosted cards, a search bar, toggles and clicks", caption: "minimal", matte: "always", handles: ALL, variants: 2, says: true, sayBand: { top: 0.78, bottom: 0.9 }, finish: PREMIUM_FINISH, loop: { fps: 12, seconds: 4 }, glow: true, bgGrade: "eq=brightness=-0.14:saturation=0.45:contrast=1.06,colorbalance=rs=-0.05:gs=0.03:bs=0.03:rm=-0.03:gm=0.02,vignette=angle=PI/3.4" },
   // No one on screen: its sets are its stages (paper, sky, city, dusk, sea chart, street plan: ARCHIVE_STAGES), and it
   // shows the words itself (one huge word a phrase), so captions only come back for a translation.
-  archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, says: true, set: true },
+  archive: { label: "Archive", blurb: "A story film from a voiceover: a paper world that builds itself, maps, charts and huge serif words, no one on screen", caption: "cinema", matte: "none", handles: ALL, variants: 6, says: true, set: true , finish: PREMIUM_FINISH },
 };
 
 export function isDesign(v: unknown): v is Design {
@@ -994,6 +995,7 @@ export function designData(edl: EDL, look: Design, head: HeadBox | null, heads: 
   });
   if (look === "headline") beats = headlineLeads(beats);
   if (look === "notebook") beats = notebookFrame(edl, beats, h, heads);
+  beats = premiumBeats(beats, edl.duration).map((b, id) => ({ ...b, id })); // all nine looks: takeover cap, dedupe, no echo
   const icons: Record<string, string> = { check: ICONS.check, arrow: ICONS.arrow };
   for (const b of beats) if (b.icon) icons[b.icon] = ICONS[b.icon];
   // Chrome, Poster, Gilded and Velvet draw their own captions (lookSays), low: their other graphics keep clear of those
@@ -1041,13 +1043,14 @@ export function matteRanges(beats: Beat[]): Array<[number, number]> {
  * a soft whoosh on each section change with nothing else on it. Captions and Headline's echo make no sound.
  */
 export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "headline"): SfxEvent[] {
-  if (look === "poster") return posterSfx(beats, scenes);
-  if (look === "notebook") return notebookSfx(beats, scenes);
-  if (look === "gilded") return gildedSfx(beats, scenes);
-  if (look === "velvet") return velvetSfx(beats, scenes);
-  if (look === "pulse") return pulseSfx(beats, scenes);
-  if (look === "glass") return glassSfx(beats, scenes);
-  if (look === "archive") return archiveSfx(beats, scenes);
+  const premium = (ev: SfxEvent[]) => premiumSfx(ev, beats, Math.max(0, ...beats.map((b) => b.end)));
+  if (look === "poster") return premium(posterSfx(beats, scenes));
+  if (look === "notebook") return premium(notebookSfx(beats, scenes));
+  if (look === "gilded") return premium(gildedSfx(beats, scenes));
+  if (look === "velvet") return premium(velvetSfx(beats, scenes));
+  if (look === "pulse") return premium(pulseSfx(beats, scenes));
+  if (look === "glass") return premium(glassSfx(beats, scenes));
+  if (look === "archive") return premium(archiveSfx(beats, scenes));
   const ev: SfxEvent[] = [];
   for (const b of beats) {
     switch (b.kind) {
@@ -1090,11 +1093,11 @@ export function designSfx(beats: Beat[], scenes: Scene[], look: Design = "headli
   for (const s of scenes.slice(1)) {
     if (!ev.some((e) => Math.abs(e.t - s.start) < 0.35)) ev.push({ t: s.start, kind: "whoosh", intensity: "soft", why: "new section" });
   }
-  return ev.sort((a, b) => a.t - b.t);
+  return premium(ev.sort((a, b) => a.t - b.t));
 }
 
 /** Crossfade between sections (seconds). */
-export const SCENE_FADE = 0.4;
+export const SCENE_FADE = PREMIUM_FADE_MAX_S; // whip/cut grammar: no ghost crossfade (PR20 review)
 
 /** Chrome: how long a chart's line takes to draw to its value, and when a crowd's one figure lights (seconds in). */
 export const CHART_DRAW = 1.1;

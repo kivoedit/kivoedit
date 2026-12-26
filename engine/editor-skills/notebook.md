@@ -328,3 +328,11 @@ Then get_transcript for the new times. The draft's number on "once every ten min
 **Finish:** plain shots and cuts. Captions on; zooms, emojis and B-roll off; music and sound effects on. 25.5 s.
 
 **Note:** "I cut a retake. Your figures each get one place: 96 in the title, the doubling on a chart, 7 hours on a full page, and the third you cut on a falling line."
+
+## Premium platform rules (2026-12-26, PR20 review 7.5/10)
+- Shared premium enforcement applies to this skill exactly as to all nine templates, AI Decides and Polish/hand edit: hero inside 86% width with 7% margins, head overlap at most 12%, no edge-clipped or repeated ticker text.
+- Full-screen takeover at most 0.9s, then subject returns; no frozen empty frame, no ghost crossfade (whip/cut, fade at most 0.12s).
+- No duplicated text across hero, card and caption layers; bold bottom karaoke captions, 1-3 words, phone-readable.
+- Supporting graphic every 2-3 thoughts (5s cadence), punch-in/camera move on keyword beats, staggered entrances, depth/glow/grain finish.
+- Premium SFX on every visible beat: whoosh/riser into landings, impact on keyword, pop/click/tick on graphics, count-up on numbers, music ducked under speech, about -14 LUFS, no clipping or dead air.
+- Quality bar: professional-editor grade. A basic flat card, clipped hero or silent graphic is a defect to fix in the renderer, not a style choice.

@@ -318,3 +318,11 @@ Then get_transcript. The steps are told one per line, so the look's own pictures
 **Finish:** no zooms, emojis or B-roll; music and sound effects on. 27.0 s.
 
 **Note:** "I cut one stumble. Every step gets its picture as you say it: the farm, Brazil on the map, the sun, the ship's route to Hamburg, the roaster's clock, and the cup that's nearly all water."
+
+## Premium platform rules (2026-12-26, PR20 review 7.5/10)
+- Shared premium enforcement applies to this skill exactly as to all nine templates, AI Decides and Polish/hand edit: hero inside 86% width with 7% margins, head overlap at most 12%, no edge-clipped or repeated ticker text.
+- Full-screen takeover at most 0.9s, then subject returns; no frozen empty frame, no ghost crossfade (whip/cut, fade at most 0.12s).
+- No duplicated text across hero, card and caption layers; bold bottom karaoke captions, 1-3 words, phone-readable.
+- Supporting graphic every 2-3 thoughts (5s cadence), punch-in/camera move on keyword beats, staggered entrances, depth/glow/grain finish.
+- Premium SFX on every visible beat: whoosh/riser into landings, impact on keyword, pop/click/tick on graphics, count-up on numbers, music ducked under speech, about -14 LUFS, no clipping or dead air.
+- Quality bar: professional-editor grade. A basic flat card, clipped hero or silent graphic is a defect to fix in the renderer, not a style choice.

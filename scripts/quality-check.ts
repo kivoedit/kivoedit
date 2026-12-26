@@ -64,3 +64,37 @@ assert.ok(revisionPreservationOk("change music only",0.99));
 assert.ok(!revisionMayRecut("remove captions") && !revisionMayRecut("add a callout") && !revisionMayRecut("make text bigger"));
 assert.ok(revisionMayRecut("remove the second shot") && revisionMayRecut("make it shorter"));
 console.log("chat edit preservation: pass");
+
+import { ALL_LOOKS, PREMIUM_TAKEOVER_MAX_S, premiumBeats, premiumEdgeOk, premiumFreezeOk, premiumSfx, premiumSfxDensityOk, premiumSupportGaps } from "../engine/premium";
+import { CAPTION_STYLES } from "../engine/captionStyles";
+// Premium platform: every one of the nine looks gets the same enforcement.
+assert.equal(ALL_LOOKS.length, 9);
+for (const look of ALL_LOOKS) {
+  const beats = premiumBeats([
+    { kind: "big", text: "COFFEE", start: 0, end: 2 },
+    { kind: "echo", text: "COFFEE", start: 0, end: 2 },
+    { kind: "say", text: "drink coffee every day", start: 4, end: 6 },
+    { kind: "crowd", text: "drink coffee every day", start: 4, end: 6 },
+    { kind: "chip", text: "coffee", start: 4.2, end: 5.5 },
+    { kind: "scene", text: "OWN BRAIN", start: 8, end: 11.2 },
+    { kind: "toggle", text: "more than random caffeine", start: 12, end: 14 },
+  ], 16);
+  assert.ok(!beats.some((b) => b.kind === "echo"), `${look}: echo hero banned`);
+  assert.ok(!beats.some((b) => b.kind === "chip"), `${look}: duplicate chip dropped`);
+  assert.equal(beats.find((b) => b.kind === "crowd")!.text, "", `${look}: duplicate card text stripped`);
+  const scene = beats.find((b) => b.kind === "scene")!;
+  assert.ok(scene.end - scene.start <= PREMIUM_TAKEOVER_MAX_S + 1e-9, `${look}: takeover capped`);
+  const sfx = premiumSfx([], beats, 16);
+  assert.ok(sfx.length >= 6, `${look}: premium SFX on beats (${sfx.length})`);
+  assert.ok(sfx.some((e) => e.kind === "riser" && (e.span ?? 0) <= 0.65), `${look}: riser lands inside takeover`);
+  assert.ok(premiumSfxDensityOk(sfx, 16), `${look}: SFX density`);
+}
+assert.ok(premiumEdgeOk(0.86) && !premiumEdgeOk(1));
+assert.ok(premiumFreezeOk(0.9) && !premiumFreezeOk(1.13));
+assert.equal(premiumSupportGaps([{ kind: "big", text: "x", start: 0, end: 2 }], 16).length, 1);
+for (const s of Object.values(CAPTION_STYLES)) {
+  assert.ok(s.wordsPerChunk <= 3, `${s.id}: caption chunk <=3 words`);
+  assert.ok(s.marginV <= 260, `${s.id}: bottom karaoke baseline`);
+  assert.ok(s.size >= 80 && s.outline >= 4, `${s.id}: bold readable captions`);
+}
+console.log("premium platform (all nine looks): pass");
