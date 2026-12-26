@@ -8,7 +8,9 @@ import { config, loadEnv } from "./config";
 import { finalizeEdl } from "./finalize";
 import { throwIfJobAborted } from "./abort";
 import { AiEditor } from "./agent-tools";
-import { applyArt, artDirect } from "./art-director";
+import { applyArt, artDirect, type ArtChoice } from "./art-director";
+import { chooseAutoSkill } from "./diversity";
+import { revisionMayRecut } from "./quality";
 import { aiReady, AiUnavailable, claudeModelFor } from "./ai";
 import { ingestFiles, makeProxy } from "./ingest";
 import { chooseTrack, loadTracks, pickForEdit, type ChosenMusic } from "./music";
@@ -377,17 +379,32 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
   // grade. Without it Auto meant no look and no effects, and the edit looked like the upload.
   if (artDirected) {
     report("analyze", "Choosing the look and effects", 0.46);
+    let art: ArtChoice | null = null;
     try {
-      const art = await artDirect({ options, analyses, talking: options.vibe === "talking", usage });
-      if (art) {
-        options = applyArt(options, art);
-        if (art.why) options = { ...options, brief: `${options.brief ? `${options.brief} ` : ""}Treatment: ${art.why}`.slice(0, BRIEF_MAX) };
-        preset = presetFor(options);
-        console.log(`[art] look=${art.look} motion=${art.motion} graphics=${art.motionGraphics} fx=${FX_KEYS.filter((k) => art.effects[k]).join(",") || "none"} grade=${art.grade} captions=${art.captions}`);
-      }
+      art = await artDirect({ options, analyses, talking: options.vibe === "talking", usage });
     } catch (e) {
-      console.warn(`[art] skipped: ${errorMessage(e)}`);
+      console.warn(`[art] AI choice unavailable: ${errorMessage(e)}`);
     }
+    // Auto must still select a template when the model is unavailable or chooses no look.
+    // Route from the actual clip summaries, moment descriptions and creator note, not a fixed default.
+    if (!art || art.look === "none") {
+      const subject = [options.note ?? "", ...analyses.flatMap((a) => [a.summary, ...a.segments.map((s) => s.description)])].join(" ");
+      const route = chooseAutoSkill(subject, `${options.seed}:${subject}`);
+      art = {
+        look: route.skill,
+        effects: art?.effects ?? {},
+        motion: art?.motion ?? "max",
+        motionGraphics: art?.motionGraphics ?? "rich",
+        captions: art?.captions ?? analyses.some((a) => a.hasSpeech),
+        captionStyle: art?.captionStyle,
+        grade: art?.grade ?? "none",
+        why: art?.why ?? `Chose ${route.skill} for this video's ${route.kind} footage.`,
+      };
+    }
+    options = applyArt(options, art);
+    if (art.why) options = { ...options, brief: `${options.brief ? `${options.brief} ` : ""}Treatment: ${art.why}`.slice(0, BRIEF_MAX) };
+    preset = presetFor(options);
+    console.log(`[art] look=${art.look} motion=${art.motion} graphics=${art.motionGraphics} fx=${FX_KEYS.filter((k) => art.effects[k]).join(",") || "none"} grade=${art.grade} captions=${art.captions}`);
   }
 
   // "Don't play it safe", "make it engaging", "crazy edit": the creator wants energy, so the motion and graphics go up.
@@ -613,7 +630,15 @@ export async function runEdit(input: EditJobInput): Promise<EditJobResult> {
       fillers = []; // the AI chose what to leave out; never pad it back with other sentences
       return d;
     };
-    if (revisionDraft) {
+    const preserveRevisionCut = Boolean(input.revision?.instruction && !revisionMayRecut(input.revision.instruction));
+    if (preserveRevisionCut) {
+      const previous = input.revision!.previous;
+      draft = revisionDraft
+        ? { ...revisionDraft, shots: previous.shots, jumpCut: previous.talking }
+        : { shots: previous.shots, texts: [], graphics: previous.graphics ?? [], title: previous.title, jumpCut: previous.talking };
+      fillers = [];
+      planner = revisionDraft ? "ai" : previous.planner;
+    } else if (revisionDraft) {
       // A chat revision already produced the full new edit (talking videos re-plan the story with the request).
       draft = rules.jumpCut ? { ...revisionDraft, shots: rules.shots, jumpCut: true } : revisionDraft;
       if (speechPlan) {

@@ -28,7 +28,7 @@ import {
   type Usage,
 } from "./types";
 import { clamp, overlap } from "./util";
-import { revisionPreservationOk, shotSimilarity } from "./quality";
+import { revisionMayRecut } from "./quality";
 
 export type OptionsPatch = Partial<Pick<EditOptions, "length" | "vibe" | "animation" | "aspect" | "music" | "seed" | "musicSeed" | "graphics" | "emojis" | "zooms" | "broll" | "sfx" | "design" | "colorGrade">> & {
   captions?: Partial<EditOptions["captions"]>;
@@ -510,13 +510,12 @@ export async function planRevision(ctx: PlanContext, previous: EDL, instruction:
   }
   if (!shots.length) throw new Error("AI revision produced no valid shots");
   // Preservation guard: a targeted chat edit must not become a generic recut.
-  const sim = shotSimilarity(previous.shots, shots);
-  if (!revisionPreservationOk(instruction, sim)) {
-    const keepGraphics = !/\b(text|graphic|caption|title|word)\b/i.test(instruction);
+  if (!revisionMayRecut(instruction)) {
+    const changesGraphics = /\b(text|graphic|title|word|overlay|callout|headline|banner)\b/i.test(instruction) && !/\b(caption|subtitle)\b/i.test(instruction);
     return {
       reply: `${out.reply.slice(0, 300)} Kept your existing cut and good parts; applied only the requested change.`.slice(0, 400),
       patch,
-      draft: { shots: previous.shots, texts: out.texts, graphics: keepGraphics ? (previous.graphics ?? []) : toGraphics(anchorGraphics(out.graphics, spans)), title: previous.title || `${preset.label} edit` },
+      draft: { shots: previous.shots, texts: changesGraphics ? out.texts : [], graphics: changesGraphics ? toGraphics(anchorGraphics(out.graphics, spans)) : (previous.graphics ?? []), title: previous.title || `${preset.label} edit` },
     };
   }
   return { reply: out.reply.slice(0, 400), patch, draft: { shots, texts: out.texts, graphics: toGraphics(anchorGraphics(out.graphics, spans)), title: previous.title || `${preset.label} edit` } };

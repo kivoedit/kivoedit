@@ -3,7 +3,7 @@ import { FORMATS, type Format } from "./formats";
 
 /**
  * The designed styles: each a look (engine/design.ts) with its own editing skills for the director
- * (engine/editor-skills/<look>.md and <look>-examples.md), a template card (lib/formats.ts) and a knitted friend
+ * (engine/editor-skills/<look>.md), a template card (lib/formats.ts) and a knitted friend
  * (components/brand/buddy-art.ts). One list, in the friends' order, for the app's picker, the site and the progress
  * screen. A style shows once its card exists.
  */

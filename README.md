@@ -12,7 +12,7 @@ New developer? Start with [`docs/DEVELOPER.md`](docs/DEVELOPER.md): how the whol
 Counted from the code at the time of writing; the site shows the live numbers from the same lists.
 
 - **9 pro styles** (`lib/formats.ts`): headline, chrome, notebook, gilded, velvet, poster, pulse, glass and archive,
-  each with its own editing playbook in `engine/editor-skills/`, plus "AI decides" and "Add captions" (keep your cut).
+  each with its own editing playbook in `engine/editor-skills/`, plus "AI decides" and "Polish" (keep your cut).
 - **Captions** word by word in **12 styles** on bundled open-license fonts, in **8 languages** (English, Spanish,
   Portuguese, French, German, Italian, Indonesian, Hindi).
 - **Motion graphics**: hook titles in **5 looks**, count-ups, callouts, lists, impact words, end cards and a progress

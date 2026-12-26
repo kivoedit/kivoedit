@@ -470,7 +470,7 @@ export async function startGeneration(
   const input = GenerateInput.parse(raw);
   await assertChannel(userId, via);
   const project = await getOwnedProject(projectId, userId);
-  if (input.reference && input.mode === "enhance") throw new HttpError(400, "Edit like a video restyles raw clips, so it can't be combined with Add captions, which keeps your cut. Use AI edit or Long video → Shorts.");
+  if (input.reference && input.mode === "enhance") throw new HttpError(400, "Edit like a video restyles raw clips, so it can't be combined with Polish, which keeps your cut. Use AI edit or Long video → Shorts.");
   // A storage request (HEAD on the upload), so it runs before the lock: nothing slow may hold a locked connection.
   const checkedReference = input.reference ? await checkReference(userId, projectId, input.reference) : undefined;
   return withUserLock(userId, async (tx) => {

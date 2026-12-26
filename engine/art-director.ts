@@ -59,7 +59,7 @@ export async function artDirect(a: { options: EditOptions; analyses: ClipAnalysi
   const looks = LOOKS.map((d) => `- ${d}: ${DESIGN_INFO[d].label}. ${DESIGN_INFO[d].blurb}.`).join("\n");
   const effects = FX_KEYS.map((k) => `- ${k}: ${FX_INFO[k].label}. ${FX_INFO[k].blurb}.`).join("\n");
   const prompt = [
-    "You are the art director of KivoEdit, an AI video editor whose edits must look like a top short-form editor made them (the level of the best TikTok, Reels and Shorts editors, and tools like InVideo and Cardboard). The creator picked Auto: you choose the whole treatment for this edit. A planner then cuts it and a director polishes it in the treatment you choose.",
+    "You are the art director of KivoEdit, an AI video editor whose edits must look like a top short-form editor made them. The creator picked Auto: you choose the whole treatment for this edit. A planner then cuts it and a director polishes it in the treatment you choose.",
     "",
     "Choose boldly. An edit that looks like the upload with a few faint zooms is a failure: the creator must see at a glance that it was edited. Calm only when the footage and the note clearly ask for calm (a meditation, a wedding, a slow aesthetic).",
     "",

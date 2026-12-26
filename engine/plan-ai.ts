@@ -2,6 +2,7 @@ import { z } from "zod";
 import { generate, ThinkingLevel } from "./ai";
 import { candidates, keepAudioFor, offShape, wordsFor, type DraftPlan, type PlanContext } from "./plan-common";
 import { hookFromNote } from "./plan-rules";
+import { referenceContractFor } from "./editor-skills";
 import { allowedEffects, allowedTransitions, shotBeatsFor } from "./presets";
 import { GRAPHIC_TYPES, GraphicSchema, shotDuration, type Graphic, type Segment, type Shot, type Usage } from "./types";
 import { clamp } from "./util";
@@ -187,6 +188,7 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     keepSpeech: preset.keepSpeech ? "Keep spoken sentences whole: start a speech shot just before the first word and end it after the last word of a sentence." : "Speech is not important for this vibe.",
     userNote: options.note || null,
     styleBrief: options.brief || null,
+    referenceContract: referenceContractFor(options.design),
     clips: ctx.analyses.map((a) => {
       const asset = ctx.assets.find((x) => x.id === a.assetId);
       return { id: a.assetId, summary: a.summary, slowMotionOk: (asset?.fps ?? 30) >= 48, ...(asset && offShape(asset, options.aspect) ? { offShape: true } : {}) };
@@ -205,6 +207,7 @@ export async function planWithAi(ctx: PlanContext, usage: Usage): Promise<DraftP
     "5. Build a flow: hook, then momentum, then a strong last shot.",
     "6. Use effects and transitions to match the vibe and animation level, but don't put a transition on every cut.",
     "7. If the user note asks for something specific, follow it. styleBrief describes the format the user picked: follow its pacing, order and look, but never copy its words into on-screen text (the hook and labels must come from the footage).",
+    "For a selected look, use referenceContract to choose its specific visual states and graphics. Keep its recognizable treatment while writing every label from this upload's footage. A graphic state must have content; never leave an empty board or scene.",
     "8. The hook must fit your FIRST shot (it reads as true over that picture) but sound like a creator wrote it: punchy and about the payoff or the feeling, never a literal description of the picture. Patterns that work: a bold promise about the result, 'POV:' plus the situation, a short question the video answers, a feeling in two or three words. It must suit this subject (a recipe hook talks about the food, a trip hook about the place).",
     "9. With no speech, on-screen text tells the story: after the hook, add callouts that name what is happening (the exercise, the step, the place, the moment) about every 3-5 s, each tied to the moment id of the shot it describes, plus one emphasis word on the strongest beat. Describe only what is visible.",
     ...(offerFit ? ["10. Clips marked offShape are filmed in a different shape than the edit. Choose fit per shot: crop when one subject carries the shot, blur when the whole frame matters."] : []),

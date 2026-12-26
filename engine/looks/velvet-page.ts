@@ -164,9 +164,9 @@ function vvWord(b) {
   var box = el("div", "vv-word"), span = el("span", "", box); span.textContent = b.text;
   var kick = b.kicker ? el("div", "vv-wk") : null;
   var floor = D.H * .035, room = Math.max(D.H * .06, g.top - floor);
-  var size = fit(box, W * .9, clamp(room / (A.cap * .72), W * .15, W * .25), W * .09, span);
+  var size = fit(box, W * .86, clamp(room / (A.cap * .88), W * .1, W * .25), W * .07, span);
   var capH = size * A.cap, kh = kick ? size * .3 : 0;
-  var letters = Math.max(floor + kh, g.top - capH * .72);
+  var letters = Math.max(floor + kh, g.top - capH * .88);
   box.style.top = r3(letters - size * capTop(A, 1.05)) + "px";
   // A head so high (a lean in, a close-up) that it would hide most of the letters: the word (and its small words) move to
   // the wider side of it, clear of it (hair or a scarf runs a little past the head as measured), staying in the frame.

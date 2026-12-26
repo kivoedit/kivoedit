@@ -119,7 +119,7 @@ type Aspect = "auto" | "9:16" | "1:1" | "16:9";
 
 const MODES: Array<{ id: ComposerMode; label: string; short: string; hint: string }> = [
   { id: "edit", label: "AI edit", short: "AI edit", hint: "Raw clips in, a finished video out: cuts, captions, zooms, music and sound." },
-  { id: "enhance", label: "Add captions", short: "Captions", hint: "Keep your own cut. KivoEdit adds captions, key words, emojis and zooms." },
+  { id: "enhance", label: "Polish", short: "Polish", hint: "Keep your own cut. KivoEdit adds captions, key words, emojis and zooms." },
   { id: "shorts", label: "Long video → Shorts", short: "Shorts", hint: "One podcast, interview or vlog in (an upload or a Drive, Dropbox or direct link); several captioned Shorts out, each a different moment." },
 ];
 

@@ -4,6 +4,7 @@ import type { DraftPlan, PlanContext } from "./plan-common";
 import { looseText } from "./plan-ai";
 import { fillerToken, hookFromNote, jumpCut } from "./plan-rules";
 import { brollAvailable } from "./broll";
+import { referenceContractFor } from "./editor-skills";
 import { EMOJIS } from "./emoji";
 import { GRAPHIC_TYPES, shotDuration, type Broll, type EDL, type Graphic, type Shot, type Usage, type Word } from "./types";
 import { clamp, overlap } from "./util";
@@ -226,6 +227,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
   const fixedCut = Boolean(fixedShots);
   // A style wants a beat on every key phrase, not a few graphics per video.
   const dense = options.design !== "none" && options.graphics !== "off";
+  const referenceContract = referenceContractFor(options.design);
   const beatCount = Math.max(4, Math.round(Math.min(target, speechTotal) / (options.graphics === "rich" ? 2.6 : 3.4)));
   // B-roll is only asked for when it can be delivered (a stock source).
   const wantBroll = options.broll && options.design === "none" && brollAvailable();
@@ -262,7 +264,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
     ...rules,
     ...(dense
       ? [
-          `Motion graphics: this edit shows a giant word behind the speaker for every key phrase, so it needs a beat on every key phrase: about one graphic every ${options.graphics === "rich" ? "2-3" : "3-4"} seconds of kept speech (about ${beatCount} in total, spread evenly from start to end). Anchor each to the sentence it belongs to and set word to the spoken word it lands on:`,
+          `Motion graphics: follow the selected look's reference contract. Plan a visual beat about every ${options.graphics === "rich" ? "2-3" : "3-4"} seconds of kept speech (about ${beatCount} in total, spread evenly from start to end). A beat may be a keyword, evidence graphic, speaker card, or short scene according to that look. Anchor each to its sentence and spoken word:`,
           "- callout: the key phrase of that moment in 1-4 words, taken from what is said (the claim, thing, name or result the sentence is about). When the speaker counts points ('first', 'number one', 'tip 2'), the callout for that point starts with its number and ' · ' followed by a 2-4 word summary.",
           "- number: when a number that matters is spoken (money, results, counts, percentages); value + 1-3 word label, and word = the spoken word it appears on. Not for numbers that are part of a name or a list position.",
           "- list: only when several short items are named in one breath (title + items). When the speaker explains points one at a time, use the numbered callouts instead, never both.",
@@ -287,6 +289,7 @@ export async function planSpeechWithAi(ctx: PlanContext, usage: Usage, fixedShot
         ]
       : []),
     "Never invent facts, names or numbers that aren't in the transcript.",
+    ...(referenceContract ? [`Selected look: ${options.design}. Reference contract:\n${referenceContract}`] : []),
     ...revision,
     "",
     JSON.stringify({

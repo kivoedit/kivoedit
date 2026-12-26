@@ -117,11 +117,12 @@ function pulse(b) {
   return null;
 }
 
-/* Where the marquee runs: its letters just above the head, the head over their lower 40%; never higher than 7.5% of
-   the frame (the live pill's row is above it), so on a close-up the face covers its middle and it shows either side. */
+/* Keep the glowing marquee above the head with at most 12% of its capital height behind hair. */
 function puRows() {
-  var g = G.head, A = metrics("Archivo Black", 400), size = D.W * .19, capH = size * A.cap;
-  return { size: size, capH: capH, top: clamp(g.top - capH * .6, D.H * .075, D.H * .3), A: A };
+  var g = G.head, A = metrics("Archivo Black", 400), floor = D.H * .075;
+  var room = Math.max(D.W * .04, g.top - floor);
+  var size = Math.min(D.W * .19, room / (A.cap * .88)), capH = size * A.cap;
+  return { size: size, capH: capH, top: Math.max(floor, g.top - capH * .88), A: A };
 }
 
 /* The marquee: the word, solid then outlined, glowing, across the frame (tilted on odd sections, running the other way).
