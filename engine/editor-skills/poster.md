@@ -312,3 +312,11 @@ Then get_transcript for the new times. The draft's list goes: a countdown is tol
 **Finish:** no punch-ins. Captions on; zooms, emojis and B-roll off; music and sound effects on. 22.9 s.
 
 **Note:** "Each number gets its own headline and each habit its own strip, and number one gets the full screen. The 365 counts up right before your question."
+
+## Premium platform rules (2026-12-26, PR20 review 7.5/10)
+- Shared premium enforcement applies to this skill exactly as to all nine templates, AI Decides and Polish/hand edit: hero inside 86% width with 7% margins, head overlap at most 12%, no edge-clipped or repeated ticker text.
+- Full-screen takeover at most 0.9s, then subject returns; no frozen empty frame, no ghost crossfade (whip/cut, fade at most 0.12s).
+- No duplicated text across hero, card and caption layers; bold bottom karaoke captions, 1-3 words, phone-readable.
+- Supporting graphic every 2-3 thoughts (5s cadence), punch-in/camera move on keyword beats, staggered entrances, depth/glow/grain finish.
+- Premium SFX on every visible beat: whoosh/riser into landings, impact on keyword, pop/click/tick on graphics, count-up on numbers, music ducked under speech, about -14 LUFS, no clipping or dead air.
+- Quality bar: professional-editor grade. A basic flat card, clipped hero or silent graphic is a defect to fix in the renderer, not a style choice.

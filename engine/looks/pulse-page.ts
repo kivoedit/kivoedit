@@ -33,7 +33,7 @@ export const PULSE_CSS = String.raw`
 .pu-hot .pu-s{color:#A9C4FF;text-shadow:0 0 .04em #FFFFFF,0 0 .16em rgba(90,145,255,1),0 0 .45em rgba(47,107,255,.75)}
 .pu-hot .pu-o{-webkit-text-stroke-color:#D6E3FF}
 .pu-hot .pu-d{background:#D6E3FF}
-.pu-say{text-align:center;color:#fff;font-family:'Poppins','Noto Sans Devanagari';font-weight:700;line-height:1.25;white-space:nowrap}
+.pu-say{text-align:center;color:#fff;font-family:'Poppins','Noto Sans Devanagari';font-weight:800;line-height:1.25;white-space:nowrap}
 .pu-line{display:inline-block;letter-spacing:-.01em;text-shadow:0 2px 3px rgba(0,0,0,.55),0 3px 18px rgba(0,0,0,.45)}
 .pu-say .w{position:relative}
 .pu-key{padding:0 .2em;margin:0 .04em}
@@ -125,47 +125,27 @@ function puRows() {
   return { size: size, capH: capH, top: Math.max(floor, g.top - capH * .88), A: A };
 }
 
-/* The marquee: the word, solid then outlined, glowing, across the frame (tilted on odd sections, running the other way).
-   It steps along with each word said and flares on the hero word; between words it holds still. */
+/* Premium keyword landing (PR20 fix): ONE clean glowing word, fitted inside 86% width with 7% margins,
+   never a repeated ticker clipped at the frame edges. Blur-zoom in, flare on the hero word, whip out. */
 function puWord(b) {
-  var W = D.W, R = puRows(), A = R.A, size = R.size, v = (b.variant || 0) % 2, dir = v ? 1 : -1;
-  var wrap = el("div", "pu-mq");
-  wrap.style.fontSize = r3(size) + "px";
-  wrap.style.top = r3(R.top - size * capTop(A, 1)) + "px"; wrap.style.height = r3(size) + "px";
-  var tilt = el("div", "pu-tilt", wrap);
-  if (v) tilt.style.transform = "rotate(-3.5deg)";
-  var text = b.text;
-  function fill(track) {
-    var unit = [];
-    for (var k = 0; k < 2; k++) {
-      var s = el("span", k ? "pu-o" : "pu-s", track); s.textContent = text; unit.push(s);
-      unit.push(el("i", "pu-d", track));
-    }
-    return unit;
-  }
-  var base = el("div", "pu-track", tilt), hot = el("div", "pu-track pu-hot", tilt);
-  var first = fill(base), uw = 0;
-  first.forEach(function (e) { var r = e.getBoundingClientRect(), cs = getComputedStyle(e); uw += r.width + parseFloat(cs.marginLeft) + parseFloat(cs.marginRight); });
-  uw = Math.max(uw, W * .3);
-  var n = Math.ceil(W * 1.5 / uw) + 2;
-  for (var i = 1; i < n; i++) fill(base);
-  for (var j = 0; j < n; j++) fill(hot);
-  var step = size * .32, off = rnd(b.id + 5) * uw, items = b.items || [], heroAt = null;
+  var W = D.W, R = puRows(), A = R.A;
+  var wrap = el("div", "pu-mq"); wrap.style.textAlign = "center";
+  var span = el("span", "pu-s", wrap); span.textContent = b.text;
+  var size = fit(wrap, W * .86, R.size, W * .07, span);
+  var capH = size * A.cap;
+  wrap.style.left = r3(W * .07) + "px"; wrap.style.width = r3(W * .86) + "px";
+  wrap.style.top = r3(Math.max(D.H * .045, G.head.top - capH * .88) - size * capTop(A, 1)) + "px";
+  wrap.style.height = r3(size) + "px";
+  var items = b.items || [], heroAt = null;
   items.forEach(function (it) { if (it.key) heroAt = it.at; });
   return function (t) {
-    var l = life(t, b.start, b.end, .34, .2); if (!l) { hide(wrap); return ""; }
-    var k = E.out(clamp(l.t / .34)), x = 1 - l.q, o = clamp(l.t / .12) * (1 - x);
+    var l = life(t, b.start, b.end, .34, .16); if (!l) { hide(wrap); return ""; }
+    var k = E.out(clamp(l.t / .34)), x = 1 - l.q, o = clamp(l.t / .1) * (1 - x);
     show(wrap, r3(o));
-    var z = puZoom(wrap, k, x, 1.24, 18 * U);
-    var moved = 0;
-    items.forEach(function (it) { moved += E.out(clamp((t - it.at) / .26)); });
-    var pos = off + dir * moved * step, shift = ((pos % uw) + uw) % uw;
-    var tx = "translate3d(" + r3(shift - uw - W * .25) + "px,0,0)";
-    base.style.transform = tx; hot.style.transform = tx;
+    var z = puZoom(wrap, k, x, 1.18, 14 * U);
     var f = heroAt === null ? 0 : clamp((t - heroAt + .02) / .08) * (1 - clamp((t - heroAt - .1) / .5));
-    hot.style.opacity = r3(f);
-    tilt.style.transform = (v ? "rotate(-3.5deg) " : "") + "scale(" + r3(1 + .03 * f) + ")";
-    return r3(o) + ":" + z + ":" + r3(shift) + ":" + r3(f);
+    span.style.textShadow = "0 0 .03em rgba(190,215,255," + r3(.85 + .15 * f) + "),0 0 " + r3(.12 + .1 * f) + "em rgba(47,107,255,.9),0 0 " + r3(.3 + .18 * f) + "em rgba(47,107,255,.55)";
+    return r3(o) + ":" + z + ":" + r3(f);
   };
 }
 
@@ -183,7 +163,7 @@ function puSay(b) {
     else w.textContent = it.text;
     ws.push({ e: w, bg: bg, at: it.at });
   });
-  fit(box, W * .86, W * .062, W * .04, line);
+  fit(box, W * .86, W * .072, W * .048, line); // bold bottom karaoke, phone-readable
   var h = box.getBoundingClientRect().height, top = c.top * D.H, room = (c.bottom - c.top) * D.H;
   box.style.top = r3(top + Math.max(0, (room - h) / 2)) + "px";
   return function (t) {
@@ -218,8 +198,8 @@ function puChip(b) {
   var ring = el("span", "pu-ring", dot);
   var pv = null; if (b.value) { pv = el("span", "pu-pv", e); pv.textContent = b.value; }
   var tx = el("span", "", e); tx.textContent = b.text;
-  fit(e, W * .62, W * .032, W * .022, e);
-  e.style.left = r3(W * .05) + "px"; e.style.top = r3(H * .024) + "px";
+  fit(e, W * .72, W * .04, W * .03, e); // readable pill, never tiny/clipped
+  e.style.left = r3(W * .07) + "px"; e.style.top = r3(H * .03) + "px";
   var full = b.text, per = Math.min(.045, .9 / Math.max(1, full.length));
   return function (t) {
     var l = life(t, b.start, b.end, .32, .22); if (!l) { hide(e); return ""; }

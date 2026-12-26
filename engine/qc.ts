@@ -109,7 +109,7 @@ export function qcGraph(video: string | null, audio: string | null, stills?: QcS
   if (video) {
     const branches = ["qc_q", ...(stills?.strip ? ["qc_s"] : []), ...(stills?.thumb ? ["qc_t"] : [])];
     graph.push(`${video}fps=10${branches.length > 1 ? `,split=${branches.length}` : ""}${branches.map((b) => `[${b}]`).join("")}`);
-    graph.push(`[qc_q]scale=320:-2,blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=-50dB:d=1.5${sink ? ",nullsink" : "[qc_v]"}`);
+    graph.push(`[qc_q]scale=320:-2,blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=-50dB:d=0.9${sink ? ",nullsink" : "[qc_v]"}`);
     if (stills?.strip) {
       graph.push(`[qc_s]${stripFilter(stills.strip, sink)}[qc_strip]`);
       outputs.push("-map", "[qc_strip]", ...(sink ? [] : ["-frames:v", "1"]), "-q:v", "5", "-update", "1", stills.strip.out);
@@ -249,11 +249,11 @@ export async function inspectRender(file: string, expect: QcExpect, opts: { stil
   const opensBlack = black.some((b) => b.start <= 0.05);
   if (blackShare >= 0.9) add("black_frames", "Black frames", "fail", "The picture is black almost the whole way through");
   else if (opensBlack) add("black_frames", "Black frames", "warn", "Opens on a black frame, which apps use as the cover");
-  else if (longest(black) >= 1) add("black_frames", "Black frames", "warn", `${secs(longest(black))} of black in the middle`);
+  else if (longest(black) >= 0.5) add("black_frames", "Black frames", "warn", `${secs(longest(black))} of black in the middle`);
   else add("black_frames", "Black frames", "pass", "None");
 
   const hold = longest(frozen);
-  add("frozen_frames", "Frozen frames", hold >= 3 ? "warn" : "pass", hold >= 3 ? `The picture holds still for ${secs(hold)}` : "None");
+  add("frozen_frames", "Frozen frames", hold > 0.9 ? "warn" : "pass", hold > 0.9 ? `The picture holds still for ${secs(hold)} (premium cap 0.9s)` : "None");
 
   // Sound.
   if (a) {
@@ -263,12 +263,12 @@ export async function inspectRender(file: string, expect: QcExpect, opts: { stil
     add("audible", "Sound", quiet ? "warn" : "pass", quiet ? "Nothing audible in the whole video" : "Audible throughout");
     if (!quiet && lufs !== null) {
       const off = Math.abs(lufs - target);
-      add("loudness", "Loudness", off <= 1.5 ? "pass" : "warn", off <= 1.5 ? `${lufs.toFixed(1)} LUFS` : `${lufs.toFixed(1)} LUFS, apps play at about ${target}`);
+      add("loudness", "Loudness", off <= 1 ? "pass" : "warn", off <= 1.5 ? `${lufs.toFixed(1)} LUFS` : `${lufs.toFixed(1)} LUFS, apps play at about ${target}`);
     }
-    if (!quiet && truePeak !== null) add("true_peak", "Peaks", truePeak <= -0.5 ? "pass" : "warn", truePeak <= -0.5 ? `${truePeak.toFixed(1)} dBFS, no clipping` : `${truePeak.toFixed(1)} dBFS, may clip after upload`);
+    if (!quiet && truePeak !== null) add("true_peak", "Peaks", truePeak <= -1 ? "pass" : "warn", truePeak <= -0.5 ? `${truePeak.toFixed(1)} dBFS, no clipping` : `${truePeak.toFixed(1)} dBFS, may clip after upload`);
     const internal = silent.filter((s) => s.start > 0.1 && s.end < duration - 0.1);
     const gap = longest(internal);
-    if (!quiet) add("dead_air", "Dead air", gap > 0.8 ? "warn" : "pass", gap > 0.8 ? `${secs(gap)} of silence in the middle` : "No dead air");
+    if (!quiet) add("dead_air", "Dead air", gap > 0.35 ? "warn" : "pass", gap > 0.8 ? `${secs(gap)} of silence in the middle` : "No dead air");
     const tail = silent.find((s) => s.end >= duration - 0.1);
     const tailLen = tail ? tail.end - tail.start : 0;
     if (!quiet) add("dead_tail", "Ending", tailLen > 2 ? "warn" : "pass", tailLen > 2 ? `The last ${secs(tailLen)} are silent` : "Sound runs to the end");

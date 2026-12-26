@@ -76,3 +76,11 @@ Frame-based planning on a 30 fps clock: every graphic has keyword index, enter f
 - **Defect bans:** no duplicate outline/echo hero over torso; hero max 86% width in solid AND outline states; captions bottom karaoke 1-3 words and never repeat the hero word at the same moment; no crossfade/dissolve ghost transitions; hero legible, face/eyes/mouth clear.
 - **All-rounder families:** car/bike/phonk (beat-sync, speed ramp, shake/flash on drop, grade), gaming (kill moment zoom, meme/SFX, caption pop), product/ad (2s hook, proof graphic, CTA), travel/vlog (story arc, map route, place titles), podcast (tight cut, data plates, speaker state alternation), documentary (evidence, timeline, map pins), fitness/food/fashion/real-estate (before-after, stats, price/place plates). Detect type first, then apply family pacing/music/effects inside the chosen skill identity.
 - **Cost discipline:** diversity comes from planning, not extra renders. One plan, one render, QA checks deterministic.
+
+## Premium platform rules (2026-12-26, PR20 review 7.5/10)
+- Shared premium enforcement applies to this skill exactly as to all nine templates, AI Decides and Polish/hand edit: hero inside 86% width with 7% margins, head overlap at most 12%, no edge-clipped or repeated ticker text.
+- Full-screen takeover at most 0.9s, then subject returns; no frozen empty frame, no ghost crossfade (whip/cut, fade at most 0.12s).
+- No duplicated text across hero, card and caption layers; bold bottom karaoke captions, 1-3 words, phone-readable.
+- Supporting graphic every 2-3 thoughts (5s cadence), punch-in/camera move on keyword beats, staggered entrances, depth/glow/grain finish.
+- Premium SFX on every visible beat: whoosh/riser into landings, impact on keyword, pop/click/tick on graphics, count-up on numbers, music ducked under speech, about -14 LUFS, no clipping or dead air.
+- Quality bar: professional-editor grade. A basic flat card, clipped hero or silent graphic is a defect to fix in the renderer, not a style choice.

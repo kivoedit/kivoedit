@@ -33,7 +33,7 @@ export const CAPTION_PAUSE_BREAK = 0.35;
 /** No internal silence longer than this survives a talking edit (seconds). */
 export const MAX_INTERNAL_SILENCE = 0.25;
 /** Supporting graphic at least this often (seconds of speech). */
-export const SUPPORTING_GRAPHIC_EVERY = 7.5;
+export const SUPPORTING_GRAPHIC_EVERY = 5; // premium: a supporting graphic every 2-3 thoughts
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
